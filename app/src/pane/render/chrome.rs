@@ -93,10 +93,10 @@ fn background(model: &GroupModel, contrast: &PanelContrast) -> ColorF {
     ColorF::new(base, base, base, 1.0)
 }
 
-pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; BRUSH_COUNT] {
+pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast, material: luciddesk_core::Backdrop) -> [ColorF; BRUSH_COUNT] {
     let ink = contrast.ink();
     let solid = |alpha| ColorF::new(ink, ink, ink, alpha);
-    let is_glass = model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
+    let is_glass = material.base() == luciddesk_core::Backdrop::LiquidGlass;
     // A light grid needs a clear step from hover to an unfocused selection.
     // Keep list rows and dark panels at their existing coverage.
     let levels = if contrast.light_text {
@@ -114,7 +114,7 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; 
         solid(1.0),
         solid(0.85),
         solid(contrast.detail_alpha(is_glass)),
-        theme::panel_divider(contrast.light_text, model.backdrop),
+        theme::panel_divider(contrast.light_text, material),
         solid(0.08),
         solid(0.48),
         solid(0.68),
@@ -159,7 +159,7 @@ impl Frame<'_, '_> {
         }
         if model.options.border && !interface_flags::effective_panel_shadow() {
             // One physical pixel specular rim, fully inside the client bounds at every DPI.
-            let grad = theme::panel_border_gradient(contrast.light_text, model.backdrop);
+            let grad = theme::panel_border_gradient(contrast.light_text, self.material);
             if clipped {
                 target.draw_clipped_elevation_border(&rounded, grad, 1.0 / scale);
             } else {
@@ -227,7 +227,7 @@ impl Frame<'_, '_> {
 
     pub(super) fn control_palette(&self) -> Palette {
         let visible = self.model.show_background && self.model.native_material;
-        self.contrast.control_palette(visible.then_some(self.model.backdrop))
+        self.contrast.control_palette(visible.then_some(self.material))
     }
 
     pub(super) fn marquee(&self, bounds: luciddesk_core::RectDip) -> Result<()> {

@@ -30,6 +30,7 @@ struct LabelProbe {
     base: f32,
     alpha: f32,
     shadow: Option<f32>,
+    backing: f32,
 }
 
 #[derive(Default)]
@@ -55,34 +56,35 @@ impl WallpaperInk {
     }
 
     fn probe(&self, sample: &Sample, light: bool, bounds: [f32; 4], base: f32, auto: bool) -> LabelProbe {
-        let (_, shadow, _, min) = sample.label(bounds, None, false, Some(light), base < 1.);
+        let ink = sample.label(bounds, None, auto, Some(light), base < 1.);
         LabelProbe {
             bounds,
             base,
-            alpha: base.max(min),
-            shadow: auto.then(|| (shadow * self.shadow_scale * 20.).round() / 20.),
+            alpha: base.max(ink.min_alpha),
+            backing: ink.backing,
+            shadow: auto.then(|| (ink.shadow * self.shadow_scale * 20.).round() / 20.),
         }
     }
 
     // One polarity for the whole search pane. Only the visible paths, footer
     // and placeholder need a local opacity floor. An off-row stripe can't
     // force every other row to full opacity or trigger a repaint.
-    fn style(&mut self, bounds: [f32; 4], base: f32, auto: bool) -> (Option<f32>, f32) {
+    fn style(&mut self, bounds: [f32; 4], base: f32, auto: bool) -> (Option<f32>, f32, f32) {
         let (Some(light), Some(sample)) = (self.light, &self.sample) else {
-            return (None, base);
+            return (None, base, 0.);
         };
-        if base >= 1. && (!light || !auto) {
-            return (auto.then_some(0.), base);
+        if base >= 1. && !auto {
+            return (None, base, 0.);
         }
         if let Some(last) = self.labels.last()
             && last.bounds.map(f32::to_bits) == bounds.map(f32::to_bits)
             && last.base.to_bits() == base.to_bits() && last.shadow.is_some() == auto
         {
-            return (last.shadow, last.alpha);
+            return (last.shadow, last.alpha, last.backing);
         }
         let p = self.probe(sample, light, bounds, base, auto);
         self.labels.push(p);
-        (p.shadow, p.alpha)
+        (p.shadow, p.alpha, p.backing)
     }
 
     fn needs_repaint(&mut self, next: Option<Sample>) -> bool {
@@ -167,16 +169,17 @@ mod tests {
     }
 
     #[test]
-    fn dark_search_text_skips_shadow_probes_until_the_ink_changes() {
+    fn dark_search_text_tracks_backing_without_a_white_shadow() {
         let mut ink = WallpaperInk::default();
         let panel = [0., 0., 240., 120.];
         let row = [5., 10., 30., 18.];
         ink.begin(Some(Sample::live_split_at(60.)), panel);
         ink.shadow_scale = 1.0;
         assert_eq!(ink.light, Some(false));
-        assert_eq!(ink.style(row, 1., true), (Some(0.0), 1.));
-        assert!(ink.labels.is_empty());
-        assert!(!ink.needs_repaint(Some(Sample::live_split_at(0.))));
+        let (shadow, alpha, backing) = ink.style(row, 1., true);
+        assert_eq!((shadow, alpha), (Some(0.0), 1.));
+        assert!(backing > 0.);
+        assert!(ink.needs_repaint(Some(Sample::live_split_at(0.))));
         assert!(ink.needs_repaint(Some(Sample::live_split_at(220.))));
     }
 
@@ -186,11 +189,11 @@ mod tests {
         let panel = [0., 0., 240., 120.];
         let row = [5., 10., 30., 18.];
         ink.begin(Some(Sample::uniform([255; 3])), panel);
-        assert_eq!(ink.style(row, 0.68, false), (None, 0.68));
+        assert_eq!(ink.style(row, 0.68, false), (None, 0.68, 0.));
         let gray = Sample::uniform([118; 3]);
         assert!(ink.needs_repaint(Some(gray.clone())));
         ink.begin(Some(gray), panel);
-        assert_eq!(ink.style(row, 0.68, false), (None, 1.));
+        assert_eq!(ink.style(row, 0.68, false), (None, 1., 0.));
         assert_eq!(ink.light, Some(false));
         assert!(!ink.needs_repaint(Some(Sample::uniform([117; 3]))));
     }
@@ -500,7 +503,7 @@ impl Drawing {
             contrast.light_text = light;
         }
         let scrim_playing = self.protection.paint(
-            native && model.show_background && model.options.text_protection,
+            native && model.show_background && (model.options.text_protection || self.surface.host_contrast),
             &mut contrast,
             [0., 0., w, h],
             self.surface.protection_sample().as_ref(),
@@ -515,14 +518,14 @@ impl Drawing {
         playing |= scrim_playing;
         canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let is_glass = native && model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
+            let is_glass = native && material.base() == luciddesk_core::Backdrop::LiquidGlass;
             let ink = contrast.ink();
             let base = contrast.base();
             let auto_shadow = model.options.text_shadow == luciddesk_core::TextShadow::Auto;
             let backing_active = scrim > 0.001;
             let default_shadow = crate::pane::theme::panel_shadow_opacity(
                 model.options.text_shadow,
-                model.backdrop,
+                material,
                 contrast.light_text,
                 backing_active,
                 scrim,
@@ -533,16 +536,23 @@ impl Drawing {
                 default_shadow,
                 model.options.text_shadow_style,
             );
-            let mut select = |bounds: [f32; 4], alpha: f32, secondary: bool| {
+            let mut select = |bounds: [f32; 4], alpha: f32, secondary: bool| -> windows::core::Result<f32> {
                 let base = if secondary { alpha } else { 1. };
-                let (shadow, adjusted) = self.wallpaper.style(bounds, base, auto_shadow);
+                // Buttons use their own surfaces. Only back text, never icons.
+                let (shadow, adjusted, backing) = self.wallpaper.style(bounds, base,
+                    auto_shadow && (secondary || contrast.light_text));
+                if backing > 0. {
+                    let [x, y, w, h] = bounds;
+                    let fill = target.cached_solid_brush(ColorF::new(1., 1., 1., backing))?;
+                    target.fill_rounded_rect(&RoundedRect::uniform(Rect::from_xywh(x - 2., y, w + 4., h), 3.), &*fill);
+                }
                 let alpha = if secondary { adjusted } else { alpha };
                 let local = shadow.or_else(|| (auto_shadow && is_glass).then_some(default_shadow));
                 target.select_text_shadow_scaled(ink, local, alpha);
-                alpha
+                Ok(alpha)
             };
             let label_brush = |alpha| target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha));
-            let surface = (native && model.show_background).then_some(model.backdrop);
+            let surface = (native && model.show_background).then_some(material);
             let palette = contrast.control_palette(surface);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
             let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);
@@ -566,7 +576,7 @@ impl Drawing {
                 ColorF::new(base, base, base, if !native { 1.0 } else { scrim }),
                 ColorF::new(ink, ink, ink, 1.0),
                 ColorF::new(ink, ink, ink, dim_alpha),
-                crate::pane::theme::panel_divider(contrast.light_text, model.backdrop),
+                crate::pane::theme::panel_divider(contrast.light_text, material),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.08 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.065 } else { 0.05 }),
                 ColorF::new(ar, ag, ab, 1.0),
@@ -590,7 +600,7 @@ impl Drawing {
             if model.options.border && !crate::pane::interface_flags::effective_panel_shadow() {
                 let grad = crate::pane::theme::panel_border_gradient(
                     contrast.light_text,
-                    model.backdrop,
+                    material,
                 );
                 if clipped {
                     target.draw_clipped_elevation_border(&shape, grad, px);
@@ -619,7 +629,7 @@ impl Drawing {
             ))?;
             // Keep placeholder and icon shadows proportional to their glyph alpha
             // and sampled locally over the search input bar.
-            select([14., 0., 24., TOP], search_icon_alpha, false);
+            select([14., 0., 24., TOP], search_icon_alpha, false)?;
             if let Some(angle) = activity {
                 target.rotated_icon(
                     motion::ACTIVITY_GLYPH,
@@ -651,7 +661,7 @@ impl Drawing {
             let input_len = unsafe { GetWindowTextLengthW(edit(hwnd)) };
             if input_len == 0 {
                 let area = [44., 0., (w - 90.).max(1.), TOP];
-                let placeholder = label_brush(select(area, subtle_alpha, true))?;
+                let placeholder = label_brush(select(area, subtle_alpha, true)?)?;
                 target.clipped_text(
                     crate::i18n::text("ui-search-local-files"),
                     &self.text.placeholder,
@@ -664,7 +674,7 @@ impl Drawing {
                 let feedback = self.buttons.sample(&Action::Clear, hot, pressed, false, now, animate);
                 playing |= feedback.playing;
                 let alpha = (0.56 + 0.40 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.4, 1.0);
-                select([r.x, r.y, r.width, r.height], alpha, false);
+                select([r.x, r.y, r.width, r.height], alpha, false)?;
                 paint_action(r, pressed, feedback.hover, alpha, crate::pane::control_style::CLEAR_ICON, &self.clear_icon)?;
             }
             if !state.query.is_empty() {
@@ -686,7 +696,7 @@ impl Drawing {
                     };
                     if state.failed {
                         let status_area = [18.0, TOP + 12.0, (w - 36.0).max(1.0), 42.0];
-                        select(status_area, 1., false);
+                        select(status_area, 1., false)?;
                         target.clipped_icon(
                             crate::pane::control_style::WARNING,
                             &self.search_icon,
@@ -699,7 +709,7 @@ impl Drawing {
                             &Rect::from_xywh(42.0, TOP + 12.0, (w - 60.0).max(0.0), 22.0),
                             text,
                         );
-                        let detail_brush = label_brush(select(status_area, dim_alpha, true))?;
+                        let detail_brush = label_brush(select(status_area, dim_alpha, true)?)?;
                         target.clipped_text(
                             detail,
                             &self.text.path,
@@ -726,7 +736,7 @@ impl Drawing {
                                 matches!(feedback.hover, 0.0 | 1.0),
                                 px,
                             );
-                            select([r.x, r.y, r.width, r.height], 1., false);
+                            select([r.x, r.y, r.width, r.height], 1., false)?;
                             target.clipped_text(
                                 crate::i18n::text("ui-retry-f5"),
                                 &self.text.button,
@@ -741,7 +751,7 @@ impl Drawing {
                             &RoundedRect::uniform(badge, 17.0),
                             hovered,
                         );
-                        select([badge.left, badge.top, badge.width(), badge.height()], dim_alpha * 0.75, false);
+                        select([badge.left, badge.top, badge.width(), badge.height()], dim_alpha * 0.75, false)?;
                         if let Some(angle) = activity {
                             target.rotated_icon(motion::ACTIVITY_GLYPH, &self.search_icon, &badge, dim, angle);
                         } else {
@@ -752,14 +762,14 @@ impl Drawing {
                                 dim,
                             );
                         }
-                        select(empty_area, 1., false);
+                        select(empty_area, 1., false)?;
                         target.clipped_text(
                             title,
                             &self.text.status_title,
                             &Rect::from_xywh(62.0, TOP + 27.0, (w - 80.0).max(0.0), 21.0),
                             text,
                         );
-                        let detail_brush = label_brush(select(empty_area, dim_alpha, true))?;
+                        let detail_brush = label_brush(select(empty_area, dim_alpha, true)?)?;
                         target.clipped_text(
                             detail,
                             &self.text.path,
@@ -843,7 +853,7 @@ impl Drawing {
                             playing |= feedback.playing;
                             let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
                             let icon = if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER };
-                            select([r.x, r.y, r.width, r.height], alpha, false);
+                            select([r.x, r.y, r.width, r.height], alpha, false)?;
                             paint_action(r, pressed, feedback.hover, alpha, icon, &self.action_icon)?;
                         }
                     }
@@ -879,14 +889,14 @@ impl Drawing {
                     };
                     let text_width = (w - 50.0 - right_pad).max(0.0);
                     let title_alpha = if state.replacing { dim_alpha } else { 1.0 };
-                    let title = label_brush(select([50., y + 5., text_width.max(1.), 20.], title_alpha, true))?;
+                    let title = label_brush(select([50., y + 5., text_width.max(1.), 20.], title_alpha, true)?)?;
                     target.clipped_cached_text(
                         &name,
                         &self.text.name,
                         &Rect::from_xywh(50.0, y + 5.0, text_width, 20.0),
                         &title,
                     );
-                    let path_brush = label_brush(select([50., y + 25., text_width.max(1.), 17.], dim_alpha, true))?;
+                    let path_brush = label_brush(select([50., y + 25., text_width.max(1.), 17.], dim_alpha, true)?)?;
                     target.clipped_cached_text(
                         &path,
                         &self.text.path,
@@ -911,7 +921,7 @@ impl Drawing {
                             format!("Enter {}", crate::i18n::text("ui-open"))
                         };
                         let area = [w - hint_width - 14., y + 1., hint_width, FOOTER - 2.];
-                        let hint_brush = label_brush(select(area, subtle_alpha, true))?;
+                        let hint_brush = label_brush(select(area, subtle_alpha, true)?)?;
                         target.clipped_text(
                             &hint,
                             &self.text.footer_hint,
@@ -919,7 +929,7 @@ impl Drawing {
                             &hint_brush,
                         );
                     }
-                    let footer = label_brush(select(footer_area, if state.failed { 1. } else { dim_alpha }, true))?;
+                    let footer = label_brush(select(footer_area, if state.failed { 1. } else { dim_alpha }, true)?)?;
                     target.clipped_tabular_text(
                         &state.footer(),
                         &self.text.footer,

@@ -3,7 +3,7 @@
 use super::shader::{Params, Pipeline};
 use super::wallpaper::Region;
 use super::super::tone::MaterialTone;
-use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios};
+use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios, solve_scrim};
 use luciddesk_window::control_style::relative_luminance_f32 as luminance;
 use std::{
     cell::Cell,
@@ -30,6 +30,21 @@ pub(super) struct Grid {
 struct Patch {
     rgb: [f32; 3],
     detail: bool,
+}
+
+fn mark_live_detail(values: &mut [Patch], width: usize) {
+    let gray = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    for i in 0..values.len() {
+        let mid = gray(values[i].rgb);
+        let alternating = |step: usize| {
+            let a = gray(values[i - step].rgb);
+            let b = gray(values[i + step].rgb);
+            (a.min(b) > 0.63 && mid < 0.37) || (a.max(b) < 0.37 && mid > 0.63)
+        };
+        let x = i % width;
+        values[i].detail = (x > 0 && x + 1 < width && alternating(1))
+            || (i >= width && i + width < values.len() && alternating(width));
+    }
 }
 
 // Black and white have equal contrast at sqrt(21):1 (relative luminance ~0.179).
@@ -144,6 +159,8 @@ pub(in crate::pane) struct Sample {
     outside: [f32; 3],
     material: MaterialTone,
     inv_height: f32,
+    size: [f32; 2],
+    bevel: f32,
 }
 
 impl Sample {
@@ -167,8 +184,14 @@ impl Sample {
             outside: [r, g, b],
             material: MaterialTone::CLEAR,
             inv_height: scale / params[0][1].max(1.),
+            size: [params[0][0] / scale, params[0][1] / scale],
+            bevel: super::shader::bevel_width(params) / scale,
         }
     }
+    pub(in crate::pane) fn is_glass(&self) -> bool {
+        matches!(self.material, MaterialTone::Glass(_))
+    }
+
     // Only capture-backed samples change continuously. A still wallpaper
     // doesn't justify keeping another swap chain alive for each pane.
     pub(in crate::pane) fn is_live(&self) -> bool {
@@ -200,6 +223,8 @@ impl Sample {
             && self.outside == other.outside
             && self.material == other.material
             && self.inv_height == other.inv_height
+            && self.size.map(f32::to_bits) == other.size.map(f32::to_bits)
+            && self.bevel.to_bits() == other.bevel.to_bits()
     }
 
     #[inline]
@@ -243,21 +268,29 @@ impl Sample {
         if radius > 0. {
             // Use the same rotated ring and center weight as sampleSoft in
             // glass.hlsl. The Windows blur is approximated by an axial cross.
-            let (a, b, weight) = if matches!(self.material, MaterialTone::Glass(_)) {
+            let (a, b, weight) = if self.is_glass() {
                 (0.7206 * radius, 0.2985 * radius, 0.18)
             } else {
                 (radius, 0., 0.20)
             };
+            // Mica diffuses beyond the first ring. A wider, diagonal ring
+            // suppresses small local reversals without a full convolution.
+            let wide = radius > 16.;
+            let weight = if wide { 0.12 } else { weight };
             for (dx, dy) in [(a, b), (-b, a), (-a, -b), (b, -a)] {
                 let tap = self.at(x + dx, y + dy);
                 for (i, channel) in rgb.iter_mut().enumerate() {
                     *channel += (tap.rgb[i] - patch.rgb[i]) * weight;
                 }
+                if wide {
+                    let outer = self.at(x + 2. * (dx - dy), y + 2. * (dy + dx));
+                    for (i, channel) in rgb.iter_mut().enumerate() {
+                        *channel += (outer.rgb[i] - patch.rgb[i]) * 0.10;
+                    }
+                }
             }
         }
-        let detailed = patch.detail && matches!(
-            self.material, MaterialTone::Flat { alpha, .. } if alpha < 0.35
-        );
+        let detailed = patch.detail && self.material.retains_detail();
         (painted(self.material.color(rgb, y * self.inv_height)), detailed)
     }
 
@@ -269,6 +302,39 @@ impl Sample {
             let py = y + h * ((i / 7) as f32 + 0.5) / 5.;
             self.background_rgb(px, py).0
         })
+    }
+
+    // Bound the rim highlight for light ink and the silhouette for dark
+    // ink. This is a margin, not an attempt to reconstruct the refracted ray.
+    fn rim_margin(&self, x: f32, y: f32) -> f32 {
+        let MaterialTone::Glass(body) = self.material else { return 0. };
+        let d = x.min(self.size[0] - x).min(y.min(self.size[1] - y));
+        if d >= self.bevel || d < 0. || self.bevel <= 0. {
+            return 0.;
+        }
+        let t = 1. - d / self.bevel;
+        let t3 = t * t * t;
+        let strength = (body.saturation - 1.) / 0.40;
+        t3 * (0.16 * body.opacity + 0.36 * strength * t3 * t.sqrt())
+    }
+
+    /// Include a narrow perimeter in the protection calculation. Do not let
+    /// highlight estimates change the polarity chosen for the whole panel.
+    pub(in crate::pane) fn protection_grid(&self, bounds: [f32; 4], light: bool) -> [[f32; 3]; 59] {
+        let mut colors = [[0.; 3]; 59];
+        colors[..35].copy_from_slice(&self.panel_grid(bounds));
+        let [x, y, w, h] = bounds;
+        let inset = 4_f32.min(w.min(h) * 0.5);
+        for (i, color) in colors[35..].iter_mut().enumerate() {
+            let (px, py) = if i < 14 {
+                (x + w * ((i % 7) as f32 + 0.5) / 7., y + if i < 7 { inset } else { h - inset })
+            } else {
+                (x + if i < 19 { inset } else { w - inset }, y + h * (((i - 14) % 5) as f32 + 0.5) / 5.)
+            };
+            let margin = self.rim_margin(px, py);
+            *color = crate::pane::theme::readability::blend(self.background_rgb(px, py).0, light, margin);
+        }
+        colors
     }
 
     // Look for one stark dark-to-light boundary along the glyphs. Ignore
@@ -331,24 +397,35 @@ impl Sample {
     }
 
     fn sample_grid(&self, [x, y, w, h]: [f32; 4], uniform: Option<bool>, dim: bool) -> GridStats {
-        let mut stats = GridStats::default();
+        let mut stats = GridStats { darkest_luma: 1., ..Default::default() };
         let mut last = [0.0_f32; 7];
         for row in 0..3 {
             let py = y + h * (row as f32 + 0.5) / 3.0;
             for col in 0..7 {
-                let (rgb, textured) = self.background_rgb(x + w * (col as f32 + 0.5) / 7.0, py);
+                let px = x + w * (col as f32 + 0.5) / 7.0;
+                let (rgb, textured) = self.background_rgb(px, py);
                 let l = luminance(rgb);
                 if dim {
-                    stats.opacity.record(rgb, l, uniform);
-                }
-                if uniform == Some(false) {
-                    // Fixed black ink uses neither a split nor an auto shadow.
-                    if stats.opacity.minimum(false) >= 1. {
-                        return stats;
+                    let margin = self.rim_margin(px, py);
+                    if margin > 0. {
+                        for light in [false, true] {
+                            if uniform != Some(!light) {
+                                let bg = crate::pane::theme::readability::blend(rgb, light, margin);
+                                stats.opacity.record(bg, luminance(bg), Some(light));
+                            }
+                        }
+                    } else {
+                        stats.opacity.record(rgb, l, uniform);
                     }
-                    continue;
+                }
+                if uniform != Some(true) && l < stats.darkest_luma {
+                    stats.darkest = rgb;
+                    stats.darkest_luma = l;
                 }
                 stats.detail += i32::from(textured);
+                if uniform == Some(false) {
+                    continue;
+                }
                 let edge = |a: f32, b: f32| a.min(b) < INK_CROSSOVER && a.max(b) > 0.52;
                 if row > 0 && edge(last[col], l) {
                     stats.edges += 1;
@@ -382,8 +459,8 @@ impl Sample {
         previous: Option<bool>,
         text: bool,
     ) -> (bool, f32, Option<(f32, bool)>) {
-        let (light, shadow, split, _) = self.label(area, previous, text, None, false);
-        (light, shadow, split)
+        let ink = self.label(area, previous, text, None, false);
+        (ink.light, ink.shadow, ink.split)
     }
 
     /// A single pass supplies local ink, shadow, split and the minimum label
@@ -395,7 +472,7 @@ impl Sample {
         text: bool,
         uniform: Option<bool>,
         dim: bool,
-    ) -> (bool, f32, Option<(f32, bool)>, f32) {
+    ) -> LabelInk {
         let stats = self.sample_grid(area, uniform, dim);
         let light = uniform.unwrap_or_else(|| stats.contrast.light(21., previous, 0.24));
         let busy = stats.busy();
@@ -412,7 +489,23 @@ impl Sample {
         } else {
             0.0
         };
-        (light, shadow, split, stats.opacity.minimum(light))
+        // Only rescue unsplit black labels over a genuinely dark patch.
+        // Ramp in around 2.5:1 and quantize to avoid repainting for tiny changes.
+        let backing = if text && !light && split.is_none() {
+            // A tile mean can hide alternating near-black and bright strokes.
+            let (rgb, luma) = if stats.detail >= 6 {
+                let low = self.material.color([0.; 3], (area[1] + area[3] * 0.5) * self.inv_height);
+                (low, luminance(low))
+            } else {
+                (stats.darkest, stats.darkest_luma)
+            };
+            let pressure = (3. - ratios(luma).1).clamp(0., 1.);
+            let needed = if pressure > 0. { solve_scrim(rgb, false, TEXT_CONTRAST, 0.) } else { 0. };
+            (needed * pressure * 40.).ceil() / 40.
+        } else {
+            0.
+        };
+        LabelInk { light, shadow, split, min_alpha: stats.opacity.minimum(light), backing }
     }
 
     /// Use the same comparison on a 7x5 grid, with a wider margin before
@@ -459,7 +552,18 @@ fn contrast_deficit(cr: f32) -> f32 {
 }
 
 #[derive(Default)]
+pub(in crate::pane) struct LabelInk {
+    pub light: bool,
+    pub shadow: f32,
+    pub split: Option<(f32, bool)>,
+    pub min_alpha: f32,
+    pub backing: f32,
+}
+
+#[derive(Default)]
 struct GridStats {
+    darkest_luma: f32,
+    darkest: [f32; 3],
     contrast: InkContrast,
     opacity: TextOpacity,
     shadow_deficits: Deficits,
@@ -622,12 +726,17 @@ impl Readback {
                                 .add(y * mapped.RowPitch as usize),
                             w_usize * 4,
                         );
-                        values.extend(row.chunks_exact(4).map(|p| Patch {
-                            rgb: [p[2], p[1], p[0]].map(|v| f32::from(v) / 255.0),
-                            detail: false,
-                        }));
+                        // The mip has lost sub-texel detail. Detect alternating
+                        // neighbours in either direction, without a second readback.
+                        for p in row.as_chunks::<4>().0 {
+                            values.push(Patch {
+                                rgb: [p[2], p[1], p[0]].map(|v| f32::from(v) / 255.0),
+                                detail: false,
+                            });
+                        }
                     }
                 }
+                mark_live_detail(&mut values, w_usize);
                 self.grid = Some(Arc::new(Grid {
                     width: w_usize,
                     height: h_usize,
@@ -707,6 +816,26 @@ mod tests {
             ];
             Self::new(halves(0, 255), &params)
         }
+    }
+
+    #[test]
+    fn thin_materials_preserve_detail_and_glass_reserves_edge_contrast() {
+        use luciddesk_core::Backdrop;
+        let mut patches = [0., 1., 0., 1., 1.].map(|v| Patch { rgb: [v; 3], detail: false });
+        mark_live_detail(&mut patches, 5);
+        assert!(patches[1].detail && patches[2].detail && !patches[3].detail);
+        let mut sample = Sample::uniform([118; 3]);
+        Arc::get_mut(&mut sample.grid).unwrap().values[0].detail = true;
+        for base in [Backdrop::Acrylic, Backdrop::LiquidGlass] {
+            let clear = sample.clone().through(base.with_strength(0), true);
+            let dense = sample.clone().through(base.with_strength(100), true);
+            assert!(clear.background_rgb(64., 40.).1);
+            assert!(!dense.background_rgb(64., 40.).1);
+        }
+        let glass = sample.through(Backdrop::LiquidGlass, true);
+        assert!(glass.rim_margin(80., 2.) > 0.05);
+        assert_eq!(glass.rim_margin(80., 64.), 0.);
+        assert!(glass.rim_margin(2., 80.) > glass.rim_margin(6., 80.));
     }
 
     #[test]

@@ -96,6 +96,11 @@ pub(super) struct Pipeline {
 
 pub(super) type Params = [[f32; 4]; 4];
 
+pub(super) fn bevel_width(params: &Params) -> f32 {
+    let [w, h, radius, dpi] = params[0];
+    (radius * 2.1).clamp(14.0 * dpi, 22.0 * dpi).min(w.min(h) * 0.36)
+}
+
 // Precomputed frame-uniform constant buffer matching `cbuffer Glass` in glass.hlsl.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -114,9 +119,7 @@ impl GlassConstants {
         let inv_image_w = if image_w != 0.0 { 1.0 / image_w } else { 0.0 };
         let inv_image_h = if image_h != 0.0 { 1.0 / image_h } else { 0.0 };
 
-        let bevel = (radius * 2.1)
-            .clamp(14.0 * dpi, 22.0 * dpi)
-            .min(size_x.min(size_y) * 0.36);
+        let bevel = bevel_width(params);
         let inv_bevel = 1.0 / bevel.max(1.0);
         let grad_radius = (radius * 1.5).max(10.0 * dpi).min(half_x.min(half_y));
 

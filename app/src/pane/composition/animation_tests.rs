@@ -481,6 +481,28 @@ fn wallpaper_ink_respects_panel_text_and_backing() {
         assert_eq!(surface.ink_source.is_some(), surface.protect_text);
         model.borrow_mut().options.text_protection = false;
     }
+    // The same brush can be safe for dark ink and still need the actual
+    // wallpaper for the opposite manual choice.
+    for (base, strength) in [(Backdrop::Acrylic, 28), (Backdrop::Mica, 26)] {
+        {
+            let mut m = model.borrow_mut();
+            m.dark = false;
+            m.backdrop = base.with_strength(strength);
+            m.options.text_protection = true;
+            m.options.text = PanelText::Light;
+        }
+        surface.apply_pane(hwnd, &model).unwrap();
+        if surface.has_live_backdrop() {
+            assert!(surface.protect_text && surface.ink_source.is_some());
+        }
+    }
+    // A topmost acrylic panel can overlap an unrelated application.
+    unsafe { SetWindowPos(hwnd.0, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    model.borrow_mut().backdrop = Backdrop::Acrylic.with_strength(0);
+    surface.apply_pane(hwnd, &model).unwrap();
+    if surface.has_host_backdrop() {
+        assert!(surface.host_contrast && surface.ink_source.is_none());
+    }
     model.borrow_mut().show_background = false;
     model.borrow_mut().options.text_protection = true;
     model.borrow_mut().backdrop = Backdrop::LiquidGlass;

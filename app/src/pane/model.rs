@@ -74,6 +74,8 @@ pub struct GroupModel {
     pub pressed_button: Option<usize>,
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
+    /// Foreground of the last presented frame, shared with native inline editors.
+    pub presented_light: Option<bool>,
     pub tab_style: PanelTabStyle,
     pub tab_underline_accent: bool,
     pub tab_left_aligned: bool,

@@ -37,6 +37,7 @@ pub struct Surface {
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub(super) auto_ink: bool,
+    pub(super) host_contrast: bool,
     pub(super) protect_text: bool,
     ink_source: Option<std::cell::RefCell<super::acrylic::refraction::Refraction>>,
     pub pane_corner_radius: f32,
@@ -373,6 +374,7 @@ impl Surface {
                 pane_shadow: None,
                 pane_border: true,
                 auto_ink: false,
+                host_contrast: false,
                 protect_text: false,
                 ink_source: None,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
@@ -393,14 +395,15 @@ impl Surface {
     /// Apply the same material, preview and frame policy to every pane. Release
     /// the model borrow before calling DWM, which can dispatch window messages.
     pub(super) fn apply_pane(&mut self, hwnd: HWND, model: &std::cell::RefCell<super::GroupModel>) -> Result<()> {
-        let (dark, mut backdrop, preview, show_background, adaptive, protected) = {
+        use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, WS_EX_TOPMOST};
+        let (dark, mut backdrop, preview, show_background, adaptive, protected, text) = {
             let m = model.borrow();
             self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
             self.pane_border = m.options.border;
             let adaptive = m.options.text == luciddesk_core::PanelText::Auto
                 && m.options.adaptive_text != luciddesk_core::AdaptiveText::Off;
             (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background,
-                adaptive, m.options.text_protection)
+                adaptive, m.options.text_protection, m.options.text)
         };
         if !show_background {
             backdrop = Backdrop::Translucent { opacity: 0.0 };
@@ -411,8 +414,15 @@ impl Surface {
         // with transparency effects disabled. Only track a visible source.
         let sample = show_background && (adaptive || protected)
             && self.ink_material().is_some_and(|material| {
-                super::acrylic::tone::MaterialTone::new(material, dark).needs_wallpaper(dark)
+                let light = super::theme::text_polarity(material, dark, text, true);
+                super::acrylic::tone::MaterialTone::new(material, dark).needs_wallpaper(light)
             });
+        // A topmost host brush can show an application instead of wallpaper.
+        // Use the brush bound, without capturing another window's contents.
+        self.host_contrast = sample && self.has_host_backdrop()
+            && self.ink_material().is_some_and(|m| m.base() == Backdrop::Acrylic)
+            && unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+        let sample = sample && !self.host_contrast;
         self.auto_ink = sample && adaptive && !protected;
         self.protect_text = sample && protected;
         if sample && !self.uses_glass() {

@@ -1125,9 +1125,13 @@ where
                             )?;
                             next_frame = next;
                             if presented {
-                                if projected.is_none() && let Some(position) = renderer.frame_scroll() {
-                                    let old = model.borrow_mut().scrollbar.presented.replace(position);
-                                    scroll_changed = old.is_some_and(|previous| previous != position);
+                                if projected.is_none() {
+                                    let mut model = model.borrow_mut();
+                                    model.presented_light = renderer.frame_light;
+                                    if let Some(position) = renderer.frame_scroll() {
+                                        let old = model.scrollbar.presented.replace(position);
+                                        scroll_changed = old.is_some_and(|previous| previous != position);
+                                    }
                                 }
                                 controls_playing = matches!(next, Redraw::Full | Redraw::Items(_));
                                 gpu.presented(hwnd, surface, &mut visibility, scrollbar_animated)?;

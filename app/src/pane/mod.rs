@@ -530,6 +530,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         pressed_button: None,
         backdrop: panel.backdrop(),
         native_material: false,
+        presented_light: None,
         material_preview: None,
         title: panel.title().to_string(),
         items,

@@ -965,6 +965,7 @@ fn sample_model() -> GroupModel {
         focused: true,
         backdrop: luciddesk_core::Backdrop::Acrylic,
         native_material: true,
+        presented_light: None,
         material_preview: None,
         items: vec![Item {
             details: Default::default(),
@@ -1443,7 +1444,7 @@ fn light_icon_selection_stays_distinct_from_hover_when_unfocused() {
                 model.selection.clear();
                 if select { model.selection.insert(0); }
                 let pixels = renderer.pixels(480, 240, scale, &model).unwrap();
-                let ink = if panel_contrast(&model).light_text { alpha } else { 0 };
+                let ink = if super::super::theme::text_polarity(material, dark, text, true) { alpha } else { 0 };
                 assert_eq!(&pixels[at..at + 4], &[ink, ink, ink, alpha],
                     "{material:?}, dark={dark}, list={list}, scale={scale}, text={text:?}");
             }
@@ -2095,9 +2096,11 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
     let mut renderer = Renderer::new().unwrap();
     for (material, auto) in [
         (Backdrop::Mica.with_strength(19), true),
-        (Backdrop::Mica.with_strength(20), false),
+        (Backdrop::Mica.with_strength(20), true),
+        (Backdrop::Mica.with_strength(32), false),
         (Backdrop::Acrylic.with_strength(0), true),
-        (Backdrop::Acrylic.with_strength(20), false),
+        (Backdrop::Acrylic.with_strength(20), true),
+        (Backdrop::Acrylic.with_strength(36), false),
         (Backdrop::MicaAlt, false),
         (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, false),
         (Backdrop::Solid { color: 0x202020, opacity: 0.1 }, true),
@@ -2148,6 +2151,27 @@ fn auto_shadow_leaves_dark_glass_text_clean_even_without_a_wallpaper_sample() {
 }
 
 #[test]
+fn uniform_ink_updates_chrome_and_reverts_when_the_wallpaper_disappears() {
+    use crate::pane::acrylic::refraction::Sample;
+    use luciddesk_core::{AdaptiveText, Backdrop, PanelText};
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.dark = true;
+    model.backdrop = Backdrop::LiquidGlass;
+    model.options.text_protection = false;
+    model.options.text = PanelText::Auto;
+    model.options.adaptive_text = AdaptiveText::Panel;
+    let mut renderer = Renderer::new().unwrap();
+    for (value, expected) in [(Some(255), false), (Some(0), true), (Some(255), false), (None, true)] {
+        let sample = value.map(|v| Sample::uniform([v; 3]).through(model.backdrop, model.dark));
+        assert!(renderer.ink.sync(sample));
+        assert!(matches!(renderer.ink_redraw(), Redraw::Full));
+        renderer.pixels(400, 240, 1., &model).unwrap();
+        assert_eq!(renderer.frame_light, Some(expected));
+    }
+}
+
+#[test]
 fn switching_to_auto_shadow_matches_a_fresh_panel_on_static_wallpaper() {
     use crate::pane::acrylic::refraction::Sample;
     use luciddesk_core::{AdaptiveText, Backdrop, TextShadow};
@@ -2190,6 +2214,9 @@ fn live_ink_reuses_content_and_rebuilds_after_resize_or_source_loss() {
     surface.auto_ink = true;
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
+    // A panel-wide polarity change also invalidates chrome. Exercise the
+    // isolated text-layer path with a moving local boundary here.
+    model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
     let mut draw = |renderer: &mut Renderer, model: &GroupModel, width, sample, partial| {
         renderer.ink.sync(Some(sample));
         let target = surface.begin_frame(width, 252).unwrap();

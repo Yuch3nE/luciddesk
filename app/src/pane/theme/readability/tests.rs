@@ -18,7 +18,9 @@ fn ratio(rgb: [f32; 3], light: bool, alpha: f32) -> f64 {
         r * 0.2126 + g * 0.7152 + b * 0.0722
     };
     let bg = luminance(rgb);
-    let fg = luminance(blend(rgb, light, alpha));
+    // The premultiplied text layer stores its alpha before composition.
+    let stored = (alpha * 255.).round() / 255.;
+    let fg = luminance(blend(rgb, light, stored));
     (bg.max(fg) + 0.05) / (bg.min(fg) + 0.05)
 }
 
@@ -43,7 +45,7 @@ fn both_themes_all_strengths_and_solid_opacities_meet_contrast_on_uniform_wallpa
                 let grid = sample.panel_grid(panel);
                 let style = panel_contrast(material, dark, PanelText::Auto, true);
                 let uniform = sample.evaluate_panel(panel, Some(dark));
-                let sensitive = tone.needs_wallpaper(dark);
+                let sensitive = tone.needs_wallpaper(style.light_text);
                 let mut fixed = panel_contrast(material, dark, PanelText::Auto, true);
                 fixed.scrim = 0.;
                 let fixed_alpha = if sensitive {
@@ -58,7 +60,7 @@ fn both_themes_all_strengths_and_solid_opacities_meet_contrast_on_uniform_wallpa
                 for (row, line) in grid.as_chunks::<7>().0.iter().enumerate() {
                     let bg = line[3];
                     let y = 256. * (row as f32 + 0.5) / 5.;
-                    let (light, _, _, alpha) =
+                    let crate::pane::acrylic::refraction::LabelInk { light, min_alpha: alpha, .. } =
                         sample.label([20., y, 80., 0.], Some(dark), true, None, true);
                     let cr = ratio(bg, light, alpha);
                     assert!(
@@ -212,5 +214,60 @@ fn mixed_wallpaper_uses_the_smallest_byte_backing_for_either_manual_ink() {
         };
         assert!(works(backing.scrim, backing.min_alpha));
         assert!(!works(backing.scrim - 1. / 255., 1.));
+    }
+}
+
+#[test]
+fn opposite_manual_ink_preserves_sampling_across_auto_cutoffs() {
+    let bounds = [0., 0., 512., 256.];
+    for (base, dark, start) in [
+        (Backdrop::Acrylic, false, 27), (Backdrop::Mica, false, 25),
+        (Backdrop::Acrylic, true, 47), (Backdrop::Mica, true, 34),
+        (Backdrop::Acrylic, true, 35), (Backdrop::Mica, true, 31),
+    ] {
+        let scrim = |strength| {
+            let material = base.with_strength(strength);
+            let mode = if dark { PanelText::Dark } else { PanelText::Light };
+            let contrast = panel_contrast(material, dark, mode, true);
+            let tone = MaterialTone::new(material, dark);
+            assert!(tone.needs_wallpaper(contrast.light_text));
+            let sample = Sample::uniform([if dark { 255 } else { 0 }; 3]).through(material, dark);
+            ProtectionScrim::default().update(true, &contrast, bounds, Some(&sample))
+        };
+        assert!((scrim(start) - scrim(start + 1)).abs() < 0.06, "{base:?} {dark} {start}");
+    }
+    let solid = |opacity| Backdrop::Solid { color: 0x00ff_ffff, opacity };
+    let contrast = panel_contrast(solid(1.), false, PanelText::Light, true);
+    let sample = Sample::uniform([0; 3]).through(solid(0.99), false);
+    let alpha = ProtectionScrim::default().update(true, &contrast, bounds, Some(&sample));
+    assert!((contrast.scrim - alpha).abs() < 0.01);
+}
+
+#[test]
+fn auto_shadow_fades_smoothly_to_the_native_white_ink_cutoff() {
+    use luciddesk_core::TextShadow;
+    for base in [Backdrop::Acrylic, Backdrop::Mica] {
+        let mut previous = 0.6;
+        for strength in 0..=100 {
+            let material = base.with_strength(strength);
+            let alpha = TextShadow::Auto.opacity(material);
+            assert!((0.0..0.021).contains(&(previous - alpha)));
+            let tone = MaterialTone::new(material, true);
+            assert_eq!(alpha > 0., tone.needs_wallpaper(true), "{base:?} {strength}");
+            previous = alpha;
+        }
+    }
+    let solid = |opacity| Backdrop::Solid { color: 0, opacity };
+    assert!(TextShadow::Auto.opacity(solid(0.52)) > 0.);
+    assert_eq!(TextShadow::Auto.opacity(solid(1.)), 0.);
+    assert_eq!(TextShadow::On.opacity(solid(1.)), 0.6);
+}
+
+#[test]
+fn secondary_ink_survives_bgra8_alpha_storage() {
+    for (bytes, light) in [([0xba, 0x31, 0xc4], true), ([0xce, 0x46, 0x5b], false)] {
+        let rgb = bytes.map(|v: u8| f32::from(v) / 255.);
+        let alpha = required_alpha(rgb, luminance(rgb), light, 0.);
+        assert!(ratio(rgb, light, alpha) >= 4.5);
     }
 }

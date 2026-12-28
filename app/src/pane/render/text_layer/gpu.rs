@@ -40,6 +40,8 @@ struct Params {
     ink: Quad,
     shadow: Quad,
     baseline: Quad,
+    backing: Quad,
+    fill: Quad,
 }
 #[repr(C)]
 struct Frame {
@@ -532,6 +534,16 @@ impl State {
                 Glyphs::Button { .. } => (ink.style(run.probe, None), run.alpha),
                 Glyphs::Color { .. } | Glyphs::Label(_) => ink.label_style(run.probe, Some(run.rect), run.alpha),
             };
+            let mut backing = [0.; 4];
+            let mut fill = [0.; 4];
+            if matches!(run.glyphs, Glyphs::Label(_) | Glyphs::Color { .. }) && tone < 0.5 {
+                let coverage = ink.backing(run.probe) * (1. - 2. * tone);
+                if coverage > 0. {
+                    let rect = Ink::backing_rect(run.probe, run.rect);
+                    backing = [rect.left, rect.top, rect.right, rect.bottom].map(|v| v * scene.scale);
+                    fill = [coverage; 4];
+                }
+            }
             let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
                 let left_ink = if light { 1. } else { 0. };
                 (left_ink, 1. - left_ink, x * scene.scale)
@@ -546,6 +558,8 @@ impl State {
                 ink: [left, right, edge, 1. / run.alpha.max(0.001)],
                 shadow: [op_for(left), op_for(right), alpha / run.alpha.max(0.001), geometry.pad],
                 baseline: geometry.baseline,
+                backing,
+                fill,
             };
             count += 1;
         }

@@ -260,7 +260,7 @@ impl Scene {
         dirty: Option<RECT>,
         next: &mut Redraw,
     ) -> Result<()> {
-        let contrast = super::panel_contrast(model);
+        let contrast = ink.contrast(model, panel_size);
         let shadow_scrim = if model.native_material { contrast.scrim } else { 0.0 };
         let scale = self.scale;
         let clip = dirty.map(|r| super::redraw::dip_rect(r, scale));
@@ -279,7 +279,7 @@ impl Scene {
         );
         let opacity = crate::pane::theme::panel_shadow_opacity(
             model.options.text_shadow,
-            model.backdrop,
+            ink.material.unwrap_or(model.backdrop),
             contrast.light_text,
             model.options.text_protection,
             shadow_scrim,

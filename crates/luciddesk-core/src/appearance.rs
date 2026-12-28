@@ -177,19 +177,17 @@ impl TextShadow {
                 let u = f32::from(material.strength().unwrap_or(50).min(100)) * 0.01;
                 0.54 - 0.36 * u
             }
-            // Protect transparent Solid / Translucent panels below 40% opacity
-            // smoothly down to 0, mirroring the tuned-material strength threshold.
-            Self::Auto => match material {
-                Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity }
-                    if opacity < 0.40 =>
-                {
-                    0.6 * (1.0 - opacity.clamp(0.0, 0.40) / 0.40)
-                }
-                _ => match material.strength() {
-                    Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,
-                    _ => 0.0,
-                },
-            },
+            // White on black tint over white clears AA at ~54% coverage.
+            // Native ramps end at the conservative white-ink cutoffs.
+            Self::Auto => {
+                let progress = match material.base() {
+                    Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity } => opacity / 0.54,
+                    Backdrop::Acrylic => f32::from(material.strength().unwrap_or(50)) / 36.,
+                    Backdrop::Mica => f32::from(material.strength().unwrap_or(50)) / 32.,
+                    _ => 1.,
+                };
+                0.6 * (1.0 - progress.clamp(0., 1.))
+            }
         }
     }
 }

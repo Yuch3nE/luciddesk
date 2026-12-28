@@ -303,7 +303,7 @@ impl Frame<'_, '_> {
                 tabular: false,
                 alpha: if self.contrast.light_text {
                     0.58
-                } else if model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+                } else if self.material.base() == luciddesk_core::Backdrop::LiquidGlass {
                     crate::pane::theme::GLASS_HINT_ALPHA
                 } else {
                     crate::pane::theme::DARK_INK_HINT_ALPHA

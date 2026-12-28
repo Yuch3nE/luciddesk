@@ -1,7 +1,7 @@
 //! Keep only the probes for visible text and header icons. A new wallpaper frame alone is
 //! not a reason to repaint the content swap chain.
 use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas};
-use crate::pane::acrylic::refraction::Sample;
+use crate::pane::acrylic::refraction::{LabelInk, Sample};
 use luciddesk_core::AdaptiveText;
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::collections::HashMap;
@@ -14,7 +14,6 @@ const SHADOW_RELEASE: Duration = Duration::from_millis(550);
 const SHADOW_HOLD: Duration = Duration::from_millis(750);
 
 type GlyphStyle = (f32, Option<f32>, Option<(f32, bool)>);
-type InkTarget = (bool, f32, Option<(f32, bool)>, f32);
 
 enum ShadowUpdate {
     None,
@@ -30,6 +29,7 @@ struct Probe {
     // Zero until a secondary label uses the probe. Opaque labels avoid
     // the extra compositing work on every live wallpaper frame.
     min_alpha: f32,
+    backing: f32,
     base_alpha: f32,
     tone: f32,
     fade: Option<(Instant, f32)>,
@@ -45,7 +45,7 @@ struct Probe {
 impl Probe {
     fn new(
         painted: RECT,
-        (light, shadow, split, min_alpha): InkTarget,
+        LabelInk { light, shadow, split, min_alpha, backing }: LabelInk,
         base_alpha: f32,
         from_theme: Option<f32>,
         live_frame: Option<Instant>,
@@ -55,6 +55,7 @@ impl Probe {
             painted,
             light,
             min_alpha,
+            backing,
             base_alpha,
             tone: if split.is_some() { tone } else { from_theme.unwrap_or(tone) },
             fade: None,
@@ -178,6 +179,8 @@ pub(super) struct Ink {
     busy_until: Option<Instant>,
     scale: f32,
     default_tone: f32,
+    pub(super) host_contrast: bool,
+    pub(super) material: Option<luciddesk_core::Backdrop>,
     pub(super) default_min_alpha: f32,
     adaptive_shadow: bool,
     shadow_scale: f32,
@@ -201,6 +204,8 @@ impl Default for Ink {
             busy_until: None,
             scale: 1.0,
             default_tone: 1.0,
+            host_contrast: false,
+            material: None,
             default_min_alpha: 0.,
             adaptive_shadow: false,
             shadow_scale: 1.0,
@@ -287,20 +292,20 @@ impl Ink {
         adaptive_shadow: bool,
         shadow_scale: f32,
         dim: bool,
-    ) -> InkTarget {
+    ) -> LabelInk {
         if let Some(light) = panel_light
-            && !dim && (!adaptive_shadow || !light)
+            && !dim && (!adaptive_shadow || (!light && kind != ProbeKind::Text))
         {
-            return (light, 0., None, 0.);
+            return LabelInk { light, ..Default::default() };
         }
-        let (light, raw_shadow, split, min_alpha) =
-            sample.label(bounds, previous, kind == ProbeKind::Text, panel_light, dim);
-        let shadow = if shadow_scale < 0.999 {
-            (raw_shadow * shadow_scale * 20.0).round() / 20.0
-        } else {
-            raw_shadow
-        };
-        (light, shadow, split, min_alpha)
+        let mut ink = sample.label(bounds, previous, kind == ProbeKind::Text, panel_light, dim);
+        if shadow_scale < 0.999 {
+            ink.shadow = (ink.shadow * shadow_scale * 20.0).round() / 20.0;
+        }
+        if !adaptive_shadow {
+            ink.backing = 0.;
+        }
+        ink
     }
 
     fn apply_sample_to_areas(&mut self, sample: &Sample) -> bool {
@@ -308,6 +313,11 @@ impl Ink {
         let prev_panel = self.panel_light;
         self.panel_light = (self.mode == AdaptiveText::Panel)
             .then(|| sample.evaluate_panel(self.panel_bounds, prev_panel));
+        if self.panel_light != prev_panel {
+            // The monitor, selection, scrollbars and border share the panel ink.
+            self.pending = Redraw::Full;
+            changed = true;
+        }
         // With fixed shadows, opaque labels can skip the individual comparisons.
         if self.mode == AdaptiveText::Panel
             && !self.adaptive_shadow
@@ -326,7 +336,7 @@ impl Ink {
             .map_or_else(Instant::now, |frame| frame.max(Instant::now()));
         for (&(area, kind), probe) in &mut self.areas {
             let bounds = area.map(|n| n as f32);
-            let (light, shadow, split, min_alpha) = Self::evaluate_target(
+            let LabelInk { light, shadow, split, min_alpha, backing } = Self::evaluate_target(
                 sample,
                 panel_light,
                 bounds,
@@ -337,9 +347,11 @@ impl Ink {
                 probe.base_alpha < 1.,
             );
             let visible = |floor: f32| floor.max(probe.base_alpha).to_bits();
-            let mut probe_changed = visible(min_alpha) != visible(probe.min_alpha)
+            let mut probe_changed = backing.to_bits() != probe.backing.to_bits()
+                || visible(min_alpha) != visible(probe.min_alpha)
                 || split != probe.split || (split.is_none() && light != probe.light);
             probe.min_alpha = min_alpha;
+            probe.backing = backing;
             if adaptive_shadow {
                 match probe.update_shadow(shadow, live, now) {
                     ShadowUpdate::Changed => {
@@ -420,21 +432,12 @@ impl Ink {
         changed
     }
 
-    pub(super) fn begin(
-        &mut self,
-        full: bool,
-        scale: f32,
-        default_tone: f32,
-        adaptive_shadow: bool,
-        mode: AdaptiveText,
-        panel_size: (f32, f32),
-        frame: Option<Instant>,
-    ) {
+    pub(super) fn prepare(&mut self, adaptive_shadow: bool, mode: AdaptiveText, panel_size: (f32, f32)) {
         let bounds = [0.0, 0.0, panel_size.0.max(1.0), panel_size.1.max(1.0)];
         // Fixed shadows skip local contrast sampling in panel mode. Refresh cached
         // probes when Auto returns, even if the wallpaper and layout are unchanged.
         let retarget = self.mode != mode
-            || (adaptive_shadow && !self.adaptive_shadow)
+            || adaptive_shadow != self.adaptive_shadow
             || (mode == AdaptiveText::Panel
                 && (self.panel_bounds != bounds || self.panel_light.is_none()));
         self.mode = mode;
@@ -448,6 +451,19 @@ impl Ink {
                 self.apply_sample_to_areas(&sample);
             }
         }
+    }
+
+    pub(super) fn begin(
+        &mut self,
+        full: bool,
+        scale: f32,
+        default_tone: f32,
+        adaptive_shadow: bool,
+        mode: AdaptiveText,
+        panel_size: (f32, f32),
+        frame: Option<Instant>,
+    ) {
+        self.prepare(adaptive_shadow, mode, panel_size);
         if full {
             std::mem::swap(&mut self.areas, &mut self.previous);
             self.areas.clear();
@@ -488,6 +504,23 @@ impl Ink {
         target.select_text_shadow(self.default_tone, None);
     }
 
+    pub(super) fn backing_rect([x, y, w, h]: [f32; 4], clip: Rect) -> Rect {
+        Rect {
+            left: (x - 2.).max(clip.left),
+            right: (x + w + 2.).min(clip.right),
+            top: y.max(clip.top),
+            bottom: (y + h).min(clip.bottom),
+        }
+    }
+
+    pub(super) fn backing(&self, bounds: [f32; 4]) -> f32 {
+        if !self.adaptive_shadow || self.sample.is_none() {
+            return 0.;
+        }
+        let key = (bounds.map(|v| v.round() as i32), ProbeKind::Text);
+        self.areas.get(&key).map_or(0., |p| p.backing)
+    }
+
     // Paint one shaped layout twice through complementary aliased clips.
     // Even a glyph crossing the edge retains its original advances and coverage.
     pub(super) fn draw(
@@ -500,6 +533,15 @@ impl Ink {
         paint: impl Fn(&Brush),
     ) -> Result<()> {
         let ((tone, opacity, split), adjusted) = self.label_style(bounds, Some(painted), alpha);
+        let backing = self.backing(bounds);
+        if backing > 0. && tone < 0.5 {
+            let rect = Self::backing_rect(bounds, painted);
+            let brush = target.cached_solid_brush(ColorF::new(1., 1., 1., backing * (1. - 2. * tone)))?;
+            target.fill_rounded_rect(
+                &super::RoundedRect::uniform(rect, 3.),
+                &*brush,
+            );
+        }
         let fallback = fallback.filter(|_| adjusted.to_bits() == alpha.to_bits());
         let alpha = adjusted;
         let draw = |tone: f32, local: Option<f32>| -> Result<()> {
@@ -626,7 +668,7 @@ impl Ink {
             });
         if dim && probe.min_alpha == 0. {
             // A previously opaque tab can become inactive without moving.
-            probe.min_alpha = sample.label(area, Some(probe.light), true, panel_light, true).3;
+            probe.min_alpha = sample.label(area, Some(probe.light), true, panel_light, true).min_alpha;
         }
         let tone = probe.frame(self.frame.filter(|_| probe.split.is_none()));
         let mut animating = probe.fade.is_some();
@@ -695,6 +737,25 @@ impl Ink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_panel_rescues_dark_labels_without_a_white_shadow() {
+        let mut ink = Ink::default();
+        let glass = luciddesk_core::Backdrop::LiquidGlass.with_strength(0);
+        ink.sync(Some(Sample::split_at(205.).through(glass, false)));
+        let area = [10., 40., 86., 24.];
+        let rect = Some(Rect::from_xywh(10., 40., 86., 24.));
+        ink.begin(true, 1., 0., true, AdaptiveText::Panel, (512., 256.), None);
+        assert_eq!(ink.panel_light(), Some(false));
+        let ((tone, shadow, _), _) = ink.label_style(area, rect, 1.);
+        assert_eq!((tone, shadow), (0., Some(0.)));
+        assert!(ink.backing(area) > 0.25);
+        ink.begin(true, 1., 0., false, AdaptiveText::Panel, (512., 256.), None);
+        ink.label_style(area, rect, 1.);
+        assert_eq!(ink.backing(area), 0.);
+        assert!(ink.sync(Some(Sample::uniform([0; 3]))));
+        assert!(matches!(ink.pending, Redraw::Full));
+    }
 
     fn begin_local(ink: &mut Ink, full: bool, shadow: bool, now: Option<Instant>) {
         ink.begin(full, 1., 1.0, shadow, AdaptiveText::Local, (240., 120.), now);
@@ -1030,6 +1091,7 @@ mod tests {
             painted: RECT::default(),
             light: true,
             min_alpha: 0.,
+            backing: 0.,
             base_alpha: 1.,
             tone: 1.0,
             fade: None,

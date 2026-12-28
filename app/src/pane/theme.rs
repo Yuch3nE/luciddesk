@@ -391,6 +391,19 @@ pub struct PanelContrast {
 }
 
 impl PanelContrast {
+    /// A popup can extend outside its parent panel's sampled region.
+    pub(super) fn unsampled_min_alpha(&self, material: luciddesk_core::Backdrop, dark: bool) -> f32 {
+        let light = self.light_text;
+        let tone = super::acrylic::tone::MaterialTone::new(material, dark);
+        if light && self.scrim <= 0. && let Some(peak) = tone.dark_native_ceiling() {
+            // White at this opacity over black is a lower bound for the glyph.
+            return readability::required_alpha([0.; 3], peak, true, 0.);
+        }
+        let worst = tone.limit(light);
+        let bg = readability::blend(worst, !light, self.scrim);
+        readability::required_alpha(bg, luminance(readability::painted(bg)), light, 0.)
+    }
+
     pub(super) fn detail_alpha(&self, glass: bool) -> f32 {
         match (self.light_text, glass) {
             (true, true) => 0.78,
@@ -444,7 +457,11 @@ impl ProtectionScrim {
     }
 
     fn sampled(&self, sample: &super::acrylic::refraction::Sample) -> readability::Backing {
-        readability::Backing::for_backgrounds(&sample.panel_grid(self.bounds), self.light_text)
+        if sample.is_glass() {
+            readability::Backing::for_backgrounds(&sample.protection_grid(self.bounds, self.light_text), self.light_text)
+        } else {
+            readability::Backing::for_backgrounds(&sample.panel_grid(self.bounds), self.light_text)
+        }
     }
 
     pub(super) fn update(
@@ -511,15 +528,7 @@ impl ProtectionScrim {
         if self.sample.is_some() {
             return self.backing.min_alpha;
         }
-        let light = contrast.light_text;
-        let tone = super::acrylic::tone::MaterialTone::new(material, dark);
-        if light && contrast.scrim <= 0. && let Some(peak) = tone.dark_native_ceiling() {
-            // White at this opacity over black is a lower bound for the glyph.
-            return readability::required_alpha([0.; 3], peak, true, 0.);
-        }
-        let worst = tone.limit(light);
-        let bg = readability::blend(worst, !light, contrast.scrim);
-        readability::required_alpha(bg, luminance(readability::painted(bg)), light, 0.)
+        contrast.unsampled_min_alpha(material, dark)
     }
 
     pub(super) fn needs_repaint(&mut self, sample: Option<&super::acrylic::refraction::Sample>) -> bool {
@@ -545,31 +554,44 @@ impl ProtectionScrim {
     }
 }
 
-pub fn panel_contrast(
+pub(super) fn text_polarity(
     backdrop: luciddesk_core::Backdrop,
     dark: bool,
     mode: luciddesk_core::PanelText,
     native: bool,
-) -> PanelContrast {
+) -> bool {
     use luciddesk_core::{Backdrop, PanelText};
-    use readability::{TEXT_CONTRAST, ratios, solve_scrim};
+    use readability::ratios;
     let nominal = if native && let Backdrop::Solid { color, .. } = backdrop.base() {
         let (white, black) = ratios(luciddesk_window::control_style::relative_luminance(color));
         white > black
     } else {
         dark
     };
-    let light_text = match mode {
+    match mode {
         PanelText::Auto => nominal,
         PanelText::Light => true,
         PanelText::Dark => false,
-    };
+    }
+}
+
+pub fn panel_contrast(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    mode: luciddesk_core::PanelText,
+    native: bool,
+) -> PanelContrast {
+    use readability::{TEXT_CONTRAST, solve_scrim};
+    let light_text = text_polarity(backdrop, dark, mode, native);
     // An unsampled pane needs a safe starting point. Once the grid arrives
     // the backing is solved against only the colors underneath this pane.
     let scrim = if native {
-        let worst = super::acrylic::tone::MaterialTone::new(backdrop, dark).limit(light_text);
-        let target = if light_text == nominal { TEXT_CONTRAST } else { 7. };
-        solve_scrim(worst, light_text, target, 0.)
+        let tone = super::acrylic::tone::MaterialTone::new(backdrop, dark);
+        if light_text && tone.white_is_safe() {
+            0.
+        } else {
+            solve_scrim(tone.limit(light_text), light_text, TEXT_CONTRAST, 0.)
+        }
     } else {
         0.
     };
@@ -942,8 +964,8 @@ mod tests {
         assert!(white_on_light.light_text);
         let light_tint_white_wall = [0.976, 0.984, 0.998].map(|c| c * 0.54 + 0.46);
         assert!(
-            contrast_ratio(light_tint_white_wall, white_on_light.scrim, true) >= 6.95,
-            "manual white text on dense light glass must reach ~7:1, got scrim={}",
+            contrast_ratio(light_tint_white_wall, white_on_light.scrim, true) >= readability::TEXT_CONTRAST,
+            "manual white text on dense light glass must reach 4.5:1, got scrim={}",
             white_on_light.scrim
         );
 
@@ -957,8 +979,8 @@ mod tests {
         assert!(!dark_on_dark.light_text);
         let dark_tint_black_wall = [0.048, 0.060, 0.088].map(|c| c * 0.52);
         assert!(
-            contrast_ratio(dark_tint_black_wall, dark_on_dark.scrim, false) >= 6.95,
-            "manual dark text on dense dark glass must reach ~7:1, got scrim={}",
+            contrast_ratio(dark_tint_black_wall, dark_on_dark.scrim, false) >= readability::TEXT_CONTRAST,
+            "manual dark text on dense dark glass must reach 4.5:1, got scrim={}",
             dark_on_dark.scrim
         );
 

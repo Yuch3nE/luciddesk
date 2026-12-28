@@ -18,7 +18,7 @@ use windows::{
 };
 
 mod brightness;
-pub(in crate::pane) use brightness::Sample;
+pub(in crate::pane) use brightness::{LabelInk, Sample};
 mod capture;
 mod sources;
 pub(in crate::pane) use capture::{FRAME, WATCH};

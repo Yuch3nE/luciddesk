@@ -73,10 +73,12 @@ pub(in crate::pane) fn required_alpha(rgb: [f32; 3], luma: f32, light: bool, pre
     if required <= 0. || required >= 1. {
         return 1.;
     }
-    // Allow half a channel step for the final BGRA8 conversion.
+    // The foreground is stored in a premultiplied BGRA8 surface first.
+    // Allow the less opaque byte and then the final channel rounding.
     let enough = |alpha: f32| {
         let rounding = if light { -0.5 / 255. } else { 0.5 / 255. };
-        let fg = luminance(blend(rgb, light, alpha).map(|c| c + rounding));
+        let stored = (alpha * 255.).floor() / 255.;
+        let fg = luminance(blend(rgb, light, stored).map(|c| c + rounding));
         if light {
             fg >= required
         } else {
@@ -103,7 +105,7 @@ pub(in crate::pane) fn required_alpha(rgb: [f32; 3], luma: f32, light: bool, pre
 /// Minimum backing in units representable by the BGRA8 foreground surface.
 /// For a colored wallpaper the hardest patch can change as the backing
 /// increases, so test each patch against the best bound found so far.
-pub(super) fn solve_scrim(rgb: [f32; 3], light: bool, target: f32, floor: f32) -> f32 {
+pub(in crate::pane) fn solve_scrim(rgb: [f32; 3], light: bool, target: f32, floor: f32) -> f32 {
     let enough = |alpha: f32| {
         let background = blend(rgb, !light, alpha);
         // Include the less favorable of the predicted color and its final

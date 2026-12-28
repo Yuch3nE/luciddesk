@@ -81,7 +81,7 @@ pub struct Renderer {
     ink: ink::Ink,
     text_scene: Option<text_layer::Scene>,
     tab_page: tabview::PageEnter,
-    ink_material: Option<luciddesk_core::Backdrop>,
+    pub(super) frame_light: Option<bool>,
     protection_sample: Option<super::acrylic::refraction::Sample>,
     protection: super::theme::ProtectionScrim,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
@@ -105,7 +105,7 @@ impl Renderer {
             ink: ink::Ink::default(),
             text_scene: None,
             tab_page: tabview::PageEnter::default(),
-            ink_material: None,
+            frame_light: None,
             protection_sample: None,
             protection: Default::default(),
             marquee: None,
@@ -118,7 +118,8 @@ impl Renderer {
     }
 
     pub(super) fn sync_ink(&mut self, surface: &super::composition::Surface) -> bool {
-        self.ink_material = surface.ink_material();
+        self.ink.material = surface.ink_material();
+        self.ink.host_contrast = surface.host_contrast;
         self.protection_sample = surface.protection_sample();
         self.ink.sync(surface.ink_sample())
     }
@@ -153,7 +154,7 @@ impl Renderer {
         self.brushes = canvas::Brushes::default();
         *self.frame_cache.get_mut() = canvas::FrameCache::default();
         self.monitor = None;
-        self.ink_material = None;
+        self.frame_light = None;
         self.protection_sample = None;
         self.protection = Default::default();
     }
@@ -177,12 +178,13 @@ impl Renderer {
     fn frame_contrast(&mut self, paint: Paint<'_>, now: Instant) -> (PanelContrast, bool, bool) {
         let model = paint.model;
         let native = model.show_background && model.native_material;
-        let material = self.ink_material.unwrap_or(model.backdrop);
-        let mut contrast = super::theme::panel_contrast(material, model.dark, model.options.text, native);
+        let material = self.ink.material.unwrap_or(model.backdrop);
+        let mut contrast = self.ink.contrast(model, (paint.width as f32 / paint.scale, paint.height as f32 / paint.scale));
+        let switched = self.frame_light.replace(contrast.light_text).is_some_and(|old| old != contrast.light_text);
         let old_target = self.protection.target();
         let old_alpha = self.ink.default_min_alpha;
         let playing = self.protection.paint(
-            native && model.options.text_protection,
+            native && (model.options.text_protection || self.ink.host_contrast),
             &mut contrast,
             [0., 0., paint.width as f32 / paint.scale, paint.height as f32 / paint.scale],
             self.protection_sample.as_ref(),
@@ -195,7 +197,7 @@ impl Renderer {
         };
         // A new backing or a panel-wide opacity change can coincide with a
         // partial hover redraw, even if the backing settled without a fade.
-        let changed = self.protection.target().to_bits() != old_target.to_bits()
+        let changed = switched || self.protection.target().to_bits() != old_target.to_bits()
             || self.ink.default_min_alpha.to_bits() != old_alpha.to_bits();
         (contrast, playing, changed)
     }
@@ -274,9 +276,10 @@ impl Renderer {
                 self.ink.refresh_header();
             }
         }
+        let material = self.ink.material.unwrap_or(model.backdrop);
         let shadow_opacity = super::theme::panel_shadow_opacity(
             model.options.text_shadow,
-            model.backdrop,
+            material,
             contrast.light_text,
             backing_active,
             scrim,
@@ -290,12 +293,12 @@ impl Renderer {
             let brushes = self.brushes.get(
                 target,
                 pass,
-                chrome::palette(model, &contrast),
+                chrome::palette(model, &contrast, material),
             )?;
             let mut frame = Frame {
                 target: pass,
                 model,
-                material: self.ink_material.unwrap_or(model.backdrop),
+                material,
                 layout,
                 scale,
                 width: paint.width as f32 / scale,
@@ -340,13 +343,19 @@ impl Renderer {
     }
 }
 
-fn panel_contrast(model: &GroupModel) -> PanelContrast {
-    super::theme::panel_contrast(
-        model.backdrop,
-        model.dark,
-        model.options.text,
-        model.native_material && model.show_background,
-    )
+impl ink::Ink {
+    fn contrast(&mut self, model: &GroupModel, size: (f32, f32)) -> PanelContrast {
+        self.prepare(model.options.text_shadow == luciddesk_core::TextShadow::Auto,
+            model.options.adaptive_text, size);
+        let mut contrast = super::theme::panel_contrast(
+            self.material.unwrap_or(model.backdrop), model.dark, model.options.text,
+            model.native_material && model.show_background,
+        );
+        if let Some(light) = self.panel_light() {
+            contrast.light_text = light;
+        }
+        contrast
+    }
 }
 
 /// Short-lived frame data. No drawing session or borrowed brush escapes `EndDraw`.

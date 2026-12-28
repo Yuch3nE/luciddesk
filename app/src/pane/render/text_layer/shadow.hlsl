@@ -5,6 +5,8 @@ struct Run {
     float4 ink;     // left and right tone, split x, inverse label opacity
     float4 shadow;  // left opacity, right opacity, glyph opacity scale, mask top padding
     float4 baseline; // signed offsets from snapped baselines, line boundary, enabled
+    float4 backing;  // optional contrast backing rectangle in physical pixels
+    float4 fill;     // premultiplied backing color
 };
 cbuffer Frame : register(b0) {
     float4 extent;  // width, height, DPI scale, shadow style (0 = Windows, 1 = Soft)
@@ -78,6 +80,15 @@ float4 pixel(Vertex input) : SV_Target {
     // Both cached masks contain the original text opacity. Scale premultiplied
     // color with alpha, preserving opaque color glyphs and the shadow coverage.
     if (r.shadow.z > 1) glyph *= min(r.shadow.z, rcp(max(glyph.a, 0.0001)));
+    // Match the immediate D2D rounded fill without invalidating the masks.
+    // Dark labels with an automatic backing have no shadow.
+    if (r.fill.a > 0) {
+        float2 halfSize = (r.backing.zw - r.backing.xy) * 0.5;
+        float radius = min(3 * extent.z, min(halfSize.x, halfSize.y));
+        float2 delta = abs(p - (r.backing.xy + halfSize)) - halfSize + radius;
+        float distance = length(max(delta, 0)) + min(max(delta.x, delta.y), 0) - radius;
+        return glyph + r.fill * ((1 - glyph.a) * saturate(0.5 - distance));
+    }
     float op = leftSide ? r.shadow.x : r.shadow.y;
     if (op <= 0 || glyph.a >= 1) return glyph;
     float shade = 1 - tone;

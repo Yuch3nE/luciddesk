@@ -260,7 +260,7 @@ impl Frame<'_, '_> {
                 _ => "\u{e80f}",
             };
             let rect = Rect::from_xywh(x, top, layout::HEADER_BUTTON_SIZE, button_height);
-            let disabled_alpha = if model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+            let disabled_alpha = if self.material.base() == luciddesk_core::Backdrop::LiquidGlass {
                 0.48
             } else {
                 0.36

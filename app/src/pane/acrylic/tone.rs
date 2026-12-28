@@ -54,6 +54,14 @@ impl MaterialTone {
         }
     }
 
+    pub fn retains_detail(self) -> bool {
+        match self {
+            Self::Flat { alpha, .. } => alpha < 0.35,
+            Self::Glass(body) => body.opacity < 0.35 && body.blur < 2.5,
+            Self::Native { blur, luminosity, .. } => blur <= 12. && luminosity < 0.20,
+        }
+    }
+
     pub fn blur(self) -> f32 {
         match self {
             Self::Flat { .. } => 0.,
@@ -101,15 +109,25 @@ impl MaterialTone {
         crate::pane::theme::readability::worst_rounding(limit, light_ink)
     }
 
-    pub fn needs_wallpaper(self, dark: bool) -> bool {
+    /// A tightly bounded dark native brush can keep white text without
+    /// sampling or a fallback overlay. Both decisions must use the same bound.
+    pub fn white_is_safe(self) -> bool {
+        use crate::pane::theme::readability::{TEXT_CONTRAST, ratios};
+        self.dark_native_ceiling().is_some_and(|peak| ratios(peak).0 >= TEXT_CONTRAST)
+    }
+
+    pub fn needs_wallpaper(self, light_text: bool) -> bool {
         use crate::pane::theme::readability::{TEXT_CONTRAST, ratios};
         use luciddesk_window::control_style::relative_luminance_f32;
         match self {
             Self::Flat { alpha, .. } => alpha < 1.,
             Self::Glass(_) => true,
-            Self::Native { .. } => {
-                let (white, black) = ratios(relative_luminance_f32(self.limit(dark)));
-                (if dark { white } else { black }) < TEXT_CONTRAST
+            Self::Native { luminosity, tint, .. } => {
+                if (luminosity >= 1. && tint >= 1.) || (light_text && self.white_is_safe()) {
+                    return false;
+                }
+                let (white, black) = ratios(relative_luminance_f32(self.limit(light_text)));
+                (if light_text { white } else { black }) < TEXT_CONTRAST
             }
         }
     }
