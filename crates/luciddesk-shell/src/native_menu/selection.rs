@@ -8,7 +8,7 @@ use windows::Win32::UI::Shell::{
     IFolderView2, IShellFolder, IShellItem, SHCreateItemFromParsingName, SHCreateItemWithParent,
     SICHINT_CANONICAL, SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL, SVGIO_ALLVIEW, SVSI_DESELECTOTHERS,
 };
-use windows::Win32::{Foundation::E_POINTER, System::Com::CoTaskMemFree};
+use windows::checked::Pidl;
 use windows::core::{HSTRING, Result};
 
 static INDEX_HINTS: OnceLock<Mutex<HashMap<OsString, i32>>> = OnceLock::new();
@@ -41,13 +41,8 @@ fn item_with_parent(
     index: i32,
 ) -> Result<IShellItem> {
     unsafe {
-        let pidl = folder.Item(index)?;
-        if pidl.is_null() {
-            return Err(E_POINTER.into());
-        }
-        let item = SHCreateItemWithParent(None, parent, pidl);
-        CoTaskMemFree(Some(pidl.cast()));
-        item
+        let pidl = Pidl::new(folder.Item(index)?)?;
+        SHCreateItemWithParent(None, parent, pidl.as_ptr())
     }
 }
 

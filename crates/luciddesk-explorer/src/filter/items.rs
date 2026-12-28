@@ -8,9 +8,9 @@ use super::wire::DesktopDrop;
 use windows::{
     Win32::{
         Foundation::{POINT, RECT, S_FALSE, S_OK},
-        System::Com::CoTaskMemFree,
         UI::Shell::{Common::ITEMIDLIST, *},
     },
+    checked::Pidl,
     core::{Interface, Result},
 };
 
@@ -130,7 +130,7 @@ impl View for ShellView<'_> {
                 let row = read_item(self.folder, index, false)?;
                 identities.observe(pidl_data(&row)?, &mut present, |present| {
                     for target in targets {
-                        if ILIsEqual(row.pidl, target.pidl).as_bool() {
+                        if ILIsEqual(row.pidl(), target.pidl()).as_bool() {
                             present.insert(target.name.clone());
                         }
                     }
@@ -141,8 +141,8 @@ impl View for ShellView<'_> {
         }
     }
     fn exists(&mut self, name: &str) -> Result<bool> { exists(name) }
-    fn add(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.AddObject(row.pidl).map(|_| ()) } }
-    fn remove(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.RemoveObject(Some(row.pidl)).map(|_| ()) } }
+    fn add(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.AddObject(row.pidl()).map(|_| ()) } }
+    fn remove(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.RemoveObject(Some(row.pidl())).map(|_| ()) } }
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()> {
         let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
         let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
@@ -479,7 +479,7 @@ fn append_free_slots(
                 return true;
             }
             occupied[index] = origin;
-            positions.push((current[index].pidl.cast_const(), origin));
+            positions.push((current[index].pidl(), origin));
             false
         });
         if pending.is_empty() || pending.len() == remaining {
@@ -506,7 +506,7 @@ impl From<windows::core::HRESULT> for ApplyError {
 }
 
 pub struct Item {
-    pub pidl: *mut ITEMIDLIST,
+    pidl: Option<Pidl>,
     // The comparison key is not necessarily a valid filesystem path.
     pub name: String,
     parsing_name: String,
@@ -514,15 +514,12 @@ pub struct Item {
     position_known: bool,
 }
 impl Item {
+    fn pidl(&self) -> *const ITEMIDLIST {
+        self.pidl.as_ref().map_or(std::ptr::null(), Pidl::as_ptr)
+    }
+
     fn saved_position(&self) -> Option<POINT> {
         self.position_known.then_some(self.position)
-    }
-}
-impl Drop for Item {
-    fn drop(&mut self) {
-        unsafe {
-            CoTaskMemFree(Some(self.pidl.cast()));
-        }
     }
 }
 pub fn key(name: &str) -> String {
@@ -543,16 +540,11 @@ fn changed_snapshot() -> windows::core::Error {
 }
 
 fn pidl_data(row: &Item) -> Result<&[u8]> {
-    if row.pidl.is_null() {
-        return Err(changed_snapshot());
-    }
-    unsafe {
-        let size = ILGetSize(Some(row.pidl)) as usize;
-        if size <= 2 {
-            return Err(changed_snapshot());
-        }
-        Ok(std::slice::from_raw_parts(row.pidl.cast::<u8>(), size))
-    }
+    row.pidl
+        .as_ref()
+        .and_then(|pidl| pidl.as_bytes().ok())
+        .filter(|bytes| bytes.len() > size_of::<u16>())
+        .ok_or_else(changed_snapshot)
 }
 
 fn row_revision(row: &Item) -> Result<RowRevision> {
@@ -603,9 +595,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Snapshot> {
         unsafe {
             let item: IShellItem = SHCreateItemWithParent(None, &parent, pidl)?;
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
-            let name = raw.to_string();
-            CoTaskMemFree(Some(raw.0.cast()));
-            Ok(name?)
+            windows::checked::TaskMemWide::take_string(raw)
         }
     })
 }
@@ -618,14 +608,15 @@ pub(super) fn view_id(folder: &IFolderView2, index: i32) -> Option<Vec<u8>> {
 fn read_item(folder: &IFolderView2, index: i32, positions: bool) -> Result<Item> {
     unsafe {
         let mut row = Item {
-            pidl: folder.Item(index)?,
+            pidl: Some(Pidl::new(folder.Item(index)?).map_err(|_| changed_snapshot())?),
             name: String::new(),
             parsing_name: String::new(),
             position_known: positions,
             position: POINT::default(),
         };
-        if row.pidl.is_null() { return Err(changed_snapshot()); }
-        if positions { row.position = folder.GetItemPosition(row.pidl)?; }
+        if positions {
+            row.position = folder.GetItemPosition(row.pidl())?;
+        }
         Ok(row)
     }
 }
@@ -643,7 +634,7 @@ fn read_rows(
         for index in 0..count {
             let mut row = read_item(folder, index, positions)?;
             let revision = row_revision(&row)?;
-            row.parsing_name = name(row.pidl, &revision.id)?;
+            row.parsing_name = name(row.pidl(), &revision.id)?;
             row.name = key(&row.parsing_name);
             result.push(row);
             before.push(revision);
@@ -797,7 +788,7 @@ impl Membership {
         let rows: HashMap<_, _> = current.iter().map(|row| (row.name.as_str(), row)).collect();
         self.layout.baseline_order.iter().filter_map(|name| {
             let row = rows.get(name.as_str())?;
-            Some((row.pidl.cast_const(), *self.layout.baseline.get(name)?))
+            Some((row.pidl(), *self.layout.baseline.get(name)?))
         }).collect()
     }
 
@@ -836,7 +827,7 @@ impl Membership {
                 let here = occupied[index];
                 if here.x != target.x || here.y != target.y {
                     occupied[index] = target;
-                    positions.push((current[index].pidl.cast_const(), target));
+                    positions.push((current[index].pidl(), target));
                 }
             }
         }
@@ -863,17 +854,7 @@ impl Membership {
         if !self.target.desired.contains(&old) {
             return Ok(());
         }
-        let mut pidl = std::ptr::null_mut();
-        let wide: Vec<u16> = parsing_name.encode_utf16().chain(Some(0)).collect();
-        unsafe {
-            SHParseDisplayName(
-                windows::core::PCWSTR(wide.as_ptr()),
-                None,
-                &raw mut pidl,
-                0,
-                None,
-            )?;
-        }
+        let pidl = Pidl::parse(parsing_name.as_ref())?;
         let manual_slot = self.recovery.manual_restore_slots.as_mut().and_then(|slots| {
             let position = slots.remove(&old)?;
             slots.insert(new.clone(), position);
@@ -886,7 +867,7 @@ impl Membership {
         self.recovery.hidden.insert(
             new.clone(),
             Item {
-                pidl,
+                pidl: Some(pidl),
                 name: new.clone(),
                 parsing_name: parsing_name.to_owned(),
                 position_known: position.is_some(),
@@ -973,7 +954,13 @@ mod tests {
         position_batches: Vec<Vec<(i32, i32)>>,
     }
     fn row(name: &str) -> Item {
-        Item { name: name.into(), parsing_name: name.into(), pidl: std::ptr::null_mut(), position_known: true, position: POINT::default() }
+        Item {
+            name: name.into(),
+            parsing_name: name.into(),
+            pidl: None,
+            position_known: true,
+            position: POINT::default(),
+        }
     }
     impl FaultView {
         fn rows(&self) -> impl Iterator<Item = Item> + '_ {
@@ -1365,13 +1352,10 @@ mod tests {
             std::fs::write(&path, []).unwrap();
             let name = path.to_string_lossy();
             let mut item = row(&name);
-            let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
-            unsafe {
-                SHParseDisplayName(windows::core::PCWSTR(wide.as_ptr()), None, &raw mut item.pidl, 0, None).unwrap();
-            }
+            item.pidl = Some(Pidl::parse(path.as_os_str()).unwrap());
             item
         };
-        let target = make("target.txt");
+        let target = make("目标 📂.txt");
         let known = [make("other.txt")];
         let clean: Vec<_> = (0..500_u32).map(|n| RowRevision { id: n.to_le_bytes().to_vec(), position: (0, 0) }).collect();
         let index = PresenceIndex::build(&[&target], &known, &clean).unwrap();
@@ -1903,7 +1887,7 @@ mod tests {
             .layout.baseline
             .insert("one".into(), POINT { x: 10, y: 20 });
         let mut rows = vec![Item {
-            pidl: std::ptr::null_mut(),
+            pidl: None,
             name: "one".into(),
             parsing_name: "one".into(),
             position_known: true,
@@ -1921,26 +1905,12 @@ mod tests {
     fn live_filter_snapshot_reads_without_mutating_desktop() {
         use windows::{
             Win32::System::{
-                Com::{
-                    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-                    CoUninitialize, IServiceProvider,
-                },
+                Com::{CLSCTX_ALL, CoCreateInstance, IServiceProvider},
                 Variant::VARIANT,
             },
             core::Interface,
         };
-        unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
-        }
-        struct Apartment;
-        impl Drop for Apartment {
-            fn drop(&mut self) {
-                unsafe {
-                    CoUninitialize();
-                }
-            }
-        }
-        let _apartment = Apartment;
+        let _apartment = windows::core::init_sta().unwrap();
         unsafe {
             let shell: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).unwrap();
             let mut raw = 0;
@@ -1965,7 +1935,7 @@ mod tests {
             assert!(membership.paint_is_clean(&folder).unwrap());
             assert!(
                 rows.iter()
-                    .all(|row| !row.pidl.is_null() && !row.name.is_empty())
+                    .all(|row| !row.pidl().is_null() && !row.name.is_empty())
             );
         }
     }
@@ -1997,12 +1967,7 @@ mod tests {
     }
     #[test]
     fn renamed_membership_uses_new_pidl_and_keeps_original_restore_position() {
-        use windows::Win32::System::Com::{
-            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
-        };
-        unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
-        }
+        let _apartment = windows::core::init_sta().unwrap();
         let root = std::env::temp_dir().join(format!(
             "luciddesk-membership-rename-{}-{}",
             std::process::id(),
@@ -2033,14 +1998,11 @@ mod tests {
             assert_eq!(membership.layout.baseline_order, vec![new.clone()]);
             assert_eq!(membership.layout.baseline[&new].x, 120);
             assert_eq!(membership.recovery.hidden[&new].position.y, 240);
-            assert!(!membership.recovery.hidden[&new].pidl.is_null());
+            assert!(!membership.recovery.hidden[&new].pidl().is_null());
             let item: IShellItem =
-                unsafe { SHCreateItemFromIDList(membership.recovery.hidden[&new].pidl).unwrap() };
+                unsafe { SHCreateItemFromIDList(membership.recovery.hidden[&new].pidl()).unwrap() };
             let raw = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH).unwrap() };
-            let actual = unsafe { raw.to_string().unwrap() };
-            unsafe {
-                CoTaskMemFree(Some(raw.0.cast()));
-            }
+            let actual = unsafe { windows::checked::TaskMemWide::take_string(raw).unwrap() };
             assert_eq!(key(&actual), new);
             assert!(
                 membership
@@ -2051,8 +2013,5 @@ mod tests {
         }
         std::fs::remove_file(after).unwrap();
         std::fs::remove_dir(root).unwrap();
-        unsafe {
-            CoUninitialize();
-        }
     }
 }

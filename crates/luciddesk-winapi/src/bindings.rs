@@ -54229,14 +54229,6 @@ pub mod Windows {
                     unsafe { CoGetApartmentType(papttype as _, paptqualifier as _).ok() }
                 }
                 #[inline]
-                pub unsafe fn CoIncrementMTAUsage() -> windows_core::Result<CO_MTA_USAGE_COOKIE> {
-                    windows_core::link!("combase.dll" "system" fn CoIncrementMTAUsage(pcookie : *mut CO_MTA_USAGE_COOKIE) -> windows_core::HRESULT);
-                    unsafe {
-                        let mut result__ = core::mem::zeroed();
-                        CoIncrementMTAUsage(&mut result__).map(|| result__)
-                    }
-                }
-                #[inline]
                 pub unsafe fn CoInitializeEx(
                     pvreserved: Option<*const core::ffi::c_void>,
                     dwcoinit: COINIT,
@@ -54431,30 +54423,6 @@ pub mod Windows {
                 }
                 pub const COINIT_APARTMENTTHREADED: COINIT = COINIT(2);
                 pub const COINIT_MULTITHREADED: COINIT = COINIT(0);
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-                pub struct CO_MTA_USAGE_COOKIE(pub *mut core::ffi::c_void);
-                impl Default for CO_MTA_USAGE_COOKIE {
-                    fn default() -> Self {
-                        Self(core::ptr::null_mut())
-                    }
-                }
-                impl CO_MTA_USAGE_COOKIE {
-                    pub fn is_invalid(&self) -> bool {
-                        self.0 == -1 as _ || self.0 == 0 as _
-                    }
-                }
-                impl windows_core::Free for CO_MTA_USAGE_COOKIE {
-                    #[inline]
-                    unsafe fn free(&mut self) {
-                        if !self.is_invalid() {
-                            windows_core::link!("ole32.dll" "system" fn CoDecrementMTAUsage(cookie : *mut core::ffi::c_void) -> i32);
-                            unsafe {
-                                CoDecrementMTAUsage(self.0);
-                            }
-                        }
-                    }
-                }
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub union CY {

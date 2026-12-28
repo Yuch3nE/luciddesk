@@ -29,7 +29,7 @@ use windows::{
             Dxgi::{IDXGIDevice3, IDXGISwapChain1},
         },
         System::{
-            Com::{COINIT_APARTMENTTHREADED, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize},
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             WinRT::{
                 Composition::ICompositorInterop,
                 CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
@@ -64,8 +64,10 @@ impl ComApartment {
     #[must_use]
     pub fn enter() -> Self {
         // WinRT factories are cached process-wide and can outlast a modal dialog's STA.
-        static PROCESS_COM: OnceLock<Option<usize>> = OnceLock::new();
-        PROCESS_COM.get_or_init(|| unsafe { CoIncrementMTAUsage() }.ok().map(|cookie| cookie.0 as usize));
+        static PROCESS_COM: OnceLock<()> = OnceLock::new();
+        PROCESS_COM.get_or_init(|| {
+            let _ = windows_core::init_mta();
+        });
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self {
             owned: hr == S_OK,

@@ -656,7 +656,6 @@ Windows.Win32.System.Com.COINIT_APARTMENTTHREADED
 Windows.Win32.System.Com.COINIT_MULTITHREADED
 Windows.Win32.System.Com.CoCreateInstance
 Windows.Win32.System.Com.CoGetApartmentType
-Windows.Win32.System.Com.CoIncrementMTAUsage
 Windows.Win32.System.Com.CoInitializeEx
 Windows.Win32.System.Com.CoRegisterClassObject
 Windows.Win32.System.Com.CoRevokeClassObject

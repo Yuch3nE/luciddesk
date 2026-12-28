@@ -1,11 +1,11 @@
 //! Shell change notification registration and cleanup.
 use crate::ShellError;
 use std::ptr;
+use windows::checked::Pidl;
 use windows_sys::Win32::{
     Foundation::HWND,
-    System::Com::CoTaskMemFree,
     UI::Shell::{
-        CSIDL_DESKTOP, Common::ITEMIDLIST, SHCNE_ALLEVENTS, SHCNRF_InterruptLevel,
+        CSIDL_DESKTOP, SHCNE_ALLEVENTS, SHCNRF_InterruptLevel,
         SHCNRF_ShellLevel, SHChangeNotifyDeregister, SHChangeNotifyEntry, SHChangeNotifyRegister,
         SHGetSpecialFolderLocation,
     },
@@ -16,7 +16,8 @@ use windows_sys::Win32::{
 #[must_use = "keep the subscription alive to receive Shell changes"]
 pub struct DesktopChangeSubscription {
     registration: u32,
-    desktop_pidl: *mut ITEMIDLIST,
+    // Kept until the Shell registration has been removed.
+    _desktop_pidl: Pidl,
 }
 
 impl DesktopChangeSubscription {
@@ -46,8 +47,9 @@ impl DesktopChangeSubscription {
         if result < 0 {
             return Err(ShellError::Windows(result));
         }
+        let desktop_pidl = unsafe { Pidl::new(desktop_pidl.cast())? };
         let entry = SHChangeNotifyEntry {
-            pidl: desktop_pidl,
+            pidl: desktop_pidl.as_ptr().cast_mut().cast(),
             fRecursive: 1,
         };
         let registration = unsafe {
@@ -61,12 +63,11 @@ impl DesktopChangeSubscription {
             )
         };
         if registration == 0 {
-            unsafe { CoTaskMemFree(desktop_pidl.cast()) };
             return Err(ShellError::ChangeNotification);
         }
         Ok(Self {
             registration,
-            desktop_pidl,
+            _desktop_pidl: desktop_pidl,
         })
     }
 }
@@ -75,7 +76,6 @@ impl Drop for DesktopChangeSubscription {
     fn drop(&mut self) {
         unsafe {
             SHChangeNotifyDeregister(self.registration);
-            CoTaskMemFree(self.desktop_pidl.cast());
         }
     }
 }

@@ -5,7 +5,7 @@ use windows::Win32::UI::Shell::{IFolderView2, IShellWindows, SVGIO_ALLVIEW, Shel
 use windows::core::Interface;
 
 use crate::error::com_context;
-use crate::namespace::Pidl;
+use windows::checked::Pidl;
 
 const SNAPSHOT_CHANGED: windows::core::HRESULT =
     windows::Win32::Foundation::ERROR_RETRY.to_hresult();
@@ -196,7 +196,9 @@ fn capture_revision(shell: &IShellWindows) -> windows::core::Result<NativeDeskto
         let pidl = unsafe { folder.Item(index).and_then(|raw| Pidl::new(raw)) }
             .map_err(|error| read_error(error, "IFolderView2::Item", index, count))?;
         revision.item_ids.push(
-            pidl.bytes().map_err(|error| read_error(error, "ILGetSize", index, count))?,
+            pidl.as_bytes()
+                .map_err(|error| read_error(error, "ILGetSize", index, count))?
+                .to_vec(),
         );
     }
     if unsafe {
@@ -273,7 +275,9 @@ fn capture_desktop_snapshot() -> Result<NativeDesktopSnapshot, NativeDesktopErro
                 let pidl = folder.Item(index).and_then(|raw| Pidl::new(raw))
                     .map_err(|error| read_error(error, "IFolderView2::Item", index, count))?;
                 revision.item_ids.push(
-                    pidl.bytes().map_err(|error| read_error(error, "ILGetSize", index, count))?,
+                    pidl.as_bytes()
+                        .map_err(|error| read_error(error, "ILGetSize", index, count))?
+                        .to_vec(),
                 );
                 let position = folder.GetItemPosition(pidl.as_ptr()).map_err(|error| {
                     read_error(error, "IFolderView2::GetItemPosition", index, count)

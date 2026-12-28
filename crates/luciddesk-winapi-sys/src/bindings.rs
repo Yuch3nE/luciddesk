@@ -208,6 +208,7 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn GetBkColor(hdc : HDC) -> super::super::Foundation::COLORREF);
                 windows_link::link!("user32.dll" "system" fn GetDC(hwnd : super::super::Foundation::HWND) -> HDC);
                 windows_link::link!("gdi32.dll" "system" fn GetDCBrushColor(hdc : HDC) -> super::super::Foundation::COLORREF);
+                windows_link::link!("gdi32.dll" "system" fn GetDIBits(hdc : HDC, hbm : HBITMAP, start : u32, clines : u32, lpvbits : *mut core::ffi::c_void, lpbmi : *mut BITMAPINFO, usage : DIB_USAGE) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn GetGlyphIndicesW(hdc : HDC, lpstr : crate::core::PCWSTR, c : i32, pgi : *mut u16, fl : u32) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn GetGlyphOutlineW(hdc : HDC, uchar : u32, fuformat : GET_GLYPH_OUTLINE_FORMAT, lpgm : *mut GLYPHMETRICS, cjbuffer : u32, pvbuffer : *mut core::ffi::c_void, lpmat2 : *const MAT2) -> u32);
                 windows_link::link!("user32.dll" "system" fn GetMonitorInfoW(hmonitor : HMONITOR, lpmi : *mut MONITORINFO) -> crate::core::BOOL);
@@ -1071,9 +1072,7 @@ pub mod Windows {
             pub mod Com {
                 windows_link::link!("ole32.dll" "system" fn CoCreateInstance(rclsid : *const crate::core::GUID, punkouter : *mut core::ffi::c_void, dwclscontext : CLSCTX, riid : *const crate::core::GUID, ppv : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("ole32.dll" "system" fn CoGetApartmentType(papttype : *mut APTTYPE, paptqualifier : *mut APTTYPEQUALIFIER) -> crate::core::HRESULT);
-                windows_link::link!("combase.dll" "system" fn CoIncrementMTAUsage(pcookie : *mut CO_MTA_USAGE_COOKIE) -> crate::core::HRESULT);
                 windows_link::link!("ole32.dll" "system" fn CoInitializeEx(pvreserved : *const core::ffi::c_void, dwcoinit : u32) -> crate::core::HRESULT);
-                windows_link::link!("combase.dll" "system" fn CoTaskMemFree(pv : *const core::ffi::c_void));
                 windows_link::link!("ole32.dll" "system" fn CoUninitialize());
                 windows_link::link!("ole32.dll" "system" fn CoWaitForMultipleHandles(dwflags : u32, dwtimeout : u32, chandles : u32, phandles : *const super::super::Foundation::HANDLE, lpdwindex : *mut u32) -> crate::core::HRESULT);
                 pub type APTTYPE = i32;
@@ -1100,7 +1099,6 @@ pub mod Windows {
                 pub const COINIT_MULTITHREADED: COINIT = 0;
                 pub const COWAIT_DEFAULT: COWAIT_FLAGS = 0;
                 pub type COWAIT_FLAGS = i32;
-                pub type CO_MTA_USAGE_COOKIE = *mut core::ffi::c_void;
                 pub type DVASPECT = u32;
                 pub const DVASPECT_CONTENT: DVASPECT = 1;
                 #[repr(C)]
@@ -1529,10 +1527,12 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn CreateThread(lpthreadattributes : *const super::super::Security::SECURITY_ATTRIBUTES, dwstacksize : usize, lpstartaddress : LPTHREAD_START_ROUTINE, lpparameter : *const core::ffi::c_void, dwcreationflags : THREAD_CREATION_FLAGS, lpthreadid : *mut u32) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn GetCurrentProcess() -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn GetCurrentProcessId() -> u32);
+                windows_link::link!("kernel32.dll" "system" fn GetCurrentThread() -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn GetCurrentThreadId() -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GetExitCodeProcess(hprocess : super::super::Foundation::HANDLE, lpexitcode : *mut u32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetGuiResources(hprocess : super::super::Foundation::HANDLE, uiflags : GET_GUI_RESOURCES_FLAGS) -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GetProcessHandleCount(hprocess : super::super::Foundation::HANDLE, pdwhandlecount : *mut u32) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn GetThreadTimes(hthread : super::super::Foundation::HANDLE, lpcreationtime : *mut super::super::Foundation::FILETIME, lpexittime : *mut super::super::Foundation::FILETIME, lpkerneltime : *mut super::super::Foundation::FILETIME, lpusertime : *mut super::super::Foundation::FILETIME) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn OpenEventW(dwdesiredaccess : SYNCHRONIZATION_ACCESS_RIGHTS, binherithandle : crate::core::BOOL, lpname : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn OpenMutexW(dwdesiredaccess : SYNCHRONIZATION_ACCESS_RIGHTS, binherithandle : crate::core::BOOL, lpname : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn OpenProcess(dwdesiredaccess : PROCESS_ACCESS_RIGHTS, binherithandle : crate::core::BOOL, dwprocessid : u32) -> super::super::Foundation::HANDLE);
@@ -1984,7 +1984,6 @@ pub mod Windows {
                     }
                 }
                 windows_link::link!("comctl32.dll" "system" fn DefSubclassProc(hwnd : super::super::Foundation::HWND, umsg : u32, wparam : super::super::Foundation::WPARAM, lparam : super::super::Foundation::LPARAM) -> super::super::Foundation::LRESULT);
-                windows_link::link!("shell32.dll" "system" fn ILGetSize(pidl : *const Common::ITEMIDLIST) -> u32);
                 windows_link::link!("shell32.dll" "system" fn ILIsEqual(pidl1 : *const Common::ITEMIDLIST, pidl2 : *const Common::ITEMIDLIST) -> crate::core::BOOL);
                 windows_link::link!("comctl32.dll" "system" fn RemoveWindowSubclass(hwnd : super::super::Foundation::HWND, pfnsubclass : SUBCLASSPROC, uidsubclass : usize) -> crate::core::BOOL);
                 windows_link::link!("shell32.dll" "system" fn SHChangeNotify(weventid : i32, uflags : SHCNF_FLAGS, dwitem1 : *const core::ffi::c_void, dwitem2 : *const core::ffi::c_void));
@@ -2000,7 +1999,6 @@ pub mod Windows {
                 windows_link::link!("shell32.dll" "system" fn SHDoDragDrop(hwnd : super::super::Foundation::HWND, pdata : *mut core::ffi::c_void, pdsrc : *mut core::ffi::c_void, dweffect : super::super::System::Ole::DROPEFFECT, pdweffect : *mut super::super::System::Ole::DROPEFFECT) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetDesktopFolder(ppshf : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetFileInfoW(pszpath : crate::core::PCWSTR, dwfileattributes : super::super::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES, psfi : *mut SHFILEINFOW, cbfileinfo : u32, uflags : SHGFI_FLAGS) -> usize);
-                windows_link::link!("shell32.dll" "system" fn SHGetIDListFromObject(punk : *mut core::ffi::c_void, ppidl : *mut *mut Common::ITEMIDLIST) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetImageList(iimagelist : i32, riid : *const crate::core::GUID, ppvobj : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetKnownFolderItem(rfid : *const crate::core::GUID, flags : KNOWN_FOLDER_FLAG, htoken : super::super::Foundation::HANDLE, riid : *const crate::core::GUID, ppv : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetKnownFolderPath(rfid : *const crate::core::GUID, dwflags : u32, htoken : super::super::Foundation::HANDLE, ppszpath : *mut crate::core::PWSTR) -> crate::core::HRESULT);
@@ -2011,7 +2009,6 @@ pub mod Windows {
                 windows_link::link!("shell32.dll" "system" fn SHHandleUpdateImage(pidlextra : *const Common::ITEMIDLIST) -> i32);
                 windows_link::link!("shell32.dll" "system" fn SHOpenFolderAndSelectItems(pidlfolder : *const Common::ITEMIDLIST, cidl : u32, apidl : *const *const Common::ITEMIDLIST, dwflags : u32) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHOpenWithDialog(hwndparent : super::super::Foundation::HWND, poainfo : *const OPENASINFO) -> crate::core::HRESULT);
-                windows_link::link!("shell32.dll" "system" fn SHParseDisplayName(pszname : crate::core::PCWSTR, pbc : *mut core::ffi::c_void, ppidl : *mut *mut Common::ITEMIDLIST, sfgaoin : u32, psfgaoout : *mut u32) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHQueryRecycleBinW(pszrootpath : crate::core::PCWSTR, pshqueryrbinfo : *mut SHQUERYRBINFO) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SetCurrentProcessExplicitAppUserModelID(appid : crate::core::PCWSTR) -> crate::core::HRESULT);
                 windows_link::link!("comctl32.dll" "system" fn SetWindowSubclass(hwnd : super::super::Foundation::HWND, pfnsubclass : SUBCLASSPROC, uidsubclass : usize, dwrefdata : usize) -> crate::core::BOOL);

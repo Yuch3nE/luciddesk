@@ -19,19 +19,10 @@ pub(crate) struct Apartment {
 }
 
 pub(crate) fn apartment() -> Apartment {
-    // windows-core caches agile WinRT factories for the process. If the last
-    // COM apartment exits between Rust test threads, Windows.UI.dll can unload
-    // while UISettings' cached vtable still points into it. Keep exactly one MTA
-    // usage reference until test-process exit, matching main's long-lived COM
-    // lifetime. This reference is deliberately not decremented between tests;
-    // the OS reclaims it at process exit. This module is compiled only for tests.
-    static PROCESS_COM: OnceLock<usize> = OnceLock::new();
-    PROCESS_COM.get_or_init(|| {
-        // SAFETY: the API maintains a process-wide MTA reference and does not
-        // change the calling thread's apartment. OLE below still creates an STA.
-        unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }
-            .expect("initialize test-process COM lifetime").0 as usize
-    });
+    // Keep cached agile WinRT factories valid between test threads.
+    static PROCESS_COM: OnceLock<()> = OnceLock::new();
+    PROCESS_COM
+        .get_or_init(|| windows_core::init_mta().expect("initialize test-process COM lifetime"));
     Apartment {
         _sta: ShellApartment::initialize_sta().expect("initialize test UI STA"),
         _graphics: GraphicsLifetime,

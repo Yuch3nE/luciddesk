@@ -17,9 +17,10 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE},
-        System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree},
+        System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance},
         UI::Shell::{IObjectWithSelection, IShellItemArray},
     },
+    checked::TaskMemWide,
     core::{BOOL, GUID, HRESULT, HSTRING, Interface, PCWSTR, PWSTR},
 };
 
@@ -489,12 +490,10 @@ fn read_explorer_command_title(
     items: &IShellItemArray,
 ) -> Option<String> {
     let mut ptr = PWSTR::null();
-    if unsafe { command.GetTitle(items.as_raw(), &raw mut ptr) }.is_err() || ptr.is_null() {
+    if unsafe { command.GetTitle(items.as_raw(), &raw mut ptr) }.is_err() {
         return None;
     }
-    let text = unsafe { ptr.to_string().ok() };
-    unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
-    text
+    unsafe { TaskMemWide::take_string(ptr) }.ok()
 }
 
 fn read_explorer_command_icon(
@@ -502,12 +501,10 @@ fn read_explorer_command_icon(
     items: &IShellItemArray,
 ) -> Option<String> {
     let mut ptr = PWSTR::null();
-    if unsafe { command.GetIcon(items.as_raw(), &raw mut ptr) }.is_err() || ptr.is_null() {
+    if unsafe { command.GetIcon(items.as_raw(), &raw mut ptr) }.is_err() {
         return None;
     }
-    let text = unsafe { ptr.to_string().ok() };
-    unsafe { CoTaskMemFree(Some(ptr.0.cast())) };
-    text
+    unsafe { TaskMemWide::take_string(ptr) }.ok()
 }
 
 pub(super) fn command_store_key(name: &str) -> Option<Key> {

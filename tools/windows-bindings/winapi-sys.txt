@@ -149,6 +149,7 @@ Windows.Win32.Graphics.Gdi.GdiFlush
 Windows.Win32.Graphics.Gdi.GetBkColor
 Windows.Win32.Graphics.Gdi.GetDC
 Windows.Win32.Graphics.Gdi.GetDCBrushColor
+Windows.Win32.Graphics.Gdi.GetDIBits
 Windows.Win32.Graphics.Gdi.GetGlyphIndicesW
 Windows.Win32.Graphics.Gdi.GetGlyphOutlineW
 Windows.Win32.Graphics.Gdi.GetMonitorInfoW
@@ -348,9 +349,7 @@ Windows.Win32.System.Com.COINIT_MULTITHREADED
 Windows.Win32.System.Com.COWAIT_DEFAULT
 Windows.Win32.System.Com.CoCreateInstance
 Windows.Win32.System.Com.CoGetApartmentType
-Windows.Win32.System.Com.CoIncrementMTAUsage
 Windows.Win32.System.Com.CoInitializeEx
-Windows.Win32.System.Com.CoTaskMemFree
 Windows.Win32.System.Com.CoUninitialize
 Windows.Win32.System.Com.CoWaitForMultipleHandles
 Windows.Win32.System.Com.DVASPECT_CONTENT
@@ -482,10 +481,12 @@ Windows.Win32.System.Threading.GR_GDIOBJECTS
 Windows.Win32.System.Threading.GR_USEROBJECTS
 Windows.Win32.System.Threading.GetCurrentProcess
 Windows.Win32.System.Threading.GetCurrentProcessId
+Windows.Win32.System.Threading.GetCurrentThread
 Windows.Win32.System.Threading.GetCurrentThreadId
 Windows.Win32.System.Threading.GetExitCodeProcess
 Windows.Win32.System.Threading.GetGuiResources
 Windows.Win32.System.Threading.GetProcessHandleCount
+Windows.Win32.System.Threading.GetThreadTimes
 Windows.Win32.System.Threading.INFINITE
 Windows.Win32.System.Threading.OpenEventW
 Windows.Win32.System.Threading.OpenMutexW
@@ -696,7 +697,6 @@ Windows.Win32.UI.Shell.FileOperation
 Windows.Win32.UI.Shell.GCS_VERBA
 Windows.Win32.UI.Shell.GCS_VERBW
 Windows.Win32.UI.Shell.GIL_NOTFILENAME
-Windows.Win32.UI.Shell.ILGetSize
 Windows.Win32.UI.Shell.ILIsEqual
 Windows.Win32.UI.Shell.KF_FLAG_DEFAULT
 Windows.Win32.UI.Shell.NIF_ICON
@@ -777,7 +777,6 @@ Windows.Win32.UI.Shell.SHGFI_USEFILEATTRIBUTES
 Windows.Win32.UI.Shell.SHGSI_ICONLOCATION
 Windows.Win32.UI.Shell.SHGetDesktopFolder
 Windows.Win32.UI.Shell.SHGetFileInfoW
-Windows.Win32.UI.Shell.SHGetIDListFromObject
 Windows.Win32.UI.Shell.SHGetImageList
 Windows.Win32.UI.Shell.SHGetKnownFolderItem
 Windows.Win32.UI.Shell.SHGetKnownFolderPath
@@ -792,7 +791,6 @@ Windows.Win32.UI.Shell.SHIL_LARGE
 Windows.Win32.UI.Shell.SHIL_SMALL
 Windows.Win32.UI.Shell.SHOpenFolderAndSelectItems
 Windows.Win32.UI.Shell.SHOpenWithDialog
-Windows.Win32.UI.Shell.SHParseDisplayName
 Windows.Win32.UI.Shell.SHQUERYRBINFO
 Windows.Win32.UI.Shell.SHQueryRecycleBinW
 Windows.Win32.UI.Shell.SHSTOCKICONINFO

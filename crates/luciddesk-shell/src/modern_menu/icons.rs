@@ -4,10 +4,10 @@ use super::{MenuBitmap, resolve_indirect_string};
 use crate::file_command::shell_item;
 use luciddesk_core::ShellIdentity;
 use std::{
-    ffi::c_void,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
+use windows_sys::Win32::Graphics::Gdi::{BITMAPINFO, DIB_RGB_COLORS, GetDIBits};
 use windows::{
     Win32::{
         Graphics::{
@@ -18,19 +18,19 @@ use windows::{
                 WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
             },
         },
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UI::{
             Controls::IImageList,
             Shell::{
                 SHDefExtractIconW, SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_PIDL,
                 SHGFI_SMALLICON, SHGFI_SYSICONINDEX, SHGSI_FLAGS, SHGetFileInfoW,
-                SHGetIDListFromObject, SHGetImageList, SHGetStockIconInfo, SHIL_LARGE,
+                SHGetImageList, SHGetStockIconInfo, SHIL_LARGE,
                 SHSTOCKICONID, SHSTOCKICONINFO,
             },
-            WindowsAndMessaging::{DestroyIcon, HICON},
+            WindowsAndMessaging::HICON,
         },
     },
-    core::{HSTRING, Interface, PCWSTR},
+    core::{HSTRING, Interface, Owned, PCWSTR},
 };
 
 // SHSTOCKICONID / SHGSI flags from shellapi.h
@@ -42,49 +42,39 @@ const SHGSI_SMALLICON_FLAG: SHGSI_FLAGS = SHGSI_FLAGS(0x0000_0001);
 pub(super) fn extract_item_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
     unsafe {
         let item = shell_item(identity).ok()?;
-        let pidl = SHGetIDListFromObject(&item).ok()?;
+        let pidl = windows::checked::Pidl::from_item(&item).ok()?;
         // Request the item's base system image list index WITHOUT link overlay
         // so `.lnk` shortcuts show the clean app icon without the shortcut arrow.
         let mut sfi = SHFILEINFOW::default();
         let ok = SHGetFileInfoW(
-            PCWSTR(pidl.cast()),
+            PCWSTR(pidl.as_ptr().cast()),
             windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&raw mut sfi),
             size_of::<SHFILEINFOW>() as u32,
             SHGFI_PIDL | SHGFI_SYSICONINDEX,
         );
-        if !sfi.hIcon.is_invalid() {
-            let _ = DestroyIcon(sfi.hIcon);
-        }
+        let _icon = Owned::new(sfi.hIcon);
         if ok != 0
             && let Ok(list) = SHGetImageList::<IImageList>(SHIL_LARGE.cast_signed())
             && let Ok(icon) = list.GetIcon(sfi.iIcon, 0)
         {
-            CoTaskMemFree(Some(pidl.cast()));
-            let bitmap = hicon_to_bgra(icon);
-            let _ = DestroyIcon(icon);
-            if bitmap.is_some() {
-                return bitmap;
-            }
-            return None;
+            return hicon_to_bgra(&Owned::new(icon));
         }
         // Fallback when SHGetImageList is unavailable.
         let mut sfi_icon = SHFILEINFOW::default();
         let flags: SHGFI_FLAGS = SHGFI_PIDL | SHGFI_ICON | SHGFI_SMALLICON;
         let ok = SHGetFileInfoW(
-            PCWSTR(pidl.cast()),
+            PCWSTR(pidl.as_ptr().cast()),
             windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&raw mut sfi_icon),
             size_of::<SHFILEINFOW>() as u32,
             flags,
         );
-        CoTaskMemFree(Some(pidl.cast()));
-        if ok == 0 || sfi_icon.hIcon.is_invalid() {
+        let icon = Owned::new(sfi_icon.hIcon);
+        if ok == 0 || icon.is_invalid() {
             return None;
         }
-        let bitmap = hicon_to_bgra(sfi_icon.hIcon);
-        let _ = DestroyIcon(sfi_icon.hIcon);
-        bitmap
+        hicon_to_bgra(&icon)
     }
 }
 
@@ -105,23 +95,9 @@ pub(super) fn extract_uac_shield_icon() -> Option<MenuBitmap> {
         {
             return None;
         }
-        let bitmap = hicon_to_bgra(info.hIcon);
-        let _ = DestroyIcon(info.hIcon);
-        bitmap
+        hicon_to_bgra(&Owned::new(info.hIcon))
     }
 }
-
-windows_core::link!("gdi32.dll" "system" fn GetDIBits(
-    hdc: windows::Win32::Graphics::Gdi::HDC,
-    hbm: HBITMAP,
-    start: u32,
-    lines: u32,
-    bits: *mut c_void,
-    bmi: *mut windows_sys::Win32::Graphics::Gdi::BITMAPINFO,
-    usage: u32,
-) -> i32);
-
-const DIB_RGB_COLORS: u32 = 0;
 
 pub(super) fn extract_hbitmap_bgra(hbmp: HBITMAP) -> Option<MenuBitmap> {
     // GDI can sign-extend a valid 32-bit handle. Only discard the reserved
@@ -146,13 +122,12 @@ pub(super) fn extract_hbitmap_bgra(hbmp: HBITMAP) -> Option<MenuBitmap> {
     if hdc.0.is_null() {
         return None;
     }
-    let mut bmi =
-        windows_sys::Win32::Graphics::Gdi::BITMAPINFO::top_down_rgb32(bm.bmWidth, bm.bmHeight);
+    let mut bmi = BITMAPINFO::top_down_rgb32(bm.bmWidth, bm.bmHeight);
     let mut bgra = vec![0u8; (width * height * 4) as usize];
     let lines = unsafe {
         GetDIBits(
-            hdc,
-            hbmp,
+            hdc.0,
+            hbmp.0,
             0,
             height,
             bgra.as_mut_ptr().cast(),
@@ -290,13 +265,13 @@ fn decode_icon(resolved: &Path, index: Option<i32>) -> Option<MenuBitmap> {
     }
 
     let wide: Vec<u16> = resolved.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut hicon = HICON::default();
+    let mut hicon = Owned::<HICON>::default();
     let hr = unsafe {
         SHDefExtractIconW(
             PCWSTR(wide.as_ptr()),
             index.unwrap_or(0),
             0,
-            Some(&raw mut hicon),
+            Some(&raw mut *hicon),
             None,
             32,
         )
@@ -304,11 +279,7 @@ fn decode_icon(resolved: &Path, index: Option<i32>) -> Option<MenuBitmap> {
     if hr.is_err() || hicon.is_invalid() {
         return None;
     }
-    let bitmap = hicon_to_bgra(hicon);
-    unsafe {
-        let _ = DestroyIcon(hicon);
-    }
-    bitmap
+    hicon_to_bgra(&hicon)
 }
 
 fn split_icon_spec(spec: &str) -> (&str, Option<i32>) {
@@ -320,11 +291,11 @@ fn split_icon_spec(spec: &str) -> (&str, Option<i32>) {
     (spec.trim().trim_matches('"'), None)
 }
 
-fn hicon_to_bgra(icon: HICON) -> Option<MenuBitmap> {
+fn hicon_to_bgra(icon: &Owned<HICON>) -> Option<MenuBitmap> {
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-        let bitmap = factory.CreateBitmapFromHICON(icon).ok()?;
+        let bitmap = factory.CreateBitmapFromHICON(**icon).ok()?;
         wic_source_to_bgra(&factory, &bitmap.cast().ok()?)
     }
 }

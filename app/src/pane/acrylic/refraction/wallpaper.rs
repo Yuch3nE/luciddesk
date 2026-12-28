@@ -205,18 +205,9 @@ fn decode(path: &[u16], max_side: u32, budget: &mut u64) -> Result<([f32; 2], Pi
 
 // Both IDesktopWallpaper string getters return a CoTaskMem allocation.
 fn take_string(value: PWSTR) -> Option<Vec<u16>> {
-    if value.is_null() {
-        return None;
-    }
-    unsafe {
-        let mut result = value.as_wide().to_vec();
-        CoTaskMemFree(Some(value.0.cast()));
-        if result.is_empty() {
-            return None;
-        }
-        result.push(0);
-        Some(result)
-    }
+    let value = unsafe { windows::checked::TaskMemWide::new(value) }.ok()?;
+    let wide = value.as_wide();
+    (!wide.is_empty()).then(|| wide.iter().copied().chain([0]).collect())
 }
 
 struct Source {
@@ -370,14 +361,8 @@ fn read() -> Result<Desktop> {
 }
 
 fn in_apartment<T>(read: impl FnOnce() -> Result<T>) -> Result<T> {
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-    }
-    let result = read();
-    unsafe {
-        CoUninitialize();
-    }
-    result
+    let _apartment = windows_core::init_sta()?;
+    read()
 }
 
 pub(super) fn load() -> Result<Desktop> {

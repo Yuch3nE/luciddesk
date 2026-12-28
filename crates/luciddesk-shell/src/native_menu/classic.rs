@@ -11,8 +11,8 @@ use super::{
 use crate::{
     ShellIdentity,
     file_command::{open_location, shell_item, shell_items},
-    namespace::Pidl,
 };
+use windows::checked::Pidl;
 use std::ptr;
 use windows::{
     Win32::{

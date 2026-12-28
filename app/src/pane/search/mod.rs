@@ -1742,27 +1742,10 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
     });
 }
 fn show_location(item: &ShellIdentity) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
-    };
+    use windows::Win32::UI::Shell::SHOpenFolderAndSelectItems;
     let path = item.file_system_path().ok_or(crate::i18n::text("ui-search-result-has-no-file-path"))?;
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        let mut pidl = std::ptr::null_mut();
-        SHParseDisplayName(
-            windows_core::PCWSTR(path.as_ptr()),
-            None,
-            &raw mut pidl,
-            0,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-        let result = SHOpenFolderAndSelectItems(pidl, None, 0).map_err(|e| e.to_string());
-        CoTaskMemFree(Some(pidl.cast()));
-        result
-    }
+    let pidl = windows::checked::Pidl::parse(path.as_os_str()).map_err(|e| e.to_string())?;
+    unsafe { SHOpenFolderAndSelectItems(pidl.as_ptr(), None, 0) }.map_err(|e| e.to_string())
 }
 
 pub(in crate::pane) fn activate(state: &Rc<RefCell<super::PaneApp>>) {

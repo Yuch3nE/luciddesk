@@ -9,10 +9,10 @@ use std::{
     ptr,
     time::SystemTime,
 };
+use windows::checked::{Pidl, TaskMemWide};
 use windows::Win32::{
     Foundation::HWND as WindowsHwnd,
     System::{
-        Com::CoTaskMemFree as CoTaskMemFreeCom,
         SystemServices::{
             SFGAO_CANDELETE, SFGAO_CANRENAME, SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_HIDDEN,
             SFGAO_LINK,
@@ -72,30 +72,14 @@ pub fn local_app_data_path() -> Result<PathBuf, ShellError> {
         )
     };
     // A failure can still leave an allocation for the caller to release.
-    let raw_path = TaskMemWide(windows::core::PWSTR(raw_path));
+    let raw_path = unsafe { TaskMemWide::new(windows::core::PWSTR(raw_path)) };
     if result < 0 {
         return Err(ShellError::Windows(result));
     }
 
-    Ok(PathBuf::from(std::ffi::OsString::from_wide(raw_path.as_wide()?)))
-}
-
-struct TaskMemWide(windows::core::PWSTR);
-impl TaskMemWide {
-    fn as_wide(&self) -> Result<&[u16], ShellError> {
-        if self.0.is_null() {
-            return Err(windows::core::Error::new(
-                windows::Win32::Foundation::E_POINTER,
-                "Shell returned a null string",
-            ).into());
-        }
-        Ok(unsafe { self.0.as_wide() })
-    }
-}
-impl Drop for TaskMemWide {
-    fn drop(&mut self) {
-        unsafe { CoTaskMemFreeCom(Some(self.0.0.cast())) };
-    }
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(
+        raw_path?.as_wide(),
+    )))
 }
 
 /// Reads only source entries that match managed desktop identities, including hidden items.
@@ -412,46 +396,8 @@ pub(crate) fn shell_item_name(
     item: &IShellItem,
     kind: windows::Win32::UI::Shell::SIGDN,
 ) -> Result<OsString, ShellError> {
-    let raw = TaskMemWide(unsafe { item.GetDisplayName(kind) }?);
-    Ok(OsString::from_wide(raw.as_wide()?))
-}
-
-pub(crate) struct Pidl(std::ptr::NonNull<windows::Win32::UI::Shell::Common::ITEMIDLIST>);
-
-impl Pidl {
-    /// Takes ownership of a Shell-allocated PIDL, or rejects a null result.
-    /// A non-null value must be valid for ILGetSize and owned by the caller.
-    pub(crate) unsafe fn new(
-        value: *mut windows::Win32::UI::Shell::Common::ITEMIDLIST,
-    ) -> windows::core::Result<Self> {
-        std::ptr::NonNull::new(value).map(Self).ok_or_else(|| {
-            windows::core::Error::new(windows::Win32::Foundation::E_POINTER, "Shell returned a null PIDL")
-        })
-    }
-
-    pub(crate) const fn as_ptr(&self) -> *const windows::Win32::UI::Shell::Common::ITEMIDLIST {
-        self.0.as_ptr()
-    }
-
-    pub(crate) fn bytes(&self) -> windows::core::Result<Vec<u8>> {
-        let len = unsafe { windows::Win32::UI::Shell::ILGetSize(Some(self.as_ptr())) } as usize;
-        if !(size_of::<u16>()..=isize::MAX as usize).contains(&len) {
-            return Err(windows::core::Error::new(
-                windows::Win32::Foundation::E_UNEXPECTED,
-                "Shell returned an invalid PIDL size",
-            ));
-        }
-        // The Shell supplied an owned ITEMIDLIST, including its terminator.
-        Ok(unsafe { std::slice::from_raw_parts(self.as_ptr().cast(), len) }.to_vec())
-    }
-}
-
-impl Drop for Pidl {
-    fn drop(&mut self) {
-        unsafe {
-            CoTaskMemFreeCom(Some(self.0.as_ptr().cast()));
-        }
-    }
+    let raw = unsafe { TaskMemWide::new(item.GetDisplayName(kind)?)? };
+    Ok(OsString::from_wide(raw.as_wide()))
 }
 
 #[cfg(test)]

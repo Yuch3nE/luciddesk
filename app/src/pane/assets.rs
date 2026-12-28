@@ -1,6 +1,6 @@
 use luciddesk_core::ShellIdentity;
 use windows::Win32::Foundation::{E_INVALIDARG, SIZE};
-use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ, HPALETTE};
+use windows::Win32::Graphics::Gdi::HPALETTE;
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, IWICBitmapSource, IWICImagingFactory, WICBitmapUsePremultipliedAlpha,
 };
@@ -8,7 +8,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{
     IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
 };
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Interface, Owned, PCWSTR};
 
 #[derive(Clone, Debug)]
 pub struct Pixels {
@@ -70,26 +70,23 @@ fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixe
             return shell_icon(&item, size);
         }
         let factory: IShellItemImageFactory = item.cast()?;
-        let bitmap = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_BIGGERSIZEOK)?;
-        let result = (|| {
-            let imaging: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            let image = imaging.CreateBitmapFromHBITMAP(
-                bitmap,
-                HPALETTE::default(),
-                WICBitmapUsePremultipliedAlpha,
-            )?;
-            let (mut width, mut height) = (0, 0);
-            image.GetSize(&raw mut width, &raw mut height)?;
-            let data = copy_pixels(&image, width, height)?;
-            Ok(Pixels {
-                width,
-                height,
-                data,
-            })
-        })();
-        let _ = DeleteObject(HGDIOBJ(bitmap.0));
-        result
+        let bitmap =
+            Owned::new(factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_BIGGERSIZEOK)?);
+        let imaging: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let image = imaging.CreateBitmapFromHBITMAP(
+            *bitmap,
+            HPALETTE::default(),
+            WICBitmapUsePremultipliedAlpha,
+        )?;
+        let (mut width, mut height) = (0, 0);
+        image.GetSize(&raw mut width, &raw mut height)?;
+        let data = copy_pixels(&image, width, height)?;
+        Ok(Pixels {
+            width,
+            height,
+            data,
+        })
     }
 }
 
@@ -116,7 +113,7 @@ fn recycle_state_icon(full: bool, size: i32) -> windows::core::Result<Pixels> {
             SHDefExtractIconW, SHGSI_ICONLOCATION, SHGetStockIconInfo, SHSTOCKICONINFO,
             SIID_RECYCLER, SIID_RECYCLERFULL,
         },
-        WindowsAndMessaging::{DestroyIcon, HICON},
+        WindowsAndMessaging::HICON,
     };
     let mut info = SHSTOCKICONINFO {
         cbSize: size_of::<SHSTOCKICONINFO>() as u32,
@@ -132,21 +129,17 @@ fn recycle_state_icon(full: bool, size: i32) -> windows::core::Result<Pixels> {
             SHGSI_ICONLOCATION,
             &raw mut info,
         )?;
-        let mut icon = HICON::default();
-        let extracted = SHDefExtractIconW(
+        let mut icon = Owned::<HICON>::default();
+        SHDefExtractIconW(
             PCWSTR(info.szPath.as_ptr()),
             info.iIcon,
             0,
-            Some(&raw mut icon),
+            Some(&raw mut *icon),
             None,
             size.clamp(1, 65535) as u32,
         )
-        .ok();
-        let result = extracted.and_then(|()| icon_pixels(icon));
-        if !icon.is_invalid() {
-            let _ = DestroyIcon(icon);
-        }
-        result
+        .ok()?;
+        icon_pixels(*icon)
     }
 }
 
@@ -162,21 +155,18 @@ fn link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
 
 #[allow(clippy::wildcard_imports)]
 fn shell_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
-    use windows::Win32::UI::{Controls::IImageList, Shell::*, WindowsAndMessaging::DestroyIcon};
+    use windows::Win32::UI::{Controls::IImageList, Shell::*};
     unsafe {
-        let pidl = SHGetIDListFromObject(item)?;
+        let pidl = windows::checked::Pidl::from_item(item)?;
         let mut info = SHFILEINFOW::default();
         let result = SHGetFileInfoW(
-            PCWSTR(pidl.cast()),
+            PCWSTR(pidl.as_ptr().cast()),
             Default::default(),
             Some(&raw mut info),
             size_of::<SHFILEINFOW>() as u32,
             SHGFI_PIDL | SHGFI_SYSICONINDEX,
         );
-        windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
-        if !info.hIcon.is_invalid() {
-            let _ = DestroyIcon(info.hIcon);
-        }
+        let _icon = Owned::new(info.hIcon);
         if result == 0 {
             return Err(windows::core::Error::from_thread());
         }
@@ -200,9 +190,8 @@ fn shell_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
             let Ok(icon) = list.GetIcon(info.iIcon, 0) else {
                 continue;
             };
-            let pixels = icon_pixels(icon);
-            let _ = DestroyIcon(icon);
-            if let Ok(pixels) = pixels
+            let icon = Owned::new(icon);
+            if let Ok(pixels) = icon_pixels(*icon)
                 && pixels.data.chunks_exact(4).any(|pixel| pixel[3] != 0)
                 && !is_padded_jumbo(&pixels)
             {
@@ -364,7 +353,7 @@ fn system_font_size() -> f32 {
 fn extract_link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
     use windows::Win32::UI::{
         Shell::*,
-        WindowsAndMessaging::{DestroyIcon, HICON},
+        WindowsAndMessaging::HICON,
     };
     unsafe {
         let extractor: IExtractIconW = item.BindToHandler(None, &BHID_SFUIObject)?;
@@ -376,25 +365,22 @@ fn extract_link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixe
             &raw mut index,
             &raw mut flags,
         )?;
-        let mut icon = HICON::default();
+        let mut icon = Owned::<HICON>::default();
         let result = extractor.Extract(
             PCWSTR(path.as_ptr()),
             index as u32,
-            Some(&raw mut icon),
+            Some(&raw mut *icon),
             None,
             size as u32,
         );
         if result.is_err() || icon.is_invalid() {
-            if !icon.is_invalid() {
-                let _ = DestroyIcon(icon);
-                icon = HICON::default();
-            }
+            icon = Owned::default();
             if flags & GIL_NOTFILENAME == 0 {
                 SHDefExtractIconW(
                     PCWSTR(path.as_ptr()),
                     index,
                     0,
-                    Some(&raw mut icon),
+                    Some(&raw mut *icon),
                     None,
                     size as u32,
                 )
@@ -406,9 +392,7 @@ fn extract_link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixe
                 windows::Win32::Foundation::E_FAIL,
             ));
         }
-        let pixels = icon_pixels(icon);
-        let _ = DestroyIcon(icon);
-        pixels
+        icon_pixels(*icon)
     }
 }
 

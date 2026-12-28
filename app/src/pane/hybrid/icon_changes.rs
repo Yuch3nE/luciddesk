@@ -2,7 +2,15 @@
 use luciddesk_core::ShellIdentity;
 use std::collections::BTreeSet;
 use windows::{
-    Win32::{System::Com::CoTaskMemFree, UI::Shell::*},
+    Win32::UI::Shell::{
+        Common, ILGetSize, IShellItem, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_CREATE,
+        SHCNE_DELETE, SHCNE_DRIVEADD, SHCNE_DRIVEREMOVED, SHCNE_ID, SHCNE_MEDIAINSERTED,
+        SHCNE_MEDIAREMOVED, SHCNE_MKDIR, SHCNE_RENAMEFOLDER, SHCNE_RENAMEITEM, SHCNE_RMDIR,
+        SHCNE_UPDATEDIR, SHCNE_UPDATEIMAGE, SHCNE_UPDATEITEM, SHCreateItemFromParsingName,
+        SHFILEINFOW, SHGFI_PIDL, SHGFI_SYSICONINDEX, SHGetFileInfoW, SHGetNameFromIDList,
+        SHHandleUpdateImage, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH,
+    },
+    checked::{Pidl, TaskMemWide},
     core::PCWSTR,
 };
 
@@ -130,14 +138,12 @@ impl Pending {
                     let pidl = bytes.as_ptr().cast();
                     let mut resolved = false;
                     for kind in [SIGDN_FILESYSPATH, SIGDN_DESKTOPABSOLUTEPARSING] {
-                        if let Ok(name) = SHGetNameFromIDList(pidl, kind) {
-                            if let Ok(value) = name.to_string() {
-                                if !value.is_empty() {
-                                    names.insert(normalize(&value));
-                                    resolved = true;
-                                }
-                            }
-                            CoTaskMemFree(Some(name.0.cast()));
+                        if let Ok(name) = SHGetNameFromIDList(pidl, kind)
+                            && let Ok(value) = TaskMemWide::take_string(name)
+                            && !value.is_empty()
+                        {
+                            names.insert(normalize(&value));
+                            resolved = true;
                         }
                     }
                     if !resolved {
@@ -176,17 +182,16 @@ impl Pending {
                     ) else {
                         return true;
                     };
-                    let Ok(pidl) = SHGetIDListFromObject(&item) else {
+                    let Ok(pidl) = Pidl::from_item(&item) else {
                         return true;
                     };
                     let ok = SHGetFileInfoW(
-                        PCWSTR(pidl.cast()),
+                        PCWSTR(pidl.as_ptr().cast()),
                         Default::default(),
                         Some(&raw mut info),
                         std::mem::size_of::<SHFILEINFOW>() as u32,
                         SHGFI_PIDL | SHGFI_SYSICONINDEX,
                     );
-                    CoTaskMemFree(Some(pidl.cast()));
                     ok == 0 || images.contains(&info.iIcon)
                 }
             })
@@ -197,6 +202,9 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::Shell::{
+        SHCNE_FREESPACE, SHCNF_DWORD, SHCNF_FLUSHNOWAIT, SHChangeDWORDAsIDList, SHChangeNotify,
+    };
     #[test]
     #[ignore = "Delivers a real Shell image-change notification; run alone on an interactive desktop"]
     fn native_image_notification_preserves_system_index() {
@@ -271,11 +279,9 @@ mod tests {
         let changes = unsafe {
             let item: IShellItem =
                 SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).unwrap();
-            let pidl = SHGetIDListFromObject(&item).unwrap();
-            let pair = [pidl as *const Common::ITEMIDLIST, std::ptr::null()];
-            let changes = capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM);
-            CoTaskMemFree(Some(pidl.cast()));
-            changes
+            let pidl = Pidl::from_item(&item).unwrap();
+            let pair = [pidl.as_ptr(), std::ptr::null()];
+            capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM)
         };
         let mut pending = Pending::default();
         pending.add(changes);

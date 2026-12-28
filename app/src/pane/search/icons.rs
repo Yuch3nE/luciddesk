@@ -131,8 +131,13 @@ fn load(key: &Key) -> windows::core::Result<Pixels> {
     query_icon(key,false)
 }
 fn query_icon(key: &Key, specific: bool) -> windows::core::Result<Pixels> {
-    use windows::Win32::{Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY,FILE_ATTRIBUTE_NORMAL},
-        UI::{Shell::{SHGetFileInfoW,SHFILEINFOW,SHGFI_ICON,SHGFI_USEFILEATTRIBUTES,SHGFI_SMALLICON,SHGFI_LARGEICON}, WindowsAndMessaging::DestroyIcon}};
+    use windows::Win32::{
+        Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL},
+        UI::Shell::{
+            SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES,
+            SHGetFileInfoW,
+        },
+    };
     use std::os::windows::ffi::OsStrExt;
     let generic=format!("luciddesk.{}",key.extension);
     let path=if specific {key.path.as_deref().unwrap().as_os_str()} else {std::ffi::OsStr::new(&generic)};
@@ -143,10 +148,11 @@ fn query_icon(key: &Key, specific: bool) -> windows::core::Result<Pixels> {
             if key.folder {FILE_ATTRIBUTE_DIRECTORY} else {FILE_ATTRIBUTE_NORMAL},
             Some(&raw mut info),size_of::<SHFILEINFOW>() as u32,
             SHGFI_ICON|if specific {Default::default()} else {SHGFI_USEFILEATTRIBUTES}|if key.size<=16 {SHGFI_SMALLICON} else {SHGFI_LARGEICON});
-        let pixels=if found==0 {Err(windows::core::Error::from_thread())}
-            else {crate::pane::assets::icon_pixels(info.hIcon)};
-        if !info.hIcon.0.is_null() {let _=DestroyIcon(info.hIcon);}
-        pixels
+        let icon = windows::core::Owned::new(info.hIcon);
+        if found == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+        crate::pane::assets::icon_pixels(*icon)
     }
 }
 

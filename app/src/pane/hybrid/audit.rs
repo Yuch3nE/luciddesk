@@ -13,13 +13,10 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
-
-windows_link::link!("kernel32.dll" "system" fn GetCurrentThread() -> HANDLE);
-windows_link::link!("kernel32.dll" "system" fn GetThreadTimes(
-    thread: HANDLE, creation: *mut FILETIME, exit: *mut FILETIME,
-    kernel: *mut FILETIME, user: *mut FILETIME,
-) -> i32);
+use windows_sys::Win32::{
+    Foundation::FILETIME,
+    System::Threading::{GetCurrentThread, GetThreadTimes},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuditTrigger {
@@ -391,10 +388,7 @@ mod tests {
             path::{Path, PathBuf},
             time::SystemTime,
         };
-        use windows::Win32::{
-            System::Com::CoTaskMemFree,
-            UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath},
-        };
+        use windows::Win32::UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath};
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
         };
@@ -402,9 +396,8 @@ mod tests {
         let _apartment = ShellApartment::initialize_sta().unwrap();
         let desktop = unsafe {
             let path = SHGetKnownFolderPath(&FOLDERID_Desktop, Default::default(), None).unwrap();
-            let owned = PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));
-            CoTaskMemFree(Some(path.0.cast()));
-            owned
+            let path = windows::checked::TaskMemWide::new(path).unwrap();
+            PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()))
         };
         let fixture = || {
             tempfile::Builder::new()

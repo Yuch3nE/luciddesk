@@ -1,4 +1,6 @@
-//! Checked results for Win32 functions whose native return is a handle.
+//! Checked Win32 resources with explicit ownership transfers.
+mod task_mem;
+pub use task_mem::{Pidl, TaskMemWide};
 
 use crate::{
     Win32::{
