@@ -39,28 +39,9 @@ struct Popup {
 struct FrameState {
     padding: i32,
     work: RECT,
-    theme_owner: HWND,
     mode: Option<Mode>,
     // Track the root and any cascades until each subclass is detached.
     popups: RefCell<Vec<Rc<Popup>>>,
-    theme: RefCell<Option<ScopedTheme>>,
-}
-
-impl FrameState {
-    fn dark(&self) -> Option<bool> {
-        match self.theme.borrow().as_ref()?.mode {
-            Mode::Default | Mode::AllowDark => None,
-            Mode::Dark => Some(true),
-            Mode::Light => Some(false),
-        }
-    }
-
-    fn release_theme_if_idle(&self) {
-        if self.popups.borrow().is_empty() {
-            let theme = self.theme.borrow_mut().take();
-            drop(theme);
-        }
-    }
 }
 
 pub struct MenuFrame {
@@ -100,10 +81,8 @@ impl MenuFrame {
         let state = Rc::new(FrameState {
             work: monitor.rcWork,
             padding: unsafe { ((3 * GetDpiForWindow(owner).max(96) + 48) / 96).cast_signed() },
-            theme_owner: owner,
             mode: theme.map(|scope| scope.mode),
             popups: RefCell::new(Vec::new()),
-            theme: RefCell::new(None),
         });
         let hook =
             unsafe { SetWindowsHookExW(WH_CBT, Some(created), null_mut(), GetCurrentThreadId()) };
@@ -143,16 +122,8 @@ unsafe extern "system" fn created(code: i32, wp: usize, lp: isize) -> isize {
                     drop(Rc::from_raw(registered));
                 } else {
                     state.popups.borrow_mut().push(popup);
-                    if root && state.theme.borrow().is_none() {
-                        let theme = state
-                            .mode
-                            .and_then(|mode| mode.apply_scoped(state.theme_owner));
-                        if !state.popups.borrow().is_empty() {
-                            *state.theme.borrow_mut() = theme;
-                        }
-                    }
-                    if let Some(dark) = state.dark() {
-                        theme::set_popup_theme(hwnd, dark);
+                    if let Some(mode) = state.mode {
+                        mode.popup_created(hwnd, root);
                     }
                 }
             }
@@ -175,18 +146,13 @@ unsafe extern "system" fn frame(
         let popup = Rc::from_raw(registered);
         if msg == WM_NCDESTROY {
             detach_popup(hwnd, registered);
-            let state = popup.frame.upgrade();
-            if let Some(state) = &state {
+            if let Some(state) = popup.frame.upgrade() {
                 state
                     .popups
                     .borrow_mut()
                     .retain(|entry| !Rc::ptr_eq(entry, &popup));
             }
-            let result = DefSubclassProc(hwnd, msg, wp, lp);
-            if let Some(state) = state {
-                state.release_theme_if_idle();
-            }
-            return result;
+            return DefSubclassProc(hwnd, msg, wp, lp);
         }
         if msg == WM_WINDOWPOSCHANGING
             && lp != 0
@@ -221,17 +187,17 @@ unsafe extern "system" fn frame(
         let shown = msg == WM_WINDOWPOSCHANGED
             && lp != 0
             && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0;
-        let dark = if painted || shown {
-            popup.frame.upgrade().and_then(|state| state.dark())
+        let mode = if painted || shown {
+            popup.frame.upgrade().and_then(|state| state.mode)
         } else {
             None
         };
-        if shown && dark == Some(true) {
+        if shown && mode == Some(Mode::Dark) {
             theme::dark_frame_fallback(hwnd);
         }
-        let _paint_theme = dark
+        let _paint_theme = mode
             .filter(|_| painted)
-            .and_then(|dark| theme::popup_paint(hwnd, dark));
+            .and_then(|mode| mode.popup_paint(hwnd));
         let result = DefSubclassProc(hwnd, msg, wp, lp);
         if msg == WM_NCCALCSIZE && lp != 0 {
             // RECT is also the first field of NCCALCSIZE_PARAMS (wParam != 0).
@@ -263,7 +229,6 @@ impl Drop for MenuFrame {
             for popup in popups {
                 detach_popup(popup.hwnd, Rc::as_ptr(&popup));
             }
-            self.state.release_theme_if_idle();
         }
     }
 }

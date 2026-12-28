@@ -38,6 +38,24 @@ struct ThemeApi {
 }
 
 impl ThemeApi {
+    // The setter returns the actual previous mode. A cached value could miss
+    // changes made by Shell extensions during enumeration or painting.
+    fn prefer(&self, mode: i32) -> i32 {
+        unsafe {
+            let previous = (self.preferred)(mode);
+            if previous != mode {
+                (self.flush)();
+            }
+            previous
+        }
+    }
+
+    fn set_window(&self, hwnd: HWND, dark: bool) {
+        if let Some(allow) = self.allow_window {
+            unsafe { allow(hwnd, dark) };
+        }
+    }
+
     // SAFETY: the caller resolves these ordinals from the system uxtheme on a
     // compatible build and keeps it loaded as long as these pointers are used.
     unsafe fn resolve(lookup: impl Fn(usize) -> FARPROC) -> Option<Self> {
@@ -127,7 +145,6 @@ fn select_mode(
 }
 
 fn menu_mode(dark_override: Option<bool>) -> Option<Mode> {
-    api()?;
     let mut contrast = HIGHCONTRASTW {
         cbSize: struct_size::<HIGHCONTRASTW>(),
         ..Default::default()
@@ -150,18 +167,6 @@ fn menu_mode(dark_override: Option<bool>) -> Option<Mode> {
     )
 }
 
-fn configure(owner: HWND, mode: Mode) -> Option<i32> {
-    let api = api()?;
-    unsafe {
-        let preferred = (api.preferred)(mode as i32);
-        if let Some(allow) = api.allow_window {
-            allow(owner, mode == Mode::Dark);
-        }
-        (api.flush)();
-        Some(preferred)
-    }
-}
-
 pub struct ScopedTheme {
     preferred: i32,
     pub(super) mode: Mode,
@@ -173,31 +178,57 @@ pub struct ScopedTheme {
 /// allowing scoped per-menu overrides to restore this baseline on drop.
 pub fn allow_process_dark_mode() -> bool {
     let Some(api) = api() else { return false };
-    unsafe {
-        (api.preferred)(Mode::AllowDark as i32);
-        (api.flush)();
-    }
+    api.prefer(Mode::AllowDark as i32);
     true
 }
 
-/// An explicit pane preference applies only to this popup tree. With no
-/// override, resolve the Windows app theme when the host builds the menu.
+/// Keep the original process preference until tracking ends, including
+/// cancellation before the popup appears.
 pub fn apply_scoped(owner: HWND, dark_override: Option<bool>) -> Option<ScopedTheme> {
-    menu_mode(dark_override)?.apply_scoped(owner)
+    let api = api()?;
+    let mode = menu_mode(dark_override)?;
+    let preferred = api.prefer(mode as i32);
+    api.set_window(owner, mode == Mode::Dark);
+    Some(ScopedTheme { preferred, mode })
 }
 
 impl Mode {
-    pub(super) fn apply_scoped(self, owner: HWND) -> Option<ScopedTheme> {
+    fn dark(self) -> Option<bool> {
+        match self {
+            Self::Default | Self::AllowDark => None,
+            Self::Dark => Some(true),
+            Self::Light => Some(false),
+        }
+    }
+
+    pub(super) fn popup_created(self, popup: HWND, root: bool) {
+        let Some(api) = api() else { return };
+        if root {
+            // Shell enumeration may have changed the preference. The outer
+            // menu scope already owns its restoration.
+            api.prefer(self as i32);
+        }
+        if let Some(dark) = self.dark() {
+            api.set_window(popup, dark);
+        }
+    }
+
+    // A reentrant paint must hand control back to the extension in its own mode.
+    pub(super) fn popup_paint(self, popup: HWND) -> Option<ScopedTheme> {
+        let dark = self.dark()?;
+        let api = api()?;
+        let preferred = api.prefer(self as i32);
+        if preferred == self as i32 {
+            return None;
+        }
+        api.set_window(popup, dark);
+        if dark {
+            dark_frame_fallback(popup);
+        }
         Some(ScopedTheme {
-            preferred: configure(owner, self)?,
+            preferred,
             mode: self,
         })
-    }
-}
-
-pub(super) fn set_popup_theme(popup: HWND, dark: bool) {
-    if let Some(allow) = api().and_then(|api| api.allow_window) {
-        unsafe { allow(popup, dark) };
     }
 }
 
@@ -217,32 +248,10 @@ pub(super) fn dark_frame_fallback(popup: HWND) {
     }
 }
 
-// Shell extensions can change the process mode during the popup loop.
-pub(super) fn popup_paint(popup: HWND, dark: bool) -> Option<ScopedTheme> {
-    let api = api()?;
-    let mode = if dark { Mode::Dark } else { Mode::Light };
-    unsafe {
-        let preferred = (api.preferred)(mode as i32);
-        if preferred == mode as i32 {
-            return None;
-        }
-        if let Some(allow) = api.allow_window {
-            allow(popup, dark);
-        } else if dark {
-            dark_frame_fallback(popup);
-        }
-        (api.flush)();
-        Some(ScopedTheme { preferred, mode })
-    }
-}
-
 impl Drop for ScopedTheme {
     fn drop(&mut self) {
         if let Some(api) = api() {
-            unsafe {
-                (api.preferred)(self.preferred);
-                (api.flush)();
-            }
+            api.prefer(self.preferred);
         }
     }
 }
@@ -250,6 +259,30 @@ impl Drop for ScopedTheme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_process_mode_changes_flush_the_menu_cache() {
+        use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
+        static MODE: AtomicI32 = AtomicI32::new(Mode::AllowDark as i32);
+        static FLUSHES: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "system" fn preferred(mode: i32) -> i32 {
+            MODE.swap(mode, Relaxed)
+        }
+        unsafe extern "system" fn flush() {
+            FLUSHES.fetch_add(1, Relaxed);
+        }
+
+        let api = ThemeApi {
+            preferred,
+            flush,
+            allow_window: None,
+        };
+        let original = api.prefer(Mode::Dark as i32);
+        assert_eq!(original, Mode::AllowDark as i32);
+        assert_eq!(api.prefer(Mode::Dark as i32), Mode::Dark as i32);
+        api.prefer(original);
+        assert_eq!(FLUSHES.load(Relaxed), 2);
+    }
 
     #[test]
     fn process_mode_requires_both_exports_but_window_opt_in_is_optional() {
@@ -276,6 +309,8 @@ mod tests {
 
     #[test]
     fn high_contrast_takes_priority_over_forced_and_system_themes() {
+        assert_eq!(Mode::Default.dark(), None);
+        assert_eq!(Mode::AllowDark.dark(), None);
         for preference in [None, Some(false), Some(true)] {
             assert_eq!(
                 select_mode(true, preference, || panic!("unexpected query")),
@@ -332,10 +367,16 @@ mod tests {
                     return;
                 }
                 assert_eq!(scope.mode, mode);
+                // Enumeration changed the mode. Root creation must correct it
+                // before the first paint, and cascades reuse that preference.
                 assert_eq!((api.preferred)(other as i32), mode as i32);
-                let paint = popup_paint(hwnd, dark).unwrap();
+                scope.mode.popup_created(hwnd, true);
+                assert!(scope.mode.popup_paint(hwnd).is_none());
+                scope.mode.popup_created(hwnd, false);
+                assert_eq!((api.preferred)(other as i32), mode as i32);
+                let paint = scope.mode.popup_paint(hwnd).unwrap();
                 assert_eq!(paint.mode, mode);
-                assert!(popup_paint(hwnd, dark).is_none());
+                assert!(scope.mode.popup_paint(hwnd).is_none());
                 drop(paint);
                 assert_eq!((api.preferred)(mode as i32), other as i32);
                 drop(scope);
@@ -354,7 +395,11 @@ mod tests {
                 mode: Mode::Default,
             };
             let expected = menu_mode(None).unwrap();
-            for prior in [Mode::AllowDark as i32, Mode::Dark as i32, Mode::Light as i32] {
+            for prior in [
+                Mode::AllowDark as i32,
+                Mode::Dark as i32,
+                Mode::Light as i32,
+            ] {
                 (api.preferred)(prior);
                 let scope = apply_scoped(std::ptr::null_mut(), None).unwrap();
                 assert_eq!(
