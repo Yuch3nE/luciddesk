@@ -9,29 +9,91 @@ use crate::pane::{
     tabs::{TabStrip, drag::Lift},
 };
 use luciddesk_core::{Backdrop, PanelId, RectDip};
-use luciddesk_window::controls::motion::ScalarMotion;
+use luciddesk_window::control_style::ElevationGradient;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-pub(super) const TAB_RADIUS: f32 = 6.0;
+const MAX_TAB_RADIUS: f32 = 12.0;
 const INDICATOR_HEIGHT: f32 = 2.5;
 const INDICATOR_WIDTH: f32 = 28.0;
-const GLASS_INDICATOR_WIDTH: f32 = 23.0;
+const ACRYLIC_INDICATOR_WIDTH: f32 = 26.0;
+const GLASS_INDICATOR_WIDTH: f32 = 22.0;
 const SLIDE: Duration = Duration::from_millis(280);
 static INDICATOR_LEAD: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
 static INDICATOR_TRAIL: CubicBezier = CubicBezier::new(0.75, 0.0, 0.45, 1.0);
 
 const SCROLL_DURATION: Duration = Duration::from_millis(240);
-const LIFT_DURATION: Duration = Duration::from_millis(110);
-const REORDER_DURATION: Duration = Duration::from_millis(160);
+const LIFT_DURATION: Duration = Duration::from_millis(140);
+const REORDER_DURATION: Duration = Duration::from_millis(180);
+const SETTLE_DURATION: Duration = Duration::from_millis(180);
+
+/// Zero-allocation scalar transition using Fluent 2's decelerating Bezier curve.
+#[derive(Default)]
+struct BezierMotion {
+    from: f32,
+    target: f32,
+    started: Option<Instant>,
+    duration: Duration,
+}
+
+impl BezierMotion {
+    fn settled(value: f32) -> Self {
+        Self {
+            from: value,
+            target: value,
+            started: None,
+            duration: Duration::ZERO,
+        }
+    }
+
+    fn retarget(
+        &mut self,
+        target: f32,
+        now: Instant,
+        animate: bool,
+        duration: Duration,
+    ) -> (f32, bool) {
+        if !animate {
+            self.started = None;
+            self.target = target;
+            return (target, false);
+        }
+        let (value, playing) = self.sample(now);
+        if self.target != target {
+            self.from = value;
+            self.target = target;
+            self.duration = duration;
+            self.started = (value != target).then_some(now);
+            (value, self.started.is_some())
+        } else {
+            if !playing {
+                self.started = None;
+            }
+            (value, playing)
+        }
+    }
+
+    fn sample(&self, now: Instant) -> (f32, bool) {
+        let Some(started) = self.started else {
+            return (self.target, false);
+        };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= self.duration || self.duration.is_zero() {
+            return (self.target, false);
+        }
+        let t = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        let eased = INDICATOR_LEAD.sample(t);
+        (self.from + (self.target - self.from) * eased, true)
+    }
+}
 
 /// Retain positions by identity through the index change on mouse-up.
 /// Reversing direction retargets each neighbor from its current position.
 #[derive(Default)]
 pub(super) struct Reorder {
     raised: Option<PanelId>,
-    elevation: ScalarMotion,
-    positions: HashMap<PanelId, ScalarMotion>,
+    elevation: BezierMotion,
+    positions: HashMap<PanelId, BezierMotion>,
 }
 
 #[derive(Default)]
@@ -68,14 +130,17 @@ impl Reorder {
             self.raised = Some(lift.tab);
             self.positions.extend(
                 strip.tabs.iter().zip(&strip.bounds)
-                    .map(|((id, _), r)| (*id, ScalarMotion::settled(r.x))),
+                    .map(|((id, _), r)| (*id, BezierMotion::settled(r.x))),
             );
         }
+        // Synchronize the vertical touch-down with the horizontal glide on release
+        // so the released tab lands in one continuous diagonal arc.
+        let elevation_duration = if lift.is_some() { LIFT_DURATION } else { SETTLE_DURATION };
         let (elevation, mut playing) = self.elevation.retarget(
             if lift.is_some() { 1.0 } else { 0.0 },
             now,
             animate,
-            LIFT_DURATION,
+            elevation_duration,
         );
         if let Some(lift) = lift {
             lift.arrange(model, strip, width, elevation);
@@ -87,7 +152,8 @@ impl Reorder {
             // Never ease the pointer itself. After release, settle the dragged
             // tab into the chosen gap, even if the user released very early.
             let follow = floating && lift.is_some();
-            let (x, moving) = motion.retarget(rect.x, now, animate && !follow, REORDER_DURATION);
+            let duration = if floating { SETTLE_DURATION } else { REORDER_DURATION };
+            let (x, moving) = motion.retarget(rect.x, now, animate && !follow, duration);
             rect.x = x;
             playing |= moving;
             if floating {
@@ -105,34 +171,132 @@ impl Reorder {
     }
 }
 
-/// Both tab styles share a neutral text hierarchy. The surface follows
-/// the backdrop, while labels and the selection mark follow text contrast.
+/// Both tab styles share a neutral text hierarchy. The surface and 1px rim
+/// follow the effective material, theme polarity and strength, while labels
+/// and the selection mark follow text contrast.
 pub(super) struct TabChrome {
     pub buttons: bool,
     pub glass: bool,
+    pub radius: f32,
+    dark_surface: bool,
+    indicator_width: f32,
     material: theme::MaterialChrome,
     ink: f32,
     text: [f32; 3],
     indicator_alpha: f32,
 }
 
+fn scale_gradient(gradient: ElevationGradient, scale: f32) -> ElevationGradient {
+    let apply = |mut stop: [f32; 4]| {
+        stop[3] = (stop[3] * scale).clamp(0.0, 1.0);
+        stop
+    };
+    ElevationGradient {
+        top: apply(gradient.top),
+        mid: apply(gradient.mid),
+        bottom: apply(gradient.bottom),
+        stop: gradient.stop,
+    }
+}
+
+/// Unified tab corner radius linked smoothly to the panel's outer corner radius:
+/// - `0 DIP` (square) -> `0 DIP`
+/// - `4 DIP` (Win11 Small) -> `3 DIP`
+/// - `6 DIP` (custom default) -> `5 DIP`
+/// - `8 DIP` (Win11 Round) -> `6 DIP`
+/// - `16 DIP` -> `10 DIP` (concentric with 6 DIP header inset)
+/// - `20..=24 DIP` -> `12 DIP` (full capsule for 24 DIP tab height)
+pub(super) fn tab_radius(panel_radius: f32) -> f32 {
+    let r = panel_radius.max(0.0);
+    if r <= 4.0 {
+        r * 0.75
+    } else if r <= 6.0 {
+        3.0 + (r - 4.0)
+    } else {
+        (5.0 + (r - 6.0) * 0.5).min(MAX_TAB_RADIUS)
+    }
+}
+
 impl TabChrome {
-    pub fn new(contrast: &PanelContrast, backdrop: Backdrop, dark: bool, buttons: bool) -> Self {
-        let glass = backdrop.base() == Backdrop::LiquidGlass;
+    pub fn new(
+        contrast: &PanelContrast,
+        backdrop: Backdrop,
+        dark: bool,
+        buttons: bool,
+        panel_radius: f32,
+    ) -> Self {
+        let base = backdrop.base();
+        let glass = base == Backdrop::LiquidGlass;
+        let radius = tab_radius(panel_radius);
+        let indicator_width = match base {
+            Backdrop::LiquidGlass => GLASS_INDICATOR_WIDTH,
+            Backdrop::Acrylic => ACRYLIC_INDICATOR_WIDTH,
+            _ => INDICATOR_WIDTH,
+        };
+        let density = match backdrop {
+            Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity } => {
+                opacity.clamp(0.0, 1.0)
+            }
+            Backdrop::MicaAlt => 1.0,
+            _ => f32::from(backdrop.strength().unwrap_or(50)) / 100.0,
+        };
+        let transparency = 1.0 - density;
+        // Transparent or low-strength backdrops let wallpaper detail through;
+        // lift inactive captions and the thin underline so active state stays
+        // unmistakable, then relax on denser frosted or opaque surfaces.
+        let text = if glass {
+            [0.82 - 0.06 * density, 0.92 - 0.02 * density, 1.0]
+        } else if contrast.light_text {
+            let rest = (0.72 + 0.06 * transparency)
+                - if !buttons && density >= 0.5 { 0.02 } else { 0.0 };
+            [
+                rest,
+                0.89 + 0.02 * transparency,
+                if density < 0.4 { 1.0 } else { 0.98 },
+            ]
+        } else {
+            let rest = theme::DARK_INK_HINT_ALPHA + 0.06 * transparency;
+            [
+                rest,
+                0.84 + 0.03 * transparency,
+                if buttons { 0.94 } else { 0.96 },
+            ]
+        };
+        let indicator_alpha = match base {
+            Backdrop::LiquidGlass => 0.94 - 0.08 * density,
+            Backdrop::Acrylic => {
+                if contrast.light_text {
+                    0.92 - 0.08 * density
+                } else {
+                    0.84 - 0.10 * density
+                }
+            }
+            Backdrop::Mica => {
+                if contrast.light_text {
+                    0.90 - 0.06 * density
+                } else {
+                    0.82 - 0.10 * density
+                }
+            }
+            Backdrop::MicaAlt => if contrast.light_text { 0.90 } else { 0.80 },
+            _ => {
+                if contrast.light_text {
+                    0.90 - 0.04 * density
+                } else {
+                    0.84 - 0.08 * density
+                }
+            }
+        };
         Self {
             buttons,
             glass,
+            radius,
+            dark_surface: theme::tab_surface_dark(backdrop, dark),
+            indicator_width,
             material: theme::material_chrome(backdrop, dark),
             ink: contrast.ink(),
-            text: if glass {
-                // Adaptive ink can switch polarity independently of the theme.
-                [0.78, 0.91, 1.0]
-            } else if contrast.light_text {
-                [0.73, 0.89, 0.98]
-            } else {
-                [theme::DARK_INK_HINT_ALPHA, 0.84, 0.93]
-            },
-            indicator_alpha: if glass { 0.90 } else if contrast.light_text { 0.86 } else { 0.72 },
+            text,
+            indicator_alpha,
         }
     }
 
@@ -142,17 +306,86 @@ impl TabChrome {
         base + (active - base) * selected
     }
 
+    /// Bring a picked-up inactive tab title cleanly into focus while dragging.
+    pub fn text_alpha_lifted(&self, selected: f32, hover: f32, lift: f32) -> f32 {
+        let base = self.text_alpha(selected, hover);
+        (base + (1.0 - base) * 0.65 * lift.clamp(0.0, 1.0)).min(1.0)
+    }
+
     pub fn indicator(&self, hover: f32) -> ColorF {
-        ColorF::new(self.ink, self.ink, self.ink, self.indicator_alpha + 0.09 * hover)
+        ColorF::new(
+            self.ink,
+            self.ink,
+            self.ink,
+            (self.indicator_alpha + 0.08 * hover).min(0.99),
+        )
+    }
+
+    pub fn indicator_span(&self, bounds: RectDip) -> (f32, f32) {
+        indicator_span_with_max(bounds, self.indicator_width)
     }
 
     pub fn fill(&self, selected: f32, hover: f32, lift: f32) -> ColorF {
         let mut tint = self.material.tab_active;
-        let selected = if self.buttons { selected } else { 0.0 };
+        let lift = lift.clamp(0.0, 1.0);
         let rest = self.material.tab_hover.a * hover;
-        let active = tint.a * (1.0 + 0.08 * hover);
-        tint.a = rest + (active - rest) * selected + 0.03 * lift;
+        if self.buttons {
+            let active = tint.a * (1.0 + 0.08 * hover);
+            let base = rest + (active - rest) * selected;
+            let lifted = if tint.a > 0.3 {
+                (tint.a + 0.08).min(0.92)
+            } else {
+                (tint.a * 1.32).min(0.26)
+            };
+            tint.a = (base + (lifted - base).max(0.0) * lift).min(0.92);
+        } else {
+            // In Tab style a long-pressed tab detaches into a crisp translucent
+            // chip, then dissolves seamlessly back into the flat underline strip.
+            let chip = if tint.a > 0.3 {
+                tint.a * 0.72
+            } else if self.glass {
+                tint.a * 0.92
+            } else {
+                tint.a * 0.88
+            };
+            tint.a = (rest + (chip - rest).max(0.0) * lift).min(0.92);
+        }
         tint
+    }
+
+    /// Hover-independent 1px neutral rim for active button tabs and lifted tabs
+    /// in both styles, so hover animations never allocate or churn gradients.
+    pub fn border(&self, selected: f32, lift: f32, fade: f32) -> Option<ElevationGradient> {
+        if fade <= 0.001 {
+            return None;
+        }
+        let lift = lift.clamp(0.0, 1.0);
+        let presence = if self.buttons {
+            selected.max(lift * 0.85)
+        } else {
+            lift * 0.90
+        };
+        if presence <= 0.01 {
+            return None;
+        }
+        let scale = (presence * (1.0 + 0.18 * lift) * fade).clamp(0.0, 1.0);
+        Some(scale_gradient(self.material.tab_border, scale))
+    }
+
+    /// Two-layer neutral contact shadow alphas `(tight, ambient)` drawn strictly
+    /// beneath the lifted pill's lower lip so translucent glass/mica stays clear.
+    pub fn lift_shadow(&self, lift: f32) -> Option<(f32, f32)> {
+        let lift = lift.clamp(0.0, 1.0);
+        if lift <= 0.01 {
+            return None;
+        }
+        let (tight, ambient) = match (self.glass, self.dark_surface) {
+            (true, true) => (0.14, 0.065),
+            (true, false) => (0.095, 0.045),
+            (false, true) => (0.15, 0.070),
+            (false, false) => (0.085, 0.040),
+        };
+        Some((tight * lift, ambient * lift))
     }
 
     pub fn preview_fill(&self, active: bool, incoming: bool) -> ColorF {
@@ -165,6 +398,19 @@ impl TabChrome {
         }
     }
 
+    pub fn preview_border(&self, active: bool, incoming: bool) -> Option<ElevationGradient> {
+        if !self.buttons {
+            return None;
+        }
+        if active {
+            Some(self.material.tab_border)
+        } else if incoming {
+            Some(scale_gradient(self.material.tab_border, 0.72))
+        } else {
+            None
+        }
+    }
+
     // Only inset the paint. Keep the full header target for text, clicks and dragging.
     pub fn surface_bounds(&self, bounds: RectDip) -> RectDip {
         let top = if self.buttons { 2.0 } else { 1.0 };
@@ -172,13 +418,20 @@ impl TabChrome {
     }
 }
 
-pub(super) fn indicator_span(bounds: RectDip, glass: bool) -> (f32, f32) {
-    let maximum = if glass { GLASS_INDICATOR_WIDTH } else { INDICATOR_WIDTH };
+fn indicator_span_with_max(bounds: RectDip, maximum: f32) -> (f32, f32) {
     let width = (bounds.width - 12.0)
         .clamp(INDICATOR_HEIGHT, maximum)
         .min(bounds.width);
     let center = bounds.x + bounds.width * 0.5;
     (center - width * 0.5, center + width * 0.5)
+}
+
+#[cfg(test)]
+pub(super) fn indicator_span(bounds: RectDip, glass: bool) -> (f32, f32) {
+    indicator_span_with_max(
+        bounds,
+        if glass { GLASS_INDICATOR_WIDTH } else { INDICATOR_WIDTH },
+    )
 }
 
 pub(super) fn indicator_rect(
@@ -434,28 +687,134 @@ mod tests {
         for dark in [false, true] {
             let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
             for buttons in [false, true] {
-                let acrylic = TabChrome::new(&contrast, Backdrop::Acrylic, dark, buttons);
+                let acrylic = TabChrome::new(&contrast, Backdrop::Acrylic, dark, buttons, 8.0);
+                let mut prev_indicator = None;
                 for strength in [0, 50, 100] {
                     let glass = Backdrop::LiquidGlass.with_strength(strength);
-                    let chrome = TabChrome::new(&contrast, glass, dark, buttons);
+                    let chrome = TabChrome::new(&contrast, glass, dark, buttons, 8.0);
                     assert_eq!(chrome.surface_bounds(bounds), acrylic.surface_bounds(bounds));
+                    assert_eq!(chrome.radius, acrylic.radius);
                     let idle = chrome.fill(0.0, 0.0, 0.0).a;
                     let hover = chrome.fill(0.0, 1.0, 0.0).a;
                     let active = chrome.fill(1.0, 0.0, 0.0).a;
                     let lift = chrome.fill(1.0, 1.0, 1.0).a;
                     assert_eq!(idle, 0.0);
                     assert!(hover > idle && lift > hover && lift < 0.35);
+                    let indicator = chrome.indicator(0.0).a;
+                    if let Some(prev) = prev_indicator {
+                        assert!(indicator <= prev, "clearer glass should keep a crisper underline");
+                    }
+                    prev_indicator = Some(indicator);
                     if buttons {
                         assert!(active > hover && lift > active);
                         assert_eq!(chrome.preview_fill(true, false).a, active);
                         let incoming = chrome.preview_fill(false, true).a;
                         assert!(hover < incoming && incoming < active);
                         assert!(chrome.preview_fill(false, false).a < hover);
+                        assert!(chrome.border(1.0, 0.0, 1.0).is_some());
+                        assert!(chrome.border(0.0, 0.0, 1.0).is_none());
+                        assert!(chrome.preview_border(true, false).is_some());
+                        assert!(chrome.preview_border(false, true).is_some());
+                        assert!(chrome.preview_border(false, false).is_none());
                     } else {
                         assert_eq!(active, 0.0);
+                        assert!(chrome.border(1.0, 0.0, 1.0).is_none());
+                        assert!(chrome.border(0.0, 1.0, 1.0).is_some());
+                        assert!(chrome.fill(0.0, 1.0, 1.0).a > hover);
                     }
+                    assert!(chrome.lift_shadow(0.0).is_none());
+                    let (tight, ambient) = chrome.lift_shadow(1.0).unwrap();
+                    assert!(tight > ambient && ambient > 0.0 && tight < 0.2);
+                    assert!(chrome.text_alpha_lifted(0.0, 0.0, 1.0) > chrome.text_alpha(0.0, 0.0));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn release_synchronizes_horizontal_glide_and_vertical_touchdown() {
+        use crate::pane::{tabs::visible_strip, tests::test_model};
+        let _sta = crate::pane::test_support::apartment();
+        let mut model = test_model("A");
+        let [a, b, c] = [1, 2, 3].map(PanelId::new);
+        model.tabs = vec![(a, "A".into()), (b, "B".into()), (c, "C".into())];
+        let width = 420.0;
+        let mut motion = Reorder::default();
+        let start = Instant::now();
+        let mut tick = |lift, ms| {
+            let mut strip = visible_strip(&model, width, false);
+            motion.frame(&model, &mut strip, width, lift, start + Duration::from_millis(ms), true)
+        };
+        tick(Some(Lift::new(a, 1, 0.0)), 0);
+        let lifted = tick(Some(Lift::new(a, 2, 70.0)), 160);
+        assert!((lifted.elevation - 1.0).abs() < 1e-4);
+        // Release starts both horizontal glide and vertical touchdown at t=160ms.
+        let released = tick(None, 160);
+        assert!(released.playing && (released.elevation - 1.0).abs() < 1e-4);
+        // Mid-flight: both elevation and x are smoothly descending together.
+        let mid = tick(None, 240);
+        assert!(mid.playing && mid.elevation > 0.01 && mid.elevation < 0.99);
+        // Near completion (150ms / 180ms): elevation has not dropped prematurely to 0.
+        let late = tick(None, 310);
+        assert!(late.playing && late.elevation > 0.0);
+        // Once settle duration (180ms) elapses, both settle together.
+        let done = tick(None, 350);
+        assert!(!done.playing && done.raised.is_none());
+    }
+
+    #[test]
+    fn tab_radius_links_smoothly_to_outer_panel_radius_across_all_materials() {
+        assert_eq!(tab_radius(0.0), 0.0);
+        assert_eq!(tab_radius(4.0), 3.0);
+        assert_eq!(tab_radius(6.0), 5.0);
+        assert_eq!(tab_radius(8.0), 6.0);
+        assert_eq!(tab_radius(16.0), 10.0);
+        assert_eq!(tab_radius(20.0), MAX_TAB_RADIUS);
+        assert_eq!(tab_radius(24.0), MAX_TAB_RADIUS);
+        let mut prev = -1.0_f32;
+        for outer in 0..=24 {
+            let r = tab_radius(outer as f32);
+            assert!(r >= prev && r <= outer as f32 && r <= MAX_TAB_RADIUS);
+            prev = r;
+        }
+        let contrast = PanelContrast { light_text: true, scrim: 0.0 };
+        for outer in [0.0, 4.0, 6.0, 8.0, 16.0, 24.0] {
+            let expected = tab_radius(outer);
+            for material in [
+                Backdrop::Mica,
+                Backdrop::MicaAlt,
+                Backdrop::Acrylic,
+                Backdrop::LiquidGlass,
+                Backdrop::solid_default(true),
+            ] {
+                for buttons in [false, true] {
+                    let chrome = TabChrome::new(&contrast, material, true, buttons, outer);
+                    assert_eq!(chrome.radius, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tab_styles_adapt_indicator_and_text_clarity_to_material_and_strength() {
+        let bounds = RectDip { x: 0.0, y: 6.0, width: 80.0, height: 28.0 };
+        for dark in [false, true] {
+            let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
+            for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::LiquidGlass] {
+                let clear = TabChrome::new(&contrast, material.with_strength(0), dark, false, 8.0);
+                let dense = TabChrome::new(&contrast, material.with_strength(100), dark, false, 8.0);
+                assert!(clear.indicator(0.0).a > dense.indicator(0.0).a);
+                assert!(clear.text_alpha(0.0, 0.0) > dense.text_alpha(0.0, 0.0));
+                assert!(clear.fill(0.0, 1.0, 0.0).a < dense.fill(0.0, 1.0, 0.0).a);
+            }
+            let mica = TabChrome::new(&contrast, Backdrop::Mica, dark, false, 8.0);
+            let acrylic = TabChrome::new(&contrast, Backdrop::Acrylic, dark, false, 8.0);
+            let glass = TabChrome::new(&contrast, Backdrop::LiquidGlass, dark, false, 8.0);
+            let span_w = |c: &TabChrome| {
+                let (l, r) = c.indicator_span(bounds);
+                r - l
+            };
+            assert!(span_w(&glass) < span_w(&acrylic) && span_w(&acrylic) < span_w(&mica));
         }
     }
 
@@ -505,7 +864,7 @@ mod tests {
         for dark in [false, true] {
             for buttons in [false, true] {
                 let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
-                let chrome = TabChrome::new(&contrast, luciddesk_core::Backdrop::Mica, dark, buttons);
+                let chrome = TabChrome::new(&contrast, luciddesk_core::Backdrop::Mica, dark, buttons, 8.0);
                 let rest = chrome.text_alpha(0.0, 0.0);
                 let hover = chrome.text_alpha(0.0, 1.0);
                 let active = chrome.text_alpha(1.0, 0.0);

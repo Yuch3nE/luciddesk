@@ -19,7 +19,7 @@ pub(in crate::pane) struct Lift {
 }
 
 impl Lift {
-    pub(in crate::pane) const RISE: f32 = 1.5;
+    pub(in crate::pane) const RISE: f32 = 2.0;
 
     pub(in crate::pane) fn new(tab: PanelId, slot: usize, dx: f32) -> Self {
         Self { tab, slot, dx }

@@ -669,7 +669,7 @@ fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
 }
 
 #[test]
-fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
+fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_crystal_rim() {
     use crate::pane::{acrylic::refraction::Sample, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, TextShadow};
 
@@ -704,11 +704,18 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
             let i = (y * 464 + 32) * 4;
             (pixels[i], pixels[i + 3])
         };
+        let top_rim = sample(8);
         let body = sample(20);
-        assert!((25..45).contains(&body.1) && body.0 > 0 && body.0 < body.1);
+        let bottom_rim = sample(31);
+        assert!((32..60).contains(&body.1) && body.0 > 0 && body.0 < body.1, "body={body:?}");
+        assert!(top_rim.1 > body.1 && top_rim.0 > body.0, "expected luminous top crystal rim: top={top_rim:?} body={body:?}");
+        assert!(bottom_rim.1 > body.1, "expected defined lower rim: bottom={bottom_rim:?} body={body:?}");
         for y in 6..34 {
-            let expected = if (8..32).contains(&y) { body } else { (0, 0) };
-            assert_eq!(sample(y), expected, "unexpected button edge at y={y}");
+            if !(8..32).contains(&y) {
+                assert_eq!(sample(y), (0, 0), "unexpected button bleed at y={y}");
+            } else if (10..30).contains(&y) {
+                assert_eq!(sample(y), body, "unexpected interior ripple at y={y}");
+            }
             assert_eq!(tabs::hit(&model, 464.0, 32.0, y as f32 + 0.5), Some(a));
         }
     }

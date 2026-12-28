@@ -222,6 +222,10 @@ impl Ink {
         self.sample.as_ref().is_some_and(Sample::is_live)
     }
 
+    pub(super) fn panel_light(&self) -> Option<bool> {
+        self.panel_light
+    }
+
     pub(super) fn menu_ink(&self, anchor: [f32; 2]) -> Option<(bool, f32)> {
         let sample = self.sample.as_ref()?;
         let [x, y] = anchor;

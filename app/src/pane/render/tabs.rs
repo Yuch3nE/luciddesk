@@ -86,9 +86,9 @@ impl Frame<'_, '_> {
         let mut indicator_mask = None;
         let mut edit = None;
         let mut active_hover = 0.0;
+        let mut held_tab = None;
         for ((id, text), &bounds) in strip.tabs.iter().zip(&strip.bounds) {
             let held = lifted.is_some_and(|(tab, _)| tab == *id);
-            let cover = if held { None } else { cover };
             if bounds.width <= 0.0 {
                 continue;
             }
@@ -97,7 +97,7 @@ impl Frame<'_, '_> {
                 .title_editing
                 .filter(|e| e.target.unwrap_or(model.active_tab) == *id);
             if let Some(editing) = editing {
-                edit = Some((bounds, editing.invalid, cover));
+                edit = Some((bounds, editing.invalid, if held { None } else { cover }));
                 continue;
             }
             let feedback = header.tabs.sample(
@@ -111,28 +111,49 @@ impl Frame<'_, '_> {
             self.animate_header(feedback.playing);
             if active {
                 active_bounds = Some(bounds);
-                indicator_mask = cover;
+                indicator_mask = if held { None } else { cover };
                 active_hover = feedback.hover;
             }
             let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
             if !self.intersects(rect) {
                 continue;
             }
-            let lift = if held { motion.elevation } else { 0.0 };
+            if held {
+                // Defer the lifted tab so its elevated chip and contact shadow
+                // always paint above resting and dodging neighbors.
+                held_tab = Some((text.as_str(), bounds, active, feedback));
+                continue;
+            }
             self.behind_lift(bounds, cover, |frame, visible, fade| {
-                let mut fill = chrome.fill(feedback.selected, feedback.hover, lift);
-                if fade.is_some() {
+                let sliver = if fade.is_some() {
                     // Dissolve a sliver before it turns into a detached dot.
-                    let end = (4.0 * tabview::TAB_RADIUS).min(bounds.width);
-                    fill.a *= (2.0 * visible.width / end - 1.0).clamp(0.0, 1.0);
-                }
-                frame.tab_surface(visible, &chrome, fill)?;
+                    let end = (4.0 * chrome.radius.clamp(3.0, TEXT_FADE)).min(bounds.width);
+                    (2.0 * visible.width / end - 1.0).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let mut fill = chrome.fill(feedback.selected, feedback.hover, 0.0);
+                fill.a *= sliver;
+                let border = chrome.border(feedback.selected, 0.0, sliver);
+                let stable = feedback.selected >= 0.999 && fade.is_none();
+                frame.tab_surface(visible, bounds, &chrome, fill, border, stable)?;
                 if frame.needs_text() {
                     let alpha = chrome.text_alpha(feedback.selected, feedback.hover);
                     frame.tab_caption(bounds, text, active, alpha, fade)?;
                 }
                 Ok(())
             })?;
+        }
+        if let Some((text, bounds, active, feedback)) = held_tab {
+            let lift = motion.elevation;
+            self.tab_lift_shadow(bounds, &chrome, lift)?;
+            let fill = chrome.fill(feedback.selected, feedback.hover, lift);
+            let border = chrome.border(feedback.selected, lift, 1.0);
+            self.tab_surface(bounds, bounds, &chrome, fill, border, false)?;
+            if self.needs_text() {
+                let alpha = chrome.text_alpha_lifted(feedback.selected, feedback.hover, lift);
+                self.tab_caption(bounds, text, active, alpha, None)?;
+            }
         }
         self.indicator(
             header,
@@ -144,7 +165,7 @@ impl Frame<'_, '_> {
         self.ink.restore(self.target);
         if let Some((bounds, invalid, cover)) = edit {
             self.behind_lift(bounds, cover, |frame, visible, _| {
-                frame.input_chrome_with_focus(visible, tabview::TAB_RADIUS, invalid, Some(chrome.indicator(1.0)))
+                frame.input_chrome_with_focus(visible, chrome.radius, invalid, Some(chrome.indicator(1.0)))
             })?;
         }
         if let Some(end) = strip_end {
@@ -154,27 +175,108 @@ impl Frame<'_, '_> {
     }
 
     fn tab_chrome(&self) -> tabview::TabChrome {
+        let outer = crate::pane::interface_flags::effective_panel_radius(
+            self.model.options.corner_radius,
+        );
         tabview::TabChrome::new(
             &self.contrast,
-            self.model.backdrop,
+            self.material,
             self.model.dark,
             self.model.tab_style == PanelTabStyle::Button,
+            outer,
         )
+    }
+
+    /// Subtle two-layer neutral contact shadow strictly beneath the lifted
+    /// pill's lower edge so translucent glass and mica stay crisp inside.
+    fn tab_lift_shadow(
+        &self,
+        bounds: RectDip,
+        chrome: &tabview::TabChrome,
+        lift: f32,
+    ) -> Result<()> {
+        let Some((tight, ambient)) = chrome.lift_shadow(lift) else {
+            return Ok(());
+        };
+        let rect = self.snapped_bounds(chrome.surface_bounds(bounds));
+        let inset = (chrome.radius * 0.45).min(rect.width() * 0.25);
+        let left = rect.left + inset;
+        let right = rect.right - inset;
+        if right <= left {
+            return Ok(());
+        }
+        let max_bottom = HEADER - 1.0;
+        let top = rect.bottom.min(max_bottom);
+        for (expand_x, depth, alpha) in [
+            (0.0_f32, 1.4 * lift, tight),
+            (0.0_f32, 3.0 * lift, ambient),
+        ] {
+            let bottom = (top + depth).min(max_bottom);
+            if bottom <= top || alpha <= 0.0 {
+                continue;
+            }
+            let band = Rect::from_xywh(
+                (left - expand_x).max(rect.left),
+                top,
+                ((right - left) + expand_x * 2.0).min(rect.width()),
+                bottom - top,
+            );
+            let radius = (band.height() * 0.5).min(band.width() * 0.5);
+            let brush = self.target.cached_solid_brush(ColorF::new(0.0, 0.0, 0.0, alpha))?;
+            self.target.fill_rounded_rect(&RoundedRect::uniform(band, radius), &*brush);
+        }
+        Ok(())
     }
 
     fn tab_surface(
         &self,
-        bounds: RectDip,
+        visible: RectDip,
+        full: RectDip,
         chrome: &tabview::TabChrome,
         tint: ColorF,
+        border: Option<luciddesk_window::control_style::ElevationGradient>,
+        stable: bool,
     ) -> Result<()> {
-        if tint.a <= 0.0 {
+        if tint.a <= 0.0 && border.is_none() {
             return Ok(());
         }
-        let rect = self.snapped_bounds(chrome.surface_bounds(bounds));
-        let radius = tabview::TAB_RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
-        let brush = self.target.cached_solid_brush(tint)?;
-        self.target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
+        let rect = self.snapped_bounds(chrome.surface_bounds(visible));
+        let cut_left = visible.x > full.x + 0.25;
+        let cut_right = visible.x + visible.width < full.x + full.width - 0.25;
+        let cut_cap = if cut_left || cut_right {
+            chrome.radius.min(TEXT_FADE)
+        } else {
+            chrome.radius
+        };
+        let radius = cut_cap.min(rect.width() * 0.5).min(rect.height() * 0.5);
+        let shape = RoundedRect::uniform(rect, radius);
+        if tint.a > 0.0 {
+            let brush = self.target.cached_solid_brush(tint)?;
+            self.target.fill_rounded_rect(&shape, &*brush);
+        }
+        if let Some(stops) = border {
+            if cut_left || cut_right {
+                // Keep the original rim away from the soft cut edge so occlusion
+                // never synthesizes a bright vertical stroke across the interior.
+                let pullback = chrome.radius.min(TEXT_FADE);
+                let clip_left = rect.left + if cut_left { pullback } else { 0.0 };
+                let clip_right = rect.right - if cut_right { pullback } else { 0.0 };
+                if clip_right > clip_left {
+                    let full_rect = self.snapped_bounds(chrome.surface_bounds(full));
+                    let full_radius = chrome.radius.min(full_rect.width() * 0.5).min(full_rect.height() * 0.5);
+                    let full_shape = RoundedRect::uniform(full_rect, full_radius);
+                    let _clip = self.target.clip(&Rect {
+                        left: clip_left,
+                        top: full_rect.top,
+                        right: clip_right,
+                        bottom: full_rect.bottom,
+                    });
+                    self.target.draw_elevation_border(&full_shape, stops, false, 1.0 / self.scale);
+                }
+            } else {
+                self.target.draw_elevation_border(&shape, stops, stable, 1.0 / self.scale);
+            }
+        }
         Ok(())
     }
 
@@ -223,7 +325,7 @@ impl Frame<'_, '_> {
         hover: f32,
         cover: Option<Rect>,
     ) -> Result<()> {
-        let target = active.map(|bounds| tabview::indicator_span(bounds, chrome.glass));
+        let target = active.map(|bounds| chrome.indicator_span(bounds));
         let (indicator, sliding) = header.slide.sample(target, self.now, self.animate && !header.reorder.active());
         self.animate_header(sliding);
         if let (Some(span), Some(bounds)) = (indicator, active) {
@@ -282,10 +384,17 @@ impl Frame<'_, '_> {
                 indicator = Some(bounds);
             }
             if incoming && !chrome.buttons {
-                let span = tabview::indicator_span(bounds, chrome.glass);
+                let span = chrome.indicator_span(bounds);
                 self.tab_mark(&chrome, span, bounds, chrome.indicator(0.0).a * 0.48)?;
             }
-            self.tab_surface(bounds, &chrome, chrome.preview_fill(active, incoming))?;
+            self.tab_surface(
+                bounds,
+                bounds,
+                &chrome,
+                chrome.preview_fill(active, incoming),
+                chrome.preview_border(active, incoming),
+                false,
+            )?;
             let alpha = chrome.text_alpha(f32::from(active), f32::from(incoming));
             self.tab_caption(bounds, &text, active, alpha, None)?;
         }
@@ -298,7 +407,10 @@ impl Frame<'_, '_> {
         if !left && !right {
             return Ok(());
         }
-        let ink = self.contrast.ink();
+        let ink = match self.ink.panel_light() {
+            Some(light) => if light { 1.0 } else { 0.0 },
+            None => self.contrast.ink(),
+        };
         let chevron = self.target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.48))?;
         let top = layout::HEADER_INSET;
         let height = HEADER - top * 2.0;

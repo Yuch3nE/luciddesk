@@ -253,6 +253,20 @@ pub(super) fn pane_corner_radius(custom: f32) -> f32 {
     if effective_panel_shadow() { 0.0 } else { custom }
 }
 
+/// Visual outer corner radius of a desktop panel in DIPs, including the active
+/// Windows 11 system shadow rounding when `pane_corner_radius` fills square.
+pub(super) fn effective_panel_radius(custom: f32) -> f32 {
+    if effective_panel_shadow() {
+        match system_corners() {
+            SystemCorners::Round => 8.0,
+            SystemCorners::Small => 4.0,
+            SystemCorners::Square => 0.0,
+        }
+    } else {
+        custom.clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS)
+    }
+}
+
 pub(super) struct Flag { key: &'static str, default: bool, value: AtomicBool }
 impl Flag {
     const fn new(key: &'static str, default: bool) -> Self { Self { key, default, value: AtomicBool::new(default) } }

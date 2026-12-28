@@ -295,6 +295,7 @@ impl Renderer {
             let mut frame = Frame {
                 target: pass,
                 model,
+                material: self.ink_material.unwrap_or(model.backdrop),
                 layout,
                 scale,
                 width: paint.width as f32 / scale,
@@ -352,6 +353,7 @@ fn panel_contrast(model: &GroupModel) -> PanelContrast {
 struct Frame<'a, 'draw> {
     target: &'a canvas::DrawPass<'draw>,
     model: &'a GroupModel,
+    material: luciddesk_core::Backdrop,
     layout: viewport::ViewportFrame,
     width: f32,
     height: f32,

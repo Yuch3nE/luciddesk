@@ -15,6 +15,7 @@ pub(super) struct MaterialChrome {
     pub tab_hover: windows_canvas::ColorF,
     pub tab_inactive: windows_canvas::ColorF,
     pub tab_incoming: windows_canvas::ColorF,
+    pub tab_border: luciddesk_window::control_style::ElevationGradient,
     pub card: windows_canvas::ColorF,
     pub card_border: windows_canvas::ColorF,
 }
@@ -29,6 +30,7 @@ pub(super) fn tab_surface_dark(backdrop: luciddesk_core::Backdrop, dark: bool) -
 
 pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) -> MaterialChrome {
     use luciddesk_core::Backdrop;
+    use luciddesk_window::control_style::ElevationGradient;
     use windows_canvas::ColorF;
     let strength = f32::from(backdrop.strength().unwrap_or(50)) / 100.0;
     // Retain a modest local surface at minimum strength for text and selection;
@@ -55,40 +57,173 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
         _ => strength * 2.0,
     };
     let edge_channel = if dark { 0.6 } else { 0.0 };
-    // Use one subtle selection baseline with small material-specific corrections.
-    // Material strength changes the cue gently; transparent panels still retain it.
-    let tab_dark = tab_surface_dark(backdrop, dark);
-    let tab_base = if tab_dark { 0.10 } else { 0.068 };
-    let tab_peak = match backdrop.base() {
-        Backdrop::LiquidGlass => if tab_dark { 0.13 } else { 0.16 },
-        Backdrop::Acrylic => tab_base * 1.08,
-        Backdrop::Mica => tab_base,
-        Backdrop::MicaAlt => tab_base * 1.04,
-        Backdrop::Translucent { .. } => tab_base * 1.12,
-        _ => tab_base * 0.96,
-    };
-    let strength_weight = match backdrop {
-        Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity } => {
-            0.9 + opacity.clamp(0.0, 1.0) * 0.1
+    let neutral_rim = |top: (f32, f32), mid: (f32, f32), bottom: (f32, f32), stop: f32| {
+        ElevationGradient {
+            top: [top.0, top.0, top.0, top.1],
+            mid: [mid.0, mid.0, mid.0, mid.1],
+            bottom: [bottom.0, bottom.0, bottom.0, bottom.1],
+            stop,
         }
-        _ if backdrop.strength().is_some() => 0.9 + strength * 0.2,
-        _ => 1.0,
     };
-    let tab_alpha = tab_peak * strength_weight;
-    // A single gray wash lifts dark wallpaper and shades bright wallpaper,
-    // even when the glass theme and the photo have opposite tones.
-    let tab_channel = match (backdrop.base(), tab_dark) {
-        (Backdrop::LiquidGlass, true) => 0.72,
-        (Backdrop::LiquidGlass, false) => 0.58,
-        (_, true) => 1.0,
-        (_, false) => 0.0,
+    // Calibrate neutral tab pills and 1px rims to each material's optical
+    // depth, theme polarity, and strength/opacity so every surface stays crisp.
+    let tab_dark = tab_surface_dark(backdrop, dark);
+    let (tab_channel, tab_alpha, hover_ratio, tab_border) = match backdrop.base() {
+        Backdrop::LiquidGlass => {
+            // Dual-tone neutral wash: shifts toward luminous frost as glass
+            // thickens, while a top-lit crystal rim keeps edges legible on any photo.
+            if tab_dark {
+                let ch = 0.70 + 0.18 * strength;
+                let a = 0.140 + 0.048 * strength;
+                let rim = neutral_rim(
+                    (1.0, 0.24 + 0.10 * strength),
+                    (0.86, 0.09 + 0.04 * strength),
+                    (0.0, 0.14 - 0.06 * strength),
+                    0.22,
+                );
+                (ch, a, 0.48, rim)
+            } else {
+                let ch = 0.56 - 0.22 * strength;
+                let a = 0.148 + 0.048 * strength;
+                let rim = neutral_rim(
+                    (1.0, 0.42 + 0.14 * strength),
+                    (0.16, 0.07 + 0.03 * strength),
+                    (0.0, 0.12 + 0.05 * strength),
+                    0.24,
+                );
+                (ch, a, 0.48, rim)
+            }
+        }
+        Backdrop::Acrylic => {
+            if tab_dark {
+                // Below stable dark Acrylic (~45), soften slightly from pure white
+                // so transparent panels remain visible over bright wallpapers.
+                let ch = 0.86 + 0.14 * (strength / 0.45).min(1.0);
+                let a = 0.106 + 0.036 * strength;
+                let rim = neutral_rim(
+                    (1.0, 0.11 + 0.05 * strength),
+                    (1.0, 0.055 + 0.025 * strength),
+                    (1.0, 0.04 + 0.02 * strength),
+                    0.22,
+                );
+                (ch, a, 0.48, rim)
+            } else {
+                let ch = 0.16 * (1.0 - (strength / 0.30).min(1.0));
+                let a = 0.076 + 0.026 * strength;
+                let rim = neutral_rim(
+                    (0.0, 0.05 + 0.025 * strength),
+                    (0.0, 0.06 + 0.03 * strength),
+                    (0.0, 0.08 + 0.04 * strength),
+                    0.78,
+                );
+                (ch, a, 0.50, rim)
+            }
+        }
+        Backdrop::Mica => {
+            if tab_dark {
+                let ch = 0.88 + 0.12 * (strength / 0.35).min(1.0);
+                let a = 0.096 + 0.032 * strength;
+                let rim = neutral_rim(
+                    (1.0, 0.08 + 0.04 * strength),
+                    (1.0, 0.04 + 0.02 * strength),
+                    (1.0, 0.03 + 0.02 * strength),
+                    0.22,
+                );
+                (ch, a, 0.48, rim)
+            } else {
+                let ch = 0.12 * (1.0 - (strength / 0.30).min(1.0));
+                let a = 0.070 + 0.022 * strength;
+                let rim = neutral_rim(
+                    (0.0, 0.04 + 0.02 * strength),
+                    (0.0, 0.05 + 0.025 * strength),
+                    (0.0, 0.07 + 0.03 * strength),
+                    0.78,
+                );
+                (ch, a, 0.50, rim)
+            }
+        }
+        Backdrop::MicaAlt => {
+            // MicaAlt deepens the titlebar chrome (#0A0A0A dark / #DADADA light).
+            // Dark lifts cleanly off obsidian; Light uses an elevated white card
+            // with a subtle Fluent hairline, matching Win11 MicaAlt tab strips.
+            if tab_dark {
+                let rim = neutral_rim((1.0, 0.14), (1.0, 0.07), (1.0, 0.05), 0.22);
+                (1.0, 0.125, 0.48, rim)
+            } else {
+                let rim = neutral_rim((0.0, 0.05), (0.0, 0.07), (0.0, 0.11), 0.78);
+                (1.0, 0.56, 0.50, rim)
+            }
+        }
+        Backdrop::Solid { color, opacity } => {
+            let op = opacity.clamp(0.0, 1.0);
+            let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+            // Mid-tone solid colors sit closer to both white and black; lift the
+            // overlay alpha slightly so the active pill keeps clear separation.
+            let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
+            let boost = 1.0 + 0.32 * mid * op;
+            if tab_dark {
+                let a = (0.092 + 0.018 * op) * boost;
+                let rim = neutral_rim(
+                    (1.0, 0.07 + 0.05 * op),
+                    (1.0, 0.04 + 0.03 * op),
+                    (1.0, 0.03 + 0.02 * op),
+                    0.22,
+                );
+                (1.0, a, 0.50, rim)
+            } else {
+                let a = (0.062 + 0.016 * op) * boost;
+                let rim = neutral_rim(
+                    (0.0, 0.04 + 0.03 * op),
+                    (0.0, 0.05 + 0.03 * op),
+                    (0.0, 0.07 + 0.04 * op),
+                    0.78,
+                );
+                (0.0, a, 0.50, rim)
+            }
+        }
+        Backdrop::Translucent { .. } | Backdrop::Tuned { .. } => {
+            let op = match backdrop {
+                Backdrop::Translucent { opacity } => opacity.clamp(0.0, 1.0),
+                _ => strength,
+            };
+            if tab_dark {
+                let a = 0.096 + 0.020 * op;
+                let rim = neutral_rim(
+                    (1.0, 0.08 + 0.04 * op),
+                    (1.0, 0.045 + 0.025 * op),
+                    (1.0, 0.035 + 0.02 * op),
+                    0.22,
+                );
+                (1.0, a, 0.50, rim)
+            } else {
+                let a = 0.064 + 0.018 * op;
+                let rim = neutral_rim(
+                    (0.0, 0.04 + 0.03 * op),
+                    (0.0, 0.05 + 0.03 * op),
+                    (0.0, 0.07 + 0.04 * op),
+                    0.78,
+                );
+                (0.0, a, 0.50, rim)
+            }
+        }
     };
     let tab_fill = |alpha| ColorF::new(tab_channel, tab_channel, tab_channel, alpha);
+    let inactive_ratio = if matches!(backdrop.base(), Backdrop::MicaAlt) && !tab_dark {
+        0.22
+    } else {
+        0.14
+    };
+    let incoming_ratio = if matches!(backdrop.base(), Backdrop::MicaAlt) && !tab_dark {
+        0.70
+    } else {
+        0.68
+    };
     MaterialChrome {
         tab_active: tab_fill(tab_alpha),
-        tab_hover: tab_fill(tab_alpha * 0.4),
-        tab_inactive: tab_fill(tab_alpha * 0.12),
-        tab_incoming: tab_fill(tab_alpha * 0.65),
+        tab_hover: tab_fill(tab_alpha * hover_ratio),
+        tab_inactive: tab_fill(tab_alpha * inactive_ratio),
+        tab_incoming: tab_fill(tab_alpha * incoming_ratio),
+        tab_border,
         card: fill(surface(card)),
         card_border: ColorF::new(
             edge_channel,
@@ -563,22 +698,43 @@ mod tests {
     fn tab_material_changes_keep_selection_weight_consistent() {
         use luciddesk_core::Backdrop;
         for dark in [false, true] {
+            let nominal_bg = |material: Backdrop| -> f32 {
+                match (material.base(), dark) {
+                    (Backdrop::Acrylic, true) => 44.0 / 255.0,
+                    (Backdrop::Acrylic, false) => 252.0 / 255.0,
+                    (Backdrop::Mica, true) => 32.0 / 255.0,
+                    (Backdrop::Mica, false) => 243.0 / 255.0,
+                    (Backdrop::MicaAlt, true) => 10.0 / 255.0,
+                    (Backdrop::MicaAlt, false) => 218.0 / 255.0,
+                    (_, true) => 32.0 / 255.0,
+                    (_, false) => 236.0 / 255.0,
+                }
+            };
             for strength in [0, 50, 100] {
-                let alphas: Vec<_> = [Backdrop::Acrylic, Backdrop::Mica,
+                let deltas: Vec<_> = [Backdrop::Acrylic, Backdrop::Mica,
                     Backdrop::MicaAlt, Backdrop::solid_default(dark)]
-                    .into_iter().map(|material| material_chrome(material.with_strength(strength), dark).tab_active.a)
+                    .into_iter().map(|material| {
+                        let applied = material.with_strength(strength);
+                        let active = material_chrome(applied, dark).tab_active;
+                        let bg = nominal_bg(applied);
+                        ((active.r * active.a + bg * (1.0 - active.a)) - bg).abs()
+                    })
                     .collect();
-                let low = alphas.iter().copied().fold(f32::INFINITY, f32::min);
-                let high = alphas.iter().copied().fold(0.0_f32, f32::max);
-                assert!(high / low < 1.3, "switching materials should not change selection weight abruptly");
+                let low = deltas.iter().copied().fold(f32::INFINITY, f32::min);
+                let high = deltas.iter().copied().fold(0.0_f32, f32::max);
+                assert!(high / low < 1.8, "switching materials should keep balanced visual weight: {deltas:?}");
             }
             for opacity in [0.0, 0.25, 0.5, 0.85, 1.0] {
                 let selected = material_chrome(Backdrop::Solid {
                     color: if dark { 0x202020 } else { 0xe9edf2 }, opacity,
                 }, dark).tab_active;
-                let range = if dark { 0.086..=0.10 } else { 0.058..=0.068 };
-                assert!(range.contains(&selected.a));
+                let range = if dark { 0.09..=0.125 } else { 0.06..=0.085 };
+                assert!(range.contains(&selected.a), "unexpected solid alpha {}", selected.a);
             }
+            // Mid-tone solid surfaces receive extra contrast lift over pure endpoints.
+            let pure = material_chrome(Backdrop::Solid { color: 0xffffff, opacity: 1.0 }, dark).tab_active.a;
+            let mid = material_chrome(Backdrop::Solid { color: 0x808080, opacity: 1.0 }, dark).tab_active.a;
+            assert!(mid > pure);
         }
     }
 
@@ -588,15 +744,25 @@ mod tests {
         for dark in [false, true] {
             for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt,
                 Backdrop::solid_default(dark), Backdrop::Translucent { opacity: 0.86 }] {
+                let background = match (material.base(), dark) {
+                    (Backdrop::MicaAlt, false) => 218.0 / 255.0,
+                    (Backdrop::MicaAlt, true) => 10.0 / 255.0,
+                    (_, true) => 0.14,
+                    (_, false) => 0.94,
+                };
                 for strength in [0, 50, 100] {
                     let chrome = material_chrome(material.with_strength(strength), dark);
-                    let background = if dark { 0.14 } else { 0.94 };
                     let composite = |color: windows_canvas::ColorF| color.r * color.a + background * (1.0 - color.a);
                     let selected = composite(chrome.tab_active);
                     let hovered = composite(chrome.tab_hover);
-                    assert!((selected - background).abs() > 0.05);
-                    assert!((selected - hovered).abs() > 0.03);
-                    assert_eq!(selected > background, dark);
+                    assert!((selected - background).abs() > 0.05, "{material:?} dark={dark} s={strength}");
+                    assert!((selected - hovered).abs() > 0.025, "{material:?} dark={dark} s={strength}");
+                    let elevates = dark || material.base() == Backdrop::MicaAlt;
+                    assert_eq!(selected > background, elevates, "{material:?} dark={dark} s={strength}");
+                    for stop in [chrome.tab_border.top, chrome.tab_border.mid, chrome.tab_border.bottom] {
+                        assert_eq!([stop[0], stop[2]], [stop[1]; 2]);
+                        assert!(stop[3] > 0.0 && stop[3] < 0.6);
+                    }
                 }
             }
         }
