@@ -205,7 +205,7 @@ fn immersive_win11_uses_panel_ink_for_actions_rows_and_svg_and_draws_protection(
         let frame = FlyoutFrame {
             layout: &layout, size: (width, height), rows: &rows, highlights: &[],
             action_bar: Some(&bar), action_highlights: &[], metrics, native: true,
-            dark: false, glass: true, immersive: policy.immersive_ink(), composition_clip: false,
+            dark: false, glass: true, immersive: policy.immersive_ink().map(|ink| (ink, model.backdrop)), composition_clip: false,
         };
         renderer.paint(&bitmap.target, &frame, &mut policy.text_shadow()).unwrap();
         bitmap.pixels().unwrap()

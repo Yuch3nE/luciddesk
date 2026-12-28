@@ -183,10 +183,10 @@ impl FlyoutRenderer {
             let win11 = frame.metrics.win11;
             // Fixed Windows grays can disappear over a tinted glass backdrop.
             // Share a neutral foreground, varying coverage for each text role.
-            let [primary, secondary, disabled] = if let Some(contrast) = &frame.immersive {
+            let [primary, secondary, disabled] = if let Some((contrast, material)) = &frame.immersive {
                 [
                     palette.neutral(1.0),
-                    palette.neutral(contrast.detail_alpha(frame.glass)),
+                    palette.neutral(contrast.detail_alpha(frame.glass).max(contrast.unsampled_min_alpha(*material, frame.dark))),
                     palette.neutral(0.45),
                 ]
             } else if frame.native && frame.glass && !light {
@@ -263,7 +263,7 @@ pub(in crate::pane) struct FlyoutFrame<'a> {
     pub metrics: menu::RowMetrics,
     pub native: bool,
     pub dark: bool,
-    pub immersive: Option<crate::pane::theme::PanelContrast>,
+    pub immersive: Option<(crate::pane::theme::PanelContrast, luciddesk_core::Backdrop)>,
     pub glass: bool,
     pub composition_clip: bool,
 }
@@ -296,7 +296,7 @@ impl FlyoutFrame<'_> {
     }
 
     fn light_ink(&self) -> bool {
-        self.immersive.as_ref().map_or(self.dark, |ink| ink.light_text)
+        self.immersive.as_ref().map_or(self.dark, |(ink, _)| ink.light_text)
     }
 
     fn background(&self, target: &canvas::DrawPass<'_>, palette: &Palette) -> Result<Rect> {
@@ -312,7 +312,7 @@ impl FlyoutFrame<'_> {
         );
         // The composition surface supplies the material. Only explicit panel
         // text protection adds a backing to a native immersive menu.
-        let scrim = self.immersive.as_ref().filter(|ink| ink.scrim > 0.001);
+        let scrim = self.immersive.as_ref().map(|(ink, _)| ink).filter(|ink| ink.scrim > 0.001);
         if !self.native || scrim.is_some() {
             let fill = scrim.map_or_else(|| Palette::rgba(palette.flyout, 1.0), |ink| {
                 [ink.base(), ink.base(), ink.base(), ink.scrim]

@@ -211,7 +211,7 @@ impl Window {
         let immersive = if value.native && (value.has_live_backdrop()
             || matches!(material, luciddesk_core::Backdrop::Solid { .. }))
         {
-            backdrop.immersive_ink()
+            backdrop.immersive_ink().map(|ink| (ink, value.ink_material().unwrap_or(material)))
         } else {
             None
         };
