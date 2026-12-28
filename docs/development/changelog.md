@@ -43,6 +43,13 @@
 - [备份与恢复](storage.md#备份与恢复)按批复制，分别检查临时目录、目标目录和工作区所在卷的可用空间，取消固定文件大小上限。恢复前保护快照，替换导出前校验临时副本。
 - 文件夹选择与备份文件对话框改用 `windows-pickers`，字体加载使用 `windows-text`。统一管理 Win32 句柄、COM 对象、PIDL 和剪贴板资源，移除重复绑定和过时的实验脚本。
 
+### 依赖与构建
+
+- `windows-bindgen` 升至 0.104.0，重新生成三套绑定。DComp 显式筛选 `SetOpacity2`。主程序和监控插件直接使用 `windows-text` 0.102.0，字体查询失败时沿用原有回退逻辑。
+- `rusqlite` 升至 0.44.0，`quick-xml` 升至 0.43.0，应用包清单按字符串读取元素名、属性和文本。更新 `zip`、`flate2` 和 `zlib-rs`，保留更新器原有的解压与校验流程。
+- 官网升级至 Astro 7.5.3 和 Wrangler 4.177.0。类型检查仍使用 `@astrojs/check` 支持的 TypeScript 6。
+- CI 与本地构建使用 Rust `1.101.0`，EXE 打包和安装语言测试使用 Inno Setup `7.1.1` x64。官网构建切换至 Node.js 26 LTS。
+
 ### CLI、Agent 与安装
 
 - 安装和卸载复用更新器的占用检查。移除对 `GetWindowSubclass` 的静态依赖，打包时校验导入表。
