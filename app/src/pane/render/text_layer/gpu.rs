@@ -461,7 +461,7 @@ impl State {
             let (tone, local, split) = match run.glyphs {
                 Glyphs::TabIndicator => (ink.indicator_tone(run.probe, run.rect), Some(0.0), None),
                 Glyphs::Button { .. } => ink.style(run.probe, None),
-                Glyphs::Color(_) | Glyphs::Label(_) => ink.style(run.probe, Some(run.rect)),
+                Glyphs::Color { .. } | Glyphs::Label(_) => ink.style(run.probe, Some(run.rect)),
             };
             let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
                 let left_ink = if light { 1. } else { 0. };

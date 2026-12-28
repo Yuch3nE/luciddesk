@@ -27,10 +27,6 @@ pub(in crate::pane) struct ColorLayout {
 }
 
 impl ColorLayout {
-    pub(in crate::pane) fn text_width(&self) -> f32 {
-        self.layout.metrics().width.min(self.size.0)
-    }
-
     pub(in crate::pane) fn new(text: &str, layout: &c::TextLayout, scale: f32) -> Result<Self> {
         let size = layout.max_size();
         let spans = if text.chars().any(emoji_character) {
@@ -186,6 +182,55 @@ pub(in crate::pane) fn emoji_character(ch: char) -> bool {
 }
 
 impl DrawPass<'_> {
+    /// Fade the complete shaped title, including emoji and shadow, only when
+    /// the edge reaches its ink. Reuse the same mask brush in either direction.
+    pub(in crate::pane) fn text_edge_fade(
+        &self,
+        layout: &ColorLayout,
+        rect: c::Rect,
+        clear: f32,
+        opaque: f32,
+    ) -> Option<super::OpacityLayer<'_>> {
+        use std::mem::ManuallyDrop;
+        use windows::Win32::Graphics::Direct2D::{Common::D2D_RECT_F, D2D1_LAYER_PARAMETERS1, ID2D1Layer};
+        let metrics = layout.layout.metrics();
+        let left = (rect.left + metrics.left).max(rect.left);
+        let right = (rect.left + metrics.left + metrics.width).min(rect.right);
+        if right <= clear.min(opaque) || left >= clear.max(opaque) {
+            return None;
+        }
+        // Once the last fragment fits inside the fade, soften it further so
+        // the tail of a single glyph cannot linger as an isolated stroke.
+        let remaining = if opaque > clear { right - clear } else { clear - left };
+        let fraction = (remaining / (opaque - clear).abs()).min(1.0);
+        let stops = super::ElevationGradient {
+            top: [1.0, 1.0, 1.0, 0.0],
+            mid: [1.0, 1.0, 1.0, 0.0],
+            bottom: [1.0; 4],
+            stop: 0.25,
+        };
+        let brush = match self.cache {
+            Some(cache) => cache.borrow_mut().gradient(self.native, stops),
+            None => super::create_elevation_gradient(self.native, stops),
+        }.ok()?;
+        unsafe {
+            brush.SetStartPoint(windows_numerics::Vector2::new(clear, rect.top));
+            brush.SetEndPoint(windows_numerics::Vector2::new(opaque, rect.top));
+        }
+        let parameters = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: D2D_RECT_F {
+                left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+            },
+            opacityBrush: ManuallyDrop::new(Some(brush.into())),
+            maskTransform: windows_numerics::Matrix3x2 { m11: 1.0, m22: 1.0, ..Default::default() },
+            opacity: fraction * fraction,
+            ..Default::default()
+        };
+        unsafe { self.native.PushLayer(&raw const parameters, None::<&ID2D1Layer>) };
+        ManuallyDrop::into_inner(parameters.opacityBrush);
+        Some(super::OpacityLayer(self.native))
+    }
+
     pub(in crate::pane) fn draw_color_layout(
         &self,
         prepared: &ColorLayout,

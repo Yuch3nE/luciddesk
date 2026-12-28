@@ -723,6 +723,123 @@ fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
 }
 
 #[test]
+fn tab_drag_preserves_the_neighbor_outside_the_soft_edge() {
+    use crate::pane::{interface_flags::TabStyle, tabs::{self, drag::Lift}};
+    use luciddesk_core::{PanelId, TextShadow};
+
+    let _sta = crate::pane::test_support::apartment();
+    let [first, current, last] = [1, 2, 3].map(PanelId::new);
+    let mut model = sample_model();
+    model.items.clear();
+    model.tabs = vec![(first, "A".into()), (current, "项目资料与归档".repeat(4)), (last, "C".into())];
+    model.active_tab = current;
+    model.options.text_shadow = TextShadow::Off;
+    model.options.text_protection = false;
+    let mut renderer = Renderer::new().unwrap();
+    let (width, scale) = (480.0, 1.5);
+    let px = |x: f32| (x * scale).round() as usize;
+    let (w, h) = (px(width) as u32, px(HEADER) as u32);
+    for style in [TabStyle::Tab, TabStyle::Button] {
+        model.tab_style = style;
+        for left in [false, true] {
+            model.tab_left_aligned = left;
+            let strip = tabs::strip(&model, width);
+            let neighbor = strip[1].1;
+            renderer.lift_tab(None);
+            let rest = renderer.pixels(w, h, scale, &model).unwrap();
+            for at in [0, 2] {
+                let (id, held) = strip[at];
+                // A partial overlap from either side, then a narrow tab crossing
+                // the middle of a wider title before the neighbor has moved.
+                let edge = if at == 0 {
+                    neighbor.x + neighbor.width * 0.25 - held.width
+                } else {
+                    neighbor.x + neighbor.width * 0.75
+                };
+                for x in [edge, neighbor.x + (neighbor.width - held.width) * 0.5] {
+                    renderer.lift_tab(Some(Lift::new(id, at, x - held.x)));
+                    let dragged = renderer.pixels(w, h, scale, &model).unwrap();
+                    let mut other = model.clone();
+                    other.tabs[1].1 = "W".repeat(48);
+                    other.active_tab = strip[2 - at].0;
+                    let changed = renderer.pixels(w, h, scale, &other).unwrap();
+                    // The surface leaves a 2 DIP gutter. Only the next 8 DIP
+                    // may change, including the rounded end and faded glyphs.
+                    let cover = px(x - 2.0)..px(x + held.width + 2.0);
+                    let edge = cover.start.saturating_sub(px(8.0))..cover.end + px(8.0);
+                    let mut faded_ink = false;
+                    for y in 0..h as usize {
+                        for col in px(neighbor.x)..px(neighbor.x + neighbor.width) {
+                            let offset = (y * w as usize + col) * 4;
+                            if edge.contains(&col) && !cover.contains(&col) {
+                                let alpha = dragged[offset + 3];
+                                let original = rest[offset + 3];
+                                assert!(alpha <= original.saturating_add(1));
+                                faded_ink |= original > 160 && alpha > 0 && alpha < original - 8;
+                                continue;
+                            }
+                            let expected = if cover.contains(&col) { &changed } else { &rest };
+                            assert_eq!(&dragged[offset..][..4], &expected[offset..][..4],
+                                "{style:?}, left={left}, at={at}, cover={cover:?}, ({col},{y})");
+                        }
+                    }
+                    if style == TabStyle::Tab && left {
+                        assert!(faded_ink, "missing fade at {cover:?}, dragging from {at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tab_drag_rounds_the_exposed_button_and_dissolves_thin_slivers() {
+    use crate::pane::{interface_flags::TabStyle, tabs::{self, drag::Lift}};
+    use luciddesk_core::{PanelId, TextShadow};
+
+    let _sta = crate::pane::test_support::apartment();
+    let [held, active] = [1, 2].map(PanelId::new);
+    let mut model = sample_model();
+    model.items.clear();
+    model.tabs = vec![(held, "社交娱乐".into()), (active, "游戏".into())];
+    model.active_tab = active;
+    model.tab_left_aligned = false;
+    model.tab_style = TabStyle::Button;
+    model.options.text_shadow = TextShadow::Off;
+    model.options.text_protection = false;
+    model.options.border = false;
+    let mut renderer = Renderer::new().unwrap();
+    let width = 464.0;
+    let strip = tabs::strip(&model, width);
+    let right = |index: usize| strip[index].1.x + strip[index].1.width;
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let px = |x: f32| (x * scale).round() as usize;
+        let (w, h) = (px(width) as u32, px(HEADER) as u32);
+        let mut sample = |remaining: f32| {
+            let edge = right(1) - remaining;
+            let dx = edge - 2.0 - right(0);
+            renderer.lift_tab(Some(Lift::new(held, 1, dx)));
+            let pixels = renderer.pixels(w, h, scale, &model).unwrap();
+            let alpha = |x: usize, y: usize| pixels[(y * w as usize + x) * 4 + 3];
+            let mid = px(HEADER * 0.5);
+            let top = px(strip[1].1.y + 2.0);
+            // A clear gap, a transparent corner, then the full side of the button.
+            assert_eq!(alpha(px(edge) - 1, mid), 0);
+            assert_eq!(alpha(px(edge), top), 0);
+            if remaining > 24.0 {
+                assert!(alpha(px(edge), mid) > 0);
+                assert!(alpha(px(edge + 6.0), top) > 0);
+            }
+            alpha(px(edge + 5.0), mid)
+        };
+        let full = sample(152.0);
+        let partial = sample(18.0);
+        assert!(partial > 0 && partial < full);
+        assert_eq!(sample(9.0), 0);
+    }
+}
+
+#[test]
 fn tab_strip_renders_at_supported_dpi_and_widths() {
     let _shadow = PANEL_SHADOW_RENDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sta = crate::pane::test_support::apartment();
@@ -2082,13 +2199,15 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
     let overlay = layered.then(|| canvas::Offscreen::new(&device, w, h).unwrap());
     let mut local = Renderer::new().unwrap();
     let mut reference = Renderer::new().unwrap();
-    for (scale, list, tabs, empty, shadow_style, material) in [
-        (1.5, false, false, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
-        (1.25, true, false, false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
-        (1.75, false, true, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
-        (1.5, false, true, false, TextShadowStyle::Soft, Backdrop::Acrylic.with_strength(0)),
-        (1.25, false, false, true, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+    for (scale, list, tab, empty, shadow_style, material) in [
+        (1.5, false, None, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.25, true, None, false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.75, false, Some(0.0), false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.5, false, Some(0.0), false, TextShadowStyle::Soft, Backdrop::Acrylic.with_strength(0)),
+        (1.5, false, Some(-126.0), false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.25, false, None, true, TextShadowStyle::Soft, Backdrop::LiquidGlass),
     ] {
+        let tabs = tab.is_some();
         let mut model = sample_model();
         model.title = "设计资源 Design resources".into();
         model.backdrop = material;
@@ -2104,12 +2223,19 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
         if list {
             model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
         }
-        if tabs {
+        if tab.is_some() {
             model.tab_style = crate::pane::interface_flags::TabStyle::Tab;
+            model.tab_left_aligned = false;
             model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()),
                 (luciddesk_core::PanelId::new(2), "Design resources".into())];
             model.active_tab = luciddesk_core::PanelId::new(1);
         }
+        // The floating tab cuts across the active title and its underline.
+        let lift = tab.filter(|&dx| dx != 0.0).map(|dx| {
+            crate::pane::tabs::drag::Lift::new(model.tabs[1].0, 1, dx)
+        });
+        local.lift_tab(lift);
+        reference.lift_tab(lift);
         if empty {
             model.items.clear();
         } else {
@@ -2179,7 +2305,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
                     sum += u64::from(d);
                 }
                 assert!(max <= 40 && sum * 4 < a.len() as u64,
-                    "scale={scale} edge={edge} list={list} tabs={tabs} max={max} sum={sum}");
+                    "scale={scale} edge={edge} list={list} tab={tab:?} max={max} sum={sum}");
                 continue;
             }
             // The 16 shadow taps round individually on the selection highlight

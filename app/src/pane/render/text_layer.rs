@@ -12,7 +12,11 @@ use windows::canvas::{TextFormat, TextLayout};
 mod gpu;
 
 pub(super) enum Glyphs {
-    Color(Rc<canvas::ColorLayout>),
+    Color {
+        layout: Rc<canvas::ColorLayout>,
+        /// Horizontal positions of the transparent and opaque ends, in DIPs.
+        fade: Option<(f32, f32)>,
+    },
     Label(TextLayout),
     TabIndicator,
     Button {
@@ -48,7 +52,10 @@ impl Run {
                     target.clipped_layout_in(layout, &rect, color);
                 })
             }
-            Glyphs::Color(layout) => {
+            Glyphs::Color { layout, fade } => {
+                let _fade = fade.and_then(|(clear, opaque)| {
+                    target.text_edge_fade(layout, rect, clear, opaque)
+                });
                 ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
                     target.draw_color_layout(layout, rect.left, rect.top, color);
                 })

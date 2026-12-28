@@ -208,7 +208,7 @@ impl Frame<'_, '_> {
                     probe: [x, 0.0, title_width, HEADER],
                     rect: Rect::from_xywh(x, offset, title_width, HEADER),
                     alpha: 1.0,
-                    glyphs: Glyphs::Color(layout.clone()),
+                    glyphs: Glyphs::Color { layout: layout.clone(), fade: None },
                 },
                 Some(white),
             )?;
