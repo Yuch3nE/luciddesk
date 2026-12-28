@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         if: steps.gate.outputs.publish == 'true'
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Resolve latest complete release
@@ -98,7 +98,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN'; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID'; exit 1; }
           node scripts/update-repository.mjs
-          npx --yes wrangler@4.151.3 deploy
+          npx --yes wrangler@4.177.0 deploy
       - name: Verify public version and documentation
         if: steps.gate.outputs.publish == 'true'
         env:
