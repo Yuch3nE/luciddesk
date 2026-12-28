@@ -382,3 +382,25 @@ fn held_pointer_drag_cancels_or_reorders_locked_tabs_without_selecting() {
     assert_eq!(state.borrow().workspace, previous);
     assert_eq!(state.borrow().store.load_workspace().unwrap(), previous);
 }
+
+#[test]
+fn insertion_marker_renders_neutral_antialiased_capsule_with_halo() {
+    for color in [0x00ff_ffff, 0x001a_1a1a] {
+        let pixels = marker_pixels(4, 24, color, 2);
+        assert_eq!((pixels.width, pixels.height), (8, 28));
+        let at = |x: u32, y: u32| {
+            let i = ((y * pixels.width + x) * 4) as usize;
+            &pixels.data[i..i + 4]
+        };
+        for p in pixels.data.chunks_exact(4) {
+            assert_eq!([p[0], p[2]], [p[1]; 2], "marker must stay strictly neutral");
+            assert!(p[0] <= p[3], "premultiplied channel must not exceed alpha");
+        }
+        // Center is crisp core; far corner is clear; rounded cap softens cleanly.
+        assert!(at(4, 14)[3] >= 230);
+        assert_eq!(at(0, 0)[3], 0);
+        assert!(at(4, 2)[3] > 0 && at(4, 2)[3] < at(4, 14)[3]);
+        // Halo immediately beside the core provides subtle contrast.
+        assert!(at(1, 14)[3] > 0 && at(1, 14)[3] < 110);
+    }
+}

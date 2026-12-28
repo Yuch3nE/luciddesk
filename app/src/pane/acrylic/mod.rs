@@ -492,11 +492,30 @@ impl Acrylic {
     }
 
     pub fn opacity(&self, opacity: f32) -> Result<()> {
+        self.root.StopAnimation(&windows::core::HSTRING::from("Opacity"))?;
         self.root.SetOpacity(opacity)?;
         if let Some(shadow) = &self.menu_shadow {
             shadow.opacity(opacity)?;
         }
         Ok(())
+    }
+
+    pub fn animate_opacity(&self, from: Option<f32>, to: f32, duration: std::time::Duration) -> Result<()> {
+        let animation = self.runtime.compositor.CreateScalarKeyFrameAnimation()?;
+        if let Some(start) = from {
+            animation.InsertKeyFrame(0.0, start)?;
+        }
+        animation.InsertKeyFrameWithEasingFunction(
+            1.0,
+            to,
+            &transition::ease_out(&self.runtime.compositor)?,
+        )?;
+        animation.SetDuration(windows::Foundation::TimeSpan {
+            Duration: (duration.as_nanos() / 100) as i64,
+        })?;
+        self.root.SetOpacity(to)?;
+        self.root
+            .StartAnimation(&windows::core::HSTRING::from("Opacity"), &animation)
     }
 
     /// Only the material is inset. The content and shadow keep the outer silhouette

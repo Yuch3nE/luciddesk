@@ -2,7 +2,14 @@
 //! focus, registers an OLE target, or participates in desktop persistence.
 use super::*;
 use crate::pane::{composition::Surface, render::Renderer};
+use luciddesk_window::controls::motion::animations_enabled;
+use std::time::Duration;
 use windows_window::Window;
+
+const FLOAT_OPACITY: f32 = 0.92;
+const DOCK_OPACITY: f32 = 0.78;
+const SHOW_FADE: Duration = Duration::from_millis(120);
+const DOCK_FADE: Duration = Duration::from_millis(110);
 
 pub(super) struct Pane {
     surface: Surface,
@@ -10,6 +17,7 @@ pub(super) struct Pane {
     model: RefCell<GroupModel>,
     size: (u32, u32, f32),
     visible: bool,
+    docking: bool,
 }
 
 impl Drop for Pane {
@@ -64,8 +72,16 @@ impl Pane {
                 SWP_NOACTIVATE,
             );
         }
-        let surface = Surface::new_pane_with_opacity(windows::Win32::Foundation::HWND(hwnd), 0.90).ok()?;
-        let mut pane = Self { surface, window, model: RefCell::new(model), size, visible: false };
+        let initial = if animations_enabled() { 0.0 } else { FLOAT_OPACITY };
+        let surface = Surface::new_pane_with_opacity(windows::Win32::Foundation::HWND(hwnd), initial).ok()?;
+        let mut pane = Self {
+            surface,
+            window,
+            model: RefCell::new(model),
+            size,
+            visible: false,
+            docking: false,
+        };
         pane.paint(size).ok()?;
         ready.set(true);
         Some(pane)
@@ -90,7 +106,7 @@ impl Pane {
 
     /// Reuse the rendered content as the window moves. Only a change in
     /// monitor scale or work area requires another layout and draw.
-    pub(super) fn follow(&mut self, rect: RectDip, scale: f32) {
+    pub(super) fn follow(&mut self, rect: RectDip, scale: f32, docking: bool) {
         let size = dimensions(&self.model.borrow(), rect, scale);
         let resize = self.size != size;
         let flags = SWP_NOACTIVATE | SWP_NOZORDER | if resize { 0 } else { SWP_NOSIZE };
@@ -111,11 +127,26 @@ impl Pane {
         } else if self.surface.uses_glass() {
             let _ = self.surface.refresh_refraction(interface_flags::refract_wallpaper());
         }
+        let target_opacity = if docking { DOCK_OPACITY } else { FLOAT_OPACITY };
+        let animate = animations_enabled();
         if !self.visible {
             unsafe {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
             self.visible = true;
+            self.docking = docking;
+            if animate {
+                let _ = self.surface.animate_opacity(Some(0.0), target_opacity, SHOW_FADE);
+            } else {
+                let _ = self.surface.opacity(target_opacity);
+            }
+        } else if self.docking != docking {
+            self.docking = docking;
+            if animate {
+                let _ = self.surface.animate_opacity(None, target_opacity, DOCK_FADE);
+            } else {
+                let _ = self.surface.opacity(target_opacity);
+            }
         }
     }
 
@@ -125,6 +156,8 @@ impl Pane {
                 ShowWindow(self.window.hwnd().cast(), SW_HIDE);
             }
             self.visible = false;
+            self.docking = false;
+            let _ = self.surface.opacity(if animations_enabled() { 0.0 } else { FLOAT_OPACITY });
         }
     }
 }

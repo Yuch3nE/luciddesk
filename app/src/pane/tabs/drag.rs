@@ -137,9 +137,9 @@ fn target(s: &PaneApp, point: POINT, from: PanelId, tab: PanelId, grab: PointDip
         slot,
         marker: Marker {
             x: bounds.left + (x * scale).round() as i32,
-            y: bounds.top + (layout::HEADER_INSET * scale).round() as i32,
-            width: (3.0 * scale).round() as i32,
-            height: (layout::HEADER_BUTTON_SIZE * scale).round() as i32,
+            y: bounds.top + ((layout::HEADER_INSET + 2.0) * scale).round() as i32,
+            width: (3.0 * scale).round().max(2.0) as i32,
+            height: ((layout::HEADER_BUTTON_SIZE - 4.0) * scale).round().max(4.0) as i32,
             color: Palette::defaults(crate::pane::theme::tab_surface_dark(model.backdrop, model.dark)).ink,
         },
     })
@@ -310,7 +310,7 @@ impl Preview {
             self.floating = Some(pane);
         }
         if let Some(pane) = &mut self.floating {
-            pane.follow(physical, screen.scale());
+            pane.follow(physical, screen.scale(), marker.is_some());
         }
         if self.lift.take().is_some() || starting {
             window::common::invalidate(self.owner);
@@ -320,13 +320,56 @@ impl Preview {
             return;
         }
         self.marker = marker.and_then(|m| {
-            let [b, g, r, _] = m.color.to_le_bytes();
-            let pixels = Pixels { width: 1, height: 1, data: vec![b, g, r, 255] };
-            let point = POINT { x: m.x - m.width / 2, y: m.y };
-            let size = SIZE { cx: m.width, cy: m.height };
+            let w = m.width.max(2) as u32;
+            let h = m.height.max(4) as u32;
+            let pad = (w / 2).clamp(1, 3);
+            let pixels = marker_pixels(w, h, m.color, pad);
+            let total_w = pixels.width as i32;
+            let total_h = pixels.height as i32;
+            let point = POINT { x: m.x - total_w / 2, y: m.y - pad as i32 };
+            let size = SIZE { cx: total_w, cy: total_h };
             DragImage::new(self.owner, &pixels, point, POINT::default(), size).map(|image| (m, image))
         });
     }
+}
+
+/// Anti-aliased neutral vertical capsule with a subtle opposite-tone soft halo
+/// so cross-panel drop slots stay crisp over dark, light, and glass headers.
+fn marker_pixels(width: u32, height: u32, color: u32, pad: u32) -> Pixels {
+    let total_w = width + pad * 2;
+    let total_h = height + pad * 2;
+    let core_c = (color & 255) as f32 / 255.0;
+    let bright_core = core_c >= 0.5;
+    let halo_c = if bright_core { 0.0 } else { 1.0 };
+    let halo_peak = if bright_core { 0.30 } else { 0.36 };
+    let cx = total_w as f32 * 0.5;
+    let cy = total_h as f32 * 0.5;
+    let radius = width as f32 * 0.5;
+    let half_h = (height as f32 * 0.5 - radius).max(0.0);
+    let halo_spread = (pad as f32).max(1.0);
+    let mut data = Vec::with_capacity((total_w * total_h * 4) as usize);
+    for y in 0..total_h {
+        let dy = (y as f32 + 0.5 - cy).abs();
+        let qy = (dy - half_h).max(0.0);
+        for x in 0..total_w {
+            let dx = (x as f32 + 0.5 - cx).abs();
+            let dist = dx.hypot(qy) - radius;
+            let core_a = (0.5 - dist).clamp(0.0, 1.0) * 0.94;
+            let outside = dist.max(0.0);
+            let halo_a = if outside < halo_spread + 0.75 {
+                (-((outside / halo_spread).powi(2) * 2.2)).exp() * halo_peak
+            } else {
+                0.0
+            };
+            // Premultiplied source-over: core over halo, strictly neutral R==G==B.
+            let out_a = (core_a + halo_a * (1.0 - core_a)).clamp(0.0, 1.0);
+            let premul = (core_c * core_a + halo_c * halo_a * (1.0 - core_a)).clamp(0.0, out_a);
+            let a = (out_a * 255.0).round() as u8;
+            let c = (premul * 255.0).round() as u8;
+            data.extend_from_slice(&[c, c, c, a]);
+        }
+    }
+    Pixels { width: total_w, height: total_h, data }
 }
 
 /// Project real tab contents without selecting a tab, changing a drop target

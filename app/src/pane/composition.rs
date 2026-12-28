@@ -222,6 +222,22 @@ impl Surface {
         Ok(())
     }
 
+    pub fn animate_opacity(
+        &self,
+        from: Option<f32>,
+        to: f32,
+        duration: std::time::Duration,
+    ) -> Result<()> {
+        if self.layer.is_none()
+            && let Some(acrylic) = &self.acrylic
+        {
+            acrylic.animate_opacity(from, to, duration)?;
+            self.opacity.set(to);
+            return Ok(());
+        }
+        self.opacity(to)
+    }
+
     pub fn new_pane(hwnd: HWND) -> Result<Self> {
         Self::new_pane_with_opacity(hwnd, 1.0)
     }
