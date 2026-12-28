@@ -10,7 +10,6 @@ pub mod Windows {
     pub mod Win32 {
         pub mod Foundation {
             windows_link::link!("kernel32.dll" "system" fn CloseHandle(hobject : HANDLE) -> crate::core::BOOL);
-            windows_link::link!("kernel32.dll" "system" fn DuplicateHandle(hsourceprocesshandle : HANDLE, hsourcehandle : HANDLE, htargetprocesshandle : HANDLE, lptargethandle : *mut HANDLE, dwdesiredaccess : u32, binherithandle : crate::core::BOOL, dwoptions : DUPLICATE_HANDLE_OPTIONS) -> crate::core::BOOL);
             windows_link::link!("kernel32.dll" "system" fn FreeLibrary(hlibmodule : HMODULE) -> crate::core::BOOL);
             windows_link::link!("kernel32.dll" "system" fn GetLastError() -> WIN32_ERROR);
             windows_link::link!("kernel32.dll" "system" fn GlobalFree(hmem : HGLOBAL) -> HGLOBAL);
@@ -19,8 +18,6 @@ pub mod Windows {
             pub const APPMODEL_ERROR_NO_PACKAGE: WIN32_ERROR = 15700;
             pub const CLIPBRD_E_CANT_OPEN: crate::core::HRESULT = 0x800401D0_u32 as _;
             pub type COLORREF = u32;
-            pub type DUPLICATE_HANDLE_OPTIONS = u32;
-            pub const DUPLICATE_SAME_ACCESS: DUPLICATE_HANDLE_OPTIONS = 2;
             pub const ERROR_ACCESS_DENIED: WIN32_ERROR = 5;
             pub const ERROR_ALREADY_EXISTS: WIN32_ERROR = 183;
             pub const ERROR_BAD_LENGTH: WIN32_ERROR = 24;

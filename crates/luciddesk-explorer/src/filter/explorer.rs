@@ -1,12 +1,13 @@
 //! Wake the client as soon as Explorer exits, before TaskbarCreated arrives.
 use std::{ffi::c_void, ptr::null_mut};
+use windows::{Win32::Foundation::HANDLE as Handle, core::Owned};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, WAIT_TIMEOUT},
+    Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, WAIT_TIMEOUT},
     System::Threading::*,
     UI::WindowsAndMessaging::PostMessageW,
 };
 pub(super) struct ExplorerWatch {
-    process: HANDLE,
+    process: Owned<Handle>,
     wait: HANDLE,
 }
 impl ExplorerWatch {
@@ -15,18 +16,15 @@ impl ExplorerWatch {
         if process.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
         }
-        Self::from_handle(process, owner)
+        Self::from_handle(unsafe { Owned::new(Handle(process)) }, owner)
     }
-    // Takes ownership of the synchronization handle, including on failure.
-    fn from_handle(process: HANDLE, owner: HWND) -> Result<Self, String> {
-        let mut watch = Self {
-            process,
-            wait: null_mut(),
-        };
+
+    fn from_handle(process: Owned<Handle>, owner: HWND) -> Result<Self, String> {
+        let mut wait = null_mut();
         unsafe {
             if RegisterWaitForSingleObject(
-                &raw mut watch.wait,
-                process,
+                &raw mut wait,
+                process.0,
                 Some(exited),
                 owner.cast(),
                 INFINITE,
@@ -36,19 +34,17 @@ impl ExplorerWatch {
                 return Err(std::io::Error::last_os_error().to_string());
             }
         }
-        Ok(watch)
+        Ok(Self { process, wait })
     }
     pub fn alive(&self) -> bool {
-        unsafe { WaitForSingleObject(self.process, 0) == WAIT_TIMEOUT }
+        unsafe { WaitForSingleObject(self.process.0, 0) == WAIT_TIMEOUT }
     }
 }
 impl Drop for ExplorerWatch {
     fn drop(&mut self) {
         unsafe {
-            if !self.wait.is_null() {
-                UnregisterWaitEx(self.wait, INVALID_HANDLE_VALUE);
-            }
-            CloseHandle(self.process);
+            // Drain the callback before the process handle is released.
+            UnregisterWaitEx(self.wait, INVALID_HANDLE_VALUE);
         }
     }
 }
@@ -88,7 +84,7 @@ mod tests {
             assert!(!owner.is_null());
             let event = CreateEventW(null_mut(), 1, 0, null_mut());
             assert!(!event.is_null());
-            let watch = ExplorerWatch::from_handle(event, owner).unwrap();
+            let watch = ExplorerWatch::from_handle(Owned::new(Handle(event)), owner).unwrap();
             assert!(watch.alive());
             SetEvent(event);
             assert!(!watch.alive());

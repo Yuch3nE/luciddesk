@@ -194,9 +194,6 @@ Windows.Win32.Foundation.APPMODEL_ERROR_NO_PACKAGE
 Windows.Win32.Foundation.CLASS_E_CLASSNOTAVAILABLE
 Windows.Win32.Foundation.CLIPBRD_E_CANT_OPEN
 Windows.Win32.Foundation.COLORREF
-Windows.Win32.Foundation.CloseHandle
-Windows.Win32.Foundation.DUPLICATE_SAME_ACCESS
-Windows.Win32.Foundation.DuplicateHandle
 Windows.Win32.Foundation.ERROR_ACCESS_DENIED
 Windows.Win32.Foundation.ERROR_ALREADY_EXISTS
 Windows.Win32.Foundation.ERROR_BAD_LENGTH
@@ -225,7 +222,6 @@ Windows.Win32.Foundation.E_NOTIMPL
 Windows.Win32.Foundation.E_POINTER
 Windows.Win32.Foundation.E_UNEXPECTED
 Windows.Win32.Foundation.FILETIME
-Windows.Win32.Foundation.FreeLibrary
 Windows.Win32.Foundation.GENERIC_READ
 Windows.Win32.Foundation.GENERIC_WRITE
 Windows.Win32.Foundation.GetLastError
@@ -1273,7 +1269,6 @@ Windows.Win32.UI.WindowsAndMessaging.TrackPopupMenuEx
 Windows.Win32.UI.WindowsAndMessaging.TranslateMessage
 Windows.Win32.UI.WindowsAndMessaging.ULW_ALPHA
 Windows.Win32.UI.WindowsAndMessaging.USER_TIMER_MINIMUM
-Windows.Win32.UI.WindowsAndMessaging.UnhookWindowsHookEx
 Windows.Win32.UI.WindowsAndMessaging.UnregisterClassW
 Windows.Win32.UI.WindowsAndMessaging.UpdateLayeredWindow
 Windows.Win32.UI.WindowsAndMessaging.WA_ACTIVE

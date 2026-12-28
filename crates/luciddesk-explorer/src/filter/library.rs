@@ -1,10 +1,15 @@
 //! Keep the DLL loaded until the Explorer STA has left every callback.
 use std::{
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     ptr::null_mut,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
+use windows::{Win32::Foundation::HMODULE as Module, core::Owned};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HMODULE, HWND},
+    Foundation::{CloseHandle, HMODULE, HWND},
     System::{LibraryLoader::*, Threading::*},
     UI::WindowsAndMessaging::*,
 };
@@ -23,7 +28,7 @@ impl Drop for Callback {
     }
 }
 
-fn module() -> windows::core::Result<HMODULE> {
+fn module() -> windows::core::Result<Owned<Module>> {
     let mut module = null_mut();
     if unsafe {
         GetModuleHandleExW(
@@ -35,21 +40,25 @@ fn module() -> windows::core::Result<HMODULE> {
     {
         return Err(windows::core::Error::from_thread());
     }
-    Ok(module)
+    Ok(unsafe { Owned::new(Module(module)) })
 }
 
 struct Release {
     module: HMODULE,
-    wait: HANDLE,
+    wait: Arc<OwnedHandle>,
     barrier: HWND,
 }
 unsafe extern "system" fn release(raw: *mut core::ffi::c_void) -> u32 {
-    let state = unsafe { Box::from_raw(raw.cast::<Release>()) };
+    let Release {
+        module,
+        wait,
+        barrier,
+    } = *unsafe { Box::from_raw(raw.cast::<Release>()) };
     unsafe {
-        WaitForSingleObject(state.wait, INFINITE);
-        CloseHandle(state.wait);
+        WaitForSingleObject(wait.as_raw_handle(), INFINITE);
     }
-    if !state.barrier.is_null() {
+    drop(wait);
+    if !barrier.is_null() {
         // A zero callback count alone leaves an epilogue race. A sent message to
         // this system-owned STATIC window also waits for the STA to leave that stack.
         // Every DLL callback frame, including reentrant frames, contributes to the count.
@@ -62,7 +71,7 @@ unsafe extern "system" fn release(raw: *mut core::ffi::c_void) -> u32 {
             let mut result = 0;
             if unsafe {
                 SendMessageTimeoutW(
-                    state.barrier,
+                    barrier,
                     WM_NULL,
                     0,
                     0,
@@ -84,7 +93,7 @@ unsafe extern "system" fn release(raw: *mut core::ffi::c_void) -> u32 {
         let mut result = 0;
         unsafe {
             SendMessageTimeoutW(
-                state.barrier,
+                barrier,
                 WM_CLOSE,
                 0,
                 0,
@@ -94,8 +103,6 @@ unsafe extern "system" fn release(raw: *mut core::ffi::c_void) -> u32 {
             );
         }
     }
-    let module = state.module;
-    drop(state);
     // There must be no Rust thread trampoline or DLL return address after unload.
     unsafe {
         FreeLibraryAndExitThread(module, 0);
@@ -107,10 +114,7 @@ fn reaper(state: Release) -> windows::core::Result<()> {
     let thread = unsafe { CreateThread(null_mut(), 0, Some(release), state.cast(), 0, null_mut()) };
     if thread.is_null() {
         let error = windows::core::Error::from_thread();
-        let state = unsafe { Box::from_raw(state) };
-        unsafe {
-            CloseHandle(state.wait);
-        }
+        drop(unsafe { Box::from_raw(state) });
         // The caller still owns live callbacks or a running thread. Keeping this
         // reference on this exceptional path is safer than unloading beneath it.
         return Err(error);
@@ -121,10 +125,15 @@ fn reaper(state: Release) -> windows::core::Result<()> {
     Ok(())
 }
 
-pub(super) struct StaLease(HANDLE);
+pub(super) struct StaLease(Arc<OwnedHandle>);
 impl StaLease {
     pub fn new() -> windows::core::Result<Self> {
         let module = module()?;
+        let event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
+        if event.is_null() {
+            return Err(windows::core::Error::from_thread());
+        }
+        let event = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
         let window = unsafe {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -142,45 +151,16 @@ impl StaLease {
             )
         };
         if window.is_null() {
-            let error = windows::core::Error::from_thread();
-            unsafe {
-                windows_sys::Win32::Foundation::FreeLibrary(module);
-            }
-            return Err(error);
-        }
-        let event = unsafe { CreateEventW(null_mut(), 1, 0, null_mut()) };
-        let mut wait = null_mut();
-        if event.is_null()
-            || unsafe {
-                DuplicateHandle(
-                    GetCurrentProcess(),
-                    event,
-                    GetCurrentProcess(),
-                    &raw mut wait,
-                    0,
-                    0,
-                    DUPLICATE_SAME_ACCESS,
-                )
-            } == 0
-        {
-            let error = windows::core::Error::from_thread();
-            unsafe {
-                DestroyWindow(window);
-                if !event.is_null() {
-                    CloseHandle(event);
-                }
-                windows_sys::Win32::Foundation::FreeLibrary(module);
-            }
-            return Err(error);
+            return Err(windows::core::Error::from_thread());
         }
         if let Err(error) = reaper(Release {
-            module,
-            wait,
+            // Only FreeLibraryAndExitThread may release this reference once callbacks are live.
+            module: Owned::into_raw(module).0,
+            wait: Arc::clone(&event),
             barrier: window,
         }) {
             unsafe {
                 DestroyWindow(window);
-                CloseHandle(event);
             }
             return Err(error);
         }
@@ -190,8 +170,7 @@ impl StaLease {
 impl Drop for StaLease {
     fn drop(&mut self) {
         unsafe {
-            SetEvent(self.0);
-            CloseHandle(self.0);
+            SetEvent(self.0.as_raw_handle());
         }
     }
 }

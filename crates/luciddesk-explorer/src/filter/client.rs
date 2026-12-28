@@ -5,8 +5,12 @@ use std::{
     ptr::null_mut,
     time::{Duration, Instant},
 };
+use windows::{
+    Win32::{Foundation::HMODULE, UI::WindowsAndMessaging::HHOOK},
+    core::Owned,
+};
 use windows_sys::Win32::{
-    Foundation::{FreeLibrary, HMODULE, HWND},
+    Foundation::HWND,
     System::{DataExchange::COPYDATASTRUCT, LibraryLoader::*},
 };
 
@@ -44,8 +48,9 @@ struct PendingHidden {
 pub struct FilterSession {
     view: HWND,
     owner: HWND,
-    hook: HHOOK,
-    module: HMODULE,
+    // Fields drop in order. The hook must be removed before unloading its DLL.
+    _hook: Owned<HHOOK>,
+    _module: Owned<HMODULE>,
     sequence: Cell<u32>,
     retired: Cell<bool>,
     in_flight: Cell<bool>,
@@ -215,10 +220,11 @@ impl FilterSession {
                 let error = attach_os_error(view, diagnostics::Stage::LoadLibrary);
                 return Err(error.into());
             }
+            let module = Owned::new(HMODULE(module));
             diagnostics::stage(view, diagnostics::Stage::Export);
-            let Some(proc) = GetProcAddress(module, windows_sys::s!("LucidDeskFilterHook")) else {
+            let Some(proc) = GetProcAddress(module.0, windows_sys::s!("LucidDeskFilterHook"))
+            else {
                 let error = attach_os_error(view, diagnostics::Stage::Export);
-                FreeLibrary(module);
                 return Err(error.into());
             };
             let callback = std::mem::transmute::<
@@ -229,19 +235,18 @@ impl FilterSession {
             let hook = SetWindowsHookExW(
                 WH_GETMESSAGE,
                 Some(callback),
-                module,
+                module.0,
                 target.thread,
             );
             if hook.is_null() {
                 let error = attach_os_error(view, diagnostics::Stage::Hook);
-                FreeLibrary(module);
                 return Err(error.into());
             }
             let mut session = Self {
                 view,
                 owner,
-                hook,
-                module,
+                _hook: Owned::new(HHOOK(hook)),
+                _module: module,
                 sequence: Cell::new(0),
                 retired: Cell::new(false),
                 in_flight: Cell::new(false),
@@ -615,17 +620,13 @@ impl Drop for FilterSession {
     fn drop(&mut self) {
         self.explorer_watch.take();
         let _ = self.request(wire::DETACH, &[]);
-        unsafe {
-            UnhookWindowsHookEx(self.hook);
-            FreeLibrary(self.module);
-        }
     }
 }
 
 #[cfg(test)]
 fn test_session(view: HWND, owner: HWND, sequence: u32) -> FilterSession {
     FilterSession {
-        view, owner, hook: null_mut(), module: null_mut(), sequence: Cell::new(sequence),
+        view, owner, _hook: Owned::default(), _module: Owned::default(), sequence: Cell::new(sequence),
         retired: Cell::new(false), in_flight: Cell::new(false), pending_hidden: Cell::new(None),
         update: Cell::new(None), explorer_watch: None,
     }
@@ -640,7 +641,7 @@ pub(super) mod test_windows {
     pub(in crate::filter) struct Window {
         pub hwnd: HWND,
         class: Option<windows_sys::core::PCWSTR>,
-        instance: HMODULE,
+        instance: windows_sys::Win32::Foundation::HMODULE,
     }
     impl Window {
         pub fn new() -> Self { Self::create(windows_sys::w!("STATIC"), None) }

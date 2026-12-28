@@ -3,6 +3,7 @@ use super::*;
 use luciddesk_api::FolderColumn;
 use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::sync::Mutex;
 mod display_name;
@@ -268,7 +269,7 @@ enum TypeProgress {
 }
 
 struct Commands {
-    event: isize,
+    event: OwnedHandle,
     stop: std::sync::atomic::AtomicBool,
     active: std::sync::atomic::AtomicBool,
     rescan: std::sync::atomic::AtomicBool,
@@ -296,7 +297,7 @@ impl Commands {
             return Err(std::io::Error::last_os_error().to_string());
         }
         Ok(Self {
-            event: event as isize,
+            event: unsafe { OwnedHandle::from_raw_handle(event) },
             stop: false.into(),
             active: true.into(),
             rescan: true.into(),
@@ -355,7 +356,7 @@ impl Commands {
     }
     fn signal(&self) {
         unsafe {
-            windows_sys::Win32::System::Threading::SetEvent(self.event as _);
+            windows_sys::Win32::System::Threading::SetEvent(self.event.as_raw_handle());
         }
     }
 
@@ -373,13 +374,6 @@ impl Commands {
         let _pending = self.image_request.lock().unwrap();
         if self.image_generation.load(Ordering::Acquire) == generation {
             self.images_pending.store(false, Ordering::Release);
-        }
-    }
-}
-impl Drop for Commands {
-    fn drop(&mut self) {
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.event as _);
         }
     }
 }
@@ -561,7 +555,7 @@ impl Source {
                         completed_types.clear();
                     }
                     use windows_sys::Win32::System::Threading::*;
-                    let mut handles = [commands.event as _, std::ptr::null_mut(), std::ptr::null_mut()];
+                    let mut handles = [commands.event.as_raw_handle(), std::ptr::null_mut(), std::ptr::null_mut()];
                     let settings_index = if let Some(watch) = &watch {
                         handles[1] = watch.0;
                         2
@@ -606,7 +600,7 @@ impl Source {
                         }
                         // Merge a burst without indefinitely postponing a visible update.
                         unsafe {
-                            WaitForSingleObject(commands.event as _, 100);
+                            WaitForSingleObject(commands.event.as_raw_handle(), 100);
                         }
                     } else if result == u32::MAX {
                         let _ = sender.send(Err(std::io::Error::last_os_error().to_string()));

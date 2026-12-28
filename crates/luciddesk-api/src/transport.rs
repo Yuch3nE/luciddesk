@@ -1,7 +1,10 @@
 //! Local, current-user/session-only pipes with bounded overlapped I/O.
 use crate::{MAX_FRAME, Request, Response};
 use std::{
-    io, mem, ptr,
+    io, mem,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    ptr,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -12,22 +15,16 @@ use windows_sys::Win32::{
     System::{IO::*, Pipes::*, RemoteDesktop::*, Threading::*},
 };
 
-struct Handle(HANDLE);
-// Owned kernel handles may be transferred to the worker; only that worker uses the pipe.
-unsafe impl Send for Handle {}
-impl Drop for Handle {
-    fn drop(&mut self) {
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-fn owned(h: HANDLE) -> io::Result<Handle> {
+// The caller transfers a newly opened kernel handle or an API failure sentinel.
+unsafe fn owned(h: HANDLE) -> io::Result<OwnedHandle> {
     if h.is_null() || h == INVALID_HANDLE_VALUE {
         Err(io::Error::last_os_error())
     } else {
-        Ok(Handle(h))
+        Ok(unsafe { OwnedHandle::from_raw_handle(h) })
     }
+}
+fn manual_reset_event() -> io::Result<OwnedHandle> {
+    unsafe { owned(CreateEventW(ptr::null(), 1, 0, ptr::null())) }
 }
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -36,19 +33,25 @@ fn identity(pid: u32) -> io::Result<(String, u32)> {
     unsafe {
         let process = owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid))?;
         let mut token = ptr::null_mut();
-        if OpenProcessToken(process.0, TOKEN_QUERY, &mut token) == 0 {
+        if OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &raw mut token) == 0 {
             return Err(io::Error::last_os_error());
         }
         let token = owned(token)?;
         let mut length = 0;
-        GetTokenInformation(token.0, TokenUser, ptr::null_mut(), 0, &mut length);
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            ptr::null_mut(),
+            0,
+            &raw mut length,
+        );
         let mut buffer = vec![0usize; (length as usize).div_ceil(mem::size_of::<usize>())];
         if GetTokenInformation(
-            token.0,
+            token.as_raw_handle(),
             TokenUser,
             buffer.as_mut_ptr().cast(),
             length,
-            &mut length,
+            &raw mut length,
         ) == 0
         {
             return Err(io::Error::last_os_error());
@@ -99,10 +102,14 @@ fn verify_peer(pipe: HANDLE, server: bool) -> io::Result<()> {
 // Each client call/server worker performs I/O sequentially. A mutable borrow
 // prevents overlapping operations from sharing the event. Cancellation is drained
 // before the operation returns, so neither OVERLAPPED nor buffers outlive a call.
-struct PipeIo { event: Handle }
+struct PipeIo {
+    event: OwnedHandle,
+}
 impl PipeIo {
     fn new() -> io::Result<Self> {
-        Ok(Self { event: owned(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) })? })
+        Ok(Self {
+            event: manual_reset_event()?,
+        })
     }
     /// Owns an overlapped operation until completion, including cancellation.
     fn operation(
@@ -113,11 +120,11 @@ impl PipeIo {
         start: impl FnOnce(*mut OVERLAPPED) -> i32,
     ) -> io::Result<u32> {
         // Previous I/O has completed (including cancellation) before reuse.
-        if unsafe { ResetEvent(self.event.0) } == 0 {
+        if unsafe { ResetEvent(self.event.as_raw_handle()) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut overlapped: OVERLAPPED = unsafe { mem::zeroed() };
-        overlapped.hEvent = self.event.0;
+        overlapped.hEvent = self.event.as_raw_handle();
         let ok = start(&mut overlapped);
         if ok != 0 {
             // Synchronous completion already owns the result: no wait is needed.
@@ -134,7 +141,10 @@ impl PipeIo {
             .saturating_duration_since(Instant::now())
             .as_millis()
             .min(u32::MAX as u128 - 1) as u32;
-        let handles = [self.event.0, stop.unwrap_or(self.event.0)];
+        let handles = [
+            self.event.as_raw_handle(),
+            stop.unwrap_or(self.event.as_raw_handle()),
+        ];
         let result = unsafe {
             WaitForMultipleObjects(
                 if stop.is_some() { 2 } else { 1 },
@@ -265,7 +275,7 @@ pub fn call(request: &Request, timeout: Duration) -> io::Result<Response> {
 pub fn call_at(name: &str, request: &Request, timeout: Duration) -> io::Result<Response> {
     Client::at(name).exchange(request, timeout, false)
 }
-fn connect(name: &str, deadline: Instant) -> io::Result<Handle> {
+fn connect(name: &str, deadline: Instant) -> io::Result<OwnedHandle> {
     let name = wide(name);
     let pipe = loop {
         check_deadline(deadline)?;
@@ -280,12 +290,10 @@ fn connect(name: &str, deadline: Instant) -> io::Result<Handle> {
                 ptr::null_mut(),
             )
         };
-        if h != INVALID_HANDLE_VALUE {
-            break owned(h)?;
-        }
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(ERROR_PIPE_BUSY as i32) {
-            return Err(error);
+        match unsafe { owned(h) } {
+            Ok(pipe) => break pipe,
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.cast_signed()) => {}
+            Err(error) => return Err(error),
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -296,7 +304,7 @@ fn connect(name: &str, deadline: Instant) -> io::Result<Handle> {
             WaitNamedPipeW(name.as_ptr(), remaining.as_millis().clamp(1, 100) as u32);
         }
     };
-    verify_peer(pipe.0, true)?;
+    verify_peer(pipe.as_raw_handle(), true)?;
     Ok(pipe)
 }
 
@@ -307,7 +315,11 @@ fn check_deadline(deadline: Instant) -> io::Result<()> {
     Ok(())
 }
 
-struct Connection { pipe: Handle, io: PipeIo, used: Instant }
+struct Connection {
+    pipe: OwnedHandle,
+    io: PipeIo,
+    used: Instant,
+}
 
 /// Local progress for one attempt only. Previous submissions with the same
 /// request ID still need to be resolved through the original receipt.
@@ -367,7 +379,7 @@ impl Client {
         })
     }
     fn dispatch(&mut self, mut connection: Connection, request: &Request, frame: &[u8], deadline: Instant, reuse: bool) -> io::Result<Response> {
-        let h = connection.pipe.0;
+        let h = connection.pipe.as_raw_handle();
         connection.io.write_all(h, frame, deadline, None)?;
         let bytes = connection.io.read_frame(h, deadline, None)?;
         let mut value = crate::parse_json(&bytes)?;
@@ -403,7 +415,7 @@ pub fn response_fits_frame(response: &Response) -> bool {
 }
 
 pub struct Server {
-    stop: Handle,
+    stop: Arc<OwnedHandle>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 impl Server {
@@ -453,25 +465,25 @@ impl Server {
                 &attributes,
             )
         };
-        let pipe = owned(raw);
+        let pipe = unsafe { owned(raw) };
         unsafe {
             LocalFree(descriptor);
         }
         let pipe = pipe?;
-        let stop = owned(unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) })?;
-        let stop_raw = stop.0 as usize;
+        let stop = Arc::new(manual_reset_event()?);
+        let worker_stop = Arc::clone(&stop);
         let mut io = PipeIo::new()?;
         let thread = std::thread::Builder::new()
             .name("luciddesk-control".into())
             .spawn(move || {
-                let pipe = pipe;
-                let stop = stop_raw as HANDLE;
+                let pipe = pipe.as_raw_handle();
+                let stop = worker_stop.as_raw_handle();
                 while unsafe { WaitForSingleObject(stop, 0) } != WAIT_OBJECT_0 {
                     let connected = io.operation(
-                        pipe.0,
+                        pipe,
                         Instant::now() + Duration::from_secs(86400),
                         Some(stop),
-                        |ov| unsafe { ConnectNamedPipe(pipe.0, ov) },
+                        |ov| unsafe { ConnectNamedPipe(pipe, ov) },
                     );
                     if let Err(error) = connected {
                         if error.raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32) {
@@ -483,13 +495,13 @@ impl Server {
                     }
                     let deadline = Instant::now() + Duration::from_secs(10);
                     let _ = (|| -> io::Result<()> {
-                        verify_peer(pipe.0, false)?;
+                        verify_peer(pipe, false)?;
                         for index in 0..8 {
                             // Legacy ACK=1 closes immediately. ACK=2 is accepted only
                             // after advertising support; bound both idle time and turns.
                             let deadline = if index == 0 { deadline } else { Instant::now() + Duration::from_secs(10) };
                             let header_deadline = if index == 0 { deadline } else { Instant::now() + Duration::from_secs(1) };
-                            let bytes = io.read_frame_with_deadlines(pipe.0, header_deadline, deadline, Some(stop))?;
+                            let bytes = io.read_frame_with_deadlines(pipe, header_deadline, deadline, Some(stop))?;
                             let response = match crate::decode_json::<Request>(&bytes) {
                                 Ok(request) => handler(request),
                                 Err(error) => {
@@ -509,15 +521,15 @@ impl Server {
                                 }
                                 Err(error) => return Err(error),
                             };
-                            io.write_all(pipe.0, &bytes, deadline, Some(stop))?;
+                            io.write_all(pipe, &bytes, deadline, Some(stop))?;
                             let mut ack = [0];
-                            io.read_exact(pipe.0, &mut ack, deadline, Some(stop))?;
+                            io.read_exact(pipe, &mut ack, deadline, Some(stop))?;
                             if ack[0] != 2 || !reusable { break; }
                         }
                         Ok(())
                     })();
                     unsafe {
-                        DisconnectNamedPipe(pipe.0);
+                        DisconnectNamedPipe(pipe);
                     }
                 }
             })?;
@@ -530,7 +542,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         unsafe {
-            SetEvent(self.stop.0);
+            SetEvent(self.stop.as_raw_handle());
         }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -791,18 +803,33 @@ mod fault_tests {
             wait.recv_timeout(Duration::from_secs(2)).unwrap();
             Response::success(&r.request_id, serde_json::json!({}), serde_json::json!({"resumed":true}))
         }).unwrap();
-        let pipe = owned(unsafe {
-            CreateFileW(wide(&name).as_ptr(), GENERIC_READ | GENERIC_WRITE, 0,
-                ptr::null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, ptr::null_mut())
-        }).unwrap();
+        let pipe = connect(&name, Instant::now() + Duration::from_secs(2)).unwrap();
         let mut io = PipeIo::new().unwrap();
-        io.write_all(pipe.0, &encode_frame(&request()).unwrap(), Instant::now() + Duration::from_secs(2), None).unwrap();
-        assert_eq!(io.read_frame(pipe.0, Instant::now() + Duration::from_millis(20), None).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        io.write_all(
+            pipe.as_raw_handle(),
+            &encode_frame(&request()).unwrap(),
+            Instant::now() + Duration::from_secs(2),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            io.read_frame(
+                pipe.as_raw_handle(),
+                Instant::now() + Duration::from_millis(20),
+                None
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::TimedOut
+        );
         resume.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
-        let response: Response = serde_json::from_slice(&io.read_frame(pipe.0, deadline, None).unwrap()).unwrap();
+        let response: Response =
+            serde_json::from_slice(&io.read_frame(pipe.as_raw_handle(), deadline, None).unwrap())
+                .unwrap();
         assert_eq!(response.data.unwrap()["resumed"], true);
-        io.write_all(pipe.0, &[1], deadline, None).unwrap();
+        io.write_all(pipe.as_raw_handle(), &[1], deadline, None)
+            .unwrap();
     }
     #[test]
     fn read_timeout_cancels_pending_io() {
@@ -837,11 +864,8 @@ mod fault_tests {
             observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Response::success(&r.request_id, serde_json::json!({}), serde_json::json!({}))
         }).unwrap();
-        let pipe = owned(unsafe {
-            CreateFileW(wide(&name).as_ptr(), GENERIC_READ | GENERIC_WRITE, 0,
-                ptr::null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, ptr::null_mut())
-        }).unwrap();
-        write_frame(pipe.0, &serde_json::to_vec(&request()).unwrap(),
+        let pipe = connect(&name, Instant::now() + Duration::from_secs(2)).unwrap();
+        write_frame(pipe.as_raw_handle(), &serde_json::to_vec(&request()).unwrap(),
             Instant::now() + Duration::from_secs(2), None).unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         drop(pipe);
@@ -859,13 +883,13 @@ mod fault_tests {
             observed.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
             Response::success(&r.request_id,serde_json::json!({}),serde_json::json!({}))
         }).unwrap();
-        let pipe=owned(unsafe {CreateFileW(wide(&name).as_ptr(),GENERIC_READ|GENERIC_WRITE,0,std::ptr::null(),OPEN_EXISTING,FILE_FLAG_OVERLAPPED,std::ptr::null_mut())}).unwrap();
+        let pipe = connect(&name, Instant::now() + Duration::from_secs(2)).unwrap();
         let bytes=br#"{"protocol_version":1,"request_id":"duplicate-test","command":"plan.preview","plan":{"protocol_version":1,"base":{"instance_id":"i","state_version":"1","inventory_version":"1","topology_token":"1"},"operations":[{"op":"settings.update","values":{"search.enabled":true,"search.enabled":false}}]}}"#;
         let deadline=Instant::now()+Duration::from_secs(2);
-        write_frame(pipe.0,bytes,deadline,None).unwrap();
-        let response:Response=serde_json::from_slice(&read_frame(pipe.0,deadline,None).unwrap()).unwrap();
+        write_frame(pipe.as_raw_handle(),bytes,deadline,None).unwrap();
+        let response:Response=serde_json::from_slice(&read_frame(pipe.as_raw_handle(),deadline,None).unwrap()).unwrap();
         assert_eq!(response.error.unwrap().code,"INVALID_REQUEST");
-        write_all(pipe.0,&[1],deadline,None).unwrap();
+        write_all(pipe.as_raw_handle(),&[1],deadline,None).unwrap();
         drop(pipe);
         assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed),0);
         assert!(call_at(&name,&request(),Duration::from_secs(2)).unwrap().ok);
@@ -879,20 +903,9 @@ mod fault_tests {
             Response::success(&r.request_id, serde_json::json!({}), serde_json::json!({}))
         })
         .unwrap();
-        let pipe = owned(unsafe {
-            CreateFileW(
-                wide(&name).as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                0,
-                ptr::null(),
-                OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
-                ptr::null_mut(),
-            )
-        })
-        .unwrap();
+        let pipe = connect(&name, Instant::now() + Duration::from_secs(2)).unwrap();
         write_all(
-            pipe.0,
+            pipe.as_raw_handle(),
             &((MAX_FRAME + 1) as u32).to_le_bytes(),
             Instant::now() + Duration::from_secs(1),
             None,
@@ -901,7 +914,7 @@ mod fault_tests {
         let mut byte = [0];
         assert!(
             read_exact(
-                pipe.0,
+                pipe.as_raw_handle(),
                 &mut byte,
                 Instant::now() + Duration::from_secs(1),
                 None

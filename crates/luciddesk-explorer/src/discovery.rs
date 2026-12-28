@@ -4,6 +4,7 @@ use std::{
     mem::size_of,
     ptr::{null, null_mut},
 };
+use windows::{Win32::Foundation::HANDLE, core::Owned};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{
@@ -73,7 +74,7 @@ fn list_view_under(hwnd: HWND, process: u32) -> Option<HWND> {
 }
 
 fn fences_running() -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -83,12 +84,12 @@ fn fences_running() -> bool {
         if snapshot == INVALID_HANDLE_VALUE {
             return true;
         }
+        let snapshot = Owned::new(HANDLE(snapshot));
         let mut item = PROCESSENTRY32W {
             dwSize: size_of::<PROCESSENTRY32W>() as u32,
             ..std::mem::zeroed()
         };
-        let mut current = Process32FirstW(snapshot, &raw mut item);
-        let mut found = false;
+        let mut current = Process32FirstW(snapshot.0, &raw mut item);
         while current != 0 {
             let end = item
                 .szExeFile
@@ -96,13 +97,11 @@ fn fences_running() -> bool {
                 .position(|c| *c == 0)
                 .unwrap_or(item.szExeFile.len());
             if String::from_utf16_lossy(&item.szExeFile[..end]).eq_ignore_ascii_case("Fences.exe") {
-                found = true;
-                break;
+                return true;
             }
-            current = Process32NextW(snapshot, &raw mut item);
+            current = Process32NextW(snapshot.0, &raw mut item);
         }
-        CloseHandle(snapshot);
-        found
+        false
     }
 }
 
@@ -137,7 +136,7 @@ impl DesktopModules {
 pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_BAD_LENGTH, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
+            ERROR_BAD_LENGTH, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
         },
         System::{Diagnostics::ToolHelp::*, Threading::Sleep},
     };
@@ -159,11 +158,12 @@ pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
         if snapshot == INVALID_HANDLE_VALUE {
             return Err(std::io::Error::last_os_error().to_string());
         }
+        let snapshot = Owned::new(HANDLE(snapshot));
         let mut entry = MODULEENTRY32W {
             dwSize: size_of::<MODULEENTRY32W>() as u32,
             ..std::mem::zeroed()
         };
-        let mut available = Module32FirstW(snapshot, &raw mut entry);
+        let mut available = Module32FirstW(snapshot.0, &raw mut entry);
         let mut modules = DesktopModules { component_released: true, fences_loaded: false };
         while available != 0 {
             let end = entry
@@ -177,10 +177,9 @@ pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
             if !modules.component_released && modules.fences_loaded {
                 break;
             }
-            available = Module32NextW(snapshot, &raw mut entry);
+            available = Module32NextW(snapshot.0, &raw mut entry);
         }
         let error = GetLastError();
-        CloseHandle(snapshot);
         if (modules.component_released || !modules.fences_loaded) && error != ERROR_NO_MORE_FILES {
             return Err(format!("无法确认 Explorer 桌面组件已释放 ({error})"));
         }
@@ -198,18 +197,10 @@ fn is_component_module(name: &str) -> bool {
 mod component_tests {
     use super::*;
     use std::{os::windows::ffi::OsStrExt, path::PathBuf};
-    use windows_sys::Win32::{
-        Foundation::{FreeLibrary, HMODULE},
-        System::{LibraryLoader::LoadLibraryExW, Threading::GetCurrentProcessId},
+    use windows::Win32::Foundation::HMODULE;
+    use windows_sys::Win32::System::{
+        LibraryLoader::LoadLibraryExW, Threading::GetCurrentProcessId,
     };
-
-    struct MappedModule(HMODULE);
-
-    impl Drop for MappedModule {
-        fn drop(&mut self) {
-            unsafe { FreeLibrary(self.0) };
-        }
-    }
 
     #[test]
     fn mapped_component_blocks_attach_before_any_hook_is_installed() {
@@ -229,7 +220,7 @@ mod component_tests {
                 let module =
                     LoadLibraryExW(path.as_ptr(), null_mut(), DONT_RESOLVE_DLL_REFERENCES);
                 assert!(!module.is_null(), "{}", std::io::Error::last_os_error());
-                let module = MappedModule(module);
+                let module = Owned::new(HMODULE(module));
                 assert!(!component_released_in(GetCurrentProcessId()).unwrap());
                 let window = windows_sys::Win32::UI::WindowsAndMessaging::CreateWindowExW(
                     0,

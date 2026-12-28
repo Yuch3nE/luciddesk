@@ -18,6 +18,7 @@ mod window_visibility;
 
 use luciddesk_shell::{ShellApartment, local_app_data_path};
 use std::{ffi::OsString, fs, path::PathBuf};
+use windows::{Win32::Foundation::HANDLE, core::Owned};
 
 fn main() -> Result<(), String> {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--shell-menu-host") {
@@ -66,7 +67,7 @@ fn run() -> Result<(), String> {
         )
     };
     if !update_gate.is_null() {
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(update_gate); }
+        let _gate = unsafe { Owned::new(HANDLE(update_gate)) };
         return Ok(());
     }
     let package_startup = startup::is_package_startup_activation();
@@ -76,7 +77,7 @@ fn run() -> Result<(), String> {
     } else {
         parse_options(arguments)?
     };
-    let Some(_instance) = Instance::acquire(!startup)? else {
+    let Some(_instance) = acquire_instance(!startup)? else {
         return Ok(());
     };
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -106,40 +107,36 @@ fn init_logging(database: &std::path::Path) {
     );
 }
 
-struct Instance(windows_sys::Win32::Foundation::HANDLE);
-impl Instance {
-    fn acquire(show_existing: bool) -> Result<Option<Self>, String> {
-        use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
-        unsafe {
-            let handle = CreateMutexW(
-                std::ptr::null(),
+fn acquire_instance(show_existing: bool) -> Result<Option<Owned<HANDLE>>, String> {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+        System::Threading::CreateMutexW,
+        UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW},
+    };
+    unsafe {
+        let handle = CreateMutexW(
+            std::ptr::null(),
+            0,
+            windows_sys::w!("Local\\LucidDesk.DesktopSession"),
+        );
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let existing = GetLastError() == ERROR_ALREADY_EXISTS;
+        let instance = Owned::new(HANDLE(handle));
+        if !existing {
+            return Ok(Some(instance));
+        }
+        drop(instance);
+        if show_existing {
+            PostMessageW(
+                HWND_BROADCAST,
+                RegisterWindowMessageW(windows_sys::w!("LucidDesk.ShowExisting")),
                 0,
-                windows_sys::w!("Local\\LucidDesk.DesktopSession"),
+                0,
             );
-            if handle.is_null() {
-                return Err(std::io::Error::last_os_error().to_string());
-            }
-            if GetLastError() == ERROR_ALREADY_EXISTS {
-                CloseHandle(handle);
-                if show_existing {
-                    PostMessageW(
-                        HWND_BROADCAST,
-                        RegisterWindowMessageW(windows_sys::w!("LucidDesk.ShowExisting")),
-                        0,
-                        0,
-                    );
-                }
-                return Ok(None);
-            }
-            Ok(Some(Self(handle)))
         }
-    }
-}
-impl Drop for Instance {
-    fn drop(&mut self) {
-        unsafe {
-            windows_sys::Win32::Foundation::CloseHandle(self.0);
-        }
+        Ok(None)
     }
 }
 

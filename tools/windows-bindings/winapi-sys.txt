@@ -2,8 +2,6 @@ Windows.Win32.Foundation.APPMODEL_ERROR_NO_PACKAGE
 Windows.Win32.Foundation.CLIPBRD_E_CANT_OPEN
 Windows.Win32.Foundation.COLORREF
 Windows.Win32.Foundation.CloseHandle
-Windows.Win32.Foundation.DUPLICATE_SAME_ACCESS
-Windows.Win32.Foundation.DuplicateHandle
 Windows.Win32.Foundation.ERROR_ACCESS_DENIED
 Windows.Win32.Foundation.ERROR_ALREADY_EXISTS
 Windows.Win32.Foundation.ERROR_BAD_LENGTH

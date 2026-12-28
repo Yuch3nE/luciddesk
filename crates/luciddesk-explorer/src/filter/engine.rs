@@ -9,16 +9,17 @@ use std::{
 };
 use windows::{
     Win32::{
+        Foundation::HANDLE,
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance, IServiceProvider},
             Variant::VARIANT,
         },
         UI::Shell::*,
     },
-    core::{Interface, Result},
+    core::{Interface, Owned, Result},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, HWND},
+    Foundation::HWND,
     System::{DataExchange::COPYDATASTRUCT, Threading::*},
     UI::{
         Controls::*,
@@ -64,8 +65,9 @@ struct State {
     desktop_visibility: super::desktop_visibility::DesktopVisibility,
     hwnd: HWND,
     owner: HWND,
-    process: HANDLE,
+    // Drop the registered wait before closing its process handle.
     owner_watch: Option<owner::OwnerWatch>,
+    process: Owned<HANDLE>,
     view: IShellView,
     folder: IFolderView2,
     object_view: IShellFolderView,
@@ -82,14 +84,6 @@ struct State {
     user_menu: bool,
     // Last field: release is signaled only after all COM objects are dropped.
     _library: library::StaLease,
-}
-impl Drop for State {
-    fn drop(&mut self) {
-        self.owner_watch.take();
-        unsafe {
-            CloseHandle(self.process);
-        }
-    }
 }
 
 pub fn attach(hwnd: HWND, owner: HWND) {
@@ -175,10 +169,8 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             return Err(windows::core::Error::from_thread());
         }
         diagnostics::stage(hwnd, diagnostics::Stage::Library);
-        let library = match library::StaLease::new() {
-            Ok(library) => library,
-            Err(error) => { CloseHandle(process); return Err(error); }
-        };
+        let process = Owned::new(HANDLE(process));
+        let library = library::StaLease::new()?;
         let mut state = State {
             desktop_visibility: Default::default(),
             hwnd,
@@ -202,7 +194,7 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             _library: library,
         };
         diagnostics::stage(hwnd, diagnostics::Stage::OwnerWatch);
-        state.owner_watch = Some(owner::OwnerWatch::new(process, owner, hwnd)?);
+        state.owner_watch = Some(owner::OwnerWatch::new(state.process.0, owner, hwnd)?);
         // The caller may abandon a stale view while Shell COM initialization
         // is running. Never publish a late attachment to its destroyed owner.
         if IsWindow(owner) == 0 {
@@ -633,7 +625,7 @@ unsafe extern "system" fn subclass(
                     || (!state.phase.recovering() && state.read_retry.pending());
 
                 if unsafe {
-                    IsWindow(state.owner) == 0 || WaitForSingleObject(state.process, 0) == 0
+                    IsWindow(state.owner) == 0 || WaitForSingleObject(state.process.0, 0) == 0
                 } {
                     if state.cleanup() { slot.take(); }
                     return Some(0);

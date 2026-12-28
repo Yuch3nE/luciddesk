@@ -31853,40 +31853,6 @@ pub mod Windows {
     pub mod Win32 {
         pub mod Foundation {
             #[inline]
-            pub unsafe fn CloseHandle(hobject: HANDLE) -> windows_core::Result<()> {
-                windows_core::link!("kernel32.dll" "system" fn CloseHandle(hobject : HANDLE) -> windows_core::BOOL);
-                unsafe { CloseHandle(hobject).ok() }
-            }
-            #[inline]
-            pub unsafe fn DuplicateHandle(
-                hsourceprocesshandle: HANDLE,
-                hsourcehandle: HANDLE,
-                htargetprocesshandle: HANDLE,
-                lptargethandle: *mut HANDLE,
-                dwdesiredaccess: u32,
-                binherithandle: bool,
-                dwoptions: DUPLICATE_HANDLE_OPTIONS,
-            ) -> windows_core::Result<()> {
-                windows_core::link!("kernel32.dll" "system" fn DuplicateHandle(hsourceprocesshandle : HANDLE, hsourcehandle : HANDLE, htargetprocesshandle : HANDLE, lptargethandle : *mut HANDLE, dwdesiredaccess : u32, binherithandle : windows_core::BOOL, dwoptions : DUPLICATE_HANDLE_OPTIONS) -> windows_core::BOOL);
-                unsafe {
-                    DuplicateHandle(
-                        hsourceprocesshandle,
-                        hsourcehandle,
-                        htargetprocesshandle,
-                        lptargethandle as _,
-                        dwdesiredaccess,
-                        binherithandle.into(),
-                        dwoptions,
-                    )
-                    .ok()
-                }
-            }
-            #[inline]
-            pub unsafe fn FreeLibrary(hlibmodule: HMODULE) -> windows_core::Result<()> {
-                windows_core::link!("kernel32.dll" "system" fn FreeLibrary(hlibmodule : HMODULE) -> windows_core::BOOL);
-                unsafe { FreeLibrary(hlibmodule).ok() }
-            }
-            #[inline]
             pub unsafe fn GetLastError() -> WIN32_ERROR {
                 windows_core::link!("kernel32.dll" "system" fn GetLastError() -> WIN32_ERROR);
                 unsafe { GetLastError() }
@@ -31970,43 +31936,6 @@ pub mod Windows {
                 windows_core::HRESULT(0x40100_u32 as _);
             pub const DRAGDROP_S_USEDEFAULTCURSORS: windows_core::HRESULT =
                 windows_core::HRESULT(0x40102_u32 as _);
-            #[repr(transparent)]
-            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-            pub struct DUPLICATE_HANDLE_OPTIONS(pub u32);
-            impl DUPLICATE_HANDLE_OPTIONS {
-                pub const fn contains(&self, other: Self) -> bool {
-                    self.0 & other.0 == other.0
-                }
-            }
-            impl core::ops::BitOr for DUPLICATE_HANDLE_OPTIONS {
-                type Output = Self;
-                fn bitor(self, other: Self) -> Self {
-                    Self(self.0 | other.0)
-                }
-            }
-            impl core::ops::BitAnd for DUPLICATE_HANDLE_OPTIONS {
-                type Output = Self;
-                fn bitand(self, other: Self) -> Self {
-                    Self(self.0 & other.0)
-                }
-            }
-            impl core::ops::BitOrAssign for DUPLICATE_HANDLE_OPTIONS {
-                fn bitor_assign(&mut self, other: Self) {
-                    self.0.bitor_assign(other.0);
-                }
-            }
-            impl core::ops::BitAndAssign for DUPLICATE_HANDLE_OPTIONS {
-                fn bitand_assign(&mut self, other: Self) {
-                    self.0.bitand_assign(other.0);
-                }
-            }
-            impl core::ops::Not for DUPLICATE_HANDLE_OPTIONS {
-                type Output = Self;
-                fn not(self) -> Self {
-                    Self(self.0.not())
-                }
-            }
-            pub const DUPLICATE_SAME_ACCESS: DUPLICATE_HANDLE_OPTIONS = DUPLICATE_HANDLE_OPTIONS(2);
             pub const ERROR_ACCESS_DENIED: WIN32_ERROR = WIN32_ERROR(5);
             pub const ERROR_ALREADY_EXISTS: WIN32_ERROR = WIN32_ERROR(183);
             pub const ERROR_BAD_LENGTH: WIN32_ERROR = WIN32_ERROR(24);
@@ -68177,11 +68106,6 @@ pub mod Windows {
                 pub unsafe fn TranslateMessage(lpmsg: *const MSG) -> windows_core::BOOL {
                     windows_core::link!("user32.dll" "system" fn TranslateMessage(lpmsg : *const MSG) -> windows_core::BOOL);
                     unsafe { TranslateMessage(lpmsg) }
-                }
-                #[inline]
-                pub unsafe fn UnhookWindowsHookEx(hhk: HHOOK) -> windows_core::Result<()> {
-                    windows_core::link!("user32.dll" "system" fn UnhookWindowsHookEx(hhk : HHOOK) -> windows_core::BOOL);
-                    unsafe { UnhookWindowsHookEx(hhk).ok() }
                 }
                 #[inline]
                 pub unsafe fn UnregisterClassW<P0>(
