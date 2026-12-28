@@ -6,22 +6,6 @@ pub struct HWND__ {
     pub unused: i32,
 }
 windows_core::imp::define_interface!(
-    IDCompositionAnimation,
-    IDCompositionAnimation_Vtbl,
-    0xcbfd91d9_51b2_45e4_b3de_d19ccfb863c5
-);
-windows_core::imp::interface_hierarchy!(IDCompositionAnimation, windows_core::IUnknown);
-#[repr(C)]
-pub struct IDCompositionAnimation_Vtbl {
-    pub base__: windows_core::IUnknown_Vtbl,
-    Reset: usize,
-    SetAbsoluteBeginTime: usize,
-    AddCubic: usize,
-    AddSinusoidal: usize,
-    AddRepeat: usize,
-    End: usize,
-}
-windows_core::imp::define_interface!(
     IDCompositionDevice,
     IDCompositionDevice_Vtbl,
     0xc37ea93a_e7aa_450d_b16f_9746cb0407f3
@@ -136,17 +120,6 @@ windows_core::imp::interface_hierarchy!(
     IDCompositionEffect
 );
 impl IDCompositionEffectGroup {
-    pub unsafe fn SetOpacity<P0>(&self, animation: P0) -> windows_core::HRESULT
-    where
-        P0: windows_core::Param<IDCompositionAnimation>,
-    {
-        unsafe {
-            (windows_core::Interface::vtable(self).SetOpacity)(
-                windows_core::Interface::as_raw(self),
-                animation.param().abi(),
-            )
-        }
-    }
     pub unsafe fn SetOpacity2(&self, opacity: f32) -> windows_core::HRESULT {
         unsafe {
             (windows_core::Interface::vtable(self).SetOpacity2)(
@@ -159,10 +132,7 @@ impl IDCompositionEffectGroup {
 #[repr(C)]
 pub struct IDCompositionEffectGroup_Vtbl {
     pub base__: IDCompositionEffect_Vtbl,
-    pub SetOpacity: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
+    SetOpacity: usize,
     pub SetOpacity2:
         unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
     SetTransform3D: usize,

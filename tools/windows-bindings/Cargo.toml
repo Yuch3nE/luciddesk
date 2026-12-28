@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 tempfile = "3"
-windows-bindgen = "=0.101.0"
+windows-bindgen = "=0.104.0"
