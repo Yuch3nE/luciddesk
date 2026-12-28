@@ -168,6 +168,63 @@ fn icon_grid_settings_round_trip_and_reject_invalid_dimensions() {
 }
 
 #[test]
+fn new_workspace_uses_system_theme_and_accent_with_acrylic() {
+    use luciddesk_core::PanelTheme;
+    let (dir, mut store) = open();
+    let settings = store.settings().unwrap();
+    assert_eq!(settings["appearance.theme"], SettingValue::Text("system".into()));
+    assert_eq!(settings["appearance.panel_theme"], SettingValue::Text("app".into()));
+    assert_eq!(settings["appearance.accent"], SettingValue::Text("system".into()));
+    assert_eq!(settings["appearance.material"], SettingValue::Text("acrylic".into()));
+    let defaults = (PanelTheme::System, Backdrop::Acrylic);
+    assert_eq!(Workspace::new().appearance_or_default(), defaults);
+    let mut workspace = store.load_workspace().unwrap();
+    assert_eq!(workspace.appearance_or_default(), defaults);
+    assert_eq!(workspace.panel_theme_override(), None);
+    let id = PanelId::new(1);
+    workspace.add_panel(Panel::new(id, "Default", RectDip::default())).unwrap();
+    store.save_workspace(&workspace).unwrap();
+    drop(store);
+
+    let store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    let loaded = store.load_workspace().unwrap();
+    assert_eq!(loaded.appearance_or_default(), defaults);
+    assert_eq!(loaded.panel_theme_override(), None);
+    let panel = loaded.panel(id).unwrap();
+    assert!(panel.inherits_theme() && panel.inherits_backdrop());
+    assert_eq!((panel.theme(), panel.backdrop()), defaults);
+    assert_eq!(store.preference("accent_color").unwrap().as_deref(), Some("system"));
+}
+
+#[test]
+fn existing_appearance_survives_database_creation_and_reopen() {
+    use luciddesk_core::PanelTheme;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let source = "config_version=1\n[appearance]\ntheme='system'\npanel_theme='wallpaper'\nmaterial='mica'\naccent='#E3008C'\n";
+    std::fs::write(&path, source).unwrap();
+    for _ in 0..2 {
+        let store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+        let workspace = store.load_workspace().unwrap();
+        assert_eq!(workspace.appearance_or_default(), (PanelTheme::System, Backdrop::Mica));
+        assert_eq!(workspace.panel_defaults(), (PanelTheme::Wallpaper, Backdrop::Mica));
+        assert_eq!(store.preference("accent_color").unwrap().as_deref(), Some("#E3008C"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    }
+}
+
+#[test]
+fn existing_workspace_without_config_keeps_the_legacy_panel_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    drop(WorkspaceStore::open_database(&path).unwrap());
+    let store = WorkspaceStore::open(&path).unwrap();
+    assert_eq!(store.settings().unwrap()["appearance.panel_theme"], SettingValue::Text("app".into()));
+    assert_eq!(store.settings().unwrap()["appearance.material"], SettingValue::Text("mica".into()));
+    assert_eq!(store.load_workspace().unwrap().panel_theme_override(), None);
+}
+
+#[test]
 fn new_files_ignore_legacy_database_and_keep_preferences_out_of_sqlite() {
     let dir = tempfile::tempdir().unwrap();
     let old = dir.path().join("hook-desktop.db");
@@ -392,6 +449,7 @@ fn reloaded_appearance_updates_inherited_panels_and_preserves_overrides() {
     let text = std::fs::read_to_string(&path)
         .unwrap()
         .replace("theme = \"system\"", "theme = \"dark\"")
+        .replace("material = \"acrylic\"", "material = \"mica\"")
         .replace("strength = 50", "strength = 25");
     std::fs::write(path, text).unwrap();
     store.reload_config().unwrap();

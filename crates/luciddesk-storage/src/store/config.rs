@@ -29,6 +29,8 @@ pub(super) const KEYS: &[&str] = &[
     "desktop_double_click_hide",
     "peek",
 ];
+// Missing fields in existing config files and backups keep their historical
+// defaults (including Mica). New workspaces use the current material below.
 const DEFAULTS: &str = r##"# LucidDesk global settings. Reload from Settings after editing.
 config_version = 1
 language = "system"
@@ -743,7 +745,7 @@ impl WorkspaceStore {
         Ok(())
     }
 
-    pub(super) fn attach_config(&mut self, path: &Path) -> Result<(), StoreError> {
+    pub(super) fn attach_config(&mut self, path: &Path, new_workspace: bool) -> Result<(), StoreError> {
         if let Some(source) = self.preference("pending_config")? {
             ConfigFile::parse(path.to_owned(), source.clone())?;
             atomic_write(path, &source)?;
@@ -754,6 +756,10 @@ impl WorkspaceStore {
             Ok(source) => ConfigFile::parse(path.to_owned(), source)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut defaults = DEFAULT_DOCUMENT.clone();
+                if new_workspace {
+                    let (material, _, _) = super::encode_backdrop(luciddesk_core::Backdrop::DEFAULT);
+                    defaults["appearance"]["material"] = value(material);
+                }
                 defaults["appearance"]["solid"].as_table_mut().unwrap().remove("color");
                 let config = ConfigFile::parse(path.to_owned(), defaults.to_string())?;
                 // Never overwrite a file created by another process while creating the initial config.

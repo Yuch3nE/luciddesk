@@ -270,7 +270,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                 })
                 .unwrap_or(crate::tray::MenuState {
                     theme: luciddesk_core::PanelTheme::System,
-                    backdrop: luciddesk_core::Backdrop::Mica,
+                    backdrop: luciddesk_core::Backdrop::DEFAULT,
                     search_enabled: false,
                     show_shortcut: None,
                     desktop_disconnected: false,

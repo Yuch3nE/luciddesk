@@ -345,7 +345,7 @@ impl From<PaneOptions> for PaneOptionsOverride {
 }
 
 impl Backdrop {
-    pub const DEFAULT: Self = Self::Mica;
+    pub const DEFAULT: Self = Self::Acrylic;
 
     pub const fn solid_default(dark: bool) -> Self {
         Self::Solid {

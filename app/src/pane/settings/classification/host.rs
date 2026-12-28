@@ -501,7 +501,7 @@ impl Organizer {
             rules: None,
             store_revision: None,
             pending_delete: None,
-            appearance: (PanelTheme::System, Backdrop::Mica),
+            appearance: (PanelTheme::System, Backdrop::DEFAULT),
             host: WindowHost::new("pane.organizer")?,
             scroll: 0.0,
             tab_scroll: [0.0; 2],

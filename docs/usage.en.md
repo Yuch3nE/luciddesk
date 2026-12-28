@@ -133,6 +133,8 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 
 Choose a theme, rendering mode and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
+New workspaces follow Windows for both **Theme** and **Accent color** and use **Acrylic** as the window material.
+
 Under **Theme**, choose **System default**, **Light** or **Dark** to use the same theme for panels, Settings, dialogs and standard menus. Choose **Follow wallpaper** to reveal **Wallpaper scope**.
 
 - **Panels only** adapts panels to the wallpaper. Settings, dialogs and standard menus follow Windows.

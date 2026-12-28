@@ -322,9 +322,8 @@ fn missing_shortcuts_are_not_persisted_or_restored_after_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("workspace.db");
     let mut store = WorkspaceStore::open(&path).unwrap();
-    let mut workspace = Workspace::from_panels(vec![Panel::new(
-        PanelId::new(42), "Music", RectDip::default(),
-    )]).unwrap();
+    let mut workspace = store.load_workspace().unwrap();
+    workspace.add_panel(Panel::new(PanelId::new(42), "Music", RectDip::default())).unwrap();
     let identity = ShellIdentity::FileSystem {
         path: "Music.lnk".into(), volume_id: None, file_id: None,
     };

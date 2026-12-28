@@ -82,6 +82,8 @@ CLI 几何 schema 仅要求宽高为正数，实际最小尺寸由主程序根�
 
 应用主题保存在 `config.toml` 的 `appearance.theme`，可选 `system`、`light`、`dark` 和 `wallpaper`。面板默认主题保存在 `appearance.panel_theme`，除上述取值外还支持 `app`，表示沿用应用主题。只有 `inherit_theme` 为真的面板才采用面板默认主题。
 
+首次创建工作区和配置文件时，`appearance` 下的 `theme` 和 `accent` 均为 `system`，`panel_theme` 为 `app`，`material` 为 `acrylic`。已有配置保留原值。旧配置或备份缺少 `panel_theme` 或 `material` 时，分别沿用 `app` 和 `mica`。已有数据库补建配置文件时也沿用这两个兼容值。
+
 设置页根据这两个原始值显示主题和壁纸作用范围。选择预设会一起保存这两项。面板显式指定与应用相同的主题时，界面显示对应的统一主题，保留原有的显式选择。其他无法匹配预设的组合显示为「自定义」。展开自定义选项只改变当前窗口的显示状态。
 
 数据库 v1 的 `panels.theme` 仅允许 `system`、`light` 和 `dark`。跟随壁纸的面板将该列存为 `system`，并在同一事务内保存 `metadata.panel_wallpaper_theme:<id>=1`。切换到其他主题或删除面板时清除标记。

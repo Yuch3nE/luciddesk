@@ -161,9 +161,10 @@ impl WorkspaceStore {
     ///
     /// Returns an error when the database cannot be opened or initialized.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
+        let new_workspace = matches!(path.try_exists(), Ok(false));
         let connection = Connection::open(path)?;
         let mut store = Self::from_connection(connection, SchemaCheck::Version)?;
-        store.attach_config(&path.with_file_name("config.toml"))?;
+        store.attach_config(&path.with_file_name("config.toml"), new_workspace)?;
         let journal_mode: String = store.connection.query_row(
             "PRAGMA journal_mode = WAL",
             [],

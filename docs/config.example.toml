@@ -21,10 +21,12 @@ double_click_hide = false
 theme = "system"
 # app 让面板继承应用主题，也可单独选择上述模式。
 panel_theme = "app"
+# system 跟随 Windows 主题色，也可填写 "#0078D4" 这样的十六进制颜色。
+accent = "system"
 # acrylic / liquid_glass / mica / mica_alt / solid / translucent。
 # mica_alt 使用固定预设；translucent 为解析器支持的半透明配置值。
 # 系统能力或透明效果策略可能使实际显示回退，保存的材质选择仍保留。
-material = "mica"
+material = "acrylic"
 
 [appearance.acrylic]
 # 0–100 的整数；50 为默认配方，对应界面相对强度 0。

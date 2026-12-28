@@ -2441,6 +2441,39 @@ fn material_preview_fits_the_card_with_wrapped_text_and_narrow_windows() {
 }
 
 #[test]
+fn new_workspace_selects_system_theme_system_accent_and_acrylic() {
+    use luciddesk_core::AccentColor;
+    use ThemePreset::Unified;
+
+    let _sta = crate::pane::test_support::apartment();
+    let _restore = preserve_accent_color();
+    let dir = tempfile::tempdir().unwrap();
+    let store = luciddesk_storage::WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    let workspace = store.load_workspace().unwrap();
+    interface_flags::load_accent_color(&store).unwrap();
+    for show_mica in [false, true] {
+        let page = layout::scene_with_mica(
+            940.0,
+            588.0,
+            0,
+            false,
+            workspace.appearance_or_default(),
+            workspace.pane_options(),
+            layout::SceneOptions {
+                show_mica,
+                panel_theme: workspace.panel_theme_override(),
+                ..Default::default()
+            },
+        );
+        let selected = || page.controls.iter().filter(|c| c.selected).map(|c| &c.action);
+        assert!(selected().any(|a| matches!(a, Action::ThemePreset(Unified(PanelTheme::System)))));
+        assert!(selected().any(|a| matches!(a, Action::Change(Event::SetAccentColor(AccentColor::System)))));
+        assert!(selected().any(|a| matches!(a, Action::Change(Event::Material(Backdrop::Acrylic)))));
+        assert_eq!(page.previews[0].1, Backdrop::Acrylic);
+    }
+}
+
+#[test]
 fn material_choices_reach_the_preview_with_their_strength() {
     let _apartment = crate::pane::test_support::apartment();
     let painter = Painter::new().unwrap();
@@ -4344,8 +4377,7 @@ fn tab_alignment_dropdown_exposes_both_modes_and_current_selection() {
     }
 }
 
-#[test]
-fn accent_color_settings_follow_system_or_custom_and_persist() {
+fn preserve_accent_color() -> impl Drop {
     use luciddesk_core::AccentColor;
 
     struct RestoreAccent {
@@ -4358,11 +4390,16 @@ fn accent_color_settings_follow_system_or_custom_and_persist() {
             interface_flags::preview_accent_color(self.accent);
         }
     }
-    let _restore = RestoreAccent {
+    RestoreAccent {
         accent: interface_flags::accent_color(),
         last_custom: interface_flags::last_custom_accent(),
-    };
+    }
+}
 
+#[test]
+fn accent_color_settings_follow_system_or_custom_and_persist() {
+    use luciddesk_core::AccentColor;
+    let _restore = preserve_accent_color();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     let panel_id = PanelId::new(1);
 
