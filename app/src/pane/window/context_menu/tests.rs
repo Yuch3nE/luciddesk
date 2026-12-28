@@ -160,7 +160,7 @@ fn enabled_menu_items_route_to_their_window_or_clicked_tab() {
                 (25 | 70, Event::SetViewMode(ViewMode::Icons { icon_only })) => {
                     icon_only == (row.id == 70)
                 }
-                (25 | 70..=73, Event::SetPanelIconDisplay(id, _)) => id == active,
+                (71..=73, Event::SetPanelIconSize(id, _)) => id == active,
                 (31..=33, Event::ToggleFolderColumn(c)) => i32::from(c) == row.id - 30,
                 (17, Event::PanelSettings(id))
                 | (42, Event::CloseTabId(id))

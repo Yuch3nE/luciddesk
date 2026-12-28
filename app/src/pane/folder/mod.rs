@@ -12,7 +12,9 @@ pub(super) use images::{cache_report, release_unused};
 mod preferences;
 mod visibility;
 pub(super) use entry_mode::EntryMode;
-pub(super) use preferences::{Defaults, save_columns, saved_columns, toggle_column, visible_columns};
+pub(super) use preferences::{Defaults, column_selection, save_columns, saved_columns, toggle_column};
+#[cfg(test)]
+pub(super) use preferences::visible_columns;
 #[cfg(test)]
 use std::time::{Duration, Instant};
 use windows::Win32::{
@@ -1008,6 +1010,7 @@ pub(super) fn apply_saved_preferences(state: &mut PaneApp, id: PanelId) -> Resul
         model.folder_sort=order;
         model.folder_columns=preferences.column_widths;
         model.folder_visible_columns=preferences.visible_columns;
+        model.folder_columns_inherited=preferences.inherit_columns;
         if changed || path_changed {model.scroll=0;model.clear_selection();}
     }
     Ok(())

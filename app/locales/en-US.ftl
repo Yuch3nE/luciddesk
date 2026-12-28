@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "Frosted glass reveals dept
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Illustration · Actual appearance depends on your wallpaper" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Set folder navigation and the default panel view.
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = Set folder navigation and the default panel view.
 
 # 文件夹入口
 ui-folder-navigation = Navigation
@@ -677,22 +677,22 @@ ui-this-panel = { "This panel" }
 # 资源管理器
 ui-file-explorer = { "File Explorer" }
 
-# 新建面板默认值
-ui-new-panel-defaults = View and columns
+# 文件夹视图与显示列
+folder-view-section = View and columns
 
 # 默认视图
 ui-default-view = { "Default view" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = Choose icon or list view.
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = Folder panels that use the global view update automatically.
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Reset view defaults" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = Restore the default view and visible columns.
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = Restore the default folder view and visible columns.
 
 # 主题与材质
 ui-theme-materials = { "Theme & materials" }
@@ -1410,7 +1410,6 @@ ui-homepage = Homepage
 
 icon-only-title = Icons only
 icon-only-description = Hide file names; hover to see full names.
-new-panels-only-tag = New panels only
 
 icon-size-title = Icon size
 icon-size-description = Set the icon size in icon-only mode.
@@ -1422,7 +1421,7 @@ panel-icons-section = Icon display
 
 panel-snapping-section = { "Moving and snapping" }
 
-panel-reset-description = { "Reset shape, text, icons, snapping, and new-panel defaults." }
+panel-reset-description = Reset panel shape, text, icons, arrangement and snapping.
 
 menu-icons-with-names = Icons and names
 menu-icons-only = Icons only
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything is running
 ui-peek-running = PowerToys Peek is running
 ui-quicklook-running = QuickLook is running
 ui-checking-program-status = Checking whether the app is running…
-panel-new-defaults-section = New panel defaults
+panel-view-defaults-section = Icon display and arrangement
 classification-rules-summary = { $enabled } of { $total } classification rules enabled
 ui-show-more-options = Show more options
 ui-share = Share

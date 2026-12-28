@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "Матовое стекл�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Предпросмотр · Итоговый вид зависит от обоев" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Настройте навигацию по папкам и вид панелей по умолчанию.
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = Настройте навигацию по папкам и вид панелей по умолчанию.
 
 # 文件夹入口
 ui-folder-navigation = Навигация
@@ -677,22 +677,22 @@ ui-this-panel = { "Этой панели" }
 # 资源管理器
 ui-file-explorer = { "Проводнике" }
 
-# 新建面板默认值
-ui-new-panel-defaults = Вид и столбцы
+# 文件夹视图与显示列
+folder-view-section = Вид и столбцы
 
 # 默认视图
 ui-default-view = { "Вид по умолчанию" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = Вид по умолчанию (значки или список) для новых панелей папок.
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = Вид обновится во всех панелях папок без индивидуальных настроек вида.
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Сбросить вид" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = Сбросить вид и столбцы по умолчанию для новых панелей папок.
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = Восстановить вид и набор столбцов панелей папок по умолчанию.
 
 # 主题与材质
 ui-theme-materials = { "Тема и материалы" }
@@ -1410,7 +1410,6 @@ ui-homepage = Официальный сайт
 
 icon-only-title = Только значки
 icon-only-description = Скрывать подписи файлов и показывать их при наведении.
-new-panels-only-tag = Только новые панели
 
 icon-size-title = Размер значков
 icon-size-description = Размер значков в режиме без подписей.
@@ -1422,7 +1421,7 @@ panel-icons-section = Отображение значков
 
 panel-snapping-section = { "Перемещение и привязка" }
 
-panel-reset-description = { "Сброс формы, текста, значков, привязки и параметров по умолчанию для новых панелей." }
+panel-reset-description = Сбросить форму панелей, текст, значки, их расположение и привязку.
 
 menu-icons-with-names = Значки и имена
 menu-icons-only = Только значки
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything запущен
 ui-peek-running = PowerToys Peek запущен
 ui-quicklook-running = QuickLook запущен
 ui-checking-program-status = Проверяем, запущено ли приложение…
-panel-new-defaults-section = По умолчанию для новых панелей
+panel-view-defaults-section = Значки и расположение
 classification-rules-summary = Включено правил классификации: { $enabled } из { $total }
 ui-show-more-options = Показать дополнительные параметры
 ui-share = Поделиться

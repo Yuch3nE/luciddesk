@@ -8,4 +8,4 @@ mod store;
 
 pub use error::StoreError;
 pub use space::check_backup_space;
-pub use store::{BackupCapture, FolderPreferences, RestoreStatus, SettingValue, WorkspaceStore};
+pub use store::{BackupCapture, FolderDefaults, FolderPreferences, RestoreStatus, SettingValue, WorkspaceStore};

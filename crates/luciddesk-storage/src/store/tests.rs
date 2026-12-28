@@ -1000,15 +1000,75 @@ fn folder_view_survives_backup_restore() {
 }
 
 #[test]
+fn old_folder_backup_infers_view_and_columns_once_and_preserves_local_sort_and_widths() {
+    use crate::{FolderDefaults, FolderPreferences};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("workspace.db");
+    let backup = dir.path().join("folders.db");
+    let mut store = WorkspaceStore::open(&db).unwrap();
+    let [one, two] = [1, 2].map(PanelId::new);
+    let mut workspace = store.load_workspace().unwrap();
+    for id in [one, two] {
+        let mut panel = Panel::new(id, "Folder", RectDip::default());
+        panel.set_folder(Some(dir.path().to_path_buf()));
+        panel.set_list_view(id == one);
+        workspace.add_panel(panel).unwrap();
+    }
+    let local = FolderPreferences {
+        sort_column: 2, descending: true, column_widths: Some([0.4, 0.2, 0.2, 0.2]),
+        visible_columns: 3, inherit_columns: false,
+    };
+    FolderDefaults { list: true, columns: 3 }.save(&store).unwrap();
+    store.save_workspace_with_folder_preferences(&workspace, None, &[
+        (one, local.clone()), (two, FolderPreferences { visible_columns: 5, ..local.clone() }),
+    ]).unwrap();
+    store.export_backup(&backup).unwrap();
+    // Old releases wrote effective values but did not mark the overrides.
+    Connection::open(&backup).unwrap().execute(
+        "DELETE FROM metadata WHERE key LIKE 'panel_view_inheritance:%'", [],
+    ).unwrap();
+    FolderDefaults { list: false, columns: 5 }.save(&store).unwrap();
+    store.restore_backup(&backup).unwrap();
+    let loaded = store.load_workspace().unwrap();
+    assert!(loaded.panel(one).unwrap().view_inheritance().mode);
+    assert!(!loaded.panel(two).unwrap().view_inheritance().mode);
+    assert!(store.folder_preferences(one).unwrap().inherit_columns);
+    assert!(!store.folder_preferences(two).unwrap().inherit_columns);
+    FolderDefaults { list: false, columns: 5 }.save(&store).unwrap();
+    let mut loaded = store.load_workspace().unwrap();
+    assert!(loaded.panels().iter().all(|panel| !panel.list_view()));
+    assert_eq!(store.folder_preferences(one).unwrap(),
+        FolderPreferences { inherit_columns: true, visible_columns: 5, ..local.clone() });
+    loaded.panel_mut(two).unwrap().set_list_view(false);
+    store.save_workspace(&loaded).unwrap();
+    let backup = dir.path().join("folders-with-overrides.db");
+    store.export_backup(&backup).unwrap();
+    store.restore_backup(&backup).unwrap();
+    drop(store);
+    let store = WorkspaceStore::open(&db).unwrap();
+    FolderDefaults { list: true, columns: 9 }.save(&store).unwrap();
+    let loaded = store.load_workspace().unwrap();
+    assert!(loaded.panel(one).unwrap().list_view());
+    assert!(!loaded.panel(two).unwrap().list_view());
+    assert_eq!(store.folder_preferences(one).unwrap(),
+        FolderPreferences { inherit_columns: true, visible_columns: 9, ..local.clone() });
+    assert_eq!(store.folder_preferences(two).unwrap(),
+        FolderPreferences { visible_columns: 5, ..local });
+}
+
+#[test]
 fn workspace_and_folder_preferences_commit_together_and_rollback_invalid_batches() {
     let mut store=WorkspaceStore::open_in_memory().unwrap();
     let mut workspace=Workspace::new();
     let mut panel=Panel::new(PanelId::new(1),"mapped",RectDip::default());
     panel.set_folder(Some(std::env::temp_dir()));
     workspace.add_panel(panel).unwrap();
-    let valid=crate::FolderPreferences{sort_column:2,descending:true,column_widths:Some([0.4,0.2,0.2,0.2]),visible_columns:3};
+    let valid=crate::FolderPreferences{sort_column:2,descending:true,column_widths:Some([0.4,0.2,0.2,0.2]),visible_columns:3,inherit_columns:false};
     let invalid=crate::FolderPreferences{visible_columns:2,..valid.clone()};
-    assert!(store.save_workspace_with_folder_preferences(&workspace,None,&[(PanelId::new(1),invalid)]).is_err());
+    assert!(store.save_workspace_with_preferences(
+        &workspace, None, &[(PanelId::new(1), invalid)], &[("desktop_panel_layout", "free")],
+    ).is_err());
+    assert!(store.preference("desktop_panel_layout").unwrap().is_none());
     assert!(store.load_workspace().unwrap().panels().is_empty());
     store.save_workspace_with_folder_preferences(&workspace,None,&[(PanelId::new(1),valid.clone())]).unwrap();
     assert_eq!(store.folder_preferences(PanelId::new(1)).unwrap(),valid);

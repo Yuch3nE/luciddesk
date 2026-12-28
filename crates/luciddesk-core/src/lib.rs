@@ -32,7 +32,7 @@ pub use appearance::{
 pub use geometry::{GridPosition, PointDip, RectDip};
 pub use identity::{MonitorId, PanelId, ShellIdentity, ShellIdentityIndex};
 pub use item::{DesktopItem, DesktopPlacement};
-pub use panel::{Panel, PanelTabStyle, IconDisplay, IconSize};
+pub use panel::{Panel, PanelTabStyle, IconDisplay, IconSize, ViewInheritance};
 pub use workspace::{PaneTabs, Workspace, WorkspaceError};
 
 #[cfg(test)]

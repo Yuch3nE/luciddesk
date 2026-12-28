@@ -116,6 +116,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let options = loaded.pane_options();
         s.workspace.set_pane_options(options);
         s.workspace.set_icon_defaults(loaded.icon_defaults());
+        let folders = folder::Defaults::load(&s.store).map_err(|e| e.to_string())?;
+        s.workspace.apply_folder_view_default(folders.list);
+        events::view_defaults::sync(&s, Some(folders));
         if let Some((theme, backdrop)) = loaded.appearance() {
             s.workspace.set_appearance_and_panel_theme(theme, backdrop, loaded.panel_theme_override());
             theme::set_message_appearance(theme, backdrop);

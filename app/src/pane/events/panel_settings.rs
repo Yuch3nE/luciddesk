@@ -11,6 +11,10 @@ pub(super) enum Change {
     Material(luciddesk_core::Backdrop),
     InheritTheme,
     InheritMaterial,
+    InheritView,
+    InheritIconSize,
+    InheritArrangement,
+    InheritColumns,
     Reset,
 }
 
@@ -21,6 +25,7 @@ pub(super) fn apply(
 ) -> Result<bool, String> {
     let restore = matches!(change, Change::AutoHideHover(_) | Change::Reset);
     let reset = matches!(change, Change::Reset);
+    let sync_view = matches!(change, Change::Reset | Change::InheritView | Change::InheritIconSize | Change::InheritColumns);
     let shared_group = matches!(
         change,
         Change::TabStyle(_)
@@ -37,13 +42,24 @@ pub(super) fn apply(
     } else {
         vec![target]
     };
+    let panel = s.workspace.panel(target)
+        .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
+    if panel.is_monitor() { return Ok(false); }
+    let arrangement = (panel.supports_tabs() && matches!(change, Change::Reset | Change::InheritArrangement))
+        .then(|| layout_defaults::Mode::load(&s.store)).transpose()?;
+    let folder_defaults = (panel.folder().is_some()
+        && matches!(change, Change::Reset | Change::InheritView | Change::InheritColumns))
+        .then(|| folder::Defaults::load(&s.store)).transpose().map_err(|e| e.to_string())?;
+    let list = folder_defaults.is_some_and(|defaults| defaults.list);
+    let mut folders = Vec::new();
+    if let Some(defaults) = folder_defaults
+        && matches!(change, Change::Reset | Change::InheritColumns)
     {
-        let panel = s
-            .workspace
-            .panel(target)
-            .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
-        if panel.is_monitor() {
-            return Ok(false);
+        let mut prefs = s.store.folder_preferences(target).map_err(|e| e.to_string())?;
+        if !prefs.inherit_columns {
+            prefs.inherit_columns = true;
+            prefs.visible_columns = defaults.columns;
+            folders.push((target, prefs));
         }
     }
     match change {
@@ -81,9 +97,8 @@ pub(super) fn apply(
                     panel.set_show_background(true);
                     panel.inherit_theme(defaults.0);
                     panel.inherit_backdrop(defaults.1);
-                    panel.set_icon_display(icons);
-                    panel.set_list_view(false);
-                    panel.set_fixed_grid(false);
+                    panel.inherit_view(list, icons.icon_only);
+                    panel.inherit_icon_size(icons.size);
                 }
             }
         }
@@ -114,6 +129,9 @@ pub(super) fn apply(
                 Change::Material(value) => panel.set_backdrop(value),
                 Change::InheritTheme => panel.inherit_theme(defaults.0),
                 Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
+                Change::InheritView => panel.inherit_view(list, icons.icon_only),
+                Change::InheritIconSize => panel.inherit_icon_size(icons.size),
+                Change::InheritArrangement | Change::InheritColumns => {}
                 Change::TabStyle(_)
                 | Change::TabLeftAligned(_)
                 | Change::AutoHideHover(_)
@@ -121,13 +139,24 @@ pub(super) fn apply(
             }
         }
     }
-    if s.workspace == old {
-        return Ok(false);
-    }
-    if let Err(error) = save(&mut s) {
+    if let Some(mode) = arrangement
+        && let Err(error) = mode.inherit(&mut s.workspace, target)
+    {
         s.workspace = old;
         return Err(error);
     }
+    if s.workspace == old && folders.is_empty() {
+        return Ok(false);
+    }
+    if let Err(error) = save_state(&mut s, false, &folders, &[]) {
+        s.workspace = old;
+        return Err(error);
+    }
+    if let Some(view) = s.views.iter().find(|view| view.id == target) {
+        if !folders.is_empty() { view.model.borrow_mut().folder_columns_inherited = true; }
+        if arrangement.is_some() { refresh_view(&s, view, true); }
+    }
+    if sync_view { view_defaults::sync(&s, folder_defaults); }
     for view in &s.views {
         let mut model = view.model.borrow_mut();
         let active = model.active_tab;
@@ -135,11 +164,7 @@ pub(super) fn apply(
             continue;
         }
         tabs::sync_panel(&s.workspace, active, &mut model);
-        if reset && active == target && let Some(panel) = s.workspace.panel(target) {
-            model.icon_display = panel.icon_display();
-            model.list_view = panel.list_view();
-            model.fixed_grid = panel.fixed_grid();
-            model.free_layout = panel.free_layout();
+        if reset && active == target {
             model.scroll = 0;
             model.scroll_x = 0.0;
             model.hovered_item = None;
@@ -467,6 +492,7 @@ mod tests {
         assert!(panel.inherits_theme() && panel.inherits_backdrop());
         assert_eq!(panel.backdrop(), luciddesk_core::Backdrop::Acrylic);
         assert_eq!(panel.icon_display(), icons);
+        assert_eq!(panel.view_inheritance(), luciddesk_core::ViewInheritance::GLOBAL);
         assert!(!panel.list_view());
         assert!(!panel.fixed_grid() && !panel.free_layout());
     }

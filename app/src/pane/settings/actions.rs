@@ -181,7 +181,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::LayoutDefaults(value) => {
-            let saved = value.save(&state.borrow().store);
+            let saved = events::view_defaults::arrangement(&mut state.borrow_mut(), *value);
             match saved {
                 Ok(()) => {
                     *context.layout_defaults = *value;
@@ -191,7 +191,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::FolderDefaults(value) => {
-            let saved = value.save(&state.borrow().store);
+            let saved = events::view_defaults::folders(&mut state.borrow_mut(), *value);
             match saved {
                 Ok(()) => {
                     *context.folder_defaults = *value;

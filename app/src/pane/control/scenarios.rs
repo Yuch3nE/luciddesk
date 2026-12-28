@@ -191,11 +191,10 @@ fn batch_merge_and_select_keeps_locked_destination_bounds() {
 #[test]
 fn skill_defaults_tabs_and_exact_receipt_workflow() {
     scenario(|client, _| {
-        let original = client.query("pane.get", json!({"id":"1"})).data.unwrap();
         client.change(json!([{"op":"settings.update","values":{"panel_defaults.icon_only":true,"panel_defaults.icon_size":"small"}}]));
         let existing = client.query("pane.get", json!({"id":"1"})).data.unwrap();
-        assert_eq!(existing["icon_only"], original["icon_only"]);
-        assert_eq!(existing["icon_size"], original["icon_size"]);
+        assert_eq!(existing["icon_only"], true);
+        assert_eq!(existing["icon_size"], "small");
         let preview =
             client.preview(json!([{"op":"pane.create","ref":"new","title":"Skill fixture"}]));
         assert_eq!(
@@ -216,8 +215,13 @@ fn skill_defaults_tabs_and_exact_receipt_workflow() {
         ]));
         assert_eq!(
             client.query("pane.get", json!({"id":"1"})).data.unwrap()["icon_size"],
-            original["icon_size"]
+            "small"
         );
+        client.change(json!([{"op":"settings.update","values":{"panel_defaults.icon_only":false,"panel_defaults.icon_size":"medium"}}]));
+        let pinned = client.query("pane.get", json!({"id":added})).data.unwrap();
+        assert_eq!(pinned["icon_only"], false);
+        assert_eq!(pinned["icon_size"], "large");
+        assert_eq!(client.query("pane.get", json!({"id":"1"})).data.unwrap()["icon_size"], "medium");
         let stale = client.preview(json!([{"op":"pane.update","pane_id":added,"title":"stale"}]));
         client.change(json!([{"op":"pane.update","pane_id":added,"title":"newer"}]));
         let conflict = client.send(
@@ -259,6 +263,10 @@ fn skill_folder_defaults_navigation_and_removal_workflow() {
                 .unwrap()
                 .contains(&json!("type"))
         );
+        client.change(json!([{"op":"settings.update","values":{"folder_defaults.list_view":true,"folder_defaults.show_type":true}}]));
+        let inherited = client.query("folder.get", json!({"id":pane})).data.unwrap();
+        assert_eq!(inherited["list_view"], true);
+        assert!(inherited["preferences"]["visible_columns"].as_array().unwrap().contains(&json!("type")));
         let refreshed = client.change(json!([{"op":"folder.refresh","pane_id":pane}]));
         let status = &refreshed.data.as_ref().unwrap()["runtime_result"];
         assert_eq!(status["current_path"], folder["current_path"]);

@@ -1,7 +1,7 @@
 //! Modeless per-panel settings using the main settings window frame and controls.
 use super::*;
 use crate::pane::window::common;
-use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle};
+use luciddesk_core::{IconSize, PaneOptions, PanelTabStyle};
 use std::time::Instant;
 #[cfg(test)]
 use std::time::Duration;
@@ -841,50 +841,67 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
     let display = panel.icon_display();
     let list = panel.list_view();
     let current = ViewMode::current(list, display);
+    let inherited = panel.view_inheritance();
     let folder = panel.folder().is_some();
     // Use the same live column and sort state as both context menus.
     let folder_view = folder.then(|| {
         if let Some(view) = app.views.iter().find(|view| view.id == target)
             && let Ok(model) = view.model.try_borrow()
         {
-            return (model.folder_sort, model.folder_visible_columns);
+            return (model.folder_sort, model.folder_visible_columns, model.folder_columns_inherited);
         }
         let p = app.store.folder_preferences(target).unwrap_or_default();
-        ((p.sort_column, p.descending), p.visible_columns)
+        ((p.sort_column, p.descending), p.visible_columns, p.inherit_columns)
     });
     form.group(|form| {
-        form.dropdown(text("ui-view"), "", ViewMode::CHOICES.into_iter().map(|(_, label, mode)| {
-            (text(label), Action::Change(mode.change(target, list, display)), mode == current)
-        }).collect());
+        let mut modes = ViewMode::CHOICES.into_iter().map(|(_, label, mode)| {
+            (text(label), Action::Change(Event::SetViewMode(mode)), mode == current)
+        }).collect();
+        form.add_global_choice(&mut modes, Event::PanelInheritView(target), inherited.mode);
+        form.dropdown(text("ui-view"), "", modes);
         if !list && display.icon_only {
-            form.choices(text("icon-size-title"), text("icon-size-description"), [
+            let mut sizes = [
                 ("icon-size-small", IconSize::Small),
                 ("icon-size-medium", IconSize::Medium),
                 ("icon-size-large", IconSize::Large),
             ].into_iter().map(|(label, size)| (
                 text(label),
-                Action::Change(Event::SetPanelIconDisplay(target, IconDisplay { size, ..display })),
+                Action::Change(Event::SetPanelIconSize(target, size)),
                 display.size == size,
-            )).collect());
+            )).collect();
+            form.add_global_choice(&mut sizes, Event::PanelInheritIconSize(target), inherited.icon_size);
+            form.dropdown(text("icon-size-title"), text("icon-size-description"), sizes);
         }
-        if !list && panel.supports_tabs() {
+    });
+    if !list && panel.supports_tabs() {
+        form.group(|form| {
+            if inherited.arrangement { form.title_badge(text("ui-follow-global")); }
             form.toggle(text("ui-align-icons-to-grid"), "", !panel.free_layout(),
                 Action::Change(Event::ToggleGridAlignment));
+            if inherited.arrangement { form.title_badge(text("ui-follow-global")); }
             form.toggle(text("ui-auto-arrange-icons"), "", !panel.fixed_grid(),
                 Action::Change(Event::ToggleFixedGrid));
-        }
-        if list && folder {
-            let visible = folder_view.map_or(15, |(_, mask)| mask);
+            if !inherited.arrangement {
+                form.footer_link(text("ui-follow-global"), Action::Change(Event::PanelInheritArrangement(target)));
+            }
+        });
+    }
+    if list && let Some((_, visible, follows)) = folder_view {
+        form.group(|form| {
+            if follows { form.title_badge(text("ui-follow-global")); }
             form.checkboxes(text("folder-columns-title"), text("folder-columns-description"),
                 columns::ORDER.into_iter().skip(1).map(|column| (
                     columns::label(column),
                     Action::Change(Event::ToggleFolderColumn(columns::index(column))),
                     visible & columns::bit(column) != 0,
                 )).collect());
-        }
-    });
+            if !follows {
+                form.footer_link(text("ui-follow-global"), Action::Change(Event::PanelInheritColumns(target)));
+            }
+        });
+    }
     let order = if folder {
-        folder_view.map(|(order, _)| order)
+        folder_view.map(|(order, _, _)| order)
     } else {
         app.sorting.orders.borrow().get(&target).copied()
     };
@@ -912,6 +929,7 @@ pub(super) fn panel_hwnd(app: &PaneApp, target: PanelId) -> Option<HWND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use luciddesk_core::IconDisplay;
 
     fn page(app: &PaneApp, id: PanelId, tab: usize) -> Scene {
         build_scene(app, id, (900.0, 600.0), false, tab, &mut 0.0, None).unwrap()
@@ -953,7 +971,23 @@ mod tests {
             })
                 .unwrap_or_else(|| panic!("missing menu choice {}", entry.label));
             assert!(label == entry.label || scene.text.iter().any(|(_, text, _)| *text == entry.label));
-            assert_eq!(selected, !entry.icon.is_empty(), "{}", entry.label);
+            let inheritance = app.workspace.panel(id).unwrap().view_inheritance();
+            let follows = match entry.id {
+                25 | 26 | 70 => inheritance.mode,
+                71..=73 => inheritance.icon_size,
+                _ => false,
+            };
+            let checked = if follows {
+                assert!(!selected);
+                assert!(items(scene).any(|(_, action, selected)| selected && match entry.id {
+                    25 | 26 | 70 => matches!(action, Action::Change(Event::PanelInheritView(_))),
+                    _ => matches!(action, Action::Change(Event::PanelInheritIconSize(_))),
+                }));
+                scene.text.iter().any(|(_, value, kind)| *kind == Tokens::TITLE_BADGE && value == label)
+            } else {
+                selected
+            };
+            assert_eq!(checked, !entry.icon.is_empty(), "{}", entry.label);
         }
     }
 
@@ -1041,6 +1075,100 @@ mod tests {
     }
 
     #[test]
+    fn inherited_view_size_and_arrangement_can_be_changed_and_restored_independently() {
+        let _sta = crate::pane::test_support::apartment();
+        let id = PanelId::new(1);
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let initial = IconDisplay { icon_only: true, size: IconSize::Medium };
+        state.borrow_mut().workspace.set_icon_defaults(initial);
+        save(&mut state.borrow_mut()).unwrap();
+        create_view(&state, id).unwrap();
+        let click = |predicate: fn(&Event) -> bool| {
+            let scene = page(&state.borrow(), id, VIEW_TAB);
+            let event = items(&scene).find_map(|(_, action, _)| match action {
+                Action::Change(event) if predicate(event) => Some(event.clone()),
+                _ => None,
+            }).expect("view setting must be accessible");
+            events::handle(&state, id, event).unwrap();
+        };
+        check_menu(&state.borrow(), id);
+        click(|e| matches!(e, Event::SetPanelIconSize(_, IconSize::Medium)));
+        let pinned = state.borrow().workspace.panel(id).unwrap().view_inheritance();
+        assert!(pinned.mode && !pinned.icon_size && pinned.arrangement);
+        state.borrow_mut().workspace.set_icon_defaults(IconDisplay { size: IconSize::Small, ..initial });
+        events::view_defaults::sync(&state.borrow(), None);
+        assert_eq!(state.borrow().views[0].model.borrow().icon_display, initial);
+        click(|e| matches!(e, Event::PanelInheritIconSize(_)));
+        assert_eq!(state.borrow().views[0].model.borrow().icon_display.size, IconSize::Small);
+        click(|e| matches!(e, Event::SetViewMode(ViewMode::Icons { icon_only: true })));
+        click(|e| matches!(e, Event::ToggleGridAlignment));
+        events::view_defaults::arrangement(&mut state.borrow_mut(), layout_defaults::Mode::Grid).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let p = saved.panel(id).unwrap();
+        assert!(p.free_layout());
+        assert!(!p.view_inheritance().mode && p.view_inheritance().icon_size && !p.view_inheritance().arrangement);
+        click(|e| matches!(e, Event::PanelInheritArrangement(_)));
+        click(|e| matches!(e, Event::PanelInheritView(_)));
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let p = saved.panel(id).unwrap();
+        assert_eq!(p.view_inheritance(), luciddesk_core::ViewInheritance::GLOBAL);
+        assert!(p.fixed_grid() && !p.free_layout());
+        check_menu(&state.borrow(), id);
+    }
+
+    #[test]
+    fn inherited_folder_columns_and_mode_update_without_losing_sort_or_widths() {
+        let _sta = crate::pane::test_support::apartment();
+        let root = tempfile::tempdir().unwrap();
+        let id = PanelId::new(1);
+        let mut app = crate::pane::tests::test_state();
+        app.workspace.panel_mut(id).unwrap().set_folder(Some(root.path().into()));
+        folder::ensure(&mut app, id).unwrap();
+        save(&mut app).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        let global = |list, columns| {
+            events::view_defaults::folders(&mut state.borrow_mut(), folder::Defaults { list, columns }).unwrap();
+        };
+        let check = |list, mask, inherited| {
+            let s = state.borrow();
+            let model = s.views.iter().find(|v| v.id == id).unwrap().model.borrow();
+            assert_eq!((model.list_view, model.folder_visible_columns, model.folder_columns_inherited),
+                (list, mask, inherited));
+            let prefs = s.store.folder_preferences(id).unwrap();
+            assert_eq!((prefs.visible_columns, prefs.inherit_columns), (mask, inherited));
+            assert_eq!(s.store.load_workspace().unwrap().panel(id).unwrap().list_view(), list);
+        };
+        let model = state.borrow().views[0].model.clone();
+        model.borrow_mut().scroll = 3;
+        events::handle(&state, id, Event::SetPanelIconSize(id, IconSize::Small)).unwrap();
+        assert_eq!(model.borrow().scroll, 3, "hidden icon sizes do not move list rows");
+        global(true, 5);
+        check(true, 5, true);
+        assert_eq!(model.borrow().scroll, 3, "changing columns preserves the current row");
+        events::handle(&state, id, Event::ToggleFolderColumn(1)).unwrap();
+        global(false, 9);
+        check(false, 7, false);
+        assert_eq!(model.borrow().scroll, 0);
+        events::handle(&state, id, Event::SetViewMode(ViewMode::List)).unwrap();
+        let scene = page(&state.borrow(), id, VIEW_TAB);
+        assert!(items(&scene).any(|(_, a, _)| matches!(a, Action::Change(Event::PanelInheritColumns(_)))));
+        events::handle(&state, id, Event::PanelInheritColumns(id)).unwrap();
+        global(false, 3);
+        check(true, 3, true);
+        events::handle(&state, id, Event::ToggleFolderColumn(2)).unwrap();
+        events::handle(&state, id, Event::SetFolderColumns([0.4, 0.2, 0.2, 0.2])).unwrap();
+        events::handle(&state, id, Event::SortFolder(2)).unwrap();
+        events::handle(&state, id, Event::PanelResetSettings(id)).unwrap();
+        check(false, 3, true);
+        global(true, 13);
+        check(true, 13, true);
+        let prefs = state.borrow().store.folder_preferences(id).unwrap();
+        assert_eq!(prefs.sort_column, 2);
+        assert_eq!(prefs.column_widths, Some([0.4, 0.2, 0.2, 0.2]));
+    }
+
+    #[test]
     fn menu_and_panel_controls_share_view_grid_and_sort_state() {
         let _sta = crate::pane::test_support::apartment();
         let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
@@ -1050,7 +1178,7 @@ mod tests {
             Event::SetLocked(true), Event::SetLocked(false), Event::SetAutoHide(true),
             Event::ToggleGridAlignment, Event::ToggleFixedGrid,
             Event::SetViewMode(ViewMode::List), Event::SetViewMode(ViewMode::Icons { icon_only: true }),
-            Event::SetPanelIconDisplay(id, IconDisplay { icon_only: true, size: IconSize::Large }),
+            Event::SetPanelIconSize(id, IconSize::Large),
             Event::SortPaneColumn(id, 0), Event::SetSortDirection(true), Event::SetSortDirection(true),
         ] {
             events::handle(&state, id, event).unwrap();

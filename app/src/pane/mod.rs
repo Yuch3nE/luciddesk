@@ -222,13 +222,6 @@ impl ViewMode {
     fn current(list: bool, display: luciddesk_core::IconDisplay) -> Self {
         if list { Self::List } else { Self::Icons { icon_only: display.icon_only } }
     }
-
-    fn change(self, id: PanelId, list: bool, display: luciddesk_core::IconDisplay) -> Event {
-        if !list && let Self::Icons { icon_only } = self {
-            return Event::SetPanelIconDisplay(id, luciddesk_core::IconDisplay { icon_only, ..display });
-        }
-        Event::SetViewMode(self)
-    }
 }
 
 /// A local edit touches only the selected setting. None restores inheritance.
@@ -261,7 +254,11 @@ enum Event {
     SetTabStyle(interface_flags::TabStyle),
     ToggleTabUnderlineAccent,
     ToggleIconOnly,
-    SetPanelIconDisplay(PanelId, luciddesk_core::IconDisplay),
+    SetPanelIconSize(PanelId, luciddesk_core::IconSize),
+    PanelInheritView(PanelId),
+    PanelInheritIconSize(PanelId),
+    PanelInheritArrangement(PanelId),
+    PanelInheritColumns(PanelId),
     SetIconSize(interface_flags::IconSize),
     SetSystemRendering(bool),
     SetSystemCorners(interface_flags::SystemCorners),
@@ -477,6 +474,11 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         .panel(id)
         .ok_or(crate::i18n::text("panel-or-tab-unavailable"))?;
     let items = items_for(state, id);
+    let (folder_visible_columns, folder_columns_inherited) = if panel.folder().is_some() {
+        folder::column_selection(&state.store, id)?
+    } else {
+        (15, false)
+    };
     Ok(GroupModel {
         monitor: panel
             .is_monitor()
@@ -496,11 +498,8 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         } else {
             None
         },
-        folder_visible_columns: if panel.folder().is_some() {
-            folder::visible_columns(&state.store, id)?
-        } else {
-            15
-        },
+        folder_visible_columns,
+        folder_columns_inherited,
         folder_navigation: [false; 2],
         list_view: panel.list_view(),
         fixed_grid: panel.fixed_grid(),
@@ -756,10 +755,15 @@ fn refresh_view(state: &PaneApp, view: &View, force: bool) {
 }
 
 fn save(state: &mut PaneApp) -> Result<(), String> {
-    save_state(state, false)
+    save_state(state, false, &[], &[])
 }
 
-fn save_state(state: &mut PaneApp, record_layout: bool) -> Result<(), String> {
+fn save_state(
+    state: &mut PaneApp,
+    record_layout: bool,
+    folders: &[(PanelId, luciddesk_storage::FolderPreferences)],
+    metadata: &[(&str, &str)],
+) -> Result<(), String> {
     if state.monitor_child {
         if let Some(panel) = state.workspace.panels().first() { monitor::process::publish_panel(panel); }
         return Ok(());
@@ -771,11 +775,13 @@ fn save_state(state: &mut PaneApp, record_layout: bool) -> Result<(), String> {
         .flatten();
     state
         .store
-        .save_workspace_with_layout(
+        .save_workspace_with_preferences(
             &state.workspace,
             layout
                 .as_ref()
                 .map(|(topology, bounds)| (topology.as_str(), bounds.as_slice())),
+            folders,
+            metadata,
         )
         .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("e", format!("{}", e))]))?;
     state.refresh_panel_settings();

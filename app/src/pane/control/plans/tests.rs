@@ -104,7 +104,7 @@ fn staged_previews_have_a_byte_budget_and_expire_without_another_request() {
 fn create_preview_copies_layout_defaults_and_explicit_updates_override_them() {
     let mut state = super::super::super::tests::test_state();
     let mut snapshot = Snapshot::new();
-    layout_defaults::Mode::Free.save(&state.store).unwrap();
+    state.store.save_preference("desktop_panel_layout", layout_defaults::Mode::Free.name()).unwrap();
     snapshot.respond(&mut state, &request("workspace.get"));
     let original = state.workspace.clone();
     let writes = state.store.change_count();
@@ -561,6 +561,43 @@ fn startup_plans_retain_async_receipts_without_reexecuting() {
     assert!(matches!(effect, Effect::None));
     assert_eq!(state.store.change_count(),before);
 }
+#[test]
+fn pinning_an_equal_value_changes_the_preview_once_and_survives_reloading() {
+    let mut state = super::super::super::tests::test_state();
+    let mut snapshot = Snapshot::new();
+    let id = PanelId::new(3);
+    let mut panel = Panel::new(id, "Folder", RectDip::default());
+    panel.set_folder(Some(std::env::temp_dir()));
+    state.workspace.add_panel(panel).unwrap();
+    state.store.save_workspace(&state.workspace).unwrap();
+    let columns = json!([{
+        "op": "folder.update", "pane_id": "3", "visible_columns": ["name", "type", "modified", "size"]
+    }]);
+    let plan = preview(&mut snapshot, &mut state, columns.clone());
+    let data = plan.data.as_ref().unwrap();
+    assert_eq!(data["changed"], true);
+    let delta = &data["diff"]["folder_preferences"];
+    assert_eq!(delta["before"]["3"]["inherit_columns"], true);
+    assert_eq!(delta["after"]["3"]["inherit_columns"], false);
+    assert!(state.store.folder_preferences(id).unwrap().inherit_columns);
+    assert!(snapshot.respond(&mut state, &apply(&plan)).ok);
+    assert!(!state.store.folder_preferences(id).unwrap().inherit_columns);
+    let repeat = preview(&mut snapshot, &mut state, columns);
+    assert_eq!(repeat.data.unwrap()["changed"], false);
+
+    let plan = preview(&mut snapshot, &mut state,
+        json!([{"op": "pane.update", "pane_id": "1", "icon_size": "large", "auto_compact": true}]));
+    let diff = &plan.data.as_ref().unwrap()["diff"];
+    assert_eq!(diff["before"]["panes"][0]["view_inheritance"]["icon_size"], true);
+    assert_eq!(diff["after"]["panes"][0]["view_inheritance"],
+        json!({"mode": true, "icon_size": false, "arrangement": false}));
+    let applied = snapshot.respond(&mut state, &apply(&plan));
+    assert!(applied.ok, "{applied:?}");
+    let loaded = state.store.load_workspace().unwrap();
+    assert_eq!(loaded.panel(PanelId::new(1)).unwrap().view_inheritance(),
+        luciddesk_core::ViewInheritance { mode: true, icon_size: false, arrangement: false });
+}
+
 #[test]
 fn folder_plan_preview_is_pure_updates_are_atomic_and_removal_keeps_files() {
     let root=tempfile::tempdir().unwrap();

@@ -206,13 +206,15 @@ luciddesk-cli pane update --id 1 --list-view false --icon-only true --icon-size 
 
 `--list-view true` 切换为列表；`false` 切换为图标。`--icon-only` 控制是否隐藏文件名，`--icon-size` 接受 `small`、`medium`、`large`。这些设置只影响指定普通面板或文件夹面板，包括未激活的标签。列表视图保留图标偏好，切回图标时生效；省略的字段保持不变。锁定只限制面板的位置、大小和名称，不影响图标显示及整理设置。修改名称须先解锁，或显式传入 `--locked false`。
 
-`--dry-run` 仅预览；确认后按返回的 `next_step.args` 提交。新建面板默认值仍由 `settings update` 中的 `panel_defaults.icon_only` / `panel_defaults.icon_size` 修改，不影响已有面板。需要适配大小时，可在同一计划中先更新显示方式，再执行 `pane.fit` 或 `folder.fit`。
+`--dry-run` 仅预览，确认后按返回的 `next_step.args` 提交。使用 `settings update` 修改 `panel_defaults.icon_only` 或 `panel_defaults.icon_size` 会同步更新仍跟随该项的面板。单独指定 `icon_size` 只固定图标大小。需要适配大小时，可在同一计划中先更新显示方式，再执行 `pane.fit` 或 `folder.fit`。
+
+面板的 `view_inheritance` 分别记录 `mode`、`icon_size` 和 `arrangement` 是否跟随全局。文件夹显示列的跟随状态见 `folder get` 的 `preferences.inherit_columns`。显式指定与当前全局值相同的值也会固定该项，预览会显示跟随状态的变化。
 
 Agent 默认使用 `--dry-run --json` 检查差异，再执行返回的 `next_step.args`；已有明确授权时无需重复询问用户。快捷命令内部会用轻量 `status` 获取新上下文，无需额外查询完整工作区来为它准备版本。目标不明确时仍应先查询；批量整理优先使用一次工作区快照和有序计划，完成后按目标资源验证，避免逐个图标反复查询和提交。
 
 ## 整理计划：查询 → 预览 → 应用
 
-`pane.create` 继承“设置 → 面板布局”中的新建普通面板排列默认值。已有面板不受默认值变化影响；需要固定行为的 Agent 应在计划中显式设置 `auto_compact`／`align_icons_to_grid`，覆盖创建时继承的默认值。
+`pane.create` 继承“设置 → 面板布局”中的排列方式，并随全局设置更新。在计划中显式设置 `auto_compact` 或 `align_icons_to_grid` 会固定该面板的排列方式。
 
 所有写入通过 `plan preview` / `plan apply` 执行。计划包含协议版本、查询返回的完整 `context` 和有序操作列表。下表列出整理、文件夹和备份常用操作。完整字段以 `help RESOURCE COMMAND --json` 返回的协议为准。
 
@@ -405,14 +407,14 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 | `interface.panel_shadow` | 布尔，系统渲染（圆角与阴影），默认关闭 |
 | `interface.system_corners` | `square` / `round` / `small`，系统圆角样式，默认 `round` |
 | `interface.snap_gap` | 整数，吸附后的间距 0–64 个物理像素，默认 5，0 表示无间隙 |
-| `folder_defaults.list_view` | 布尔，新文件夹面板的列表视图 |
+| `folder_defaults.list_view` | 布尔，文件夹面板的默认列表视图 |
 | `folder_defaults.show_modified`、`folder_defaults.show_type`、`folder_defaults.show_size` | 独立布尔字段，名称列始终显示 |
 | `folder_defaults.entry_mode` | `inline` 或 `explorer` |
 | `backup.enabled` | 布尔 |
 | `backup.interval_minutes` | 5、15、30、60 |
 | `backup.keep` | 10、20、50 |
 
-文件夹视图默认值只作用于以后新建的面板。字体和界面开关刷新现有窗口，`runtime.font_family` 及界面运行时字段可用于核对。备份策略由现有调度读取，修改策略不代表已经生成备份。
+文件夹视图和显示列分别跟随全局默认值。`folder.update` 单独设置 `list_view` 或 `visible_columns` 会固定对应项，调整列宽或排序会保留显示列的跟随状态。字体和界面开关刷新现有窗口，`runtime.font_family` 及界面运行时字段可用于核对。备份策略由现有调度读取，修改策略不代表已经生成备份。
 
 
 ### 字体候选查询

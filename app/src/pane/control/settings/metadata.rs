@@ -67,7 +67,7 @@ pub(super) fn read(store: &WorkspaceStore) -> Result<BTreeMap<String, SettingVal
                 .unwrap_or_default(),
         ),
     );
-    let defaults = folder::Defaults::load(store)?;
+    let defaults = folder::Defaults::load(store).map_err(|e| e.to_string())?;
     values.insert("folder_defaults.list_view".into(), Boolean(defaults.list));
     for (column, key) in FOLDER_COLUMN_FLAGS {
         values.insert(key.into(), Boolean(defaults.columns & columns::bit(column) != 0));

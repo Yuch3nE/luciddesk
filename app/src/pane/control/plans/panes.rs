@@ -44,19 +44,17 @@ pub(super) fn update(
                 "icon display options require a desktop or folder pane",
             ));
         }
-        let mut display = panel.icon_display();
+        let panel = next.panel_mut(target).unwrap();
         if let Some(value) = icon_only {
-            display.icon_only = *value;
+            panel.set_icon_only(*value);
         }
         if let Some(value) = icon_size {
-            display.size = match value {
+            panel.set_icon_size(match value {
                 luciddesk_api::IconSize::Small => luciddesk_core::IconSize::Small,
                 luciddesk_api::IconSize::Medium => luciddesk_core::IconSize::Medium,
                 luciddesk_api::IconSize::Large => luciddesk_core::IconSize::Large,
-            };
+            });
         }
-        let panel = next.panel_mut(target).unwrap();
-        panel.set_icon_display(display);
         if let Some(value) = list_view {
             panel.set_list_view(*value);
         }
@@ -72,13 +70,20 @@ pub(super) fn update(
             && *compact == next.panel(target).unwrap().fixed_grid()
         {
             fixed_grid::toggle(next, target).map_err(invalid)?;
+            *membership = true;
         }
         if let Some(aligned) = align_icons_to_grid
             && *aligned == next.panel(target).unwrap().free_layout()
         {
             free_layout::toggle(next, target).map_err(invalid)?;
+            *membership = true;
         }
-        *membership = true;
+        // Pinning the current arrangement changes only the preference. It
+        // doesn't move desktop items or require a live Explorer connection.
+        let panel = next.panel_mut(target).unwrap();
+        panel.set_view_inheritance(luciddesk_core::ViewInheritance {
+            arrangement: false, ..panel.view_inheritance()
+        });
     }
     if let Some(title) = title {
         next.panel_mut(target).unwrap().set_title(title);
@@ -145,6 +150,7 @@ pub(super) fn folder_update(
     }
     if let Some(columns) = visible_columns {
         settings.visible_columns = control::folders::mask(columns);
+        settings.inherit_columns = false;
     }
     settings.validate().map_err(|e| invalid(e.to_string()))?;
     let panel = next.panel_mut(target).unwrap();

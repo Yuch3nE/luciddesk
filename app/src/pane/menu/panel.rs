@@ -297,13 +297,10 @@ fn choice(command: i32, target: PanelId, checks: Checks, model: &GroupModel) -> 
     {
         let list = model.is_list();
         return (mode != ViewMode::current(list, display))
-            .then(|| mode.change(model.active_tab, list, display));
+            .then_some(Event::SetViewMode(mode));
     }
     if let Some((_, _, size)) = ICON_SIZES.into_iter().find(|(id, _, _)| *id == command) {
-        let mut updated = display;
-        updated.size = size;
-        return (updated != display)
-            .then_some(Event::SetPanelIconDisplay(model.active_tab, updated));
+        return (size != display.size).then_some(Event::SetPanelIconSize(model.active_tab, size));
     }
     for column in columns::ORDER {
         let index = columns::index(column);

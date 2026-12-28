@@ -36,7 +36,7 @@ pub(super) fn save_immersive_menu(store: &WorkspaceStore, enabled: bool) -> Resu
     IMMERSIVE_MENU.store(enabled, Ordering::Relaxed);
     Ok(())
 }
-// Defaults for newly created panels; rendering reads each panel's IconDisplay.
+// Shared by all panels that inherit the corresponding icon setting.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
 pub(super) static TAB_UNDERLINE_ACCENT: Flag = Flag::new("pane_tab_underline_accent", false);
@@ -621,7 +621,7 @@ mod icon_only_tests {
         let cell = model.cell(grid, 0);
         let shown = renderer.pixels(420, 300, 1.0, &model).unwrap();
         let display = luciddesk_core::IconDisplay { icon_only: true, size: IconSize::Large };
-        events::handle(&state, id, Event::SetPanelIconDisplay(id, display)).unwrap();
+        events::handle(&state, id, Event::SetViewMode(crate::pane::ViewMode::Icons { icon_only: true })).unwrap();
         assert_eq!(state.borrow().store.load_workspace().unwrap().panel(id).unwrap().icon_display(), display);
         model.icon_display = display;
         assert_eq!(cell, model.cell(model.grid(420.0, 300.0), 0));
@@ -730,12 +730,13 @@ mod icon_size_tests {
         load_icon_size(&state.borrow().store).unwrap();
         assert_eq!(icon_size(), IconSize::Large);
         ICON_ONLY.save(&state.borrow().store, true).unwrap();
+        events::handle(&state, id, Event::SetViewMode(crate::pane::ViewMode::Icons { icon_only: true })).unwrap();
         let mut model = create_model(&state.borrow(), id).unwrap();
         let mut renderer = Renderer::new().unwrap();
         let mut previous = None;
         for (size, expected) in [(IconSize::Small, 48.0), (IconSize::Medium, 56.0), (IconSize::Large, 64.0)] {
             let display = luciddesk_core::IconDisplay { icon_only: true, size };
-            events::handle(&state, id, Event::SetPanelIconDisplay(id, display)).unwrap();
+            events::handle(&state, id, Event::SetPanelIconSize(id, size)).unwrap();
             model.icon_display = display;
             assert_eq!(state.borrow().store.load_workspace().unwrap().panel(id).unwrap().icon_display(), display);
             for percent in [50.0, 100.0, 200.0] {
@@ -810,7 +811,7 @@ mod panel_icon_defaults_tests {
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
-    fn panel_icons_are_independent_from_defaults_reset_and_other_tabs() {
+    fn panel_icons_follow_defaults_and_reset_unless_explicitly_pinned() {
         let _sta = crate::pane::test_support::apartment();
         struct Restore(bool, IconSize);
         impl Drop for Restore {
@@ -831,9 +832,12 @@ mod panel_icon_defaults_tests {
         state.borrow_mut().workspace.add_panel(Panel::new(second, "Second", RectDip::default())).unwrap();
         let original = state.borrow().workspace.panel(first).unwrap().icon_display();
         let custom = IconDisplay { icon_only: true, size: IconSize::Small };
+        events::handle(&state, first, Event::SetViewMode(crate::pane::ViewMode::Icons { icon_only: true })).unwrap();
+        assert!(state.borrow().workspace.panel(first).unwrap().view_inheritance().icon_size);
         let before = state.borrow().store.change_count();
-        events::handle(&state, first, Event::SetPanelIconDisplay(first, custom)).unwrap();
-        assert_eq!(state.borrow().store.change_count(), before + 1);
+        events::handle(&state, first, Event::SetPanelIconSize(first, custom.size)).unwrap();
+        // Effective icon display and the explicit override are saved together.
+        assert_eq!(state.borrow().store.change_count(), before + 2);
         assert_eq!(state.borrow().workspace.panel(second).unwrap().icon_display(), original);
         let other = create_model(&state.borrow(), second).unwrap();
         let mut model = create_model(&state.borrow(), first).unwrap();
@@ -848,11 +852,13 @@ mod panel_icon_defaults_tests {
         events::handle(&state, first, Event::SetIconSize(IconSize::Medium)).unwrap();
         let third = PanelId::new(102);
         state.borrow_mut().workspace.add_panel(Panel::new(third, "Third", RectDip::default())).unwrap();
-        assert_eq!(state.borrow().workspace.panel(third).unwrap().icon_display(), IconDisplay { icon_only: true, size: IconSize::Medium });
+        for id in [second, third] {
+            assert_eq!(state.borrow().workspace.panel(id).unwrap().icon_display(), IconDisplay { icon_only: true, size: IconSize::Medium });
+        }
         events::handle(&state, first, Event::ResetPaneOptions).unwrap();
         assert_eq!(state.borrow().workspace.panel(first).unwrap().icon_display(), custom);
         assert_eq!(state.borrow().workspace.panel(second).unwrap().icon_display(), original);
-        assert_eq!(state.borrow().workspace.panel(third).unwrap().icon_display(), IconDisplay { icon_only: true, size: IconSize::Medium });
+        assert_eq!(state.borrow().workspace.panel(third).unwrap().icon_display(), IconDisplay::DEFAULT);
     }
 }
 

@@ -30,6 +30,7 @@ pub(super) fn preferences(p: &FolderPreferences) -> serde_json::Value {
         "column_widths": p.column_widths,
         "column_order": columns::ORDER,
         "visible_columns": visible,
+        "inherit_columns": p.inherit_columns,
     })
 }
 fn snapshot(s: &PaneApp, id: PanelId, measure_height: bool) -> Result<(Value, Option<&folder::Source>), String> {
@@ -48,6 +49,7 @@ fn snapshot(s: &PaneApp, id: PanelId, measure_height: bool) -> Result<(Value, Op
             "descending": model.folder_sort.1,
             "column_widths": model.folder_columns,
             "visible_columns_mask": model.folder_visible_columns,
+            "inherit_columns": model.folder_columns_inherited,
         })
     });
     let mut data = json!({

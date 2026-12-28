@@ -1252,40 +1252,34 @@ fn folder_modes_fit_minimum_window_and_show_current_choice() {
 }
 
 #[test]
-fn folder_defaults_are_saved_and_only_copied_into_new_panels() {
-    let store = WorkspaceStore::open_in_memory().unwrap();
-    assert_eq!(
-        folder::Defaults::load(&store).unwrap(),
-        folder::Defaults::default()
-    );
-    let mut first = Panel::new(
-        PanelId::new(10),
-        "first",
-        luciddesk_core::RectDip::new(0.0, 0.0, 480.0, 360.0),
-    );
-    first.set_folder(Some(std::path::PathBuf::from(r"C:\first")));
-    folder::Defaults::load(&store)
-        .unwrap()
-        .apply(&store, &mut first)
-        .unwrap();
-    folder::Defaults {
-        list: false,
-        columns: 8,
+fn folder_defaults_update_only_inherited_views_and_columns() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let mut workspace = luciddesk_core::Workspace::new();
+    let (first, second) = (PanelId::new(10), PanelId::new(11));
+    for id in [first, second] {
+        let mut panel = Panel::new(id, "folder", luciddesk_core::RectDip::default());
+        panel.set_folder(Some(std::path::PathBuf::from(r"C:\first")));
+        workspace.add_panel(panel).unwrap();
     }
-    .save(&store)
-    .unwrap();
-    let saved = folder::Defaults::load(&store).unwrap();
-    assert_eq!(saved.columns, 9);
-    let mut second = Panel::new(PanelId::new(11), "second", first.rect());
-    second.set_folder(Some(std::path::PathBuf::from(r"C:\second")));
-    saved.apply(&store, &mut second).unwrap();
-    assert!(!second.list_view());
-    assert_eq!(folder::visible_columns(&store, second.id()).unwrap(), 9);
+    workspace.panel_mut(second).unwrap().set_list_view(true);
+    store.save_workspace(&workspace).unwrap();
+    store.save_preference("panel_folder_visible_columns:10", "3").unwrap();
+    folder::Defaults { list: false, columns: 8 }.save(&store).unwrap();
+    let loaded = store.load_workspace().unwrap();
+    assert!(!loaded.panel(first).unwrap().list_view());
+    assert!(loaded.panel(second).unwrap().list_view());
+    assert_eq!(folder::column_selection(&store, first).unwrap(), (3, false));
+    assert_eq!(folder::column_selection(&store, second).unwrap(), (9, true));
+    let mut prefs = store.folder_preferences(second).unwrap();
+    assert!(prefs.inherit_columns);
+    assert_eq!(prefs.visible_columns, 9);
+    prefs.sort_column = 2;
+    store.save_workspace_with_folder_preferences(&loaded, None, &[(second, prefs)]).unwrap();
     folder::Defaults::default().save(&store).unwrap();
-    assert!(first.list_view());
-    assert_eq!(folder::visible_columns(&store, first.id()).unwrap(), 15);
-    assert!(!second.list_view());
-    assert_eq!(folder::visible_columns(&store, second.id()).unwrap(), 9);
+    assert!(store.load_workspace().unwrap().panel(first).unwrap().list_view());
+    assert_eq!(folder::column_selection(&store, first).unwrap(), (3, false));
+    assert_eq!(folder::column_selection(&store, second).unwrap(), (15, true));
+    assert_eq!(store.folder_preferences(second).unwrap().sort_column, 2);
 }
 
 #[test]

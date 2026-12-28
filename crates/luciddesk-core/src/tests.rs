@@ -9,6 +9,39 @@ fn panel(id: u64) -> Panel {
 }
 
 #[test]
+fn new_panels_follow_workspace_defaults_without_copying_local_appearance() {
+    use super::{Backdrop, PanelTheme};
+    let mut local = panel(1);
+    local.set_theme(PanelTheme::Light);
+    local.set_backdrop(Backdrop::Mica);
+    let mut inherited = panel(2);
+    inherited.inherit_theme(PanelTheme::Dark);
+    inherited.inherit_backdrop(Backdrop::LiquidGlass.with_strength(15));
+    let mut workspace = Workspace::from_panels(vec![local, inherited]).unwrap();
+    let mut folder = panel(4);
+    folder.set_folder(Some(PathBuf::from(r"C:\folder")));
+    let mut search = panel(5);
+    search.set_search(true);
+    for new in [panel(3), folder, search] {
+        let id = new.id();
+        workspace.add_panel(new).unwrap();
+        let saved = workspace.panel(id).unwrap();
+        assert!(saved.inherits_theme() && saved.inherits_backdrop());
+        assert_eq!((saved.theme(), saved.backdrop()), workspace.panel_defaults());
+        assert_eq!(saved.pane_options(), None);
+        assert_eq!((saved.tab_style(), saved.tab_left_aligned(), saved.auto_hide_hover()), (None, None, None));
+    }
+    workspace.set_appearance_and_panel_theme(
+        PanelTheme::System, Backdrop::MicaAlt, Some(PanelTheme::Wallpaper),
+    );
+    for p in &workspace.panels()[1..] {
+        assert_eq!((p.theme(), p.backdrop()), (PanelTheme::Wallpaper, Backdrop::MicaAlt));
+    }
+    let local = &workspace.panels()[0];
+    assert_eq!((local.theme(), local.backdrop()), (PanelTheme::Light, Backdrop::Mica));
+}
+
+#[test]
 fn panel_defaults_do_not_override_measured_window_bounds() {
     let raw = RectDip {
         x: -10.0,

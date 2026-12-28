@@ -13,7 +13,7 @@ When `capabilities --json` lists `organize.preview`, run `organize preview --jso
 
 ## Change one pane
 
-Check `help pane update --json` and `pane_display` in the app's capabilities. Change the named desktop or folder pane, including an inactive tab. List view stores icon preferences for the next switch back. Adjust future defaults only when requested. Changing display options alone leaves the window size unchanged.
+Check `help pane update --json` and `pane_display` in the app's capabilities. Change only the requested fields of the named desktop or folder pane, including an inactive tab. Explicit values pin the view, icon size, arrangement or column selection independently, even when they match the global values. List view stores icon preferences for the next switch back. Adjust global defaults only when requested. Changing display options alone leaves the window size unchanged.
 
 A locked pane still permits display changes. Position, size and title edits require an unlock within the user's scope. Lock, collapse and topmost settings affect the tab group.
 

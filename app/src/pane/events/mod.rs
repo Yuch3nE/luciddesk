@@ -7,6 +7,7 @@ mod panel;
 mod panel_settings;
 mod shell;
 mod tab_events;
+pub(super) mod view_defaults;
 pub(super) use appearance::{commit_accent_color, commit_grid, commit_material, commit_radius};
 pub(super) use appearance::{preview_accent_color, preview_grid, preview_material, preview_radius};
 pub(super) use panel::drop_from_ole;
@@ -40,27 +41,9 @@ pub(super) fn handle(
         Event::ResetPaneOptions => {
             {
                 let mut s = state.borrow_mut();
-                s.store
-                    .save_metadata_preferences(&[
-                        ("pane_title_emoji_color", "true"),
-                        ("pane_title_bold", "true"),
-                        ("pane_compact_menu", "true"),
-                        ("pane_header_divider", "true"),
-                        ("pane_auto_hide_hover", "true"),
-                        ("pane_tab_left_aligned", "false"),
-                        ("pane_tab_style", "tab"),
-                        ("pane_tab_underline_accent", "false"),
-                        ("pane_icon_only", "false"),
-                        ("pane_icon_size", "large"),
-                        ("pane_system_corners", "round"),
-                        ("pane_snap_gap", "5"),
-                        ("pane_wallpaper_refraction", "true"),
-                        ("desktop_panel_layout", "compact"),
-                    ])
-                    .map_err(|e| e.to_string())?;
+                view_defaults::reset_layout(&mut s)?;
                 interface_flags::load(&s.store)?;
                 shell_menu::prewarm_if_enabled();
-                s.workspace.set_icon_defaults(luciddesk_core::IconDisplay::DEFAULT);
                 for view in &s.views {
                     let mut model = view.model.borrow_mut();
                     tabs::sync_panel(&s.workspace, model.active_tab, &mut model);
@@ -120,34 +103,8 @@ pub(super) fn handle(
             }
             Ok(false)
         }
-        Event::SetPanelIconDisplay(target, display) => {
-            let mut s = state.borrow_mut();
-            let panel = s.workspace.panel_mut(target).ok_or("panel does not exist")?;
-            let previous = panel.icon_display();
-            if previous == display { return Ok(false); }
-            panel.set_icon_display(display);
-            // Changing artwork does not change Explorer membership or item placement.
-            if let Err(error) = s.store.save_preference(
-                &format!("panel_icon_display:{}", target.get()),
-                &format!("{}|{}", display.icon_only, display.size.name()),
-            ) {
-                s.workspace.panel_mut(target).unwrap().set_icon_display(previous);
-                return Err(error.to_string());
-            }
-            for view in &s.views {
-                let mut model = view.model.borrow_mut();
-                if model.active_tab != target { continue; }
-                model.icon_display = display;
-                model.scroll = 0;
-                model.scroll_x = 0.0;
-                model.hovered_item = None;
-                unsafe {
-                    PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
-                    InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-                }
-            }
-            s.invalidate_panel_settings(target);
-            Ok(false)
+        Event::SetPanelIconSize(target, size) => {
+            view_defaults::edit(&mut state.borrow_mut(), target, |panel| panel.set_icon_size(size))
         }
         Event::ToggleIconOnly => {
             let mut s = state.borrow_mut();
@@ -155,6 +112,7 @@ pub(super) fn handle(
             let mut defaults = s.workspace.icon_defaults();
             defaults.icon_only = interface_flags::ICON_ONLY.get();
             s.workspace.set_icon_defaults(defaults);
+            view_defaults::sync(&s, None);
             Ok(false)
         }
         Event::SetTabLeftAligned(enabled) => {
@@ -267,6 +225,7 @@ pub(super) fn handle(
             let mut defaults = s.workspace.icon_defaults();
             defaults.size = size;
             s.workspace.set_icon_defaults(defaults);
+            view_defaults::sync(&s, None);
             Ok(false)
         }
         Event::SetSystemCorners(corners) => {
@@ -350,42 +309,12 @@ pub(super) fn handle(
             }
             Ok(false)
         }
-        Event::SetViewMode(mode) => {
-            let mut s = state.borrow_mut();
-            let old = s.workspace.clone();
-            let panel = s
-                .workspace
-                .panel_mut(id)
-                .ok_or(crate::i18n::text("ui-panel-closed"))?;
-            if panel.is_search() || panel.is_monitor() {
-                return Ok(false);
-            }
-            let enabled = matches!(mode, ViewMode::List);
-            let mut display = panel.icon_display();
+        Event::SetViewMode(mode) => view_defaults::edit(&mut state.borrow_mut(), id, |panel| {
+            panel.set_list_view(matches!(mode, ViewMode::List));
             if let ViewMode::Icons { icon_only } = mode {
-                display.icon_only = icon_only;
+                panel.set_icon_only(icon_only);
             }
-            if panel.list_view() == enabled && panel.icon_display() == display {
-                return Ok(false);
-            }
-            // Leaving list mode and choosing an icon style is one menu action.
-            panel.set_icon_display(display);
-            panel.set_list_view(enabled);
-            if let Err(error) = save(&mut s) {
-                s.workspace = old;
-                return Err(error);
-            }
-            if let Some(view) = s.views.iter().find(|v| v.id == id) {
-                let mut model = view.model.borrow_mut();
-                model.list_view = enabled;
-                model.icon_display = display;
-                model.scroll = 0;
-                model.scroll_x = 0.0;
-                model.hovered_item = None;
-            }
-            refresh_changed_views(&mut s, true);
-            Ok(false)
-        }
+        }),
         Event::FileDrag { grabbed, offset, image } => {
             shell::drag_files(state, id, grabbed, offset, image)
         }
@@ -440,6 +369,10 @@ pub(super) fn handle(
         Event::PanelMaterial(target, value) => panel_settings::apply(state, target, panel_settings::Change::Material(value)),
         Event::PanelInheritTheme(target) => panel_settings::apply(state, target, panel_settings::Change::InheritTheme),
         Event::PanelInheritMaterial(target) => panel_settings::apply(state, target, panel_settings::Change::InheritMaterial),
+        Event::PanelInheritView(target) => panel_settings::apply(state, target, panel_settings::Change::InheritView),
+        Event::PanelInheritIconSize(target) => panel_settings::apply(state, target, panel_settings::Change::InheritIconSize),
+        Event::PanelInheritArrangement(target) => panel_settings::apply(state, target, panel_settings::Change::InheritArrangement),
+        Event::PanelInheritColumns(target) => panel_settings::apply(state, target, panel_settings::Change::InheritColumns),
         Event::PanelResetSettings(target) => panel_settings::apply(state, target, panel_settings::Change::Reset),
         Event::Settings => {
             if state.borrow().workspace.panel(id).is_some_and(Panel::is_monitor) {

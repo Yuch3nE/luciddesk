@@ -126,22 +126,26 @@ fn native_other_windows_memory_lifecycle() {
 }
 
 #[test]
-fn new_panes_and_tabs_copy_layout_defaults_without_changing_existing_panes() {
+fn new_panes_and_tabs_follow_layout_defaults_until_overridden() {
     let _apartment = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(test_state()));
-    let existing = state.borrow().workspace.panels().to_vec();
-    layout_defaults::Mode::Free.save(&state.borrow().store).unwrap();
+    let pinned = PanelId::new(1);
+    handle(&state, pinned, Event::ToggleFixedGrid).unwrap();
+    events::view_defaults::arrangement(&mut state.borrow_mut(), layout_defaults::Mode::Free).unwrap();
+    assert!(!state.borrow().workspace.panel(pinned).unwrap().free_layout());
+    assert!(state.borrow().workspace.panel(PanelId::new(2)).unwrap().free_layout());
     handle(&state, PanelId::new(1), Event::New).unwrap();
     let new_id = state.borrow().workspace.panels().last().unwrap().id();
     assert!(state.borrow().workspace.panel(new_id).unwrap().free_layout());
-    layout_defaults::Mode::Grid.save(&state.borrow().store).unwrap();
+    events::view_defaults::arrangement(&mut state.borrow_mut(), layout_defaults::Mode::Grid).unwrap();
     tabs::add(&state, new_id).unwrap();
     let owner = state.borrow();
     let tab = owner.workspace.panels().last().unwrap();
     assert!(tab.fixed_grid());
     assert!(!tab.free_layout());
-    assert!(owner.workspace.panel(new_id).unwrap().free_layout());
-    for panel in existing { assert_eq!(owner.workspace.panel(panel.id()), Some(&panel)); }
+    assert!(!owner.workspace.panel(new_id).unwrap().free_layout());
+    assert!(tab.view_inheritance().arrangement);
+    assert!(!owner.workspace.panel(pinned).unwrap().view_inheritance().arrangement);
     let saved = owner.store.load_workspace().unwrap();
     assert_eq!(saved.panel(new_id), owner.workspace.panel(new_id));
     assert_eq!(saved.panel(tab.id()), Some(tab));
@@ -528,6 +532,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         folder_sort: (0, false),
         folder_columns: None,
         folder_visible_columns: 15,
+        folder_columns_inherited: false,
         folder_navigation: [false; 2],
         list_view: false,
         icon_display: Default::default(),

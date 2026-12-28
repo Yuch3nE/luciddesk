@@ -1,5 +1,6 @@
-//! Initial icon layout for new ordinary panes; existing panes keep their layout.
-use luciddesk_core::Panel;
+//! Global icon arrangement and transitions for ordinary desktop panels.
+use super::{fixed_grid, free_layout};
+use luciddesk_core::{Panel, PanelId, Workspace};
 use luciddesk_storage::WorkspaceStore;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,13 +22,28 @@ impl Mode {
         }
     }
 
-    pub fn save(self, store: &WorkspaceStore) -> Result<(), String> {
-        let value = match self {
+    pub fn name(self) -> &'static str {
+        match self {
             Self::Compact => "compact",
             Self::Grid => "grid",
             Self::Free => "free",
+        }
+    }
+
+    /// Convert existing positions the same way as the context menu. Merely
+    /// changing the flags would reinterpret a compact row as one very wide grid.
+    pub fn inherit(self, workspace: &mut Workspace, id: PanelId) -> Result<(), String> {
+        let Some(panel) = workspace.panel(id).filter(|p| p.supports_tabs()) else {
+            return Ok(());
         };
-        store.save_preference("desktop_panel_layout", value).map_err(|e| e.to_string())
+        if panel.fixed_grid() != (self != Self::Compact) {
+            fixed_grid::toggle(workspace, id)?;
+        }
+        if workspace.panel(id).unwrap().free_layout() != (self == Self::Free) {
+            free_layout::toggle(workspace, id)?;
+        }
+        self.apply(workspace.panel_mut(id).unwrap());
+        Ok(())
     }
 
     pub fn toggle_auto_arrange(self) -> Self {
@@ -40,8 +56,7 @@ impl Mode {
 
     pub fn apply(self, panel: &mut Panel) {
         if panel.supports_tabs() {
-            panel.set_fixed_grid(self != Self::Compact);
-            panel.set_free_layout(self == Self::Free);
+            panel.inherit_arrangement(self != Self::Compact, self == Self::Free);
         }
     }
 }
@@ -60,16 +75,16 @@ mod tests {
     }
 
     #[test]
-    fn defaults_persist_without_rewriting_existing_panels_or_unchanged_values() {
+    fn applying_defaults_to_new_panels_does_not_rewrite_unchanged_values() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("workspace.db");
         let store = WorkspaceStore::open(&path).unwrap();
         assert_eq!(Mode::load(&store).unwrap(), Mode::Compact);
         let existing = Panel::new(PanelId::new(1), "Existing", RectDip::new(0.0, 0.0, 300.0, 200.0));
         for mode in [Mode::Free, Mode::Grid, Mode::Compact] {
-            mode.save(&store).unwrap();
+            store.save_preference("desktop_panel_layout", mode.name()).unwrap();
             let changes = store.change_count();
-            mode.save(&store).unwrap();
+            store.save_preference("desktop_panel_layout", mode.name()).unwrap();
             assert_eq!(store.change_count(), changes);
             let reopened = WorkspaceStore::open(&path).unwrap();
             let loaded = Mode::load(&reopened).unwrap();

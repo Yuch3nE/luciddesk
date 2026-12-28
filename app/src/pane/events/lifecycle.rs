@@ -211,7 +211,8 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
         );
         panel.set_folder(path.clone());
         if path.is_some() {
-            folder::Defaults::load(&s.store)?.apply(&s.store, &mut panel)?;
+            let defaults = folder::Defaults::load(&s.store).map_err(|e| e.to_string())?;
+            panel.inherit_view(defaults.list, s.workspace.icon_defaults().icon_only);
         }
         if search {
             panel.set_search(true);
@@ -221,12 +222,6 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
             layout_defaults::Mode::load(&s.store)?.apply(&mut panel);
         }
         s.workspace.add_panel(panel).map_err(|e| e.to_string())?;
-        if s.workspace.appearance().is_none() {
-            s.workspace
-                .panel_mut(next)
-                .unwrap()
-                .inherit_backdrop(luciddesk_core::Backdrop::Acrylic);
-        }
         if let Err(error) = save(&mut s) {
             s.workspace = old;
             return Err(error);

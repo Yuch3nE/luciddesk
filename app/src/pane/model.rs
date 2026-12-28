@@ -52,6 +52,7 @@ pub struct GroupModel {
     pub folder_sort: (u8, bool),
     pub folder_columns: Option<[f32; 4]>,
     pub folder_visible_columns: u8,
+    pub folder_columns_inherited: bool,
     pub folder_navigation: [bool; 2],
     pub folder: Option<std::path::PathBuf>,
     pub folder_status: Option<String>,

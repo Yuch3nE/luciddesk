@@ -171,7 +171,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
         )
     };
     let mut options = state.borrow().workspace.pane_options();
-    let mut folder_defaults = folder::Defaults::load(&state.borrow().store)?;
+    let mut folder_defaults = folder::Defaults::load(&state.borrow().store).map_err(|e| e.to_string())?;
     let mut layout_defaults = layout_defaults::Mode::load(&state.borrow().store)?;
     let mut folder_entry_mode = folder::EntryMode::load(&state.borrow().store)?;
     let (mut show_panels_enabled, mut show_panels_shortcut, mut chosen_language) = {

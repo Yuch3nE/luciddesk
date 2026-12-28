@@ -41,8 +41,22 @@ impl Workspace {
             .map_or(self.pane_options, |overrides| overrides.apply(self.pane_options))
     }
 
+    #[must_use]
     pub const fn icon_defaults(&self) -> crate::IconDisplay { self.icon_defaults }
-    pub fn set_icon_defaults(&mut self, value: crate::IconDisplay) { self.icon_defaults = value; }
+    pub fn set_icon_defaults(&mut self, value: crate::IconDisplay) {
+        self.icon_defaults = value;
+        for panel in &mut self.panels {
+            panel.apply_icon_defaults(value);
+        }
+    }
+
+    pub fn apply_folder_view_default(&mut self, list: bool) {
+        for panel in &mut self.panels {
+            if panel.folder().is_some() && panel.view_inheritance().mode {
+                panel.inherit_view(list, self.icon_defaults.icon_only);
+            }
+        }
+    }
 
     pub fn set_pane_options(&mut self, options: PaneOptions) {
         self.pane_options = options;
@@ -145,10 +159,9 @@ impl Workspace {
         if self.panel(panel.id()).is_some() {
             return Err(WorkspaceError::DuplicatePanel(panel.id()));
         }
-        if let Some((theme, backdrop)) = self.appearance {
-            panel.apply_appearance_defaults(self.panel_theme.unwrap_or(theme), backdrop);
-        }
-        panel.set_icon_display(self.icon_defaults);
+        let (theme, backdrop) = self.panel_defaults();
+        panel.apply_appearance_defaults(theme, backdrop);
+        panel.apply_icon_defaults(self.icon_defaults);
         self.panels.push(panel);
         Ok(())
     }

@@ -386,6 +386,7 @@ fn pane_fields(panel: &Panel) -> serde_json::Value {
         "manual_collapsed": panel.collapsed(), "always_on_top": panel.always_on_top(),
         "list_view": panel.list_view(), "icon_only": panel.icon_display().icon_only,
         "icon_size": panel.icon_display().size.name(),
+        "view_inheritance": panel.view_inheritance(),
         "auto_compact": !panel.fixed_grid(), "align_icons_to_grid": !panel.free_layout(),
     })
 }

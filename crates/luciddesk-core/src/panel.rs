@@ -35,6 +35,20 @@ impl IconDisplay {
 }
 impl Default for IconDisplay { fn default() -> Self { Self::DEFAULT } }
 
+/// View, icon size and arrangement can each be pinned independently.
+/// Raw snapshots without a marker keep their values until the store can
+/// compare them with the defaults saved alongside that workspace.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewInheritance {
+    pub mode: bool,
+    pub icon_size: bool,
+    pub arrangement: bool,
+}
+
+impl ViewInheritance {
+    pub const GLOBAL: Self = Self { mode: true, icon_size: true, arrangement: true };
+}
+
 /// A pane with a mutually exclusive desktop, folder, search, or monitor source.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTabStyle { Tab, Button }
@@ -51,6 +65,8 @@ pub struct Panel {
     list_view: bool,
     #[serde(default)]
     icon_display: IconDisplay,
+    #[serde(default)]
+    view_inheritance: ViewInheritance,
     fixed_grid: bool,
     free_layout: bool,
     theme: PanelTheme,
@@ -116,6 +132,7 @@ impl Panel {
             source: PanelSource::Desktop,
             list_view: false,
             icon_display: IconDisplay::DEFAULT,
+            view_inheritance: ViewInheritance::GLOBAL,
             fixed_grid: false,
             free_layout: false,
             title: title.into(),
@@ -232,11 +249,58 @@ impl Panel {
     #[must_use]
     pub const fn fixed_grid(&self) -> bool { self.supports_tabs() && self.fixed_grid }
     pub const fn free_layout(&self) -> bool { self.fixed_grid() && self.free_layout }
-    pub const fn set_free_layout(&mut self, enabled: bool) { self.free_layout = enabled; }
-    pub const fn set_fixed_grid(&mut self, enabled: bool) { self.fixed_grid = enabled; if !enabled { self.free_layout = false; } }
+    pub const fn set_free_layout(&mut self, enabled: bool) {
+        self.view_inheritance.arrangement = false;
+        self.free_layout = enabled;
+    }
+    pub const fn set_fixed_grid(&mut self, enabled: bool) {
+        self.view_inheritance.arrangement = false;
+        self.fixed_grid = enabled;
+        if !enabled { self.free_layout = false; }
+    }
+    pub const fn inherit_arrangement(&mut self, fixed: bool, free: bool) {
+        self.view_inheritance.arrangement = true;
+        self.fixed_grid = fixed;
+        self.free_layout = fixed && free;
+    }
 
+    #[must_use]
+    pub const fn view_inheritance(&self) -> ViewInheritance { self.view_inheritance }
+    pub const fn set_view_inheritance(&mut self, value: ViewInheritance) {
+        self.view_inheritance = value;
+    }
+
+    #[must_use]
     pub fn icon_display(&self) -> IconDisplay { self.icon_display }
-    pub fn set_icon_display(&mut self, value: IconDisplay) { self.icon_display = value; }
+    pub fn set_icon_display(&mut self, value: IconDisplay) {
+        self.set_icon_only(value.icon_only);
+        self.set_icon_size(value.size);
+    }
+    pub fn set_icon_only(&mut self, value: bool) {
+        self.view_inheritance.mode = false;
+        self.icon_display.icon_only = value;
+    }
+    pub fn set_icon_size(&mut self, value: IconSize) {
+        self.view_inheritance.icon_size = false;
+        self.icon_display.size = value;
+    }
+    pub fn inherit_view(&mut self, list: bool, icon_only: bool) {
+        self.view_inheritance.mode = true;
+        self.list_view = list;
+        self.icon_display.icon_only = icon_only;
+    }
+    pub fn inherit_icon_size(&mut self, size: IconSize) {
+        self.view_inheritance.icon_size = true;
+        self.icon_display.size = size;
+    }
+    pub(crate) fn apply_icon_defaults(&mut self, defaults: IconDisplay) {
+        if self.view_inheritance.mode {
+            self.icon_display.icon_only = defaults.icon_only;
+        }
+        if self.view_inheritance.icon_size {
+            self.icon_display.size = defaults.size;
+        }
+    }
 
     /// Whether desktop or folder items use rows instead of an icon grid.
     #[must_use]
@@ -244,6 +308,7 @@ impl Panel {
         self.list_view
     }
     pub const fn set_list_view(&mut self, enabled: bool) {
+        self.view_inheritance.mode = false;
         self.list_view = enabled;
     }
 

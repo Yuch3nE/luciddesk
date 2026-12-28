@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "すりガラスのよう�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "表示例 · 実際の効果は壁紙によって異なります" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = フォルダーの閲覧方法とパネルの既定表示を設定します。
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = フォルダーの閲覧方法とパネルの既定表示を設定します。
 
 # 文件夹入口
 ui-folder-navigation = 閲覧方法
@@ -677,22 +677,22 @@ ui-this-panel = { "このパネル" }
 # 资源管理器
 ui-file-explorer = { "エクスプローラー" }
 
-# 新建面板默认值
-ui-new-panel-defaults = 表示と列
+# 文件夹视图与显示列
+folder-view-section = 表示と列
 
 # 默认视图
 ui-default-view = { "既定の表示" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = 新規フォルダーパネルの既定表示（アイコンまたは一覧）を選択します。
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = 個別に表示方法を設定していないフォルダーパネルに反映されます。
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "表示の既定値を復元" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 新規フォルダーパネルの表示と列を既定に戻します。
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = フォルダーパネルの表示と列を既定に戻します。
 
 # 主题与材质
 ui-theme-materials = { "テーマと背景" }
@@ -1410,7 +1410,6 @@ ui-homepage = 公式サイト
 
 icon-only-title = アイコンのみ
 icon-only-description = ファイル名を非表示にし、ホバーで表示します。
-new-panels-only-tag = 新規パネルのみ
 
 icon-size-title = アイコンのサイズ
 icon-size-description = アイコンのみモードのアイコンサイズを設定します。
@@ -1422,7 +1421,7 @@ panel-icons-section = アイコン表示
 
 panel-snapping-section = { "移動とスナップ" }
 
-panel-reset-description = { "形状、文字、アイコン、スナップ、新しいパネルの既定設定を元に戻します。" }
+panel-reset-description = パネルの形状、文字、アイコン、配置、スナップをリセットします。
 
 menu-icons-with-names = アイコンと名前
 menu-icons-only = アイコンのみ
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything は実行中です
 ui-peek-running = PowerToys Peek は実行中です
 ui-quicklook-running = QuickLook は実行中です
 ui-checking-program-status = アプリの実行状態を確認しています…
-panel-new-defaults-section = 新しいパネルの既定設定
+panel-view-defaults-section = アイコンの表示と配置
 classification-rules-summary = { $total } 件中 { $enabled } 件の分類ルールが有効
 ui-show-more-options = その他のオプションを表示
 ui-share = 共有

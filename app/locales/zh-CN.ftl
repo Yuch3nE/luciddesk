@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "以磨砂玻璃质感模�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "示意预览 · 实际效果随桌面背景变化" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 设置文件夹浏览方式与默认视图。
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = 设置文件夹浏览方式与默认视图。
 
 # 文件夹入口
 ui-folder-navigation = 浏览方式
@@ -677,22 +677,22 @@ ui-this-panel = { "在面板内打开" }
 # 资源管理器
 ui-file-explorer = { "资源管理器" }
 
-# 新建面板默认值
-ui-new-panel-defaults = 视图与显示
+# 文件夹视图与显示列
+folder-view-section = 视图与显示
 
 # 默认视图
 ui-default-view = { "默认视图" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = 为新建文件夹面板选择默认的图标或列表视图。
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = 未单独设置视图的文件夹面板会同步更新。
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "恢复默认视图" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 将新建文件夹面板的默认视图与显示列恢复为初始值。
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = 恢复文件夹面板的默认视图和显示列。
 
 # 主题与材质
 ui-theme-materials = { "主题与材质" }
@@ -1410,7 +1410,6 @@ ui-homepage = 官网首页
 
 icon-only-title = 纯图标模式
 icon-only-description = 隐藏文件名，悬停显示完整名称。
-new-panels-only-tag = 仅影响新增面板
 
 icon-size-title = 图标大小
 icon-size-description = 设置纯图标模式下的图标大小。
@@ -1422,7 +1421,7 @@ panel-icons-section = 图标显示
 
 panel-snapping-section = { "移动与吸附" }
 
-panel-reset-description = { "恢复外形、文字、图标、吸附和新建面板默认设置。" }
+panel-reset-description = 恢复面板外形、文字、图标、排列和吸附设置。
 
 menu-icons-with-names = 图标与名称
 menu-icons-only = 仅图标
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything 正在运行
 ui-peek-running = PowerToys Peek 正在运行
 ui-quicklook-running = QuickLook 正在运行
 ui-checking-program-status = 正在检查程序是否运行…
-panel-new-defaults-section = 新建面板默认设置
+panel-view-defaults-section = 图标显示与排列
 classification-rules-summary = 已启用 { $enabled } / { $total } 条分类规则
 ui-show-more-options = 显示更多选项
 ui-share = 共享

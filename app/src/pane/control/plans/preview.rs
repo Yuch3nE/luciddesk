@@ -272,8 +272,8 @@ pub(super) fn prepare(
                 );
                 if let Operation::FolderCreate { path, .. } = operation {
                     panel.set_folder(Some(control::folders::path(path).map_err(invalid)?));
-                    let defaults = folder::Defaults::load(store).map_err(invalid)?;
-                    panel.set_list_view(defaults.list);
+                    let defaults = folder::Defaults::load(store).map_err(|e| invalid(e.to_string()))?;
+                    panel.inherit_view(defaults.list, next.icon_defaults().icon_only);
                     folders.insert(
                         panel.id(),
                         luciddesk_storage::FolderPreferences {

@@ -9,12 +9,12 @@ Query `settings get --json`. `data.values` holds loaded TOML settings; `data.wor
 | User intent | Scope |
 | --- | --- |
 | Change one pane's icon/list view, icon-only mode, or icon size | `pane.update`; check `capabilities.pane_display` and [Change one pane](desktop-layout.md#change-one-pane). |
-| Choose icon display for future panes | `panel_defaults.icon_only` / `panel_defaults.icon_size` (existing panes unchanged). |
-| Choose default folder view/columns | `folder_defaults.*` (existing folder panes unchanged). |
+| Choose global icon display | `panel_defaults.icon_only` and `panel_defaults.icon_size` also update existing panes that inherit each setting. |
+| Choose global folder view or columns | `folder_defaults.list_view` and `folder_defaults.show_*` apply to new folders and existing folder panes that inherit the view or column selection. |
 | Set snapped-pane gap | `interface.snap_gap` in physical pixels (not the drag threshold). |
 | Enable snapping during manual dragging | `panel_defaults.snap` (use `pane snap` to position a pane now). |
 
-Do not assume every `panel_defaults.*` key is new-pane-only (`grid_scale` and `snap` also affect current behavior). Appearance and font settings are app/workspace settings, not per-pane overrides.
+Check the scope of each `panel_defaults.*` key before editing. Global changes can affect existing panes immediately. Check `view_inheritance` on each pane and `preferences.inherit_columns` in `folder get` when available. Appearance and font settings apply to the app or workspace.
 
 ## Preview a settings map
 

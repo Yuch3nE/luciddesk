@@ -45,7 +45,7 @@ You can drag files directly from a desktop panel into Windows Terminal and other
 
 ### Icons only
 
-Choose **Icons only** under **View** in the panel menu (the default for new panels is under **Icons only** in Settings) to hide filenames and view full names on hover. When **Icons only** is active, an **Icon size** menu appears (**Small**, **Medium**, or **Large**). Each panel saves its own view and icon size; switch back to **Icons and names** to show filenames again.
+Choose **Icons only** under **View** in the panel menu to hide filenames and view full names on hover. When **Icons only** is active, an **Icon size** menu appears (**Small**, **Medium**, or **Large**). Switch back to **Icons and names** to show filenames again.
 
 ### Automatic classification & desktop organization
 
@@ -183,9 +183,15 @@ Liquid Glass and translucent solid colors sample the wallpaper. Acrylic and Mica
 
 In **Settings → General → Graphics**, **GPU acceleration** is on by default. **Rendering GPU** defaults to **Automatic**, so Windows chooses the GPU. You can also select a specific GPU. Turning acceleration off switches panels to CPU rendering (WARP) immediately. Turning it back on restores the previous GPU selection.
 
-### Defaults and existing panels
+### Global defaults and individual panels
 
-Options marked **New panels only** (such as default view, list columns, default icons-only mode, and default icon arrangement) apply only to newly created panels. Use an existing panel’s own menu to change its view, arrangement, or icon size.
+**Settings → Panel layout → Icon display and arrangement** controls the icons-only mode, icon size and desktop panel arrangement. **Settings → Folder panels** controls the default folder view and visible columns. Each change applies immediately to panels that use the global value for that setting.
+
+Changing a setting in a panel’s context menu or **Settings for this panel → View** pins just that setting. For example, you can pin the icon size while the view still follows the global choice. Grid alignment and automatic arrangement form one setting. Folder columns can follow the global selection independently of column widths and sorting.
+
+Choose **Use global** under **Settings for this panel → View** to resume syncing an individual setting. Choose **Reset this panel** to restore all inherited settings together.
+
+When you first open an older workspace or backup without inheritance records, LucidDesk compares the view, icon size, arrangement and visible columns with the saved global defaults. Matching settings follow the global values. Other settings keep their values. From then on, choosing a value in the panel settings pins it even if it matches the global value.
 
 **Overall scale** (`50%–200%`) applies only to icons with filenames and does not stack with **Icons only** sizes.
 

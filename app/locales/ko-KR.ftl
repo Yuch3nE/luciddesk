@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "반투명 유리 효과로
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "예시 · 실제 효과는 배경 화면에 따라 달라집니다" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 폴더 탐색 방식과 패널 기본 보기를 설정합니다.
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = 폴더 탐색 방식과 패널 기본 보기를 설정합니다.
 
 # 文件夹入口
 ui-folder-navigation = 탐색 방식
@@ -677,22 +677,22 @@ ui-this-panel = { "이 패널" }
 # 资源管理器
 ui-file-explorer = { "파일 탐색기" }
 
-# 新建面板默认值
-ui-new-panel-defaults = 보기 및 표시
+# 文件夹视图与显示列
+folder-view-section = 보기 및 표시
 
 # 默认视图
 ui-default-view = { "기본 보기" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = 새 폴더 패널의 기본 보기(아이콘 또는 목록)를 선택합니다.
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = 별도로 보기를 설정하지 않은 폴더 패널에 자동으로 적용됩니다.
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "기본 보기 복원" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 새 폴더 패널의 기본 보기와 표시 열을 복원합니다.
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = 폴더 패널의 기본 보기와 표시 열을 복원합니다.
 
 # 主题与材质
 ui-theme-materials = { "테마 및 재질" }
@@ -1410,7 +1410,6 @@ ui-homepage = 공식 홈페이지
 
 icon-only-title = 아이콘만 표시
 icon-only-description = 파일 이름을 숨기고 마우스를 올리면 표시합니다.
-new-panels-only-tag = 새 패널에만 적용
 
 icon-size-title = 아이콘 크기
 icon-size-description = 아이콘 전용 모드의 아이콘 크기를 설정합니다.
@@ -1422,7 +1421,7 @@ panel-icons-section = 아이콘 표시
 
 panel-snapping-section = { "이동 및 맞춤" }
 
-panel-reset-description = { "모양, 텍스트, 아이콘, 맞춤 및 새 패널 기본 설정을 초기화합니다." }
+panel-reset-description = 패널 모양, 텍스트, 아이콘, 정렬 및 맞춤 설정을 초기화합니다.
 
 menu-icons-with-names = 아이콘 및 이름
 menu-icons-only = 아이콘만
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything이 실행 중입니다
 ui-peek-running = PowerToys Peek가 실행 중입니다
 ui-quicklook-running = QuickLook이 실행 중입니다
 ui-checking-program-status = 프로그램이 실행 중인지 확인하는 중…
-panel-new-defaults-section = 새 패널 기본 설정
+panel-view-defaults-section = 아이콘 표시 및 정렬
 classification-rules-summary = 분류 규칙 { $total }개 중 { $enabled }개 사용 중
 ui-show-more-options = 더 많은 옵션 표시
 ui-share = 공유

@@ -653,8 +653,8 @@ ui-frosted-glass-reveals-depth-in-the-background = { "Milchglaseffekt mit sanft 
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Vorschau · Tatsächliche Optik hängt vom Hintergrundbild ab" }
 
-# 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Ordnernavigation und Standardansicht für Ordnerpanels festlegen.
+# 设置文件夹的打开方式、默认视图和显示列。
+folder-view-page-description = Ordnernavigation und Standardansicht für Ordnerpanels festlegen.
 
 # 文件夹入口
 ui-folder-navigation = Navigation
@@ -677,22 +677,22 @@ ui-this-panel = { "Diesem Panel" }
 # 资源管理器
 ui-file-explorer = { "Explorer" }
 
-# 新建面板默认值
-ui-new-panel-defaults = Ansicht und Spalten
+# 文件夹视图与显示列
+folder-view-section = Ansicht und Spalten
 
 # 默认视图
 ui-default-view = { "Standardansicht" }
 
-# 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = Standardmäßige Symbol- oder Listenansicht für neue Ordnerpanels wählen.
+# 沿用全局视图的文件夹面板会同步更新。
+folder-default-view-description = Ordnerpanels ohne eigene Ansicht übernehmen Änderungen automatisch.
 
 # 列表视图中显示此列；名称始终显示。
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Ansicht zurücksetzen" }
 
-# 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = Standardansicht und Spalten für neue Ordnerpanels zurücksetzen.
+# 恢复文件夹面板的默认视图和显示列。
+folder-reset-view-description = Standardansicht und sichtbare Spalten für Ordnerpanels zurücksetzen.
 
 # 主题与材质
 ui-theme-materials = { "Design & Materialien" }
@@ -1410,7 +1410,6 @@ ui-homepage = Website
 
 icon-only-title = Nur Symbole
 icon-only-description = Dateinamen ausblenden und beim Darüberfahren anzeigen.
-new-panels-only-tag = Nur neue Panels
 
 icon-size-title = Symbolgröße
 icon-size-description = Symbolgröße im Symbolmodus festlegen.
@@ -1422,7 +1421,7 @@ panel-icons-section = Symboldarstellung
 
 panel-snapping-section = { "Verschieben und Einrasten" }
 
-panel-reset-description = { "Form, Text, Symbole, Einrasten und Standardwerte für neue Panels zurücksetzen." }
+panel-reset-description = Form, Text, Symbole, Anordnung und Einrasten zurücksetzen.
 
 menu-icons-with-names = Symbole und Namen
 menu-icons-only = Nur Symbole
@@ -1559,7 +1558,7 @@ ui-everything-running = Everything wird ausgeführt
 ui-peek-running = PowerToys Peek wird ausgeführt
 ui-quicklook-running = QuickLook wird ausgeführt
 ui-checking-program-status = Es wird geprüft, ob die App ausgeführt wird…
-panel-new-defaults-section = Standardwerte für neue Panels
+panel-view-defaults-section = Symbolanzeige und Anordnung
 classification-rules-summary = { $enabled } von { $total } Klassifizierungsregeln aktiviert
 ui-show-more-options = Weitere Optionen anzeigen
 ui-share = Freigeben

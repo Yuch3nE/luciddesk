@@ -400,7 +400,7 @@ pub(super) fn folder_defaults(
     let mut form = SettingsForm::new(
         s,
         width,
-        crate::i18n::text("ui-set-folder-navigation-and-the-default-view-for-new-folder-panels"),
+        crate::i18n::text("folder-view-page-description"),
     );
     form.section(crate::i18n::text("ui-folder-navigation"));
     form.dropdown(
@@ -431,11 +431,11 @@ pub(super) fn folder_defaults(
             Action::Change(Event::SetFolderTitleIconColor(!color)),
         );
     });
-    form.section(crate::i18n::text("ui-new-panel-defaults"));
+    form.section(crate::i18n::text("folder-view-section"));
     form.group(|form| {
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).choices(
+        form.choices(
             crate::i18n::text("ui-default-view"),
-            crate::i18n::text("ui-applies-to-new-panels-existing-panels-keep-their-settings"),
+            crate::i18n::text("folder-default-view-description"),
             [
                 (crate::i18n::text("ui-icons"), false),
                 (crate::i18n::text("ui-list"), true),
@@ -451,7 +451,7 @@ pub(super) fn folder_defaults(
             .collect(),
         );
         if value.list {
-            form.title_badge(crate::i18n::text("new-panels-only-tag")).checkboxes(
+            form.checkboxes(
                 crate::i18n::text("folder-columns-title"),
                 crate::i18n::text("folder-columns-description"),
                 crate::pane::columns::ORDER.into_iter().skip(1).map(|column| {
@@ -464,9 +464,9 @@ pub(super) fn folder_defaults(
                 }).collect(),
             );
         }
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).button(
+        form.button(
             crate::i18n::text("ui-reset-view-defaults"),
-            crate::i18n::text("ui-reset-the-view-and-columns-for-new-panels"),
+            crate::i18n::text("folder-reset-view-description"),
             crate::i18n::text("ui-reset"),
             Action::FolderDefaults(folder::Defaults::default()),
         );
@@ -1744,16 +1744,16 @@ pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults:
         )
         .fold(100.0_f32, f32::max);
     let mut form = SettingsForm::continuation(s, width, bottom + Tokens::GAP);
-    form.section(crate::i18n::text("panel-new-defaults-section"));
+    form.section(crate::i18n::text("panel-view-defaults-section"));
     form.group(|form| {
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
+        form.toggle(
             crate::i18n::text("icon-only-title"),
             crate::i18n::text("icon-only-description"),
             interface_flags::ICON_ONLY.get(),
             Action::Change(Event::ToggleIconOnly),
         );
         if interface_flags::ICON_ONLY.get() {
-            form.title_badge(crate::i18n::text("new-panels-only-tag")).choices(
+            form.choices(
                 crate::i18n::text("icon-size-title"),
                 crate::i18n::text("icon-size-description"),
                 [
@@ -1767,13 +1767,13 @@ pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults:
                 )).collect(),
             );
         }
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
+        form.toggle(
             crate::i18n::text("ui-align-icons-to-grid"),
             crate::i18n::text("desktop-default-align-description"),
             mode != layout_defaults::Mode::Free,
             Action::LayoutDefaults(mode.toggle_align()),
         );
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
+        form.toggle(
             crate::i18n::text("ui-auto-arrange-icons"),
             crate::i18n::text("desktop-default-arrange-description"),
             mode == layout_defaults::Mode::Compact,

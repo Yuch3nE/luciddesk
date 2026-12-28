@@ -6,7 +6,7 @@ pub use config::SettingValue;
 mod config_tests;
 mod desktop_items;
 mod folder_view;
-pub use folder_view::FolderPreferences;
+pub use folder_view::{FolderDefaults, FolderPreferences};
 mod geometry;
 mod monitor_layout;
 #[cfg(test)]
@@ -137,22 +137,36 @@ impl WorkspaceStore {
     /// # Errors
     /// Rejects TOML and structured folder-setting keys; rolls back the entire batch on error.
     pub fn save_metadata_preferences(&self, updates: &[(&str, &str)]) -> Result<(), StoreError> {
-        if updates.iter().any(|(key, _)| config::KEYS.contains(key) || key.starts_with("panel_folder_sort:") || folder_view::key(key).is_some()) {
-            return Err(StoreError::InvalidData("batch requires metadata preferences".into()));
-        }
         let previous = self.raw_change_count();
         let transaction = self.connection.unchecked_transaction()?;
-        {
-            let mut statement = transaction.prepare_cached(
-                "INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
-            )?;
-            for (key, value) in updates {
-                statement.execute(params![key, value])?;
-            }
-        }
+        Self::write_metadata_preferences(&transaction, updates)?;
         transaction.commit()?;
         self.notify_change(previous);
         Ok(())
+    }
+
+    fn write_metadata_preferences(
+        transaction: &Transaction<'_>, updates: &[(&str, &str)],
+    ) -> Result<(), StoreError> {
+        if updates.is_empty() { return Ok(()); }
+        if updates.iter().any(|(key, _)| config::KEYS.contains(key) || key.starts_with("panel_folder_sort:") || folder_view::key(key).is_some()) {
+            return Err(StoreError::InvalidData("batch requires metadata preferences".into()));
+        }
+        let mut statement = transaction.prepare_cached(
+            "INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
+        )?;
+        for (key, value) in updates {
+            statement.execute(params![key, value])?;
+        }
+        Ok(())
+    }
+
+    /// Saves an icon choice and its inheritance state without writing item positions.
+    /// # Errors
+    /// Returns a database error without leaving a partially applied choice.
+    pub fn save_panel_icons(&self, panel: &Panel) -> Result<(), StoreError> {
+        let entries = panel_icon_preferences(panel)?;
+        self.save_metadata_preferences(&entries.each_ref().map(|(k, v)| (k.as_str(), v.as_str())))
     }
 
     /// Opens or creates a `LucidDesk` workspace database.
@@ -236,6 +250,8 @@ impl WorkspaceStore {
     /// Returns an error for invalid persisted data or a database failure.
     pub fn load_workspace(&self) -> Result<Workspace, StoreError> {
         let global_options = self.load_pane_options()?;
+        let folder_defaults = FolderDefaults::load(self)?;
+        let default_layout = self.preference("desktop_panel_layout")?;
         let icon_defaults = luciddesk_core::IconDisplay {
             icon_only: self.preference("pane_icon_only")?.as_deref() == Some("true"),
             size: self.preference("pane_icon_size")?.as_deref()
@@ -250,7 +266,7 @@ impl WorkspaceStore {
                     p.always_on_top, p.auto_hide,
                     p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
                     grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
-                    divider.value, showbg.value, hover.value
+                    divider.value, showbg.value, hover.value, inheritance.value
              FROM panels p
              LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
              LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
@@ -265,6 +281,7 @@ impl WorkspaceStore {
              LEFT JOIN metadata wallpaper ON wallpaper.key='panel_wallpaper_theme:' || p.id
              LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
              LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
+             LEFT JOIN metadata inheritance ON inheritance.key='panel_view_inheritance:' || p.id
              ORDER BY p.id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -298,17 +315,18 @@ impl WorkspaceStore {
                 header_divider: row.get(26)?,
                 show_background: row.get(27)?,
                 auto_hide_hover: row.get(28)?,
+                view_inheritance: row.get(29)?,
             })
         })?;
 
         let mut panels = Vec::new();
-        let mut legacy_icons = Vec::new();
+        let mut legacy_views = Vec::new();
         let mut legacy_options = Vec::new();
         for row in rows {
             let mut row = row?;
-            let missing_icons = row.icon_display.is_none();
+            let legacy_view = row.icon_display.is_none() || row.view_inheritance.is_none();
             let saved = row.pane_options.take();
-            let mut panel = row.into_panel(icon_defaults)?;
+            let mut panel = row.into_panel(icon_defaults, folder_defaults, default_layout.as_deref().unwrap_or("compact"))?;
             if let Some(value) = saved {
                 let raw: serde_json::Value = serde_json::from_str(&value)
                     .map_err(|_| StoreError::InvalidData("invalid panel options".into()))?;
@@ -332,20 +350,26 @@ impl WorkspaceStore {
                 }
                 panel.set_pane_options(Some(options));
             }
-            if missing_icons {
-                legacy_icons.push(panel.id());
+            if legacy_view {
+                legacy_views.push((panel.id(), panel_icon_preferences(&panel)?));
             }
             panels.push(panel);
         }
         drop(statement);
-        // Freeze legacy global values before defaults can change.
-        if !legacy_icons.is_empty() {
+        // Infer only once. A later explicit choice can equal the global value
+        // and must still stay pinned, including a matching folder column mask.
+        if !legacy_views.is_empty() {
             let migration = self.connection.unchecked_transaction()?;
-            let value = format!("{}|{}", icon_defaults.icon_only, icon_defaults.size.name());
             {
                 let mut insert = migration.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES (?1,?2)")?;
-                for id in legacy_icons {
-                    insert.execute(params![format!("panel_icon_display:{}", id.get()), &value])?;
+                let mut inherit_columns = migration.prepare(
+                    "UPDATE panel_folder_view SET visible_columns=NULL WHERE panel_id=?1 AND visible_columns=?2",
+                )?;
+                for (id, [(icon_key, icons), (view_key, flags)]) in legacy_views {
+                    insert.execute([icon_key, icons])?;
+                    if insert.execute([view_key, flags])? == 1 {
+                        inherit_columns.execute(params![id.get(), folder_defaults.columns])?;
+                    }
                 }
             }
             migration.commit()?;
@@ -510,10 +534,24 @@ impl WorkspaceStore {
         layout: Option<(&str, &[(PanelId, RectDip)])>,
         folders: &[(PanelId, FolderPreferences)],
     ) -> Result<(), StoreError> {
+        self.save_workspace_with_preferences(workspace, layout, folders, &[])
+    }
+
+    /// Commits defaults and any resulting icon placement changes together.
+    /// # Errors
+    /// Invalid preferences or database errors roll back the whole operation.
+    pub fn save_workspace_with_preferences(
+        &mut self,
+        workspace: &Workspace,
+        layout: Option<(&str, &[(PanelId, RectDip)])>,
+        folders: &[(PanelId, FolderPreferences)],
+        metadata: &[(&str, &str)],
+    ) -> Result<(), StoreError> {
         self.finish_config_restore()?;
         let previous = self.raw_change_count();
         let high_water = self.panel_id_high_water()?.max(workspace.panels().iter().map(|p| p.id().get()).max().unwrap_or(0));
         let transaction = self.connection.transaction()?;
+        Self::write_metadata_preferences(&transaction, metadata)?;
         if high_water > 0 {
             transaction.execute("INSERT INTO metadata(key,value) VALUES ('allocated_panel_id_high_water',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value != excluded.value", [high_water.to_string()])?;
         }
@@ -541,7 +579,7 @@ impl WorkspaceStore {
             if !live_panels.contains(&id) {
                 transaction.prepare_cached("DELETE FROM panels WHERE id=?1")?.execute( [id])?;
                 transaction.prepare_cached(
-                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                 )?.execute(params![
                     format!("panel_icon_display:{id}"),
                     format!("panel_fixed_grid:{id}"),
@@ -557,6 +595,7 @@ impl WorkspaceStore {
                     format!("panel_liquid_glass:{id}"),
                     format!("panel_wallpaper_theme:{id}"),
                     format!("panel_auto_hide_hover:{id}"),
+                    format!("panel_view_inheritance:{id}"),
                 ])?;
             }
         }
@@ -618,6 +657,17 @@ fn encode_panel_options(options: luciddesk_core::PaneOptionsOverride) -> Result<
     serde_json::to_string(&value).map_err(|e| StoreError::InvalidData(e.to_string()))
 }
 
+fn panel_icon_preferences(panel: &Panel) -> Result<[(String, String); 2], StoreError> {
+    let id = panel.id();
+    let icons = panel.icon_display();
+    let inheritance = serde_json::to_string(&panel.view_inheritance())
+        .map_err(|e| StoreError::InvalidData(e.to_string()))?;
+    Ok([
+        (format!("panel_icon_display:{id}"), format!("{}|{}", icons.icon_only, icons.size.name())),
+        (format!("panel_view_inheritance:{id}"), inheritance),
+    ])
+}
+
 fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(), StoreError> {
     let mut set = transaction.prepare_cached(
         "INSERT INTO metadata(key,value) VALUES (?1,?2)
@@ -629,11 +679,9 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
     set.execute(["pane_icon_size", defaults.size.name()])?;
     for panel in workspace.panels() {
         let id = panel.id();
-        let icons = panel.icon_display();
-        set.execute([
-            format!("panel_icon_display:{id}"),
-            format!("{}|{}", icons.icon_only, icons.size.name()),
-        ])?;
+        for (key, value) in panel_icon_preferences(panel)? {
+            set.execute([key, value])?;
+        }
         for (prefix, enabled) in [
             ("panel_desktop_list", panel.supports_tabs() && panel.list_view()),
             ("panel_fixed_grid", panel.fixed_grid()),
@@ -754,10 +802,14 @@ struct PersistedPanel {
     header_divider: Option<String>,
     show_background: Option<String>,
     auto_hide_hover: Option<String>,
+    view_inheritance: Option<String>,
 }
 
 impl PersistedPanel {
-    fn into_panel(self, icon_defaults: luciddesk_core::IconDisplay) -> Result<Panel, StoreError> {
+    fn into_panel(
+        self, icon_defaults: luciddesk_core::IconDisplay, folder_defaults: FolderDefaults,
+        default_layout: &str,
+    ) -> Result<Panel, StoreError> {
         if ![self.rect.x, self.rect.y, self.rect.width, self.rect.height]
             .into_iter()
             .all(f32::is_finite)
@@ -825,6 +877,23 @@ impl PersistedPanel {
             }
             _ => {}
         }
+        let default_list = panel.folder().is_some() && folder_defaults.list;
+        let inheritance = self.view_inheritance.as_deref()
+            .map(serde_json::from_str::<luciddesk_core::ViewInheritance>)
+            .transpose().map_err(|e| StoreError::InvalidData(e.to_string()))?
+            .unwrap_or_else(|| {
+                let layout = if panel.free_layout() { "free" } else if panel.fixed_grid() { "grid" } else { "compact" };
+                luciddesk_core::ViewInheritance {
+                    // A list has no visible icon-only choice to override.
+                    mode: panel.list_view() == default_list && (default_list || display.icon_only == icon_defaults.icon_only),
+                    icon_size: display.size == icon_defaults.size,
+                    arrangement: !panel.supports_tabs() || layout == default_layout,
+                }
+            });
+        panel.set_view_inheritance(inheritance);
+        if inheritance.mode {
+            panel.inherit_view(default_list, icon_defaults.icon_only);
+        }
         Ok(panel)
     }
 }
@@ -835,35 +904,52 @@ mod tests;
 #[cfg(test)]
 mod icon_display_tests {
     use super::*;
-    use luciddesk_core::{IconDisplay, IconSize, Panel, PanelId, RectDip};
+    use luciddesk_core::{IconDisplay, IconSize, ViewInheritance};
 
     #[test]
-    fn legacy_icons_migrate_once_and_new_panels_inherit_only_current_defaults() {
+    fn old_views_compare_each_field_once_and_explicit_choices_stay_pinned() {
         let mut store = WorkspaceStore::open_in_memory().unwrap();
+        let [one, two, three] = [1, 2, 3].map(PanelId::new);
         let mut workspace = Workspace::new();
-        for id in [1, 2] {
-            workspace.add_panel(Panel::new(PanelId::new(id), "Existing", RectDip::default())).unwrap();
+        for id in [one, two] {
+            workspace.add_panel(Panel::new(id, "Existing", RectDip::default())).unwrap();
         }
+        workspace.panel_mut(two).unwrap().set_fixed_grid(true);
         store.save_workspace(&workspace).unwrap();
-        store.connection.execute("DELETE FROM metadata WHERE key LIKE 'panel_icon_display:%'", []).unwrap();
-        store.save_metadata_preferences(&[("pane_icon_only", "true"), ("pane_icon_size", "medium")]).unwrap();
-        let legacy = IconDisplay { icon_only: true, size: IconSize::Medium };
+        store.connection.execute(
+            "DELETE FROM metadata WHERE key='panel_icon_display:1' OR key LIKE 'panel_view_inheritance:%'", [],
+        ).unwrap();
+        store.save_metadata_preferences(&[
+            ("pane_icon_only", "true"), ("pane_icon_size", "medium"),
+            ("panel_icon_display:2", "false|medium"), ("desktop_panel_layout", "grid"),
+        ]).unwrap();
         let migrated = store.load_workspace().unwrap();
-        assert!(migrated.panels().iter().all(|p| p.icon_display() == legacy));
-        // Defaults change before any workspace save: migrated panels must still be pinned.
+        let first = migrated.panel(one).unwrap();
+        assert_eq!(first.icon_display(), IconDisplay { icon_only: true, size: IconSize::Medium });
+        assert_eq!(first.view_inheritance(), ViewInheritance { arrangement: false, ..ViewInheritance::GLOBAL });
+        assert_eq!(migrated.panel(two).unwrap().view_inheritance(), ViewInheritance { mode: false, ..ViewInheritance::GLOBAL });
+
+        // A match caused by a later global change must never undo a local choice.
         store.save_metadata_preferences(&[("pane_icon_only", "false"), ("pane_icon_size", "small")]).unwrap();
+        let changes = store.raw_change_count();
         let mut loaded = store.load_workspace().unwrap();
-        assert!(loaded.panels().iter().all(|p| p.icon_display() == legacy));
-        loaded.add_panel(Panel::new(PanelId::new(3), "New", RectDip::default())).unwrap();
-        assert_eq!(loaded.panel(PanelId::new(3)).unwrap().icon_display(), IconDisplay { icon_only: false, size: IconSize::Small });
-        loaded.panel_mut(PanelId::new(1)).unwrap().set_icon_display(IconDisplay::DEFAULT);
-        loaded.panel_mut(PanelId::new(2)).unwrap().set_list_view(true);
+        assert_eq!(store.raw_change_count(), changes);
+        let current = IconDisplay { icon_only: false, size: IconSize::Small };
+        assert!(loaded.panels().iter().all(|p| p.icon_display() == current));
+        loaded.add_panel(Panel::new(three, "New", RectDip::default())).unwrap();
+        assert_eq!(loaded.panel(three).unwrap().icon_display(), current);
+        loaded.panel_mut(one).unwrap().set_icon_size(current.size);
         store.save_workspace(&loaded).unwrap();
-        let restored = store.load_workspace().unwrap();
+        let mut restored = store.load_workspace().unwrap();
         assert_eq!(restored, loaded);
-        assert_eq!(restored.panel(PanelId::new(2)).unwrap().icon_display(), legacy);
-        loaded.remove_panel(PanelId::new(1));
-        store.save_workspace(&loaded).unwrap();
+        let updated = IconDisplay { icon_only: true, size: IconSize::Large };
+        restored.set_icon_defaults(updated);
+        assert_eq!(restored.panel(one).unwrap().icon_display(), IconDisplay { size: current.size, ..updated });
+        assert_eq!(restored.panel(two).unwrap().icon_display(), IconDisplay::DEFAULT);
+        assert_eq!(restored.panel(three).unwrap().icon_display(), updated);
+        restored.remove_panel(one);
+        store.save_workspace(&restored).unwrap();
         assert!(store.preference("panel_icon_display:1").unwrap().is_none());
+        assert!(store.preference("panel_view_inheritance:1").unwrap().is_none());
     }
 }
