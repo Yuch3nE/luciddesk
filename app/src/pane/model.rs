@@ -138,7 +138,6 @@ impl GroupModel {
         }
     }
 
-    pub(super) fn content_header(&self) -> f32 { layout::HEADER }
     pub(super) fn show_header_actions(&self) -> bool {
         self.tabs.len() < 2 || self.tab_left_aligned
     }
@@ -390,7 +389,7 @@ impl GroupModel {
         }
         if !self.items.is_empty() {
             let count = self.content_rows(grid);
-            let available = height - self.content_header() - layout::PADDING;
+            let available = height - layout::HEADER - layout::PADDING;
             let (visible, limit) = layout::icon_page(grid, count, self.scroll, available, |row| {
                 self.row_content(grid, row)
             });

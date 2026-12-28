@@ -1422,7 +1422,7 @@ pub(super) fn release(
         if !indices.contains(&grabbed) || indices.iter().any(|&index| index >= model.items.len()) {
             return Ok(());
         }
-        let grid = window::grid(view.window.hwnd().cast(), &model);
+        let grid = window::Viewport::read(view.window.hwnd().cast()).grid(&model);
         let (anchor_x, anchor_y) = model.cell(grid, grabbed);
         let order = std::iter::once(grabbed)
             .chain(indices.iter().copied().filter(|&index| index != grabbed));

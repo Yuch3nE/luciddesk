@@ -13,7 +13,8 @@ mod tests;
 #[cfg(test)]
 use measurement::{FolderSnapshot, size};
 pub(super) use measurement::{FolderSnapshots, live_query, snapshots, minimum};
-use measurement::{metrics, pixel_size};
+use crate::pane::free_layout::grid as metrics;
+use measurement::pixel_size;
 
 struct LayoutContext<'a> {
     workspace: &'a Workspace,

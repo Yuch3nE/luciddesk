@@ -386,7 +386,7 @@ impl Frame<'_, '_> {
         enter: Option<(f32, f32, f32)>,
         marquee: Option<luciddesk_core::RectDip>,
     ) -> Result<()> {
-        let top = self.model.content_header();
+        let top = HEADER;
         let height = self.height - top;
         if height > 1.0 {
             // Reverse drop order restores the transform, opacity layer and clip.

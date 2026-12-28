@@ -44,7 +44,7 @@ pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
 pub(super) use desktop_owner::{DesktopPane, attach as attach_desktop, start as start_desktop, window_order};
 pub(super) use scheduling::{post_action, defer_action};
 pub(super) use shape::WindowShape;
-pub(super) use input::grid;
+pub(super) use input::Viewport;
 use input::*;
 
 // A deferred popup and its nested message loop can outlive the owning window.
@@ -761,23 +761,25 @@ where
                         GetCursorPos(&raw mut pointer);
                         windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut pointer);
                     }
-                    if scrollbar_drag.is_some()
-                        || scrollbar_hit(hwnd, &model.borrow(), pointer).is_some()
-                    {
-                        unsafe {
-                            SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_ARROW));
-                        }
-                        Some(1)
-                    } else if column_drag.is_some()
-                        || column_divider(hwnd, &model.borrow(), pointer).is_some()
-                    {
-                        unsafe {
-                            SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_SIZEWE));
-                        }
-                        Some(1)
+                    let cursor = if scrollbar_drag.is_some() {
+                        IDC_ARROW
                     } else {
-                        None
-                    }
+                        let viewport = Viewport::read(hwnd);
+                        let (x, y) = viewport.point(pointer);
+                        let m = model.borrow();
+                        let grid = viewport.grid(&m);
+                        if viewport.scrollbar_hit(&m, grid, x, y).is_some() {
+                            IDC_ARROW
+                        } else if column_drag.is_some()
+                            || matches!(column_hit(&m, grid, x, y), Some(ColumnHit::Divider(_)))
+                        {
+                            IDC_SIZEWE
+                        } else {
+                            return None;
+                        }
+                    };
+                    unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), cursor)); }
+                    Some(1)
                 }
                 WM_KEYDOWN if wparam == 0x74 => {
                     event(Event::Refresh);
@@ -990,14 +992,15 @@ where
                     let info = unsafe { &mut *(lparam as *mut MINMAXINFO) };
                     let m = model.borrow();
                     let cell = m.resize_cell();
-                    let s = scale(hwnd);
+                    let viewport = Viewport::read(hwnd);
+                    let s = viewport.scale;
                     if let Some(options) = &m.monitor {
                         let (width, height) = options.minimum(m.collapsed);
                         info.ptMinTrackSize.x = (width * s).ceil() as i32;
                         info.ptMinTrackSize.y = (height * s).ceil() as i32;
                         return Some(0);
                     }
-                    let first_row = m.minimum_row_content(grid(hwnd, &m));
+                    let first_row = m.minimum_row_content(viewport.grid(&m));
                     let (width, height) = super::layout::pane_minimum(
                         cell, m.collapsed, m.tabs.len() > 1, first_row);
                     info.ptMinTrackSize.x = (width * s).ceil() as i32;
@@ -1163,8 +1166,9 @@ where
                 WM_SIZE => {
                     let mut m = model.borrow_mut();
                     if fold.is_none() && !m.collapsed {
-                        m.scroll = m.scroll.min(grid(hwnd, &m).max_scroll(m.items.len()));
-                        m.scroll_x = m.horizontal_offset(client(hwnd).right as f32 / scale(hwnd));
+                        let viewport = Viewport::read(hwnd);
+                        m.scroll = m.scroll.min(viewport.grid(&m).max_scroll(m.items.len()));
+                        m.scroll_x = m.horizontal_offset(viewport.width);
                     }
                     drop(m);
                     invalidate(hwnd);
@@ -1235,26 +1239,27 @@ where
                 WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                     let previous = last_item_click.take();
                     let p = point(lparam);
-                    let s = scale(hwnd);
+                    let viewport = Viewport::read(hwnd);
+                    let (x, y) = viewport.point(p);
+                    let grid = viewport.grid(&model.borrow());
                     let double = message == WM_LBUTTONDBLCLK;
-                    if double && p.y as f32 / s < grid(hwnd, &model.borrow()).content_top {
+                    if double && y < grid.content_top {
                         return Some(0);
                     }
-                    if model.borrow().monitor.is_some() && p.y as f32 / s >= HEADER {
+                    if model.borrow().monitor.is_some() && y >= HEADER {
                         unsafe { SetFocus(hwnd); }
                         return Some(0);
                     }
-                    let r = client(hwnd);
-                    let hit = super::tabs::hit(&model.borrow(), r.right as f32 / s, p.x as f32 / s, p.y as f32 / s);
+                    let hit = super::tabs::hit(&model.borrow(), viewport.width, x, y);
                     if let Some(hit) = hit {
-                        tab_press = Some(interaction::TabPress::new(hwnd, hit, p, s));
+                        tab_press = Some(interaction::TabPress::new(hwnd, hit, p, viewport.scale));
                         unsafe { SetFocus(hwnd); SetCapture(hwnd); }
                         return Some(0);
                     }
-                    let bar = scrollbar_hit(hwnd, &model.borrow(), p);
+                    let bar = viewport.scrollbar_hit(&model.borrow(), grid, x, y);
                     if let Some(bar) = bar {
                         if double { return Some(0); }
-                        let y = bar.axis(p.x as f32 / s, p.y as f32 / s);
+                        let y = bar.axis(x, y);
                         let dragging = bar.on_thumb(y);
                         {
                             let mut m = model.borrow_mut();
@@ -1281,50 +1286,36 @@ where
                         invalidate(hwnd);
                         return Some(0);
                     }
-                    let divider = column_divider(hwnd, &model.borrow(), p);
-                    if let Some(divider) = divider {
-                        let m = model.borrow();
-                        let full =
-                            super::columns::bounds(grid(hwnd, &m).cell_width, m.folder_columns);
-                        column_drag = Some(ColumnDrag {
-                            divider,
-                            bounds: m.list_columns(grid(hwnd, &m).cell_width),
-                            original: m.folder_columns,
-                            proportions: std::array::from_fn(|i| {
-                                (full[i + 1] - full[i]) / (full[4] - full[0])
-                            }),
-                            visible: m.folder_visible_columns,
-                        });
-                        drop(m);
-                        unsafe {
-                            SetFocus(hwnd);
-                            SetCapture(hwnd);
+                    let column = column_hit(&model.borrow(), grid, x, y);
+                    if let Some(hit) = column {
+                        match hit {
+                            ColumnHit::Divider(divider) => {
+                                let m = model.borrow();
+                                let full = super::columns::bounds(grid.cell_width, m.folder_columns);
+                                column_drag = Some(ColumnDrag {
+                                    divider,
+                                    bounds: m.list_columns(grid.cell_width),
+                                    original: m.folder_columns,
+                                    proportions: std::array::from_fn(|i| {
+                                        (full[i + 1] - full[i]) / (full[4] - full[0])
+                                    }),
+                                    visible: m.folder_visible_columns,
+                                });
+                                drop(m);
+                                unsafe {
+                                    SetFocus(hwnd);
+                                    SetCapture(hwnd);
+                                }
+                            }
+                            ColumnHit::Header(index) => {
+                                event(Event::SortFolder(index as u8));
+                            }
+                            ColumnHit::Padding => {}
                         }
                         return Some(0);
                     }
-                    if model.borrow().is_list()
-                        && model.borrow().folder.is_some()
-                        && p.y as f32 / s >= model.borrow().content_header()
-                        && p.y as f32 / s < model.borrow().content_header() + super::layout::LIST_HEADER
-                    {
-                        let columns = model
-                            .borrow()
-                            .list_columns(grid(hwnd, &model.borrow()).cell_width);
-                        let x = p.x as f32 / s - super::layout::PADDING;
-                        if let Some(column) = (0..4).find(|i| {
-                            let start = if *i == 0 { 0.0 } else { columns[*i] };
-                            x >= start && x < columns[*i + 1]
-                        }) {
-                            event(Event::SortFolder(column as u8));
-                        }
-                        return Some(0);
-                    }
-                    if p.y as f32 / s < HEADER {
-                        let button = model.borrow().header_button(
-                            r.right as f32 / s,
-                            p.x as f32 / s,
-                            p.y as f32 / s,
-                        );
+                    if y < HEADER {
+                        let button = model.borrow().header_button(viewport.width, x, y);
                         model.borrow_mut().pressed_button = button;
                         update_pointer(hwnd, &model, Some(p));
                         if button.is_some() {
@@ -1334,10 +1325,7 @@ where
                         }
                         invalidate(hwnd);
                     } else {
-                        let selected = {
-                            let m = model.borrow();
-                            m.hit(grid(hwnd, &m), p.x as f32 / s, p.y as f32 / s, s)
-                        };
+                        let selected = model.borrow().hit(grid, x, y, viewport.scale);
                         // Windows pairs clicks by time and position, not by the item
                         // under the pointer. A mismatched second down is a new click.
                         if double {
@@ -1374,8 +1362,8 @@ where
                             .filter(|_| !modifiers.ctrl && !modifiers.shift)
                             .map(|index| (index, p, false));
                         if let Some(index) = selected {
-                            let m = model.borrow(); let (x,y) = m.visual_cell(grid(hwnd, &m), index);
-                            item_drag.offset = luciddesk_core::PointDip::new(p.x as f32 / s - x, p.y as f32 / s - y);
+                            let (cell_x, cell_y) = model.borrow().visual_cell(grid, index);
+                            item_drag.offset = luciddesk_core::PointDip::new(x - cell_x, y - cell_y);
                         }
                         item_drag.identity =
                             selected.map(|index| model.borrow().items[index].identity.clone());
@@ -1425,9 +1413,10 @@ where
                     }
                     if let Some((horizontal, offset)) = scrollbar_drag {
                         let mut m = model.borrow_mut();
-                        if let Some(bar) = scrollbar_axis(hwnd, &m, horizontal) {
-                            let p = point(lparam); let dpi = scale(hwnd);
-                            let value = bar.drag_to(bar.axis(p.x as f32 / dpi, p.y as f32 / dpi), offset);
+                        let viewport = Viewport::read(hwnd);
+                        if let Some(bar) = viewport.scrollbar(&m, horizontal) {
+                            let (x, y) = viewport.point(point(lparam));
+                            let value = bar.drag_to(bar.axis(x, y), offset);
                             if horizontal { m.scroll_x = value as f32; } else { m.scroll = value; }
                         }
                         drop(m);
@@ -1680,15 +1669,16 @@ where
                     let horizontal = message == WM_MOUSEHWHEEL || wparam & 4 != 0;
                     if horizontal {
                         let direction = if message == WM_MOUSEHWHEEL { delta } else { -delta };
-                        let max = m.horizontal_max(client(hwnd).right as f32 / scale(hwnd));
-                        m.scroll_x = (m.horizontal_offset(client(hwnd).right as f32 / scale(hwnd)) + direction as f32 / 120.0 * 48.0).clamp(0.0, max);
+                        let width = Viewport::read(hwnd).width;
+                        let max = m.horizontal_max(width);
+                        m.scroll_x = (m.horizontal_offset(width) + direction as f32 / 120.0 * 48.0).clamp(0.0, max);
                     } else {
                         wheel_accum += -delta as f32;
                         let step = if m.free_layout && !m.is_list() { 32.0 } else { 1.0 };
                         let ticks = (wheel_accum / 120.0).trunc();
                         if ticks != 0.0 {
                             wheel_accum -= ticks * 120.0;
-                            let max = grid(hwnd, &m).max_scroll(m.items.len());
+                            let max = Viewport::read(hwnd).grid(&m).max_scroll(m.items.len());
                             m.scroll = (m.scroll as f32 + ticks * step)
                                 .clamp(0.0, max as f32)
                                 .round() as usize;
@@ -1805,7 +1795,8 @@ where
                             if m.collapsed {
                                 return Some(0);
                             }
-                            let grid = grid(hwnd, &m);
+                            let viewport = Viewport::read(hwnd);
+                            let grid = viewport.grid(&m);
                             let next = m.next_selection(key, grid);
                             if let Some(next) = next {
                                 if modifiers.ctrl && !modifiers.shift {
@@ -1816,7 +1807,7 @@ where
                                 } else {
                                     m.select_item(next, modifiers.ctrl, modifiers.shift);
                                 }
-                                m.ensure_visible(grid, next, scale(hwnd));
+                                m.ensure_visible(grid, next, viewport.scale);
                             }
                             drop(m);
                             if next.is_some() {

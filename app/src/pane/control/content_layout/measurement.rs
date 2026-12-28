@@ -69,9 +69,6 @@ pub(super) fn count(w: &Workspace, id: PanelId) -> usize {
         )
         .count()
 }
-pub(super) fn metrics(w: &Workspace, id: PanelId) -> layout::Grid {
-    crate::pane::free_layout::grid(w, id)
-}
 #[cfg(test)]
 pub(super) fn size(w: &Workspace, id: PanelId, columns: u32) -> Result<(f32, f32), String> {
     size_with_folders(w, id, columns, &HashMap::new(), None)

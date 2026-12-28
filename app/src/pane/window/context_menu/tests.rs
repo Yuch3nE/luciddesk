@@ -564,7 +564,7 @@ fn right_click_routes_title_columns_and_empty_content_separately() {
     assert!(matches!(hit(&model, 200), Destination::Pane(_)));
     model.folder = Some(PathBuf::from(r"C:\Data"));
     model.list_view = true;
-    let top = model.content_header() as i32;
+    let top = layout::HEADER as i32;
     assert!(matches!(hit(&model, top - 1), Destination::Pane(_)));
     assert!(matches!(hit(&model, top + 1), Destination::Columns));
     assert!(matches!(

@@ -2964,7 +2964,7 @@ fn tab_switch_slides_and_fades_content_then_settles() {
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert!(!renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap());
     let end = bitmap.pixels().unwrap();
-    let top = (model.content_header().ceil() as usize + 2) * 600 * 4;
+    let top = (HEADER.ceil() as usize + 2) * 600 * 4;
     let diff = begin[top..].iter().zip(&end[top..]).filter(|(x, y)| x != y).count();
     assert!(diff > 2000, "entering content differs from settled by {diff} bytes");
 }

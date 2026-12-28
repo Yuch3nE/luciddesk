@@ -254,7 +254,7 @@ mod tests {
                 (((y * scale).round() as i32 as u16 as isize) << 16)
                     | (x * scale).round() as i32 as u16 as isize
             };
-            let start = position(2.0, model.borrow().content_header() + 1.0);
+            let start = position(2.0, crate::pane::layout::HEADER + 1.0);
             let end = position(second.x + second.width, second.y + second.height);
             model.borrow_mut().select_item(8, false, false);
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, start);

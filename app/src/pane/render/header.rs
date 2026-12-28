@@ -99,7 +99,7 @@ impl Frame<'_, '_> {
         mask: Option<super::RoundedRect>,
     ) -> Result<()> {
         let model = self.model;
-        if self.clip.is_some_and(|r| r.top >= model.content_header()) {
+        if self.clip.is_some_and(|r| r.top >= HEADER) {
             // A body-only repaint must not reset an in-flight tab indicator.
             return Ok(());
         }
@@ -111,8 +111,8 @@ impl Frame<'_, '_> {
             self.header_buttons(header)?;
         }
         self.tabs(header)?;
-        if model.header_divider && !model.collapsed && self.height > model.content_header() + 1.0 {
-            self.divider(model.content_header());
+        if model.header_divider && !model.collapsed && self.height > HEADER + 1.0 {
+            self.divider(HEADER);
         }
         header.buttons.finish_frame();
         header.tabs.finish_frame();

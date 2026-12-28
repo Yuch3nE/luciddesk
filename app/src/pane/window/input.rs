@@ -1,5 +1,6 @@
 //! Pointer state, hit testing, grid geometry and drag previews.
 use super::*;
+use crate::pane::{layout, scrollbar::Bar};
 
 pub(super) fn sync_pointer(hwnd: HWND, model: &RefCell<GroupModel>) {
     let mut p = POINT::default();
@@ -44,29 +45,10 @@ pub(super) fn update_pointer(
     let grid = viewport.grid(&m);
     let (button, item, column, hovered, tab) = if let Some(p) = pointer {
         let (x, y) = viewport.point(p);
-        let hovered = crate::pane::scrollbar::Bar::for_grid(&m, grid, viewport.width, viewport.height)
-            .is_some_and(|bar| bar.contains(x, y))
-            || crate::pane::scrollbar::Bar::horizontal(&m, viewport.width, viewport.height).is_some_and(|bar| bar.contains(x, y));
-        let column = if m.is_list() && m.folder.is_some() && !m.collapsed
-            && (grid.content_top - crate::pane::layout::LIST_HEADER..grid.content_top).contains(&y)
-        {
-            let col_x = x - crate::pane::layout::PADDING;
-            let columns = m.list_columns(grid.cell_width);
-            let on_divider = (1..4).any(|divider| {
-                m.folder_visible_columns & (1 << divider) != 0 && (col_x - columns[divider]).abs() <= 4.0
-            });
-            if on_divider {
-                None
-            } else {
-                (0..4).find(|&col| {
-                    let start = if col == 0 { 0.0 } else { columns[col] };
-                    (col == 0 || m.folder_visible_columns & (1 << col) != 0)
-                        && col_x >= start
-                        && col_x < columns[col + 1]
-                })
-            }
-        } else {
-            None
+        let hovered = viewport.scrollbar_hit(&m, grid, x, y).is_some();
+        let column = match column_hit(&m, grid, x, y) {
+            Some(ColumnHit::Header(column)) => Some(column),
+            _ => None,
         };
         (
             m.header_button(viewport.width, x, y),
@@ -113,34 +95,10 @@ pub(super) fn tab_drag_threshold(origin: POINT, current: POINT, dpi: u32) -> boo
 pub(super) fn pane_hit(r: RECT, p: POINT, scale: f32, model: &GroupModel) -> u32 {
     let viewport = Viewport::from_client(r, scale);
     let (x, y) = viewport.point(p);
-    let (width, height) = (viewport.width, viewport.height);
-    if crate::pane::tabs::hit(
-        model,
-        width,
-        x,
-        y,
-    )
-    .is_some()
-    {
-        return HTCLIENT;
-    }
-    if crate::pane::scrollbar::Bar::for_model(
-        model,
-        width,
-        height,
-    )
-    .is_some_and(|bar| bar.contains(x, y))
-        || crate::pane::scrollbar::Bar::horizontal(model, width, height).is_some_and(|bar| bar.contains(x, y))
-    {
-        return HTCLIENT;
-    }
-    if model
-        .header_button(
-            width,
-            x,
-            y,
-        )
-        .is_some()
+    if crate::pane::tabs::hit(model, viewport.width, x, y).is_some()
+        || model.header_button(viewport.width, x, y).is_some()
+        || (!model.collapsed && model.reveal >= 1.0
+            && viewport.scrollbar_hit(model, viewport.grid(model), x, y).is_some())
     {
         HTCLIENT
     } else {
@@ -246,16 +204,16 @@ pub(super) fn update_marquee(
     let client = Viewport::read(hwnd);
     let viewport = RectDip {
         x: 0.0,
-        y: model.content_header(),
+        y: HEADER,
         width: client.width,
-        height: (client.height - model.content_header()).max(0.0),
+        height: (client.height - HEADER).max(0.0),
     };
     marquee.update(model, client.grid(model), client.scale, point, viewport);
 }
 
 /// One client-coordinate snapshot per operation; never cached across DPI changes.
 #[derive(Clone, Copy)]
-pub(super) struct Viewport {
+pub(in crate::pane) struct Viewport {
     pub scale: f32,
     pub width: f32,
     pub height: f32,
@@ -281,10 +239,21 @@ impl Viewport {
     pub fn grid(self, model: &GroupModel) -> Grid {
         model.grid(self.width, self.height)
     }
-}
 
-pub(in crate::pane) fn grid(hwnd: HWND, model: &GroupModel) -> Grid {
-    Viewport::read(hwnd).grid(model)
+    pub(super) fn scrollbar(self, model: &GroupModel, horizontal: bool) -> Option<Bar> {
+        if horizontal {
+            Bar::horizontal(model, self.width, self.height)
+        } else {
+            Bar::for_model(model, self.width, self.height)
+        }
+    }
+
+    pub(super) fn scrollbar_hit(self, model: &GroupModel, grid: Grid, x: f32, y: f32) -> Option<Bar> {
+        let hit = |bar: &Bar| bar.contains(x, y);
+        Bar::for_grid(model, grid, self.width, self.height)
+            .filter(hit)
+            .or_else(|| Bar::horizontal(model, self.width, self.height).filter(hit))
+    }
 }
 
 pub(super) struct ColumnDrag {
@@ -295,22 +264,6 @@ pub(super) struct ColumnDrag {
     pub(super) visible: u8,
 }
 
-pub(super) fn scrollbar(hwnd: HWND, model: &GroupModel) -> Option<crate::pane::scrollbar::Bar> {
-    let r = client(hwnd);
-    let s = scale(hwnd);
-    crate::pane::scrollbar::Bar::for_model(model, r.right as f32 / s, r.bottom as f32 / s)
-}
-
-pub(super) fn scrollbar_axis(hwnd: HWND, model: &GroupModel, horizontal: bool) -> Option<crate::pane::scrollbar::Bar> {
-    if !horizontal { return scrollbar(hwnd, model); }
-    let viewport = Viewport::read(hwnd);
-    crate::pane::scrollbar::Bar::horizontal(model, viewport.width, viewport.height)
-}
-pub(super) fn scrollbar_hit(hwnd: HWND, model: &GroupModel, point: POINT) -> Option<crate::pane::scrollbar::Bar> {
-    let (x, y) = Viewport::read(hwnd).point(point);
-    [false, true].into_iter().filter_map(|axis| scrollbar_axis(hwnd, model, axis)).find(|bar| bar.contains(x, y))
-}
-
 pub(super) fn update_scrollbar_animation(
     hwnd: HWND,
     model: &RefCell<GroupModel>,
@@ -319,7 +272,8 @@ pub(super) fn update_scrollbar_animation(
     timer: &mut crate::pane::frame_clock::FrameTimer<4>,
 ) {
     let mut m = model.borrow_mut();
-    let visible = scrollbar(hwnd, &m).is_some() || scrollbar_axis(hwnd, &m, true).is_some();
+    let viewport = Viewport::read(hwnd);
+    let visible = viewport.scrollbar(&m, false).is_some() || viewport.scrollbar(&m, true).is_some();
     let animating = m
         .scrollbar
         .animate(motion, std::time::Instant::now(), enabled, visible);
@@ -330,24 +284,32 @@ pub(super) fn update_scrollbar_animation(
     }
 }
 
-pub(super) fn column_divider(hwnd: HWND, model: &GroupModel, point: POINT) -> Option<usize> {
-    if !model.is_list() || model.folder.is_none() || model.collapsed {
-        return None;
-    }
-    let viewport = Viewport::read(hwnd);
-    let scale = viewport.scale;
-    let grid = viewport.grid(model);
-    let top = grid.content_top - crate::pane::layout::LIST_HEADER;
-    let y = point.y as f32 / scale;
-    if !(top..grid.content_top).contains(&y) {
-        return None;
-    }
-    let x = point.x as f32 / scale - crate::pane::layout::PADDING;
-    let columns = model.list_columns(grid.cell_width);
-    (1..4).find(|&divider| {
-        model.folder_visible_columns & (1 << divider) != 0 && (x - columns[divider]).abs() <= 4.0
-    })
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ColumnHit {
+    Divider(usize),
+    Header(usize),
+    Padding,
 }
+
+pub(super) fn column_hit(model: &GroupModel, grid: Grid, x: f32, y: f32) -> Option<ColumnHit> {
+    if !model.is_list() || model.folder.is_none() || model.collapsed
+        || !(grid.content_top - layout::LIST_HEADER..grid.content_top).contains(&y)
+    {
+        return None;
+    }
+    let x = x - layout::PADDING;
+    let columns = model.list_columns(grid.cell_width);
+    let visible = |index: usize| index == 0 || model.folder_visible_columns & (1 << index) != 0;
+    if let Some(divider) = (1..4).find(|&i| visible(i) && (x - columns[i]).abs() <= 4.0) {
+        return Some(ColumnHit::Divider(divider));
+    }
+    let column = (0..4).find(|&i| {
+        let start = if i == 0 { 0.0 } else { columns[i] };
+        visible(i) && (start..columns[i + 1]).contains(&x)
+    });
+    Some(column.map_or(ColumnHit::Padding, ColumnHit::Header))
+}
+
 #[cfg(test)]
 mod dpi_tests {
     use super::*;
@@ -416,6 +378,40 @@ mod dpi_tests {
     }
 
     #[test]
+    fn hidden_columns_do_not_capture_header_clicks_or_divider_drags() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = crate::pane::tests::test_state();
+        let mut model = crate::pane::create_model(&state, luciddesk_core::PanelId::new(1)).unwrap();
+        model.list_view = true;
+        model.folder = Some("Folder".into());
+        model.folder_visible_columns = 0b1101; // Type is hidden between Name and Modified.
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let viewport = Viewport::from_client(RECT {
+                right: (600.0 * scale) as i32,
+                bottom: (400.0 * scale) as i32,
+                ..Default::default()
+            }, scale);
+            let grid = viewport.grid(&model);
+            let edge = layout::PADDING + model.list_columns(grid.cell_width)[2];
+            let middle = grid.content_top - layout::LIST_HEADER / 2.0;
+            let hit = |offset: f32| {
+                let (x, y) = viewport.point(POINT {
+                    x: ((edge + offset) * scale).round() as i32,
+                    y: (middle * scale).round() as i32,
+                });
+                column_hit(&model, grid, x, y)
+            };
+            assert_eq!(hit(-6.0), Some(ColumnHit::Header(0)));
+            for offset in [-3.0, 0.0, 3.0] {
+                assert_eq!(hit(offset), Some(ColumnHit::Divider(2)));
+            }
+            assert_eq!(hit(6.0), Some(ColumnHit::Header(2)));
+            assert_eq!(column_hit(&model, grid, 0.0, middle), Some(ColumnHit::Padding));
+            assert_eq!(column_hit(&model, grid, edge, grid.content_top), None);
+        }
+    }
+
+    #[test]
     fn fractional_dpi_preserves_free_icon_hit_and_scrollbar_geometry() {
         let _sta = crate::pane::test_support::apartment();
         let state = crate::pane::tests::test_state();
@@ -440,8 +436,11 @@ mod dpi_tests {
             assert_eq!(model.hit(grid, x, y, scale), Some(0));
             assert_eq!(viewport.width, 600.0);
             assert_eq!(viewport.height, 400.0);
-            let bar = crate::pane::scrollbar::Bar::for_grid(&model, grid, viewport.width, viewport.height).unwrap();
-            let reference = crate::pane::scrollbar::Bar::for_model(&model, 600.0, 400.0).unwrap();
+            let bar = Bar::for_grid(&model, grid, viewport.width, viewport.height).unwrap();
+            let reference = Bar::for_model(&model, 600.0, 400.0).unwrap();
+            let hit = viewport.scrollbar_hit(&model, grid, bar.left + 1.0, bar.top + 1.0).unwrap();
+            assert!(!hit.horizontal);
+            assert!(viewport.scrollbar_hit(&model, grid, x, y).is_none());
             assert_eq!((bar.max, bar.page, bar.thumb_top), (reference.max, reference.page, reference.thumb_top));
             let (x, y) = viewport.point(POINT { x: -25, y: -50 });
             assert!(x < 0.0 && y < 0.0);

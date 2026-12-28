@@ -105,7 +105,7 @@ impl Destination {
             return Self::Monitor;
         }
         let (x, y) = viewport.point(local);
-        let header = model.content_header();
+        let header = layout::HEADER;
         let folder = model.folder.is_some() && !model.collapsed;
         if folder && model.is_list() && (header..header + layout::LIST_HEADER).contains(&y) {
             return Self::Columns;
@@ -150,7 +150,7 @@ impl Destination {
                     (y + grid.icon_size).clamp(0.0, viewport.height),
                 )
             }
-            Self::Folder => (16.0, model.content_header() + 48.0),
+            Self::Folder => (16.0, layout::HEADER + 48.0),
             _ => {
                 let bounds = RectDip::from_bounds(
                     layout::header_button_x(viewport.width, 1),

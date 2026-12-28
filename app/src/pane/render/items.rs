@@ -35,9 +35,9 @@ impl Frame<'_, '_> {
         let (w, h) = (self.width, self.height);
         let body = Rect::from_xywh(
             6.0,
-            model.content_header(),
+            layout::HEADER,
             w - 12.0,
-            (h - model.horizontal_inset(w) - model.content_header() - 6.0).max(0.0),
+            (h - model.horizontal_inset(w) - layout::HEADER - 6.0).max(0.0),
         );
         let vertical = Bar::for_grid_at(model, grid, w, h, self.layout.scroll);
         let list = model
@@ -264,7 +264,7 @@ impl Frame<'_, '_> {
         let empty_top = if list && model.folder.is_some() {
             grid.content_top
         } else {
-            model.content_header()
+            layout::HEADER
         };
         let empty_height = (h - empty_top - 6.0).max(1.0);
         let probe_width = (w - 40.0).clamp(1.0, 180.0);
