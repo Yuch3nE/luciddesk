@@ -25,7 +25,7 @@ luciddesk-core.workspace = true
 luciddesk-shell.workspace = true
 luciddesk-storage.workspace = true
 tempfile = "3"
-hashlink = "0.12.2"
+hashlink = "0.12.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml_edit = "0.25"
@@ -45,13 +45,13 @@ windows-animation = "=0.101.0"
 windows-version.workspace = true
 windows-registry.workspace = true
 fluent-bundle = "0.16"
-flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
 ring = "0.17.14"
-zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true
 
 [build-dependencies]
 embed-resource = "3.0.12"
-flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }

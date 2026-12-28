@@ -39,7 +39,7 @@ luciddesk-storage = { path = "crates/luciddesk-storage" }
 luciddesk-window = { path = "crates/luciddesk-window" }
 luciddesk-explorer = { path = "crates/luciddesk-explorer" }
 # Panel IDs use u64; preserve checked INTEGER conversions with fallible_uint.
-rusqlite = { version = "0.43.0", features = ["bundled", "backup", "fallible_uint"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "backup", "fallible_uint"] }
 windows-window = "0.101.0"
 windows-numerics = "=0.101.0"
 windows-registry = "=0.101.0"
