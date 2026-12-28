@@ -779,7 +779,7 @@ impl Drawing {
                     .skip(state.scroll)
                     .take(state.visible_rows)
                 {
-                    let y = TOP + ROW_INSET + (row - state.scroll) as f32 * ROW;
+                    let y = row_top(row, state.scroll);
                     let is_selected = state.selection.contains(&row);
                     let is_focused = state.focused == Some(row);
                     let feedback = self.rows.sample(

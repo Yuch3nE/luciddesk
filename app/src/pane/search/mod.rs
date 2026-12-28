@@ -4,14 +4,13 @@ mod context_menu;
 mod drawing;
 mod icons;
 pub(super) mod control;
-mod tooltip;
 use drawing::Drawing;
 mod everything;
 pub(super) mod everything_settings;
 
 use super::native_editor::{self, EditFont, text};
 use super::window::common::{self, invalidate, scale};
-use super::{Event, GroupModel};
+use super::{Event, GroupModel, tooltip::Tooltip};
 use luciddesk_core::{RectDip, ShellIdentity};
 use everything::{Entry, Page};
 use std::{
@@ -79,13 +78,28 @@ fn action_at(state: &Search, width: f32, has_input: bool, x: f32, y: f32) -> Opt
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RowAction { Location, More }
+fn row_top(row: usize, scroll: usize) -> f32 {
+    TOP + ROW_INSET + row.saturating_sub(scroll) as f32 * ROW
+}
+
+fn row_tooltip_rect(hwnd: HWND, top: f32) -> RECT {
+    let dpi = scale(hwnd);
+    let inset = 8.0 * dpi;
+    RECT {
+        left: inset as i32,
+        top: (top * dpi) as i32,
+        right: (common::client(hwnd).right as f32 - inset) as i32,
+        bottom: ((top + ROW) * dpi) as i32,
+    }
+}
+
 fn row_action_rect(action: RowAction, width: f32, y: f32) -> Option<RectDip> {
     if action == RowAction::Location && width < 400.0 { return None; }
     Some(RectDip::from_bounds(width - if action == RowAction::More { 42.0 } else { 76.0 }, y + 8.0, 30.0, 32.0))
 }
 fn row_action_at(state: &Search, width: f32, x: f32, y: f32) -> Option<(usize, RowAction)> {
     let row = state.row_at(y)?;
-    let top = TOP + ROW_INSET + (row - state.scroll) as f32 * ROW;
+    let top = row_top(row, state.scroll);
     [RowAction::Location, RowAction::More].into_iter().find_map(|action| {
         let r = row_action_rect(action, width, top)?;
         (x >= r.x && x < r.x+r.width && y >= r.y && y < r.y+r.height).then_some((row, action))
@@ -100,8 +114,7 @@ fn path_text(items: &[ShellIdentity]) -> String {
 }
 fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi: f32) -> POINT {
     let x = (50.0 * dpi).round().clamp(0.0, client.right.max(0) as f32) as i32;
-    let offset = focused.unwrap_or(scroll).saturating_sub(scroll) as f32;
-    let y = ((TOP + ROW_INSET + offset * ROW) * dpi)
+    let y = (row_top(focused.unwrap_or(scroll), scroll) * dpi)
         .round()
         .clamp(0.0, client.bottom.max(0) as f32) as i32;
     POINT { x, y }
@@ -1054,7 +1067,7 @@ pub(super) fn create(
     let wake = state.wake.clone();
     let mut last_click: Option<(std::path::PathBuf, Instant)> = None;
     let mut move_origin: Option<super::snap::DragOrigin> = None;
-    let mut tooltip: Option<tooltip::Tooltip> = None;
+    let mut tooltip: Option<Tooltip> = None;
     let mut error_tip = false;
     let prepared = Rc::new(std::cell::Cell::new(false));
     let show_prepared = Rc::clone(&prepared);
@@ -1399,7 +1412,7 @@ pub(super) fn create(
                         if button == RowAction::Location {
                             action(hwnd, LOCATION, vec![ShellIdentity::from_path(&state.entries[row].path)]);
                         } else if let Some(bounds) = row_action_rect(
-                            button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
+                            button, width, row_top(row, state.scroll),
                         ) {
                             let anchor = super::menu::screen_button(hwnd, bounds, dpi_scale);
                             state.show_item_menu(hwnd, anchor, &model.borrow(), drawing.as_ref(), None);
@@ -1568,23 +1581,21 @@ pub(super) fn create(
                         state.hovered = hovered;
                         error_tip = show_error;
                         if tooltip.is_none() {
-                            tooltip = tooltip::Tooltip::new(hwnd);
+                            tooltip = Tooltip::new(hwnd);
                         }
                         if let Some(tip) = &mut tooltip {
                             if let Some((row, button)) = row_action {
-                                tip.show_for_row(hwnd, crate::i18n::text(if button == RowAction::Location { "ui-open-file-location" } else { "ui-search-more-actions" }),
-                                    TOP + ROW_INSET + (row - state.scroll) as f32 * ROW);
+                                let key = if button == RowAction::Location { "ui-open-file-location" } else { "ui-search-more-actions" };
+                                tip.show(crate::i18n::text(key), row_tooltip_rect(hwnd, row_top(row, state.scroll)));
                             } else if let Some(row) = hovered {
-                                tip.show_for_row(
-                                    hwnd,
+                                tip.show(
                                     &state.entries[row].path.to_string_lossy(),
-                                    TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
+                                    row_tooltip_rect(hwnd, row_top(row, state.scroll)),
                                 );
                             } else if show_error {
-                                tip.show_for_row(
-                                    hwnd,
+                                tip.show(
                                     state.status.as_deref().unwrap_or(crate::i18n::text("ui-please-try-again")),
-                                    TOP + 10.0,
+                                    row_tooltip_rect(hwnd, TOP + 10.0),
                                 );
                             } else {
                                 tip.hide();
