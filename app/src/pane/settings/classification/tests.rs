@@ -1478,7 +1478,7 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     let mut body = scene(800.0, 560.0, 16, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
     body.controls.clear();
     body.viewport = Some(Rect::from_xywh(200.0, 50.0, 400.0, 80.0));
-    body.button(Rect::from_xywh(220.0, 25.0, 200.0, 40.0), "", Command::Input(Field::Extensions).action(), false);
+    body.button(Rect::from_xywh(220.0, 25.0, 200.0, 40.0), "", Action::Classification(Command::Input(Field::Extensions)), false);
     inputs.sync(&body, 1.0, false, false);
     unsafe {
         let input = GetDlgItem(hwnd, Field::Extensions.id());

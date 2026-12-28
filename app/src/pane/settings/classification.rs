@@ -1,6 +1,7 @@
 //! In-place editing and persistence for the ordered classification rules.
 use super::*;
 use super::super::animation::{Motion, SETTINGS_DURATION};
+use crate::i18n::text as t;
 use luciddesk_core::{Classification, ClassificationError, ClassificationItemType, ClassificationRule};
 use luciddesk_storage::SettingValue;
 use std::collections::BTreeMap;
@@ -36,10 +37,6 @@ pub(in crate::pane) fn show_organize_preview(state: &Rc<RefCell<PaneApp>>, sourc
 pub(super) fn show_rules(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     let source = state.borrow().settings.as_ref().map(|window| window.hwnd().cast());
     host::show(state, Tab::Rules, source)
-}
-
-fn t(key: &'static str) -> &'static str {
-    crate::i18n::text(key)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,10 +106,6 @@ impl Template {
 }
 
 impl Command {
-    fn action(self) -> Action {
-        Action::Classification(self)
-    }
-
     fn tab(self) -> Tab {
         match self {
             Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::ToggleSkipped | Self::UndoOrganize => Tab::Organize,
@@ -915,7 +908,7 @@ fn draw_footer(scene: &mut Scene, width: f32, height: f32, actions: &[(&str, Com
             kind,
             Rect::from_xywh(if refresh { SIDE_MARGIN } else { left }, top, width, Tokens::CONTROL_HEIGHT),
             label,
-            action.action(),
+            Action::Classification(action),
             false,
         );
         left += width + gap;
@@ -943,7 +936,7 @@ fn draw_rules(
     let choices = Template::ALL.map(|template| {
         (
             template.label().into(),
-            Command::AddTemplate(template).action(),
+            Action::Classification(Command::AddTemplate(template)),
             false,
         )
     });
@@ -953,13 +946,13 @@ fn draw_rules(
             t("classification-auto"),
             t("classification-auto-description"),
             config.enabled,
-            Command::Enable(!config.enabled).action(),
+            Action::Classification(Command::Enable(!config.enabled)),
         );
         form.primary_actions(
             t("classification-rules"),
             t(if has_targets { "classification-priority" } else { "classification-no-target" }),
             (t("organizer-rule-templates"), Action::Dropdown(choices.into())),
-            (t("classification-add"), Command::Add.action()),
+            (t("classification-add"), Action::Classification(Command::Add)),
             has_targets,
         );
     });
@@ -981,7 +974,7 @@ fn draw_organize(
     editor: &Editor,
     undo_available: bool,
 ) {
-    let undo = undo_available.then(|| (t("classification-undo-organize"), Command::UndoOrganize.action()));
+    let undo = undo_available.then(|| (t("classification-undo-organize"), Action::Classification(Command::UndoOrganize)));
     if let Some(preview) = &editor.preview {
         if let Some(error) = &editor.organize_error {
             form.status(error, Tokens::STATUS_ERROR, None);

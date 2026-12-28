@@ -124,12 +124,11 @@ pub(in crate::pane) fn show_home(state: &Rc<RefCell<PaneApp>>, source: Option<HW
     show_from(state, PanelId::new(0), GENERAL_PAGE, source)
 }
 
-pub(in crate::pane) fn show_monitor(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_plugin(state, monitor::PLUGIN_ID) }
 pub(in crate::pane) fn show_updates(state: &Rc<RefCell<PaneApp>>, source: HWND) -> Result<(), String> {
     show_from(state, PanelId::new(0), 5, Some(source))
 }
 
-pub(super) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), String> {
+pub(in crate::pane) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), String> {
     if !crate::plugins::supports(id, luciddesk_plugin_api::SETTINGS_PAGE_CAPABILITY) { return Err(format!("Plugin {id} settings are unavailable")); }
     let selected = state.borrow().workspace.panels().iter().find(|p| p.is_monitor()).map_or(PanelId::new(0), Panel::id);
     show_at(state, selected, 15)?;

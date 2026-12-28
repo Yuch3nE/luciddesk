@@ -354,7 +354,7 @@ pub(super) fn handle(
         Event::ToggleSnap => appearance::options(state, appearance::OptionChange::ToggleSnap),
         Event::PanelSettings(target) => {
             if state.borrow().workspace.panel(target).is_some_and(Panel::is_monitor) {
-                settings::show_monitor(state)?;
+                settings::show_plugin(state, monitor::PLUGIN_ID)?;
             } else {
                 settings::show_panel(state, target)?;
             }
@@ -376,7 +376,7 @@ pub(super) fn handle(
         Event::PanelResetSettings(target) => panel_settings::apply(state, target, panel_settings::Change::Reset),
         Event::Settings => {
             if state.borrow().workspace.panel(id).is_some_and(Panel::is_monitor) {
-                settings::show_monitor(state)?;
+                settings::show_plugin(state, monitor::PLUGIN_ID)?;
                 return Ok(false);
             }
             settings::show(state, id)?;

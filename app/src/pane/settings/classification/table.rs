@@ -500,7 +500,7 @@ fn draw_skipped(
         ControlKind::SectionDisclosure { summary_width },
         Rect::from_xywh(left - padding, heading_top, width + 2.0 * padding, CONTROL),
         t("classification-preview-skipped"),
-        Command::ToggleSkipped.action(),
+        Action::Classification(Command::ToggleSkipped),
         expanded,
     );
     scene.text(
@@ -703,7 +703,7 @@ fn saved_row(
         },
         disclosure_bounds,
         label,
-        Command::ToggleDetails(index).action(),
+        Action::Classification(Command::ToggleDetails(index)),
         expanded,
     );
     let target_text = summary_target(target);
@@ -726,7 +726,7 @@ fn saved_row(
     };
     scene.toggle(
         switch_bounds(status),
-        Command::Toggle(index).action(),
+        Action::Classification(Command::Toggle(index)),
         rule.enabled,
         true,
     );
@@ -735,7 +735,7 @@ fn saved_row(
         edit,
         "\u{e70f}",
         t("classification-edit"),
-        Command::Edit(index).action(),
+        Action::Classification(Command::Edit(index)),
         false,
         true,
     );
@@ -743,7 +743,7 @@ fn saved_row(
         delete,
         luciddesk_window::control_style::DELETE,
         t("classification-delete"),
-        Command::Delete(index).action(),
+        Action::Classification(Command::Delete(index)),
         false,
         true,
     );
@@ -864,7 +864,7 @@ pub(super) fn draw_editor(
             SWITCH_WIDTH,
             header_height,
         )),
-        Command::DraftEnabled.action(),
+        Action::Classification(Command::DraftEnabled),
         draft.rule.enabled,
         true,
     );
@@ -954,7 +954,7 @@ pub(super) fn draw_editor(
             }
             (
                 panel.title().to_owned(),
-                Command::Target(panel.id()).action(),
+                Action::Classification(Command::Target(panel.id())),
                 selected,
             )
         })
@@ -971,7 +971,7 @@ pub(super) fn draw_editor(
     let type_options = ITEM_TYPES.map(|value| {
         (
             item_type_label(value).into(),
-            Command::DraftItemType(value).action(),
+            Action::Classification(Command::DraftItemType(value)),
             value == draft.rule.item_type,
         )
     });
@@ -985,15 +985,15 @@ pub(super) fn draw_editor(
     scene.button(
         extensions,
         "",
-        Command::Input(Field::Extensions).action(),
+        Action::Classification(Command::Input(Field::Extensions)),
         false,
     );
-    scene.button(keyword, "", Command::Input(Field::Keyword).action(), false);
+    scene.button(keyword, "", Action::Classification(Command::Input(Field::Keyword)), false);
 
     scene.checkbox(
         regex_bounds,
         regex_label,
-        Command::DraftRegex.action(),
+        Action::Classification(Command::DraftRegex),
         draft.regex,
         true,
     );

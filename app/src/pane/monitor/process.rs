@@ -794,7 +794,7 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
         monitors.sync_snapping(views, workspace.pane_options().snap, snap::gap())?;
     }
     if show_settings {
-        settings::show_monitor(state)?;
+        settings::show_plugin(state, super::PLUGIN_ID)?;
     }
     Ok(())
 }
