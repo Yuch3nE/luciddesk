@@ -1202,6 +1202,58 @@ fn viewport_layout_matches_full_measurement_across_sizes_and_scroll_positions() 
 }
 
 #[test]
+fn light_icon_selection_stays_distinct_from_hover_when_unfocused() {
+    use luciddesk_core::{Backdrop, PanelText};
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.options.text_protection = false;
+    let glass = Backdrop::LiquidGlass;
+    let solid = Backdrop::Solid { color: 0x00f5_f6f8, opacity: 1.0 };
+    for (material, dark, text, list, levels) in [
+        (solid, false, PanelText::Auto, false, [16, 38, 48, 56]),
+        (Backdrop::Acrylic, false, PanelText::Auto, false, [16, 38, 48, 56]),
+        (glass, false, PanelText::Auto, false, [22, 44, 54, 62]),
+        (glass.with_strength(0), false, PanelText::Dark, false, [22, 44, 54, 62]),
+        (Backdrop::Acrylic, false, PanelText::Auto, true, [16, 22, 32, 40]),
+        (glass, false, PanelText::Auto, true, [22, 30, 42, 50]),
+        (glass, true, PanelText::Auto, false, [26, 43, 54, 61]),
+        (glass, true, PanelText::Dark, false, [22, 30, 42, 50]),
+        (solid, false, PanelText::Light, false, [26, 43, 54, 61]),
+    ] {
+        model.backdrop = material;
+        model.dark = dark;
+        model.options.text = text;
+        model.list_view = list;
+        for (scale, icons_only) in [(1.0, false), (1.5, true)] {
+            model.icon_display.icon_only = icons_only && !list;
+            let grid = model.grid(480.0 / scale, 240.0 / scale);
+            let bounds = model.selection_bounds(grid, 0, scale);
+            // Read the overlay away from the glyphs, before desktop composition.
+            let x = bounds.x + if list { bounds.width * 0.75 } else { 8.0 };
+            let y = bounds.y + 16.0;
+            let at = ((y * scale) as usize * 480 + (x * scale) as usize) * 4;
+            let [hover, inactive, selected, hot] = levels;
+            for (focus, select, over, alpha) in [
+                (true, false, true, hover),
+                (false, true, false, inactive),
+                (true, true, false, selected),
+                (true, true, true, hot),
+            ] {
+                model.focused = focus;
+                model.hovered_item = over.then_some(0);
+                model.selection.clear();
+                if select { model.selection.insert(0); }
+                let pixels = renderer.pixels(480, 240, scale, &model).unwrap();
+                let ink = if panel_contrast(&model).light_text { alpha } else { 0 };
+                assert_eq!(&pixels[at..at + 4], &[ink, ink, ink, alpha],
+                    "{material:?}, dark={dark}, list={list}, scale={scale}, text={text:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
