@@ -35,6 +35,7 @@ struct ThemeApi {
     preferred: PreferredMode,
     flush: Flush,
     allow_window: Option<AllowWindow>,
+    refresh_policy: Option<Flush>,
 }
 
 impl ThemeApi {
@@ -69,6 +70,7 @@ impl ThemeApi {
                 preferred: std::mem::transmute::<Proc, PreferredMode>(preferred),
                 flush: std::mem::transmute::<Proc, Flush>(flush),
                 allow_window: lookup(133).map(|f| std::mem::transmute::<Proc, AllowWindow>(f)),
+                refresh_policy: lookup(104).map(|f| std::mem::transmute::<Proc, Flush>(f)),
             })
         }
     }
@@ -178,8 +180,25 @@ pub struct ScopedTheme {
 /// allowing scoped per-menu overrides to restore this baseline on drop.
 pub fn allow_process_dark_mode() -> bool {
     let Some(api) = api() else { return false };
+    unsafe {
+        if let Some(refresh) = api.refresh_policy {
+            refresh();
+        }
+    }
     api.prefer(Mode::AllowDark as i32);
     true
+}
+
+/// Re-reads Windows' immersive dark-mode policy cache after a runtime system
+/// theme change or before a long-lived menu worker invokes Shell UI.
+pub fn refresh_process_dark_mode() {
+    let Some(api) = api() else { return };
+    unsafe {
+        if let Some(refresh) = api.refresh_policy {
+            refresh();
+        }
+        (api.flush)();
+    }
 }
 
 /// Keep the original process preference until tracking ends, including
@@ -276,6 +295,7 @@ mod tests {
             preferred,
             flush,
             allow_window: None,
+            refresh_policy: None,
         };
         let original = api.prefer(Mode::Dark as i32);
         assert_eq!(original, Mode::AllowDark as i32);
@@ -293,7 +313,7 @@ mod tests {
             );
             let without = |skip| {
                 ThemeApi::resolve(|id| {
-                    assert!(matches!(id, 133 | 135 | 136));
+                    assert!(matches!(id, 104 | 133 | 135 | 136));
                     if id == skip {
                         None
                     } else {
@@ -304,6 +324,7 @@ mod tests {
             assert!(without(135).is_none());
             assert!(without(136).is_none());
             assert!(without(133).unwrap().allow_window.is_none());
+            assert!(without(104).unwrap().refresh_policy.is_none());
         }
     }
 

@@ -898,6 +898,7 @@ pub(super) fn handle_system_message(
             }
             if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
                 luciddesk_window::control_style::refresh_system_accent();
+                luciddesk_shell::refresh_process_dark_mode();
             }
             refresh_theme();
         }

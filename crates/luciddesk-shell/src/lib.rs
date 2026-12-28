@@ -23,7 +23,7 @@ pub use file_command::{
 };
 pub use folder_menu::{FolderMenuResult, show_folder_menu};
 pub use luciddesk_core::ShellIdentity;
-pub use luciddesk_menu::allow_process_dark_mode;
+pub use luciddesk_menu::{allow_process_dark_mode, refresh_process_dark_mode};
 pub use modern_menu::{
     MenuBitmap, MenuHost, ModernContextMenu, ModernMenuContents, ModernMenuItem, ModernMenuOptions,
     ModernMenuSession, QuickAction, QuickActionKind,

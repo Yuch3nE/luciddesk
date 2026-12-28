@@ -58,6 +58,7 @@ impl Open<serde_json::Value> {
         }
         let selected: Vec<_> = self.selected.into_iter().map(ShellIdentity::from).collect();
         let kind = MenuKind::deserialize(&self.menu).map_err(|e| e.to_string())?;
+        luciddesk_shell::refresh_process_dark_mode();
         let _filter = work_folders::skip_if_unused();
         let ready = |popup: HWND| {
             let abort = || windows::core::Error::from_hresult(E_ABORT);
