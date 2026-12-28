@@ -9,6 +9,7 @@ use super::{
     layout::{Grid, HEADER},
     render::{Paint, Redraw, Renderer},
 };
+pub(super) use crate::error_report::error_for;
 use luciddesk_core::RectDip;
 use luciddesk_window::controls::motion::animations_enabled;
 use std::{cell::RefCell, rc::Rc};
@@ -127,10 +128,6 @@ pub(super) fn native_topmost(hwnd: HWND) -> bool {
 
 pub(super) fn layer_matches(hwnd: HWND, pinned: bool) -> bool {
     is_pinned(hwnd) == pinned && is_desktop_layer(hwnd) == !pinned && native_topmost(hwnd) == pinned
-}
-
-fn clip_drag(hwnd: HWND, hidden: bool, shape: &mut shape::WindowShape) {
-    shape.hide(hwnd, hidden);
 }
 
 pub(super) fn prepare_close(hwnd: HWND) {
@@ -822,13 +819,13 @@ where
                     if pane_moved {
                         unsafe { SetTimer(hwnd, 5, 40, None); }
                         let hidden = model.borrow().merge_occluded;
-                        clip_drag(hwnd, hidden, &mut drag_clipped);
+                        drag_clipped.hide(hwnd, hidden);
                     }
                     Some(1)
                 }
                 RESTORE_MERGE => {
                     model.borrow_mut().merge_occluded = false;
-                    clip_drag(hwnd, false, &mut drag_clipped);
+                    drag_clipped.hide(hwnd, false);
                     Some(0)
                 }
                 WM_TIMER if wparam == interaction::TAB_HOLD => {
@@ -860,7 +857,7 @@ where
                     if pane_moved {
                         event(Event::PreviewPaneMove);
                         let hidden = model.borrow().merge_occluded;
-                        clip_drag(hwnd, hidden, &mut drag_clipped);
+                        drag_clipped.hide(hwnd, hidden);
                     }
                     Some(0)
                 }
@@ -1187,7 +1184,7 @@ where
                         event(Event::FinishPaneMove(commit));
                     }
                     let hidden = model.borrow().merge_occluded;
-                    clip_drag(hwnd, hidden, &mut drag_clipped);
+                    drag_clipped.hide(hwnd, hidden);
                     pane_moved = false;
                     move_origin = None;
                     let mut r = RECT::default();
@@ -1654,7 +1651,7 @@ where
                     model.borrow_mut().pressed_button = None;
                     if message == WM_CANCELMODE {
                         unsafe { KillTimer(hwnd, 5); }
-                    clip_drag(hwnd, false, &mut drag_clipped);
+                        drag_clipped.hide(hwnd, false);
                         if pane_moved {
                             event(Event::FinishPaneMove(false));
                             pane_moved = false;
@@ -1927,10 +1924,5 @@ pub(super) fn defer_error(owner: isize, component: &str, message: String) {
 
 #[track_caller]
 pub fn error(message: &str) {
-    crate::error_report::error(0, message);
-}
-
-#[track_caller]
-pub fn error_for(owner: HWND, message: &str) {
-    crate::error_report::error(owner as isize, message);
+    error_for(std::ptr::null_mut(), message);
 }

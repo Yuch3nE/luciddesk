@@ -1,9 +1,6 @@
 //! Reveal panes once without changing the saved topmost preference.
-use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
-
-pub(super) fn show(hwnd: HWND) {
-    super::window::raise_once(hwnd);
-}
+use super::window::raise_once;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// Shared by the tray and the optional global shortcut. Release the app borrow
 /// before changing window order, because native calls can dispatch messages.
@@ -28,7 +25,7 @@ pub(super) fn show_all(state: &std::rc::Rc<std::cell::RefCell<super::PaneApp>>) 
     // Explicit reveal changes stacking, not the active window. In particular,
     // do not activate a Shell-owned pane before the user's next Show Desktop.
     let foreground = unsafe { GetForegroundWindow() };
-    for hwnd in windows { show(hwnd); }
+    for hwnd in windows { raise_once(hwnd); }
     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Info, "pane.desktop_state",
         "show_all no-activate; foreground_before={foreground:?} foreground_after={:?}",
         unsafe { GetForegroundWindow() });
@@ -48,14 +45,14 @@ mod tests {
         let hwnd = pane.hwnd().cast();
         let other_hwnd = other.hwnd().cast();
         super::super::window::set_layer(hwnd, false);
-        show(hwnd);
+        raise_once(hwnd);
         assert!(!native_topmost(hwnd));
         unsafe {
             // A temporary promotion must not survive a reveal on an unowned pane.
             assert_ne!(SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), 0);
             assert!(native_topmost(hwnd) && !super::super::window::is_pinned(hwnd));
-            show(hwnd);
+            raise_once(hwnd);
             assert!(!native_topmost(hwnd));
             ShowWindow(other_hwnd, SW_SHOWNOACTIVATE);
             SetWindowPos(other_hwnd, HWND_TOP, 0, 0, 0, 0,
@@ -64,7 +61,7 @@ mod tests {
             while !next.is_null() && next != hwnd { next = GetWindow(next, GW_HWNDNEXT); }
             assert_eq!(next, hwnd, "another ordinary window can cover the revealed pane");
         }
-        show(hwnd);
+        raise_once(hwnd);
         assert!(!native_topmost(hwnd));
         unsafe {
             let mut next = GetWindow(hwnd, GW_HWNDNEXT);
@@ -72,7 +69,7 @@ mod tests {
             assert_eq!(next, other_hwnd, "explicit reveal must actually rise above an ordinary window");
         }
         super::super::window::set_layer(hwnd, true);
-        show(hwnd);
+        raise_once(hwnd);
         assert!(native_topmost(hwnd));
         super::super::window::set_layer(hwnd, false);
     }

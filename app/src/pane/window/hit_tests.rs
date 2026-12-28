@@ -345,7 +345,7 @@ fn desktop_panes_raise_among_peers_without_covering_apps() {
             );
         }
         // A revealed peer above an app must not pull a lower pane across it.
-        super::super::quick_reveal::show(second);
+        super::raise_once(second);
         SetWindowPos(app, second, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         assert!(above(second, app) && above(app, first));
@@ -356,7 +356,7 @@ fn desktop_panes_raise_among_peers_without_covering_apps() {
         SetWindowPos(first, HWND_TOP, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER);
         assert!(above(app, first), "activation must respect the same application boundary");
-        super::super::quick_reveal::show(first);
+        super::raise_once(first);
         assert!(above(first, app), "explicit reveal must still lift a pane above apps");
         assert_eq!(GetWindowLongW(first, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
         SetWindowPos(app, HWND_TOP, 0, 0, 0, 0,
@@ -461,13 +461,13 @@ fn preview_clip_preserves_window_capture_and_restores_region() {
         assert!(!hwnd.is_null());
         SetCapture(hwnd);
         let mut clipped = shape::WindowShape::default();
-        clip_drag(hwnd, true, &mut clipped);
+        clipped.hide(hwnd, true);
         assert!(clipped.hidden);
         assert_ne!(IsWindowVisible(hwnd), 0);
         assert_eq!(GetCapture(), hwnd);
         let region = CreateRectRgn(0, 0, 0, 0);
         assert_eq!(GetWindowRgn(hwnd, region), NULLREGION);
-        clip_drag(hwnd, false, &mut clipped);
+        clipped.hide(hwnd, false);
         assert!(!clipped.hidden);
         assert_eq!(GetWindowRgn(hwnd, region), 0);
         assert_eq!(GetCapture(), hwnd);

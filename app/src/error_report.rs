@@ -1,6 +1,7 @@
 //! Consistent presentation; operation-specific causes remain intact.
 use luciddesk_diagnostics::{Level, error_chain, report_failure};
 use luciddesk_window::MessageKind;
+use windows_sys::Win32::Foundation::HWND;
 
 #[track_caller]
 pub(crate) fn show(owner: isize, component: &str, title: &str, message: &str, kind: MessageKind) {
@@ -51,8 +52,8 @@ pub(crate) fn confirm_details(
 }
 
 #[track_caller]
-pub(crate) fn error(owner: isize, message: &str) {
-    error_in(owner, "ui.error", message);
+pub(crate) fn error_for(owner: HWND, message: &str) {
+    error_in(owner as isize, "ui.error", message);
 }
 
 #[track_caller]
@@ -86,7 +87,7 @@ pub(crate) fn show_recorded(owner: isize, title: &str, message: &str, details: &
 mod tests {
     use super::*;
     use std::{cell::{Cell, RefCell}, rc::Rc};
-    use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 
     struct Probe {
@@ -108,7 +109,7 @@ mod tests {
         // A real nested Windows timer callback attempts to show the same error.
         // A second modal dialog would hang here instead of returning.
         for _ in 0..3 {
-            error(probe.owner as isize, "Native error regression (0x80070005)");
+            error_for(probe.owner, "Native error regression (0x80070005)");
         }
         probe.duplicate_returned.set(true);
         probe.observed.set(true);
@@ -125,7 +126,7 @@ mod tests {
             let probe = Rc::new(Probe { owner: owner.hwnd().cast(), disabled: Cell::new(false), duplicate_returned: Cell::new(false), observed: Cell::new(false) });
             PROBE.with(|slot| *slot.borrow_mut() = Some(probe.clone()));
             assert_ne!(unsafe { SetTimer(std::ptr::null_mut(), 0, 100, Some(inspect)) }, 0);
-            error(owner.hwnd() as isize, "Native error regression (0x80070005)");
+            error_for(owner.hwnd().cast(), "Native error regression (0x80070005)");
             assert!(probe.observed.get());
             assert!(probe.disabled.get(), "the initiating window must be disabled while its dialog is open");
             assert!(probe.duplicate_returned.get());
