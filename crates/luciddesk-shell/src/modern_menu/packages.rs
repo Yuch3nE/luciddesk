@@ -284,12 +284,12 @@ fn parse_manifest(
         events::{BytesStart, Event},
     };
 
-    fn attr(tag: &BytesStart<'_>, name: &[u8]) -> Option<String> {
+    fn attr(tag: &BytesStart<'_>, name: &str) -> Option<String> {
         let attr = tag
             .attributes()
             .flatten()
             .find(|a| a.key.as_ref().eq_ignore_ascii_case(name))?;
-        Some(std::str::from_utf8(&attr.value).ok()?.to_owned())
+        Some(attr.value.into_owned())
     }
     fn resolved(value: &str) -> bool {
         const RESOURCE: &str = "ms-resource:";
@@ -321,40 +321,40 @@ fn parse_manifest(
             _ => continue,
         };
         let name = name.as_ref();
-        if name.eq_ignore_ascii_case(b"Properties") {
+        if name.eq_ignore_ascii_case("Properties") {
             properties = start.is_some();
-        } else if name.eq_ignore_ascii_case(b"FileExplorerContextMenus") {
+        } else if name.eq_ignore_ascii_case("FileExplorerContextMenus") {
             explorer = start.is_some();
             continue;
-        } else if name.eq_ignore_ascii_case(b"CloudFilesContextMenus") {
+        } else if name.eq_ignore_ascii_case("CloudFilesContextMenus") {
             cloud = start.is_some();
             continue;
-        } else if explorer && name.eq_ignore_ascii_case(b"ItemType") {
-            item_type = start.and_then(|tag| attr(tag, b"Type"));
+        } else if explorer && name.eq_ignore_ascii_case("ItemType") {
+            item_type = start.and_then(|tag| attr(tag, "Type"));
             continue;
         }
         let Some(tag) = start else { continue };
         if properties
-            && (name.eq_ignore_ascii_case(b"DisplayName") || name.eq_ignore_ascii_case(b"Logo"))
+            && (name.eq_ignore_ascii_case("DisplayName") || name.eq_ignore_ascii_case("Logo"))
         {
             let text = reader.read_text(tag.name()).ok()?;
-            let text = text.decode().ok()?;
-            let value = (!text.trim().is_empty()).then(|| text.trim().to_owned());
-            if name.eq_ignore_ascii_case(b"Logo") {
+            let text = text.trim();
+            let value = (!text.is_empty()).then(|| text.to_owned());
+            if name.eq_ignore_ascii_case("Logo") {
                 logo_rel = value;
             } else {
                 display_name = value;
             }
         }
         if display_name.is_none() && fallback.is_none() {
-            fallback = attr(tag, b"DisplayName")
+            fallback = attr(tag, "DisplayName")
                 .map(|v| v.trim().to_owned())
                 .filter(|v| resolved(v));
         }
         if !cloud && item_type.is_none() {
             continue;
         }
-        let Some(id) = attr(tag, b"Clsid").as_deref().and_then(parse_guid) else {
+        let Some(id) = attr(tag, "Clsid").as_deref().and_then(parse_guid) else {
             continue;
         };
         if cloud && !cloud_verbs.contains(&id) {
