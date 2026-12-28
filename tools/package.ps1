@@ -28,7 +28,7 @@ Push-Location -LiteralPath $repoRoot
 try {
     # Fail before compiling when a requested installer cannot be produced.
     if ($Installer -and $InstallerFormat -in @('Exe', 'Both')) {
-        if (-not $InnoCompiler) { $InnoCompiler = Join-Path $repoRoot 'target/tooling/inno-7.1.0/ISCC.exe' }
+        if (-not $InnoCompiler) { $InnoCompiler = Join-Path $repoRoot 'target/tooling/inno-7.1.1/ISCC.exe' }
         if (-not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
             throw 'Run ./tools/ensure-inno.ps1 first, or pass -InnoCompiler <ISCC.exe>.'
         }
