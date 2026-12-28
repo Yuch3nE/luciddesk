@@ -1,9 +1,8 @@
 //! Read bounded Win32 version resources without launching the executable.
-use std::{ffi::c_void, fmt::Write, os::windows::ffi::OsStrExt, path::Path, ptr};
-
-windows_link::link!("version.dll" "system" fn GetFileVersionInfoSizeW(name: *const u16, handle: *mut u32) -> u32);
-windows_link::link!("version.dll" "system" fn GetFileVersionInfoW(name: *const u16, handle: u32, size: u32, data: *mut c_void) -> i32);
-windows_link::link!("version.dll" "system" fn VerQueryValueW(data: *const c_void, key: *const u16, value: *mut *mut c_void, size: *mut u32) -> i32);
+use std::{fmt::Write, os::windows::ffi::OsStrExt, path::Path, ptr};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 
 pub(crate) struct FileVersion(Vec<u32>);
 

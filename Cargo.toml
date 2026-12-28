@@ -42,6 +42,8 @@ luciddesk-explorer = { path = "crates/luciddesk-explorer" }
 rusqlite = { version = "0.43.0", features = ["bundled", "backup", "fallible_uint"] }
 windows-window = "0.101.0"
 windows-numerics = "=0.101.0"
+windows-registry = "=0.101.0"
+windows-version = "=0.101.0"
 windows-sys = { package = "luciddesk-winapi-sys", path = "crates/luciddesk-winapi-sys" }
 windows = { package = "luciddesk-winapi", path = "crates/luciddesk-winapi" }
 

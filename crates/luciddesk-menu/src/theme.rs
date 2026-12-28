@@ -11,12 +11,7 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::{FARPROC, FreeLibrary, HWND},
     Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-    System::{
-        LibraryLoader::{
-            GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
-        },
-        SystemInformation::OSVERSIONINFOW,
-    },
+    System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
     UI::{
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW},
@@ -71,18 +66,8 @@ const fn struct_size<T>() -> u32 {
 fn api() -> Option<&'static ThemeApi> {
     static API: OnceLock<Option<ThemeApi>> = OnceLock::new();
     API.get_or_init(|| unsafe {
-        let ntdll = GetModuleHandleW(windows_sys::w!("ntdll.dll"));
-        let version_proc = GetProcAddress(ntdll, c"RtlGetVersion".as_ptr().cast())?;
-        let version_proc: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 =
-            std::mem::transmute(version_proc);
-        let mut version = OSVERSIONINFOW {
-            dwOSVersionInfoSize: struct_size::<OSVERSIONINFOW>(),
-            ..Default::default()
-        };
-        if version_proc(&raw mut version) < 0
-            || version.dwMajorVersion < 10
-            || version.dwBuildNumber < 18362
-        {
+        let version = windows_version::OsVersion::current();
+        if version.major < 10 || version.build < 18362 {
             return None;
         }
         let module = LoadLibraryExW(
@@ -256,7 +241,9 @@ mod tests {
     fn process_mode_requires_both_exports_but_window_opt_in_is_optional() {
         let Some(_) = api() else { return };
         unsafe {
-            let module = GetModuleHandleW(windows_sys::w!("uxtheme.dll"));
+            let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(
+                windows_sys::w!("uxtheme.dll"),
+            );
             let without = |skip| {
                 ThemeApi::resolve(|id| {
                     assert!(matches!(id, 133 | 135 | 136));

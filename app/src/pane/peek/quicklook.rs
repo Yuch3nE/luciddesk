@@ -16,7 +16,6 @@ const TOGGLE_COMMAND: &[u8] = b"QuickLook.App.PipeMessages.Toggle";
 
 fn pipe_name() -> Result<&'static str, String> {
     use windows_sys::Win32::{
-        Foundation::LocalFree,
         Security::{Authorization::ConvertSidToStringSidW, *},
         System::Threading::{GetCurrentProcess, OpenProcessToken},
     };
@@ -49,9 +48,10 @@ fn pipe_name() -> Result<&'static str, String> {
         if ConvertSidToStringSidW(user.User.Sid, &mut sid) == 0 {
             return Err(io::Error::last_os_error().to_string());
         }
-        let name = windows::core::PCWSTR(sid).to_string();
-        LocalFree(sid.cast());
-        name.map_err(|error| error.to_string())?
+        let _allocation = windows::core::Owned::new(windows::Win32::Foundation::HLOCAL(sid.cast()));
+        windows::core::PCWSTR(sid)
+            .to_string()
+            .map_err(|error| error.to_string())?
     };
     Ok(PIPE.get_or_init(|| format!(r"\\.\pipe\QuickLook.App.Pipe.{name}")))
 }

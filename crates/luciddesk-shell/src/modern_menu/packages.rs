@@ -3,14 +3,13 @@
 use super::{parse_guid, registry::Key};
 use std::{
     collections::{HashMap, HashSet},
-    ffi::c_void,
     hash::{Hash, Hasher},
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
 };
 use windows::{
-    Win32::System::Com::CLSCTX_LOCAL_SERVER,
-    core::{GUID, HRESULT, Interface},
+    Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoGetClassObject},
+    core::{GUID, IUnknown},
 };
 
 type Catalog = (Arc<[PackagedVerbGroup]>, Vec<PathBuf>);
@@ -131,29 +130,12 @@ pub(super) fn prewarm_classic_folder_handlers() {
 }
 
 fn request_factories(classes: &[GUID]) {
-    windows_core::link!("ole32.dll" "system" fn CoGetClassObject(
-        clsid: *const GUID, context: u32, server: *mut c_void, iid: *const GUID,
-        factory: *mut *mut c_void,
-    ) -> HRESULT);
     let Ok(_sta) = crate::ShellApartment::initialize_sta() else {
         return;
     };
     for id in classes {
-        let mut ptr = std::ptr::null_mut();
-        // SAFETY: No remote server info is supplied. A successful call transfers
-        // one IUnknown reference, released here before the apartment goes away.
-        unsafe {
-            let result = CoGetClassObject(
-                std::ptr::from_ref(id),
-                CLSCTX_LOCAL_SERVER.0,
-                std::ptr::null_mut(),
-                std::ptr::from_ref(&windows_core::IUnknown::IID),
-                &raw mut ptr,
-            );
-            if result.is_ok() && !ptr.is_null() {
-                drop(windows_core::IUnknown::from_raw(ptr));
-            }
-        }
+        // Warm up the local server and release the interface before the STA exits.
+        let _ = unsafe { CoGetClassObject::<IUnknown>(id, CLSCTX_LOCAL_SERVER, None) };
     }
 }
 

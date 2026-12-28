@@ -318,7 +318,6 @@ dependencies = [
  "windows-canvas",
  "windows-collections 0.101.0",
  "windows-core 0.101.0",
- "windows-link 0.101.0",
  "windows-numerics 0.101.0",
  "windows-pickers",
  "windows-registry",
@@ -373,6 +372,7 @@ dependencies = [
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "tempfile",
+ "windows-version",
 ]
 
 [[package]]
@@ -381,6 +381,7 @@ version = "0.31.0"
 dependencies = [
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
+ "windows-version",
 ]
 
 [[package]]
@@ -431,6 +432,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-core 0.101.0",
+ "windows-registry",
 ]
 
 [[package]]
@@ -487,6 +489,7 @@ dependencies = [
  "luciddesk-winapi-sys",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
+ "windows-registry",
  "windows-version",
 ]
 

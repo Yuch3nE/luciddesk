@@ -31849,6 +31849,33 @@ pub mod Windows {
                 pub struct KMTQUERYADAPTERINFOTYPE(pub i32);
             }
         }
+        pub mod System {
+            pub mod Threading {
+                #[inline]
+                pub unsafe fn NtQueryInformationProcess(
+                    processhandle: super::super::super::Win32::Foundation::HANDLE,
+                    processinformationclass: PROCESSINFOCLASS,
+                    processinformation: *mut core::ffi::c_void,
+                    processinformationlength: u32,
+                    returnlength: *mut u32,
+                ) -> super::super::super::Win32::Foundation::NTSTATUS {
+                    windows_core::link!("ntdll.dll" "system" fn NtQueryInformationProcess(processhandle : super::super::super::Win32::Foundation::HANDLE, processinformationclass : PROCESSINFOCLASS, processinformation : *mut core::ffi::c_void, processinformationlength : u32, returnlength : *mut u32) -> super::super::super::Win32::Foundation::NTSTATUS);
+                    unsafe {
+                        NtQueryInformationProcess(
+                            processhandle,
+                            processinformationclass,
+                            processinformation as _,
+                            processinformationlength,
+                            returnlength as _,
+                        )
+                    }
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct PROCESSINFOCLASS(pub i32);
+                pub const ProcessCommandLineInformation: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
+            }
+        }
     }
     pub mod Win32 {
         pub mod Foundation {
@@ -32226,6 +32253,13 @@ pub mod Windows {
             }
             pub const S_FALSE: windows_core::HRESULT = windows_core::HRESULT(0x1_u32 as _);
             pub const S_OK: windows_core::HRESULT = windows_core::HRESULT(0x0_u32 as _);
+            #[repr(C)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct UNICODE_STRING {
+                pub Length: u16,
+                pub MaximumLength: u16,
+                pub Buffer: windows_core::PWSTR,
+            }
             #[repr(transparent)]
             #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
             pub struct VARIANT_BOOL(pub i16);
@@ -52913,6 +52947,28 @@ pub mod Windows {
                     unsafe { CoGetApartmentType(papttype as _, paptqualifier as _).ok() }
                 }
                 #[inline]
+                pub unsafe fn CoGetClassObject<T>(
+                    rclsid: *const windows_core::GUID,
+                    dwclscontext: CLSCTX,
+                    pvreserved: Option<*const core::ffi::c_void>,
+                ) -> windows_core::Result<T>
+                where
+                    T: windows_core::Interface,
+                {
+                    windows_core::link!("ole32.dll" "system" fn CoGetClassObject(rclsid : *const windows_core::GUID, dwclscontext : u32, pvreserved : *const core::ffi::c_void, riid : *const windows_core::GUID, ppv : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+                    let mut result__ = core::ptr::null_mut();
+                    unsafe {
+                        CoGetClassObject(
+                            rclsid,
+                            dwclscontext.0 as _,
+                            pvreserved.unwrap_or(core::mem::zeroed()) as _,
+                            &T::IID,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                #[inline]
                 pub unsafe fn CoInitializeEx(
                     pvreserved: Option<*const core::ffi::c_void>,
                     dwcoinit: COINIT,
@@ -57070,6 +57126,17 @@ pub mod Windows {
                         RemoveAt: usize,
                         IsKeyInArray: usize,
                     }
+                }
+                #[inline]
+                pub unsafe fn CommandLineToArgvW<P0>(
+                    lpcmdline: P0,
+                    pnumargs: *mut i32,
+                ) -> *mut windows_core::PWSTR
+                where
+                    P0: windows_core::Param<windows_core::PCWSTR>,
+                {
+                    windows_core::link!("shell32.dll" "system" fn CommandLineToArgvW(lpcmdline : windows_core::PCWSTR, pnumargs : *mut i32) -> *mut windows_core::PWSTR);
+                    unsafe { CommandLineToArgvW(lpcmdline.param().abi(), pnumargs as _) }
                 }
                 #[inline]
                 pub unsafe fn DefSubclassProc(

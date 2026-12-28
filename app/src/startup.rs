@@ -248,7 +248,10 @@ fn approval(bytes: Option<&[u8]>) -> Status {
 
 fn is_luciddesk_exe(path: &Path) -> bool {
     use std::path::{Component, Prefix};
-    windows_link::link!("kernel32.dll" "system" fn GetDriveTypeW(root: *const u16) -> u32);
+    use windows_sys::Win32::{
+        Storage::FileSystem::GetDriveTypeW,
+        System::WindowsProgramming::{DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE},
+    };
 
     // Keep recognizing old registrations after a move or uninstall.
     if path
@@ -273,8 +276,10 @@ fn is_luciddesk_exe(path: &Path) -> bool {
         return false;
     };
     let drive = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
-    // DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_RAMDISK.
-    if !matches!(unsafe { GetDriveTypeW(drive.as_ptr()) }, 2 | 3 | 6) {
+    if !matches!(
+        unsafe { GetDriveTypeW(drive.as_ptr()) },
+        DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_RAMDISK
+    ) {
         return false;
     }
     crate::file_version::FileVersion::read(path).is_some_and(|info| {

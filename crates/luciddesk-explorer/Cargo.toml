@@ -12,6 +12,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 windows.workspace = true
 windows-sys.workspace = true
+windows-version.workspace = true
 
 [dev-dependencies]
 luciddesk-shell.workspace = true

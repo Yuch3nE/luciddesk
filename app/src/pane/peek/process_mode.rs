@@ -1,33 +1,23 @@
 //! Recognize Peek listeners started by the PowerToys runner.
 use std::{
-    ffi::{OsString, c_void},
+    ffi::OsString,
     os::windows::{
         ffi::OsStringExt,
         io::{AsRawHandle, OwnedHandle},
     },
     ptr::{null_mut, read_unaligned},
 };
-use windows_sys::{
-    Win32::Foundation::{HANDLE, LocalFree},
-    core::PCWSTR,
+use windows::{
+    Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
+    Win32::{
+        Foundation::{HANDLE, HLOCAL, UNICODE_STRING},
+        UI::Shell::CommandLineToArgvW,
+    },
+    core::{Owned, PCWSTR},
 };
 
-windows_link::link!("ntdll.dll" "system" fn NtQueryInformationProcess(
-    process: HANDLE, class: u32, data: *mut c_void, length: u32, returned: *mut u32
-) -> i32);
-windows_link::link!("shell32.dll" "system" fn CommandLineToArgvW(
-    command_line: PCWSTR, argc: *mut i32
-) -> *mut *mut u16);
-
-#[repr(C)]
-struct UnicodeString {
-    length: u16,
-    maximum_length: u16,
-    buffer: *const u16,
-}
-
 pub(super) fn is_runner_peek(process: &OwnedHandle) -> Option<bool> {
-    let args = command_line(process.as_raw_handle())?;
+    let args = command_line(HANDLE(process.as_raw_handle()))?;
     runner_arguments(args.get(1..)?, |pid| {
         super::app_discovery::process_name_in_session(pid, "PowerToys.exe")
     })
@@ -51,43 +41,41 @@ fn runner_arguments(
 fn command_line(process: HANDLE) -> Option<Vec<OsString>> {
     // This information class reads a copy of the target's command line without
     // reading its address space. The kernel returns an in-buffer UNICODE_STRING.
-    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
     let mut length = 0;
     unsafe {
-        NtQueryInformationProcess(
+        let _ = NtQueryInformationProcess(
             process,
-            PROCESS_COMMAND_LINE_INFORMATION,
+            ProcessCommandLineInformation,
             null_mut(),
             0,
-            &mut length,
+            &raw mut length,
         );
     }
     let capacity = length as usize;
-    if !(size_of::<UnicodeString>()..=128 * 1024).contains(&capacity) {
+    if !(size_of::<UNICODE_STRING>()..=128 * 1024).contains(&capacity) {
         return None;
     }
     let mut buffer = vec![0usize; capacity.div_ceil(size_of::<usize>())];
-    if unsafe {
+    let status = unsafe {
         NtQueryInformationProcess(
             process,
-            PROCESS_COMMAND_LINE_INFORMATION,
+            ProcessCommandLineInformation,
             buffer.as_mut_ptr().cast(),
             length,
-            &mut length,
+            &raw mut length,
         )
-    } < 0
-        || length as usize > capacity
-        || (length as usize) < size_of::<UnicodeString>()
+    };
+    if status.0 < 0 || length as usize > capacity || (length as usize) < size_of::<UNICODE_STRING>()
     {
         return None;
     }
-    let text = unsafe { read_unaligned(buffer.as_ptr().cast::<UnicodeString>()) };
-    let offset = (text.buffer as usize).checked_sub(buffer.as_ptr() as usize)?;
-    let byte_count = usize::from(text.length);
+    let text = unsafe { read_unaligned(buffer.as_ptr().cast::<UNICODE_STRING>()) };
+    let offset = (text.Buffer.as_ptr() as usize).checked_sub(buffer.as_ptr() as usize)?;
+    let byte_count = usize::from(text.Length);
     if byte_count == 0
         || offset % 2 != 0
         || byte_count % 2 != 0
-        || offset < size_of::<UnicodeString>()
+        || offset < size_of::<UNICODE_STRING>()
         || offset.checked_add(byte_count)? > length as usize
     {
         return None;
@@ -101,23 +89,18 @@ fn command_line(process: HANDLE) -> Option<Vec<OsString>> {
     .to_vec();
     wide.push(0);
     let mut count = 0;
-    let args = unsafe { CommandLineToArgvW(wide.as_ptr(), &mut count) };
+    let args = unsafe { CommandLineToArgvW(PCWSTR(wide.as_ptr()), &raw mut count) };
     if args.is_null() {
         return None;
     }
-    let result = (count > 0).then(|| unsafe {
+    // CommandLineToArgvW allocates the array and strings in a single local block.
+    let _allocation = unsafe { Owned::new(HLOCAL(args.cast())) };
+    (count > 0).then(|| unsafe {
         std::slice::from_raw_parts(args, count as usize)
             .iter()
-            .map(|arg| {
-                let len = (0..).take_while(|&i| *arg.add(i) != 0).count();
-                OsString::from_wide(std::slice::from_raw_parts(*arg, len))
-            })
+            .map(|arg| OsString::from_wide(arg.as_wide()))
             .collect()
-    });
-    unsafe {
-        LocalFree(args.cast());
-    }
-    result
+    })
 }
 
 #[cfg(test)]
@@ -152,7 +135,7 @@ mod tests {
     #[test]
     fn process_query_can_read_the_current_windows_command_line() {
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
-        let args = command_line(unsafe { GetCurrentProcess() }).unwrap();
+        let args = command_line(HANDLE(unsafe { GetCurrentProcess() })).unwrap();
         let expected: Vec<_> = std::env::args_os().skip(1).collect();
         assert_eq!(args.get(1..).unwrap(), expected);
     }

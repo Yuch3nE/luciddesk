@@ -14,12 +14,12 @@ const WORKERS: usize = 3;
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const COLD_AFTER: Duration = Duration::from_secs(120);
 
-windows_link::link!("kernel32.dll" "system" fn CreateMemoryResourceNotification(kind: i32) -> windows_sys::Win32::Foundation::HANDLE);
-windows_link::link!("kernel32.dll" "system" fn QueryMemoryResourceNotification(handle: windows_sys::Win32::Foundation::HANDLE, signaled: *mut i32) -> i32);
-
 fn low_memory() -> bool {
-    const LOW_MEMORY_RESOURCE_NOTIFICATION: i32 = 0;
-    let handle = unsafe { CreateMemoryResourceNotification(LOW_MEMORY_RESOURCE_NOTIFICATION) };
+    use windows_sys::Win32::System::Memory::{
+        CreateMemoryResourceNotification, LowMemoryResourceNotification,
+        QueryMemoryResourceNotification,
+    };
+    let handle = unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) };
     if handle.is_null() { return false; }
     let notification = unsafe { OwnedHandle::from_raw_handle(handle) };
     let mut signaled = 0;

@@ -190,6 +190,8 @@ Windows.Wdk.Graphics.Direct3D.D3DKMT_PNP_KEY_HARDWARE
 Windows.Wdk.Graphics.Direct3D.D3DKMT_QUERYADAPTERINFO
 Windows.Wdk.Graphics.Direct3D.D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY
 Windows.Wdk.Graphics.Direct3D.KMTQAITYPE_PHYSICALADAPTERPNPKEY
+Windows.Wdk.System.Threading.NtQueryInformationProcess
+Windows.Wdk.System.Threading.ProcessCommandLineInformation
 Windows.Win32.Foundation.APPMODEL_ERROR_NO_PACKAGE
 Windows.Win32.Foundation.CLASS_E_CLASSNOTAVAILABLE
 Windows.Win32.Foundation.CLIPBRD_E_CANT_OPEN
@@ -249,6 +251,7 @@ Windows.Win32.Foundation.DRAGDROP_S_DROP
 Windows.Win32.Foundation.DRAGDROP_S_USEDEFAULTCURSORS
 Windows.Win32.Foundation.S_OK
 Windows.Win32.Foundation.SetLastError
+Windows.Win32.Foundation.UNICODE_STRING
 Windows.Win32.Foundation.WAIT_FAILED
 Windows.Win32.Foundation.WAIT_OBJECT_0
 Windows.Win32.Foundation.WAIT_TIMEOUT
@@ -646,6 +649,7 @@ Windows.Win32.System.Com.COINIT_APARTMENTTHREADED
 Windows.Win32.System.Com.COINIT_MULTITHREADED
 Windows.Win32.System.Com.CoCreateInstance
 Windows.Win32.System.Com.CoGetApartmentType
+Windows.Win32.System.Com.CoGetClassObject
 Windows.Win32.System.Com.CoInitializeEx
 Windows.Win32.System.Com.CoRegisterClassObject
 Windows.Win32.System.Com.CoRevokeClassObject
@@ -817,6 +821,7 @@ Windows.Win32.UI.Shell.COPYENGINE_E_USER_CANCELLED
 Windows.Win32.UI.Shell.COPYENGINE_S_COLLISIONRESOLVED
 Windows.Win32.UI.Shell.CSIDL_BITBUCKET
 Windows.Win32.UI.Shell.CSIDL_DESKTOP
+Windows.Win32.UI.Shell.CommandLineToArgvW
 Windows.Win32.UI.Shell.Common.ITEMIDLIST
 Windows.Win32.UI.Shell.DROPDESCRIPTION
 Windows.Win32.UI.Shell.DROPIMAGE_INVALID

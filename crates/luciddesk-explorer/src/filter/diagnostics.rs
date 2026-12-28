@@ -69,13 +69,8 @@ fn stage_name(id: usize) -> &'static str {
     }
 }
 pub(super) fn summary(hwnd: HWND) -> String {
-    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
-    #[link(name = "ntdll")]
-    unsafe extern "system" { fn RtlGetVersion(version: *mut OSVERSIONINFOW) -> i32; }
+    let build = windows_version::OsVersion::current().build;
     unsafe {
-        let mut version: OSVERSIONINFOW = std::mem::zeroed();
-        version.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOW>() as u32;
-        let build = if RtlGetVersion(&raw mut version) >= 0 { version.dwBuildNumber } else { 0 };
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, &raw mut pid);
         let id = GetPropW(hwnd, STAGE) as usize;

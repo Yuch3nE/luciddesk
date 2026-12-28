@@ -127,6 +127,8 @@ pub mod Windows {
         }
         pub mod Globalization {
             windows_link::link!("kernel32.dll" "system" fn CompareStringOrdinal(lpstring1 : crate::core::PCWSTR, cchcount1 : i32, lpstring2 : crate::core::PCWSTR, cchcount2 : i32, bignorecase : crate::core::BOOL) -> COMPARESTRING_RESULT);
+            windows_link::link!("kernel32.dll" "system" fn GetUserDefaultUILanguage() -> u16);
+            windows_link::link!("kernel32.dll" "system" fn LCIDToLocaleName(locale : u32, lpname : crate::core::PWSTR, cchname : i32, dwflags : u32) -> i32);
             pub type COMPARESTRING_RESULT = i32;
             pub const CSTR_EQUAL: COMPARESTRING_RESULT = 2;
         }
@@ -900,13 +902,17 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn FindNextChangeNotification(hchangehandle : super::super::Foundation::HANDLE) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn FindNextFileW(hfindfile : super::super::Foundation::HANDLE, lpfindfiledata : *mut WIN32_FIND_DATAW) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn GetDiskFreeSpaceExW(lpdirectoryname : crate::core::PCWSTR, lpfreebytesavailabletocaller : *mut u64, lptotalnumberofbytes : *mut u64, lptotalnumberoffreebytes : *mut u64) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn GetDriveTypeW(lprootpathname : crate::core::PCWSTR) -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GetFileAttributesW(lpfilename : crate::core::PCWSTR) -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GetFileInformationByHandle(hfile : super::super::Foundation::HANDLE, lpfileinformation : *mut BY_HANDLE_FILE_INFORMATION) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn GetFileInformationByHandleEx(hfile : super::super::Foundation::HANDLE, fileinformationclass : FILE_INFO_BY_HANDLE_CLASS, lpfileinformation : *mut core::ffi::c_void, dwbuffersize : u32) -> crate::core::BOOL);
+                windows_link::link!("version.dll" "system" fn GetFileVersionInfoSizeW(lptstrfilename : crate::core::PCWSTR, lpdwhandle : *mut u32) -> u32);
+                windows_link::link!("version.dll" "system" fn GetFileVersionInfoW(lptstrfilename : crate::core::PCWSTR, dwhandle : u32, dwlen : u32, lpdata : *mut core::ffi::c_void) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn MoveFileExW(lpexistingfilename : crate::core::PCWSTR, lpnewfilename : crate::core::PCWSTR, dwflags : MOVE_FILE_FLAGS) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn ReadFile(hfile : super::super::Foundation::HANDLE, lpbuffer : *mut u8, nnumberofbytestoread : u32, lpnumberofbytesread : *mut u32, lpoverlapped : *mut super::super::System::IO::OVERLAPPED) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn SetFileAttributesW(lpfilename : crate::core::PCWSTR, dwfileattributes : FILE_FLAGS_AND_ATTRIBUTES) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn SetFileInformationByHandle(hfile : super::super::Foundation::HANDLE, fileinformationclass : FILE_INFO_BY_HANDLE_CLASS, lpfileinformation : *const core::ffi::c_void, dwbuffersize : u32) -> crate::core::BOOL);
+                windows_link::link!("version.dll" "system" fn VerQueryValueW(pblock : *const core::ffi::c_void, lpsubblock : crate::core::PCWSTR, lplpbuffer : *mut *mut core::ffi::c_void, pulen : *mut u32) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn WriteFile(hfile : super::super::Foundation::HANDLE, lpbuffer : *const u8, nnumberofbytestowrite : u32, lpnumberofbyteswritten : *mut u32, lpoverlapped : *mut super::super::System::IO::OVERLAPPED) -> crate::core::BOOL);
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
@@ -1315,15 +1321,19 @@ pub mod Windows {
                 pub const LOAD_LIBRARY_SEARCH_SYSTEM32: LOAD_LIBRARY_FLAGS = 2048;
             }
             pub mod Memory {
+                windows_link::link!("kernel32.dll" "system" fn CreateMemoryResourceNotification(notificationtype : MEMORY_RESOURCE_NOTIFICATION_TYPE) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn GlobalAlloc(uflags : GLOBAL_ALLOC_FLAGS, dwbytes : usize) -> super::super::Foundation::HGLOBAL);
                 windows_link::link!("kernel32.dll" "system" fn GlobalLock(hmem : super::super::Foundation::HGLOBAL) -> *mut core::ffi::c_void);
                 windows_link::link!("kernel32.dll" "system" fn GlobalSize(hmem : super::super::Foundation::HGLOBAL) -> usize);
                 windows_link::link!("kernel32.dll" "system" fn GlobalUnlock(hmem : super::super::Foundation::HGLOBAL) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn HeapSetInformation(heaphandle : super::super::Foundation::HANDLE, heapinformationclass : HEAP_INFORMATION_CLASS, heapinformation : *const core::ffi::c_void, heapinformationlength : usize) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn QueryMemoryResourceNotification(resourcenotificationhandle : super::super::Foundation::HANDLE, resourcestate : *mut crate::core::BOOL) -> crate::core::BOOL);
                 pub type GLOBAL_ALLOC_FLAGS = u32;
                 pub const GMEM_MOVEABLE: GLOBAL_ALLOC_FLAGS = 2;
                 pub type HEAP_INFORMATION_CLASS = i32;
                 pub const HeapOptimizeResources: HEAP_INFORMATION_CLASS = 3;
+                pub const LowMemoryResourceNotification: MEMORY_RESOURCE_NOTIFICATION_TYPE = 0;
+                pub type MEMORY_RESOURCE_NOTIFICATION_TYPE = i32;
             }
             pub mod Ole {
                 windows_link::link!("ole32.dll" "system" fn OleFlushClipboard() -> crate::core::HRESULT);
@@ -1458,15 +1468,10 @@ pub mod Windows {
                 }
             }
             pub mod Registry {
-                windows_link::link!("advapi32.dll" "system" fn RegGetValueW(hkey : HKEY, lpsubkey : crate::core::PCWSTR, lpvalue : crate::core::PCWSTR, dwflags : REG_ROUTINE_FLAGS, pdwtype : *mut REG_VALUE_TYPE, pvdata : *mut core::ffi::c_void, pcbdata : *mut u32) -> super::super::Foundation::WIN32_ERROR);
                 windows_link::link!("advapi32.dll" "system" fn RegNotifyChangeKeyValue(hkey : HKEY, bwatchsubtree : crate::core::BOOL, dwnotifyfilter : REG_NOTIFY_FILTER, hevent : super::super::Foundation::HANDLE, fasynchronous : crate::core::BOOL) -> super::super::Foundation::WIN32_ERROR);
                 pub type HKEY = *mut core::ffi::c_void;
-                pub const HKEY_CURRENT_USER: HKEY = -2147483647 as _;
                 pub const REG_NOTIFY_CHANGE_LAST_SET: REG_NOTIFY_FILTER = 4;
                 pub type REG_NOTIFY_FILTER = u32;
-                pub type REG_ROUTINE_FLAGS = u32;
-                pub type REG_VALUE_TYPE = u32;
-                pub const RRF_RT_REG_DWORD: REG_ROUTINE_FLAGS = 16;
             }
             pub mod RemoteDesktop {
                 windows_link::link!("kernel32.dll" "system" fn ProcessIdToSessionId(dwprocessid : u32, psessionid : *mut u32) -> crate::core::BOOL);
@@ -1477,21 +1482,6 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn GetLocalTime(lpsystemtime : *mut super::super::Foundation::SYSTEMTIME));
                 windows_link::link!("kernel32.dll" "system" fn GetSystemTime(lpsystemtime : *mut super::super::Foundation::SYSTEMTIME));
                 windows_link::link!("kernel32.dll" "system" fn GetTickCount() -> u32);
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct OSVERSIONINFOW {
-                    pub dwOSVersionInfoSize: u32,
-                    pub dwMajorVersion: u32,
-                    pub dwMinorVersion: u32,
-                    pub dwBuildNumber: u32,
-                    pub dwPlatformId: u32,
-                    pub szCSDVersion: [u16; 128],
-                }
-                impl Default for OSVERSIONINFOW {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
             }
             pub mod SystemServices {
                 pub const GUID_POWER_SAVING_STATUS: crate::core::GUID =
@@ -1601,6 +1591,11 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
+            }
+            pub mod WindowsProgramming {
+                pub const DRIVE_FIXED: u32 = 3;
+                pub const DRIVE_RAMDISK: u32 = 6;
+                pub const DRIVE_REMOVABLE: u32 = 2;
             }
         }
         pub mod UI {

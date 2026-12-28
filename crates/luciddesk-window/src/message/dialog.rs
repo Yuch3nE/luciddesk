@@ -26,7 +26,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Registry::*},
+    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
     UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
@@ -83,24 +83,12 @@ pub fn message_is_dark() -> bool {
     match THEME.load(Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => {
-            let mut light = 1u32;
-            let mut size = size_of::<u32>() as u32;
-            unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    windows_sys::w!(
-                        "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
-                    ),
-                    windows_sys::w!("AppsUseLightTheme"),
-                    RRF_RT_REG_DWORD,
-                    null_mut(),
-                    (&raw mut light).cast(),
-                    &raw mut size,
-                );
-            }
-            light == 0
-        }
+        _ => windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_value("AppsUseLightTheme"))
+            .is_ok_and(|value| {
+                value.ty() == windows_registry::Type::U32 && u32::try_from(value).ok() == Some(0)
+            }),
     }
 }
 fn wide(value: &str) -> Vec<u16> {

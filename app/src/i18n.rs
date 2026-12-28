@@ -99,11 +99,7 @@ pub fn resolve(language: &str) -> usize {
     }
 }
 fn system_language() -> String {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-        fn LCIDToLocaleName(locale: u32, name: *mut u16, count: i32, flags: u32) -> i32;
-    }
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
     let mut name = [0u16; 85];
     let count = unsafe {
         LCIDToLocaleName(
