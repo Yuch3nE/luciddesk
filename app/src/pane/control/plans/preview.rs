@@ -341,8 +341,8 @@ pub(super) fn prepare(
                 let previous =
                     (!next.panel(target).unwrap().fixed_grid()).then(|| ordered(&next, target));
                 if *sort_column == luciddesk_api::FolderColumn::Name {
-                    sorting::apply_with_folders(&mut next, target, *descending, Some(folders_set))
-                        .map_err(invalid)?;
+                    let order = sorting::Order::Name { descending: *descending, folders: folders_set };
+                    sorting::apply_order(&mut next, target, order).map_err(invalid)?;
                 } else {
                     let metadata = metadata.ok_or_else(|| invalid("sort metadata is not ready"))?;
                     let mut items: Vec<_> = ordered_desktop_items(&next, target)
@@ -366,7 +366,7 @@ pub(super) fn prepare(
                         .enumerate()
                         .map(|(i, item)| (item.identity.persistent_key(), i))
                         .collect();
-                    sorting::apply_order(&mut next, target, false, Some(&ranks), None)
+                    sorting::apply_order(&mut next, target, sorting::Order::Ranked(&ranks))
                         .map_err(invalid)?;
                 }
                 if let Some(previous) = previous {

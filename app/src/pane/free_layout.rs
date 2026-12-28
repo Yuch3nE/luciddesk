@@ -136,6 +136,8 @@ pub(super) fn move_items(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
     fn fixture() -> PaneApp {
         let mut s = crate::pane::tests::test_state();
         let id = PanelId::new(1);
@@ -295,7 +297,7 @@ mod tests {
         }
         toggle(&mut s.workspace, id).unwrap();
         assert!(!s.workspace.panel(id).unwrap().free_layout());
-        let positions: std::collections::HashSet<_> = s
+        let positions: HashSet<_> = s
             .workspace
             .desktop_items()
             .iter()
@@ -373,7 +375,8 @@ mod tests {
                 || q.x >= p.x + g.cell_width
                 || q.y >= p.y + layout::icon_row_height(g, [a.display_name()].into_iter())
         );
-        sorting::apply(&mut s.workspace, id, false).unwrap();
+        let order = sorting::Order::Name { descending: false, folders: &HashSet::new() };
+        sorting::apply_order(&mut s.workspace, id, order).unwrap();
         assert!(s.workspace.panel(id).unwrap().free_layout());
         assert!(
             s.workspace
@@ -478,8 +481,9 @@ mod tests {
     #[test]
     fn reordered_free_coordinates_stay_fixed_when_grid_scale_changes() {
         let mut s=fixture();let id=PanelId::new(1);
-        sorting::apply(&mut s.workspace,id,false).unwrap();
-        assert!(!sorting::apply(&mut s.workspace,id,false).unwrap());
+        let order = sorting::Order::Name { descending: false, folders: &HashSet::new() };
+        sorting::apply_order(&mut s.workspace, id, order).unwrap();
+        assert!(!sorting::apply_order(&mut s.workspace, id, order).unwrap());
         let points:Vec<_>=s.workspace.desktop_items().iter().map(|i|i.pane_position().unwrap()).collect();
         let mut g=grid(&s.workspace, PanelId::new(1));g.cell_width*=1.5;g.cell_height*=1.5;
         for (i,p) in s.workspace.desktop_items().iter().zip(points) { assert_eq!(point(i,g),p); }

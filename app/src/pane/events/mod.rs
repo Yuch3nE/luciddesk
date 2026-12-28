@@ -244,7 +244,7 @@ pub(super) fn handle(
             {
                 return Ok(false);
             }
-            sorting::request(&mut state.borrow_mut(), target, column)?;
+            sorting::request(&mut state.borrow_mut(), target, column, None)?;
             Ok(false)
         }
         Event::SortFolder(column) => {
@@ -259,7 +259,7 @@ pub(super) fn handle(
             } else if s.workspace.panel(id).is_some_and(Panel::supports_tabs) {
                 let current = s.sorting.orders.borrow().get(&id).copied();
                 if current.is_none_or(|(_, old)| old != descending) {
-                    sorting::request_direction(&mut s, id, current.map_or(0, |order| order.0), Some(descending))?;
+                    sorting::request(&mut s, id, current.map_or(0, |order| order.0), Some(descending))?;
                 }
             }
             Ok(false)

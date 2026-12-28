@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn ui_name_sort_discards_undo_only_for_items_that_change_rank() {
         let (mut state, target) = organized_for_name_sort(["Charlie.pdf", "Beta.pdf", "Alpha.pdf"]);
-        sorting::request(&mut state, target, 0).unwrap();
+        sorting::request(&mut state, target, 0, None).unwrap();
         assert_eq!(pane_names(&state.workspace, target), ["Alpha.pdf", "Beta.pdf", "Charlie.pdf"]);
         assert_eq!(state.store.load_workspace().unwrap(), state.workspace);
 
@@ -563,7 +563,7 @@ mod tests {
     fn ui_name_sort_with_unchanged_order_preserves_the_whole_undo() {
         let (mut state, target) = organized_for_name_sort(["Alpha.pdf", "Beta.pdf", "Charlie.pdf"]);
         let before = state.workspace.clone();
-        sorting::request(&mut state, target, 0).unwrap();
+        sorting::request(&mut state, target, 0, None).unwrap();
         assert_eq!(state.workspace, before);
 
         assert!(matches!(

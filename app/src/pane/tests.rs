@@ -1,5 +1,6 @@
 use super::search::everything_settings;
 use super::*;
+use std::collections::HashSet;
 
 #[test]
 #[ignore = "Repeated native window measurement; run alone on an interactive desktop"]
@@ -168,7 +169,8 @@ fn menu_sort_saves_once_and_preserves_other_panes() {
     assert!(count > before);
     assert!(matches!(state.borrow().workspace.desktop_items()[1].placement(), DesktopPlacement::Pane { pane_id, position } if pane_id.get()==1 && position.column==0));
     assert!(matches!(state.borrow().workspace.desktop_items()[2].placement(), DesktopPlacement::Pane { pane_id, position } if pane_id.get()==2 && position.column==2));
-    assert!(!sorting::apply(&mut state.borrow_mut().workspace, PanelId::new(1), false).unwrap());
+    let order = sorting::Order::Name { descending: false, folders: &HashSet::new() };
+    assert!(!sorting::apply_order(&mut state.borrow_mut().workspace, PanelId::new(1), order).unwrap());
     assert_eq!(state.borrow().store.change_count(),count);
     tabs::add(&state, PanelId::new(1)).unwrap();
     let active = model.borrow().active_tab;
@@ -2356,10 +2358,10 @@ fn multiselection_preserves_anchor_toggle_and_file_identity_on_refresh() {
         model
             .selected_identities()
             .into_iter()
-            .collect::<std::collections::HashSet<_>>(),
+            .collect::<HashSet<_>>(),
         identities
             .into_iter()
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
     );
     assert_eq!(model.selected, None);
     assert_eq!(model.selection_anchor, None);
