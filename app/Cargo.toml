@@ -37,6 +37,7 @@ windows-core = "=0.101.0"
 windows-collections = "=0.101.0"
 windows-sys.workspace = true
 windows-window.workspace = true
+windows-pickers = { version = "=0.101.0", default-features = false }
 windows-numerics.workspace = true
 windows-canvas = { version = "=0.101.0", default-features = false }
 windows-text = "=0.101.0"

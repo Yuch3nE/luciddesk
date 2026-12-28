@@ -17,10 +17,6 @@ pub(super) use preferences::{Defaults, column_selection, save_columns, saved_col
 pub(super) use preferences::visible_columns;
 #[cfg(test)]
 use std::time::{Duration, Instant};
-use windows::Win32::{
-    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-    UI::Shell::*,
-};
 
 // Distinguish complete snapshots even when paths/counts return to their old values.
 fn next_content_revision() -> u64 {
@@ -1087,31 +1083,11 @@ pub(super) fn navigate(state: &mut PaneApp, id: PanelId, target: Navigation) -> 
     Ok(())
 }
 
-pub(super) fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
-    unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
-            .map_err(|e| e.to_string())?;
-        dialog
-            .SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR)
-            .map_err(|e| e.to_string())?;
-        dialog
-            .SetTitle(windows::core::PCWSTR(crate::i18n::wide("ui-select-a-folder-to-display")))
-            .map_err(|e| e.to_string())?;
-        if let Err(error) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))) {
-            if error.code().0 as u32 == 0x800704c7 {
-                return Ok(None);
-            }
-            return Err(error.to_string());
-        }
-        let item = dialog.GetResult().map_err(|e| e.to_string())?;
-        let raw = item
-            .GetDisplayName(SIGDN_FILESYSPATH)
-            .map_err(|e| e.to_string())?;
-        use std::os::windows::ffi::OsStringExt;
-        let path = PathBuf::from(std::ffi::OsString::from_wide(raw.as_wide()));
-        windows::Win32::System::Com::CoTaskMemFree(Some(raw.0.cast()));
-        Ok(Some(path))
-    }
+fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
+    windows_pickers::FolderPicker::new()
+        .title(crate::i18n::text("ui-select-a-folder-to-display"))
+        .show_for_hwnd(owner as _)
+        .map_err(|error| error.to_string())
 }
 
 pub(super) fn identity(path: PathBuf) -> ShellIdentity {

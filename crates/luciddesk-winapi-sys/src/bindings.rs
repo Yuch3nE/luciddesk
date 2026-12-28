@@ -1969,17 +1969,6 @@ pub mod Windows {
             }
             pub mod Shell {
                 pub mod Common {
-                    #[repr(C)]
-                    #[derive(Clone, Copy)]
-                    pub struct COMDLG_FILTERSPEC {
-                        pub pszName: crate::core::PCWSTR,
-                        pub pszSpec: crate::core::PCWSTR,
-                    }
-                    impl Default for COMDLG_FILTERSPEC {
-                        fn default() -> Self {
-                            unsafe { core::mem::zeroed() }
-                        }
-                    }
                     #[repr(C, packed(1))]
                     #[derive(Clone, Copy, Default)]
                     pub struct ITEMIDLIST {
@@ -2124,7 +2113,6 @@ pub mod Windows {
                 pub type EXPLORER_BROWSER_OPTIONS = i32;
                 pub const ExplorerBrowser: crate::core::GUID =
                     crate::core::GUID::from_u128(0x71f96385_ddd6_48d3_a0c1_ae06e8b055fb);
-                pub type FILEOPENDIALOGOPTIONS = u32;
                 pub type FILEOPERATION_FLAGS = u32;
                 pub const FOFX_RECYCLEONDELETE: FILEOPERATION_FLAGS = 524288;
                 pub const FOF_ALLOWUNDO: FILEOPERATION_FLAGS = 64;
@@ -2143,12 +2131,6 @@ pub mod Windows {
                     pub fFlags: u32,
                 }
                 pub type FOLDERVIEWMODE = i32;
-                pub const FOS_FILEMUSTEXIST: FILEOPENDIALOGOPTIONS = 4096;
-                pub const FOS_FORCEFILESYSTEM: FILEOPENDIALOGOPTIONS = 64;
-                pub const FOS_NOCHANGEDIR: FILEOPENDIALOGOPTIONS = 8;
-                pub const FOS_OVERWRITEPROMPT: FILEOPENDIALOGOPTIONS = 2;
-                pub const FOS_PATHMUSTEXIST: FILEOPENDIALOGOPTIONS = 2048;
-                pub const FOS_PICKFOLDERS: FILEOPENDIALOGOPTIONS = 32;
                 pub const FVM_AUTO: FOLDERVIEWMODE = -1;
                 pub const FVM_CONTENT: FOLDERVIEWMODE = 8;
                 pub const FVM_DETAILS: FOLDERVIEWMODE = 4;
@@ -2162,12 +2144,8 @@ pub mod Windows {
                 pub const FVM_TILE: FOLDERVIEWMODE = 6;
                 pub const FWF_AUTOARRANGE: FOLDERFLAGS = 1;
                 pub const FWF_NOICONS: FOLDERFLAGS = 4096;
-                pub const FileOpenDialog: crate::core::GUID =
-                    crate::core::GUID::from_u128(0xdc1c5a9c_e88a_4dde_a5a1_60f82a20aef7);
                 pub const FileOperation: crate::core::GUID =
                     crate::core::GUID::from_u128(0x3ad05575_8857_4850_9277_11b85bdb8e09);
-                pub const FileSaveDialog: crate::core::GUID =
-                    crate::core::GUID::from_u128(0xc0b4e2f3_ba21_4773_8dba_335ec946eb8b);
                 pub const GCS_VERBA: u32 = 0;
                 pub const GCS_VERBW: u32 = 4;
                 pub const GIL_NOTFILENAME: u32 = 8;

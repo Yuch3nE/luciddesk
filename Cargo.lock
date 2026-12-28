@@ -320,6 +320,7 @@ dependencies = [
  "windows-core 0.101.0",
  "windows-link 0.101.0",
  "windows-numerics 0.101.0",
+ "windows-pickers",
  "windows-registry",
  "windows-text",
  "windows-version",
@@ -1215,6 +1216,15 @@ name = "windows-numerics"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d54e417b9761be91da0ab663a5e393e9e54820e55fa9a1d902b978bda3a71ba"
+dependencies = [
+ "windows-core 0.101.0",
+]
+
+[[package]]
+name = "windows-pickers"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5956035fb86957850ffcea7cc4463a5e6874729cedaaabf7a82d951ab0baf2fc"
 dependencies = [
  "windows-core 0.101.0",
 ]

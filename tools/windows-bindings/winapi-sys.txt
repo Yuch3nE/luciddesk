@@ -673,7 +673,6 @@ Windows.Win32.UI.Shell.COPYENGINE_E_USER_CANCELLED
 Windows.Win32.UI.Shell.COPYENGINE_S_COLLISIONRESOLVED
 Windows.Win32.UI.Shell.CSIDL_BITBUCKET
 Windows.Win32.UI.Shell.CSIDL_DESKTOP
-Windows.Win32.UI.Shell.Common.COMDLG_FILTERSPEC
 Windows.Win32.UI.Shell.Common.ITEMIDLIST
 Windows.Win32.UI.Shell.DROPDESCRIPTION
 Windows.Win32.UI.Shell.DROPIMAGE_INVALID
@@ -692,18 +691,10 @@ Windows.Win32.UI.Shell.FOLDERID_LocalAppData
 Windows.Win32.UI.Shell.FOLDERID_RecycleBinFolder
 Windows.Win32.UI.Shell.FOLDERSETTINGS
 Windows.Win32.UI.Shell.FOLDERVIEWMODE
-Windows.Win32.UI.Shell.FOS_FILEMUSTEXIST
-Windows.Win32.UI.Shell.FOS_FORCEFILESYSTEM
-Windows.Win32.UI.Shell.FOS_NOCHANGEDIR
-Windows.Win32.UI.Shell.FOS_OVERWRITEPROMPT
-Windows.Win32.UI.Shell.FOS_PATHMUSTEXIST
-Windows.Win32.UI.Shell.FOS_PICKFOLDERS
 Windows.Win32.UI.Shell.FVM_ICON
 Windows.Win32.UI.Shell.FWF_AUTOARRANGE
 Windows.Win32.UI.Shell.FWF_NOICONS
-Windows.Win32.UI.Shell.FileOpenDialog
 Windows.Win32.UI.Shell.FileOperation
-Windows.Win32.UI.Shell.FileSaveDialog
 Windows.Win32.UI.Shell.GCS_VERBA
 Windows.Win32.UI.Shell.GCS_VERBW
 Windows.Win32.UI.Shell.GIL_NOTFILENAME

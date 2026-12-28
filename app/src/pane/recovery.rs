@@ -741,66 +741,23 @@ fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<(), Message> 
         Ok(Outcome::BackupSaved(message, revision))
     })
 }
-fn choose(owner: isize, export: bool) -> Result<Option<PathBuf>, String> {
-    use windows::Win32::{System::Com::*, UI::Shell::*};
-    unsafe {
-        let dialog: IFileDialog = if export {
-            let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)
-                .map_err(|e| e.to_string())?;
-            windows::core::Interface::cast(&d).map_err(|e| e.to_string())?
-        } else {
-            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
-                .map_err(|e| e.to_string())?;
-            windows::core::Interface::cast(&d).map_err(|e| e.to_string())?
-        };
-        dialog
-            .SetOptions(
-                FOS_FORCEFILESYSTEM
-                    | FOS_PATHMUSTEXIST
-                    | FOS_NOCHANGEDIR
-                    | if export {
-                        FOS_OVERWRITEPROMPT
-                    } else {
-                        FOS_FILEMUSTEXIST
-                    },
-            )
-            .map_err(|e| e.to_string())?;
-        dialog
-            .SetTitle(if export {
-                windows::core::PCWSTR(crate::i18n::wide("ui-export-luciddesk-configuration"))
-            } else {
-                windows::core::PCWSTR(crate::i18n::wide("ui-restore-luciddesk-configuration"))
-            })
-            .map_err(|e| e.to_string())?;
-        dialog
-            .SetFileTypes(&[Common::COMDLG_FILTERSPEC {
-                pszName: windows::core::PCWSTR(crate::i18n::wide("ui-luciddesk-configuration-db")),
-                pszSpec: windows::core::w!("*.db"),
-            }])
-            .map_err(|e| e.to_string())?;
-        dialog
-            .SetDefaultExtension(windows::core::w!("db"))
-            .map_err(|e| e.to_string())?;
-        if export {
-            dialog
-                .SetFileName(&windows::core::HSTRING::from(name("LucidDesk")))
-                .map_err(|e| e.to_string())?;
-        }
-        if let Err(e) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))) {
-            if e.code().0 as u32 == 0x800704c7 {
-                return Ok(None);
-            }
-            return Err(e.to_string());
-        }
-        let item = dialog.GetResult().map_err(|e| e.to_string())?;
-        let raw = item
-            .GetDisplayName(SIGDN_FILESYSPATH)
-            .map_err(|e| e.to_string())?;
-        use std::os::windows::ffi::OsStringExt;
-        let path = PathBuf::from(std::ffi::OsString::from_wide(raw.as_wide()));
-        CoTaskMemFree(Some(raw.0.cast()));
-        Ok(Some(path))
-    }
+fn choose_restore_file(owner: isize) -> Result<Option<PathBuf>, String> {
+    windows_pickers::OpenFilePicker::new()
+        .title(crate::i18n::text("ui-restore-luciddesk-configuration"))
+        .filter_extensions(crate::i18n::text("ui-luciddesk-configuration-db"), ["db"])
+        .show_for_hwnd(owner as _)
+        .map_err(|error| error.to_string())
+}
+
+fn choose_export_path(owner: isize) -> Result<Option<PathBuf>, String> {
+    windows_pickers::SaveFilePicker::new()
+        .title(crate::i18n::text("ui-export-luciddesk-configuration"))
+        .filter_extensions(crate::i18n::text("ui-luciddesk-configuration-db"), ["db"])
+        .suggested_name(name("LucidDesk"))
+        .default_extension("db")
+        .overwrite_prompt(true)
+        .show_for_hwnd(owner as _)
+        .map_err(|error| error.to_string())
 }
 
 fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
@@ -1033,7 +990,7 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
             let path = if let Event::RestoreBackupPath(path) = event {
                 path.clone()
             } else {
-                let Some(path) = choose(owner, false)? else {
+                let Some(path) = choose_restore_file(owner)? else {
                     return Ok(());
                 };
                 path
@@ -1088,7 +1045,7 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
             if matches!(event, Event::ExportBackup) {
                 require_saved_workspace(&state.borrow())?;
             }
-            let Some(path) = choose(owner, true)? else {
+            let Some(path) = choose_export_path(owner)? else {
                 return Ok(());
             };
             let source = if let Event::ExportBackupPath(source) = event { Some(source.as_path()) } else { None };
