@@ -1,6 +1,6 @@
 //! A Shell UI object requires a flat selection. For files in multiple folders,
 //! offer only operations supported by the entire selection.
-use super::{Menu, commands::shell_menu_command_offset, popup::PopupOwner};
+use super::{commands::shell_menu_command_offset, popup::PopupOwner};
 use crate::{
     FileCommand, ItemMenuAction, ShellIdentity,
     file_command::{invoke_file_commands, shell_items},
@@ -79,9 +79,9 @@ pub(crate) fn show(
     labels: BatchMenuLabels<'_>,
     ready: impl FnOnce(HWND) -> Result<Option<POINT>>,
 ) -> Result<ItemMenuAction> {
-    let menu = Menu::new()?;
-    let commands = populate(menu.0, selected, labels)?;
-    let Some((chosen, _)) = popup.track(menu.0, None, ready)? else {
+    let menu = windows::checked::create_popup_menu()?;
+    let commands = populate(*menu, selected, labels)?;
+    let Some((chosen, _)) = popup.track(*menu, None, ready)? else {
         return Ok(ItemMenuAction::None);
     };
     let Some(command) = shell_menu_command_offset(chosen).and_then(|i| commands.get(i)) else {

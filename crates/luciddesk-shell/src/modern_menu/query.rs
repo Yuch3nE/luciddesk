@@ -5,10 +5,7 @@ use super::{
     find_open_with_index, find_raw_by_verb, find_share_with_index, inspect_hmenu, parse_guid,
     populate_lazy_submenu, registry::Key, resolve_indirect_string, split_and_clean_label,
 };
-use crate::{
-    ShellIdentity,
-    native_menu::{Menu, commands::LAST_SHELL_MENU_COMMAND_ID},
-};
+use crate::{ShellIdentity, native_menu::commands::LAST_SHELL_MENU_COMMAND_ID};
 use std::path::Path;
 use windows::{
     Win32::{
@@ -21,15 +18,15 @@ use windows::{
                 BHID_SFUIObject, CMF_CANRENAME, CMF_DEFAULTONLY, CMF_NORMAL, CMF_NOVERBS,
                 CMF_OPTIMIZEFORINVOKE, CMF_VERBSONLY, IContextMenu, IShellItemArray,
             },
-            WindowsAndMessaging::GetMenuItemCount,
+            WindowsAndMessaging::{GetMenuItemCount, HMENU},
         },
     },
-    core::{GUID, Interface, Result},
+    core::{GUID, Interface, Owned, Result},
 };
 
 pub(super) struct ShellMenu {
     pub(super) context: IContextMenu,
-    menu: Menu,
+    menu: Owned<HMENU>,
 }
 
 impl ShellMenu {
@@ -37,10 +34,10 @@ impl ShellMenu {
         // Keep each queried menu alive with its owner until invocation on this STA.
         unsafe {
             let context: IContextMenu = items.BindToHandler(None, &BHID_SFUIObject)?;
-            let menu = Menu::new()?;
+            let menu = windows::checked::create_popup_menu()?;
             context
                 .QueryContextMenu(
-                    menu.0,
+                    *menu,
                     0,
                     1,
                     LAST_SHELL_MENU_COMMAND_ID,
@@ -61,9 +58,9 @@ impl ShellMenu {
             let init: IShellExtInit = CoCreateInstance(clsid, None, CLSCTX_INPROC_SERVER).ok()?;
             init.Initialize(None, &data, None).ok()?;
             let context = init.cast::<IContextMenu>().ok()?;
-            let menu = Menu::new().ok()?;
+            let menu = windows::checked::create_popup_menu().ok()?;
             context
-                .QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL)
+                .QueryContextMenu(*menu, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL)
                 .ok()
                 .ok()?;
             Some(Self { context, menu })
@@ -73,11 +70,11 @@ impl ShellMenu {
     // Some handlers explicitly offer nothing for a multi-selection. A
     // failed query or an unreadable row must still trigger the fallback.
     fn empty_for_multiple(&self, items: &IShellItemArray) -> bool {
-        unsafe { GetMenuItemCount(Some(self.menu.0)) == 0 && items.GetCount().is_ok_and(|n| n > 1) }
+        unsafe { GetMenuItemCount(Some(*self.menu)) == 0 && items.GetCount().is_ok_and(|n| n > 1) }
     }
 
     fn rows(&self) -> Vec<RawMenuItem> {
-        inspect_hmenu(&self.context, self.menu.0, 0)
+        inspect_hmenu(&self.context, *self.menu, 0)
     }
 }
 

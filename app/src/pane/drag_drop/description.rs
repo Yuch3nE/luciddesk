@@ -2,10 +2,7 @@
 use windows::{
     Win32::{
         System::{
-            Com::{
-                DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
-            },
-            DataExchange::RegisterClipboardFormatW,
+            Com::{IDataObject, TYMED_HGLOBAL},
             Memory::{GlobalLock, GlobalSize, GlobalUnlock},
             Ole::ReleaseStgMedium,
         },
@@ -14,23 +11,10 @@ use windows::{
     core::Result,
 };
 
-fn format() -> Result<FORMATETC> {
-    let id = unsafe { RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION) };
-    if id == 0 {
-        return Err(windows::core::Error::from_thread());
-    }
-    Ok(FORMATETC {
-        cfFormat: id as u16,
-        dwAspect: DVASPECT_CONTENT.0 as u32,
-        lindex: -1,
-        tymed: TYMED_HGLOBAL.0 as u32,
-        ..Default::default()
-    })
-}
-
 fn read(data: &IDataObject) -> Option<DROPDESCRIPTION> {
     unsafe {
-        let mut medium = data.GetData(&format().ok()?).ok()?;
+        let format = windows::checked::global_format(CFSTR_DROPDESCRIPTION).ok()?;
+        let mut medium = data.GetData(&raw const format).ok()?;
         let description = if medium.tymed == TYMED_HGLOBAL.0 as u32
             && GlobalSize(medium.u.hGlobal) >= size_of::<DROPDESCRIPTION>()
         {
@@ -51,28 +35,7 @@ fn read(data: &IDataObject) -> Option<DROPDESCRIPTION> {
 }
 
 fn write(data: &IDataObject, description: DROPDESCRIPTION) -> Result<()> {
-    let format = format()?;
-    unsafe {
-        let memory = windows::checked::movable_global_alloc(size_of::<DROPDESCRIPTION>())?;
-        let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: memory },
-            ..Default::default()
-        };
-        let pointer = GlobalLock(memory).cast::<DROPDESCRIPTION>();
-        if pointer.is_null() {
-            let error = windows::core::Error::from_thread();
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
-        pointer.write(description);
-        let _ = GlobalUnlock(memory);
-        if let Err(error) = data.SetData(&format, &medium, true) {
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
-        Ok(())
-    }
+    unsafe { windows::checked::set_global_data(data, CFSTR_DROPDESCRIPTION, description) }
 }
 
 pub(super) struct QuietDescription {

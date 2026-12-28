@@ -17,7 +17,7 @@ use windows::{
             WindowsAndMessaging::{
                 DeleteMenu, GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUITEMINFOW,
                 MF_BYPOSITION, MFS_DISABLED, MFS_GRAYED, MFT_SEPARATOR, MIIM_FTYPE, MIIM_ID,
-                MIIM_STATE, MIIM_SUBMENU, SW_SHOWNORMAL,
+                MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, SW_SHOWNORMAL,
             },
         },
     },
@@ -267,7 +267,6 @@ fn mentions_provider(label: &str, provider: &str) -> bool {
 /// Inspect both groups before deleting anything: the Shell can interleave them.
 /// A cascade's `MIIM_ID` belongs to the parent. Never expand its children.
 fn filter_extensions(menu: HMENU, context: &IContextMenu, verbs: &ExplorerVerbs, item_menu: bool) {
-    use windows::Win32::UI::WindowsAndMessaging::MENU_ITEM_MASK;
     let count = unsafe { GetMenuItemCount(Some(menu)) }
         .max(0)
         .cast_unsigned();
@@ -276,7 +275,7 @@ fn filter_extensions(menu: HMENU, context: &IContextMenu, verbs: &ExplorerVerbs,
         .map(|index| {
             let mut info = MENUITEMINFOW {
                 cbSize: size_of::<MENUITEMINFOW>().try_into().unwrap(),
-                fMask: MIIM_ID | MIIM_STATE | MIIM_FTYPE | MENU_ITEM_MASK(0x40),
+                fMask: MIIM_ID | MIIM_STATE | MIIM_FTYPE | MIIM_STRING,
                 dwTypeData: windows::core::PWSTR(text.as_mut_ptr()),
                 cch: text.len().try_into().unwrap(),
                 ..Default::default()
@@ -362,8 +361,9 @@ fn prune_rows(menu: HMENU, mut remove: impl FnMut(u32, usize, bool) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native_menu::Menu;
-    use windows::Win32::UI::WindowsAndMessaging::{AppendMenuW, MF_SEPARATOR, MF_STRING};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, InsertMenuItemW, MF_SEPARATOR, MF_STRING,
+    };
     use windows::core::w;
 
     fn command(label: &str, modern: bool) -> RootCommand {
@@ -411,44 +411,40 @@ mod tests {
 
     #[test]
     fn lazy_cascades_are_filtered_by_parent_id_without_touching_their_children() {
-        windows_core::link!("user32.dll" "system" fn InsertMenuItemW(
-            menu: HMENU, position: u32, by_position: i32, item: *const MENUITEMINFOW
-        ) -> i32);
-        let root = Menu::new().unwrap();
+        let root = windows::checked::create_popup_menu().unwrap();
         for id in [41, 42] {
-            let child = Menu::new().unwrap();
+            let child = windows::checked::create_popup_menu().unwrap();
             let mut label = [u16::from(b'X'), 0];
-            let string = windows::Win32::UI::WindowsAndMessaging::MENU_ITEM_MASK(0x40);
             let info = MENUITEMINFOW {
                 cbSize: size_of::<MENUITEMINFOW>().try_into().unwrap(),
-                fMask: MIIM_ID | MIIM_SUBMENU | string,
+                fMask: MIIM_ID | MIIM_SUBMENU | MIIM_STRING,
                 dwTypeData: windows::core::PWSTR(label.as_mut_ptr()),
                 cch: 1,
                 wID: id,
-                hSubMenu: child.0,
+                hSubMenu: *child,
                 ..Default::default()
             };
             unsafe {
-                AppendMenuW(child.0, MF_STRING, 99, w!("Lazy placeholder")).unwrap();
-                assert_ne!(InsertMenuItemW(root.0, id - 41, 1, &raw const info), 0);
+                AppendMenuW(*child, MF_STRING, 99, w!("Lazy placeholder")).unwrap();
+                InsertMenuItemW(*root, id - 41, true, &raw const info).unwrap();
             }
-            std::mem::forget(child); // The root menu now owns this cascade.
+            let _ = windows::core::Owned::into_raw(child); // The root menu now owns this cascade.
         }
         let mut queried = Vec::new();
-        prune_rows(root.0, |_, offset, submenu| {
+        prune_rows(*root, |_, offset, submenu| {
             assert!(submenu);
             queried.push(offset);
             offset == 40
         });
         assert_eq!(queried, [41, 40]);
-        assert_eq!(unsafe { GetMenuItemCount(Some(root.0)) }, 1);
+        assert_eq!(unsafe { GetMenuItemCount(Some(*root)) }, 1);
         let mut kept = MENUITEMINFOW {
             cbSize: size_of::<MENUITEMINFOW>().try_into().unwrap(),
             fMask: MIIM_ID | MIIM_SUBMENU,
             ..Default::default()
         };
         unsafe {
-            GetMenuItemInfoW(root.0, 0, true, &raw mut kept).unwrap();
+            GetMenuItemInfoW(*root, 0, true, &raw mut kept).unwrap();
             assert_eq!(kept.wID, 42);
             assert_eq!(GetMenuItemCount(Some(kept.hSubMenu)), 1);
         }
@@ -456,21 +452,21 @@ mod tests {
 
     #[test]
     fn filtering_preserves_original_offsets_and_cleans_empty_groups() {
-        let menu = Menu::new().unwrap();
+        let menu = windows::checked::create_popup_menu().unwrap();
         unsafe {
             for id in [7, 0, 12, 0, 25, 0, 31, 0, 55] {
                 if id == 0 {
-                    AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null()).unwrap();
+                    AppendMenuW(*menu, MF_SEPARATOR, 0, PCWSTR::null()).unwrap();
                 } else {
                     // Identical labels can belong to unrelated providers.
-                    AppendMenuW(menu.0, MF_STRING, id, w!("Same label")).unwrap();
+                    AppendMenuW(*menu, MF_STRING, id, w!("Same label")).unwrap();
                 }
             }
         }
-        prune_rows(menu.0, |_, offset, _| matches!(offset, 6 | 24 | 54));
-        assert_eq!(unsafe { GetMenuItemCount(Some(menu.0)) }, 3);
+        prune_rows(*menu, |_, offset, _| matches!(offset, 6 | 24 | 54));
+        assert_eq!(unsafe { GetMenuItemCount(Some(*menu)) }, 3);
         let mut kept = Vec::new();
-        prune_rows(menu.0, |_, offset, _| {
+        prune_rows(*menu, |_, offset, _| {
             kept.push(offset);
             false
         });

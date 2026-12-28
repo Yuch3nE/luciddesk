@@ -2717,7 +2717,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn CreateWindowExW(dwexstyle : WINDOW_EX_STYLE, lpclassname : crate::core::PCWSTR, lpwindowname : crate::core::PCWSTR, dwstyle : WINDOW_STYLE, x : i32, y : i32, nwidth : i32, nheight : i32, hwndparent : super::super::Foundation::HWND, hmenu : HMENU, hinstance : super::super::Foundation::HINSTANCE, lpparam : *const core::ffi::c_void) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn DefWindowProcW(hwnd : super::super::Foundation::HWND, msg : u32, wparam : super::super::Foundation::WPARAM, lparam : super::super::Foundation::LPARAM) -> super::super::Foundation::LRESULT);
                 windows_link::link!("user32.dll" "system" fn DestroyIcon(hicon : HICON) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn DestroyMenu(hmenu : HMENU) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn DestroyWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn DialogBoxIndirectParamW(hinstance : super::super::Foundation::HINSTANCE, hdialogtemplate : *const DLGTEMPLATE, hwndparent : super::super::Foundation::HWND, lpdialogfunc : DLGPROC, dwinitparam : super::super::Foundation::LPARAM) -> isize);
                 windows_link::link!("user32.dll" "system" fn DispatchMessageW(lpmsg : *const MSG) -> super::super::Foundation::LRESULT);

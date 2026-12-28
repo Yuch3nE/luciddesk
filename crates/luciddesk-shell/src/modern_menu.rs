@@ -40,22 +40,19 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{E_INVALIDARG, HGLOBAL, HWND, POINT},
-        System::Memory::{GlobalLock, GlobalUnlock},
+        Foundation::{E_INVALIDARG, HWND, POINT},
         UI::{
-            Shell::{IContextMenu, IShellItemArray},
+            Shell::{IContextMenu, IShellItemArray, SHLoadIndirectString},
             WindowsAndMessaging::{
-                GetMenuItemCount, GetMenuItemInfoW, HMENU, MENU_ITEM_MASK, MENUITEMINFOW,
+                GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUITEMINFOW,
                 MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED, MFS_GRAYED, MFT_SEPARATOR, MIIM_FTYPE,
-                MIIM_ID, MIIM_STATE, MIIM_SUBMENU,
+                MIIM_BITMAP, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU,
             },
         },
     },
-    core::{BOOL, GUID, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Result},
+    core::{BOOL, GUID, HRESULT, HSTRING, Interface, PWSTR, Result},
 };
 
-const MIIM_STRING_FLAG: MENU_ITEM_MASK = MENU_ITEM_MASK(0x0000_0040);
-const MIIM_BITMAP_FLAG: MENU_ITEM_MASK = MENU_ITEM_MASK(0x0000_0080);
 
 const MAX_SUBMENU_DEPTH: usize = 3;
 const MAX_SUBMENU_ITEMS: usize = 48;
@@ -507,8 +504,8 @@ fn inspect_hmenu(context: &IContextMenu, menu: HMENU, depth: usize) -> Vec<RawMe
                 | MIIM_ID
                 | MIIM_STATE
                 | MIIM_SUBMENU
-                | MIIM_STRING_FLAG
-                | MIIM_BITMAP_FLAG,
+                | MIIM_STRING
+                | MIIM_BITMAP,
             ..Default::default()
         };
         if unsafe { GetMenuItemInfoW(menu, position, true, &raw mut info) }.is_err() {
@@ -521,7 +518,7 @@ fn inspect_hmenu(context: &IContextMenu, menu: HMENU, depth: usize) -> Vec<RawMe
             let mut buf = vec![0u16; info.cch as usize + 1];
             let mut text_info = MENUITEMINFOW {
                 cbSize: size_of::<MENUITEMINFOW>() as u32,
-                fMask: MIIM_STRING_FLAG,
+                fMask: MIIM_STRING,
                 dwTypeData: PWSTR(buf.as_mut_ptr()),
                 cch: info.cch + 1,
                 ..Default::default()
@@ -774,13 +771,6 @@ fn parse_guid(text: &str) -> Option<GUID> {
     GUID::try_from(text.trim().trim_start_matches('{').trim_end_matches('}')).ok()
 }
 
-windows_core::link!("shlwapi.dll" "system" fn SHLoadIndirectString(
-    psz_source: PCWSTR,
-    psz_out_buf: PWSTR,
-    cch_out_buf: u32,
-    ppv_reserved: *mut *mut c_void,
-) -> HRESULT);
-
 fn resolve_indirect_string(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -789,19 +779,8 @@ fn resolve_indirect_string(raw: &str) -> Option<String> {
     if !trimmed.starts_with('@') {
         return Some(trimmed.to_owned());
     }
-    let source = HSTRING::from(trimmed);
     let mut buf = [0u16; 256];
-    let hr = unsafe {
-        SHLoadIndirectString(
-            PCWSTR(source.as_ptr()),
-            PWSTR(buf.as_mut_ptr()),
-            buf.len() as u32,
-            std::ptr::null_mut(),
-        )
-    };
-    if hr.is_err() {
-        return None;
-    }
+    unsafe { SHLoadIndirectString(&HSTRING::from(trimmed), &mut buf, None) }.ok()?;
     let end = buf.iter().position(|&u| u == 0).unwrap_or(buf.len());
     (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
 }
@@ -816,37 +795,11 @@ fn format_copy_as_path(selected: &[ShellIdentity]) -> String {
 }
 
 fn copy_paths_to_clipboard(owner: HWND, selected: &[ShellIdentity]) -> Result<()> {
-    use windows::Win32::{
-        Foundation::HANDLE,
-        System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-        System::Ole::CF_UNICODETEXT,
-    };
     let text = format_copy_as_path(selected);
     if text.is_empty() {
         return Ok(());
     }
-    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-    let bytes = wide.len() * size_of::<u16>();
-    unsafe {
-        OpenClipboard(Some(owner))?;
-        let copy_result = (|| -> Result<()> {
-            EmptyClipboard()?;
-            let mem: HGLOBAL = windows::checked::movable_global_alloc(bytes)?;
-            let ptr = GlobalLock(mem).cast::<u16>();
-            if ptr.is_null() {
-                return Err(windows::core::Error::from_thread());
-            }
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-            let _ = GlobalUnlock(mem);
-            let handle = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(mem.0)))?;
-            if handle.is_invalid() {
-                return Err(windows::core::Error::from_thread());
-            }
-            Ok(())
-        })();
-        let _ = CloseClipboard();
-        copy_result
-    }
+    windows::checked::copy_text(owner, &text)
 }
 
 #[cfg(test)]

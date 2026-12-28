@@ -50,6 +50,7 @@ impl FileDragImage {
             if bitmap.is_null() {
                 return Err(windows::core::Error::from_thread());
             }
+            let bitmap = windows::core::Owned::new(HBITMAP(bitmap));
             let destination = std::slice::from_raw_parts_mut(bits.cast::<u8>(), length);
             destination.copy_from_slice(&self.pixels);
             // InitializeFromBitmap multiplies RGB by alpha itself.
@@ -60,14 +61,12 @@ impl FileDragImage {
                     cy: height,
                 },
                 ptOffset: self.hotspot,
-                hbmpDragImage: HBITMAP(bitmap),
+                hbmpDragImage: *bitmap,
                 crColorKey: COLORREF(u32::MAX),
             };
-            if let Err(error) = helper.InitializeFromBitmap(&raw const image, data) {
-                DeleteObject(bitmap);
-                return Err(error);
-            }
+            helper.InitializeFromBitmap(&raw const image, data)?;
             // The drag-image manager owns the bitmap after successful initialization.
+            let _ = windows::core::Owned::into_raw(bitmap);
             set_boolean(data, windows::core::w!("IsShowingText"), true)?;
             set_boolean(data, windows::core::w!("UsingDefaultDragImage"), false)?;
             Ok(helper)
@@ -76,44 +75,7 @@ impl FileDragImage {
 }
 
 fn set_boolean(data: &IDataObject, name: windows::core::PCWSTR, value: bool) -> Result<()> {
-    use windows::Win32::System::{
-        Com::{DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL},
-        DataExchange::RegisterClipboardFormatW,
-        Memory::{GlobalLock, GlobalUnlock},
-        Ole::ReleaseStgMedium,
-    };
-    unsafe {
-        let format_id = RegisterClipboardFormatW(name);
-        if format_id == 0 {
-            return Err(windows::core::Error::from_thread());
-        }
-        let format = FORMATETC {
-            cfFormat: format_id as u16,
-            dwAspect: DVASPECT_CONTENT.0 as u32,
-            lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
-            ..Default::default()
-        };
-        let memory = windows::checked::movable_global_alloc(size_of::<i32>())?;
-        let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: memory },
-            ..Default::default()
-        };
-        let pointer = GlobalLock(memory).cast::<i32>();
-        if pointer.is_null() {
-            let error = windows::core::Error::from_thread();
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
-        pointer.write(i32::from(value));
-        let _ = GlobalUnlock(memory);
-        if let Err(error) = data.SetData(&format, &medium, true) {
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
-        Ok(())
-    }
+    unsafe { windows::checked::set_global_data(data, name, i32::from(value)) }
 }
 
 fn unpremultiply(pixels: &mut [u8]) {

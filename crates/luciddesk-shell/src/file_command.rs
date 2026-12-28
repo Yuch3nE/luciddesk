@@ -1,11 +1,11 @@
 //! Canonical Shell verbs preserve Explorer clipboard formats and file dialogs.
 use crate::native_menu::{
-    Menu,
     commands::{LAST_SHELL_MENU_COMMAND_ID, find_menu_command, menu_invocation},
 };
 use luciddesk_core::ShellIdentity;
 use std::cell::RefCell;
 use windows::{
+    checked::Pidl,
     Win32::{
         Foundation::{HWND, S_OK},
         System::{Com::IDataObject, Ole::OleFlushClipboard},
@@ -13,11 +13,11 @@ use windows::{
             Shell::{
                 BHID_DataObject, BHID_SFObject, BHID_SFUIObject, BHID_SFViewObject,
                 CFSTR_PREFERREDDROPEFFECT, CMF_NORMAL, CMINVOKECOMMANDINFO,
-                COPYENGINE_E_USER_CANCELLED, Common, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING,
+                COPYENGINE_E_USER_CANCELLED, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING,
                 FOFX_RECYCLEONDELETE, FOLDERID_Desktop, FOLDERID_RecycleBinFolder, FileOperation,
                 IContextMenu, IFileOperation, IShellFolder, IShellItem, IShellItemArray,
                 IShellView, KF_FLAG_DEFAULT, SHCreateItemFromParsingName,
-                SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHGetIDListFromObject,
+                SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
                 SHGetKnownFolderItem, SHOpenFolderAndSelectItems,
             },
             WindowsAndMessaging::SW_SHOWNORMAL,
@@ -145,9 +145,9 @@ fn paste_into_item(owner: HWND, item: &IShellItem) -> Result<bool> {
     unsafe {
         let folder: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
         let context: IContextMenu = folder.CreateViewObject(owner)?;
-        let menu = Menu::new()?;
+        let menu = windows::checked::create_popup_menu()?;
         context
-            .QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL)
+            .QueryContextMenu(*menu, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL)
             .ok()?;
         let info = CMINVOKECOMMANDINFO {
             cbSize: size_of::<CMINVOKECOMMANDINFO>().try_into().unwrap(),
@@ -230,13 +230,8 @@ pub(super) fn clipboard_verb(verb: Option<&str>) -> Option<FileCommand> {
 pub(crate) fn open_location(identity: &ShellIdentity) -> Result<()> {
     // Passing the item's full PIDL with no child array opens its parent and
     // selects the item, including a folder or shortcut itself (not its target).
-    unsafe {
-        let item = shell_item(identity)?;
-        let pidl = SHGetIDListFromObject(&item)?;
-        let result = SHOpenFolderAndSelectItems(pidl, None, 0);
-        windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
-        result
-    }
+    let pidl = Pidl::from_item(&shell_item(identity)?)?;
+    unsafe { SHOpenFolderAndSelectItems(pidl.as_ptr(), None, 0) }
 }
 
 pub(crate) fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
@@ -245,25 +240,12 @@ pub(crate) fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
 }
 
 pub(crate) fn shell_items(selected: &[ShellIdentity]) -> Result<IShellItemArray> {
-    struct Pidl(*mut Common::ITEMIDLIST);
-    impl Drop for Pidl {
-        fn drop(&mut self) {
-            unsafe {
-                windows::Win32::System::Com::CoTaskMemFree(Some(self.0.cast()));
-            }
-        }
-    }
-    unsafe {
-        let pidls: Vec<_> = selected
-            .iter()
-            .map(|identity| {
-                let item = shell_item(identity)?;
-                SHGetIDListFromObject(&item).map(Pidl)
-            })
-            .collect::<Result<_>>()?;
-        let pointers: Vec<_> = pidls.iter().map(|pidl| pidl.0.cast_const()).collect();
-        SHCreateShellItemArrayFromIDLists(&pointers)
-    }
+    let pidls: Vec<_> = selected
+        .iter()
+        .map(|identity| Pidl::from_item(&shell_item(identity)?))
+        .collect::<Result<_>>()?;
+    let pointers: Vec<_> = pidls.iter().map(Pidl::as_ptr).collect();
+    unsafe { SHCreateShellItemArrayFromIDLists(&pointers) }
 }
 
 fn invoke_with_shell_items(
@@ -272,15 +254,8 @@ fn invoke_with_shell_items(
     command: FileCommand,
 ) -> Result<bool> {
     use windows::Win32::System::{
-        Com::{
-            CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC,
-            STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
-        },
-        DataExchange::RegisterClipboardFormatW,
-        Memory::{GlobalLock, GlobalUnlock},
-        Ole::{
-            DROPEFFECT_COPY, DROPEFFECT_MOVE, OleSetClipboard, ReleaseStgMedium,
-        },
+        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        Ole::{DROPEFFECT_COPY, DROPEFFECT_MOVE, OleSetClipboard},
     };
     unsafe {
         let items = shell_items(selected)?;
@@ -295,39 +270,12 @@ fn invoke_with_shell_items(
             return Ok(!operation.GetAnyOperationsAborted()?.as_bool());
         }
         let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
-        let format_id = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
-        if format_id == 0 {
-            return Err(windows::core::Error::from_thread());
-        }
-        let memory = windows::checked::movable_global_alloc(size_of::<u32>())?;
-        let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
-            u: STGMEDIUM_0 { hGlobal: memory },
-            ..Default::default()
-        };
-        let pointer = GlobalLock(memory).cast::<u32>();
-        if pointer.is_null() {
-            let error = windows::core::Error::from_thread();
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
-        pointer.write(if command == FileCommand::Cut {
-            DROPEFFECT_MOVE.0
+        let effect = if command == FileCommand::Cut {
+            DROPEFFECT_MOVE
         } else {
-            DROPEFFECT_COPY.0
-        });
-        let _ = GlobalUnlock(memory);
-        let format = FORMATETC {
-            cfFormat: format_id as u16,
-            dwAspect: DVASPECT_CONTENT.0 as u32,
-            lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
-            ..Default::default()
+            DROPEFFECT_COPY
         };
-        if let Err(error) = data.SetData(&format, &medium, true) {
-            ReleaseStgMedium(&mut medium);
-            return Err(error);
-        }
+        windows::checked::set_global_data(&data, CFSTR_PREFERREDDROPEFFECT, effect.0)?;
         OleSetClipboard(&data)?;
         // A nested command may have replaced the clipboard while OLE pumped messages.
         if is_current_file_clipboard(&data) {
@@ -387,11 +335,12 @@ pub fn invoke_file_commands(
             return invoke_with_shell_items(owner, selected, command);
         }
         let context: IContextMenu = shell_item(identity)?.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = Menu::new()?;
-        let result = context.QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL);
+        let menu = windows::checked::create_popup_menu()?;
+        let result = context.QueryContextMenu(*menu, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL);
         result.ok()?;
         let last_id = result.0.cast_unsigned() & 0xffff;
-        let Some((offset, true)) = find_menu_command(menu.0, &context, last_id, command.verb())? else {
+        let Some((offset, true)) = find_menu_command(*menu, &context, last_id, command.verb())?
+        else {
             return Ok(false);
         };
         let info = menu_invocation(owner, offset, None);

@@ -1,6 +1,5 @@
 //! Native Shell background menu for the current directory.
 use crate::native_menu::{
-    Menu,
     commands::{
         LAST_SHELL_MENU_COMMAND_ID, menu_invocation, prune_background, shell_menu_command_offset,
     },
@@ -17,7 +16,7 @@ use windows::{
     Win32::{
         Foundation::{E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT},
         System::{
-            Com::{CoTaskMemFree, IServiceProvider, IServiceProvider_Impl},
+            Com::{IServiceProvider, IServiceProvider_Impl},
             Ole::{IOleWindow, IOleWindow_Impl},
         },
         UI::Shell::{
@@ -60,10 +59,9 @@ impl INewMenuClient_Impl for NewClient_Impl {
         let created = self.0.get()?;
         unsafe {
             let item: IShellItem = SHCreateItemFromIDList(pidl)?;
-            let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let name = windows::checked::TaskMemWide::new(item.GetDisplayName(SIGDN_FILESYSPATH)?)?;
             *created.borrow_mut() =
                 Some(PathBuf::from(std::ffi::OsString::from_wide(name.as_wide())));
-            CoTaskMemFree(Some(name.0.cast()));
         }
         Ok(())
     }
@@ -121,10 +119,10 @@ pub fn show_folder_menu(
     .into();
     let site_binding = SiteBinding::attach(&context, &site);
     unsafe {
-        let menu = Menu::new()?;
+        let menu = windows::checked::create_popup_menu()?;
         context
             .QueryContextMenu(
-                menu.0,
+                *menu,
                 0,
                 1,
                 LAST_SHELL_MENU_COMMAND_ID,
@@ -136,8 +134,8 @@ pub fn show_folder_menu(
                     },
             )
             .ok()?;
-        prune_background(menu.0, &context);
-        let Some((chosen, point)) = popup.track(menu.0, Some(&context), ready)? else {
+        prune_background(*menu, &context);
+        let Some((chosen, point)) = popup.track(*menu, Some(&context), ready)? else {
             return Ok(FolderMenuResult::Cancelled);
         };
         let command = shell_menu_command_offset(chosen)

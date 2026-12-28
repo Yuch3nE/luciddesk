@@ -362,11 +362,8 @@ mod tests {
         };
         unsafe {
             use windows::{
-                Win32::UI::{
-                    Shell::{
-                        BHID_SFUIObject, CMF_CANRENAME, CMF_ITEMMENU, GCS_VERBA, IContextMenu,
-                    },
-                    WindowsAndMessaging::DestroyMenu,
+                Win32::UI::Shell::{
+                    BHID_SFUIObject, CMF_CANRENAME, CMF_ITEMMENU, GCS_VERBA, IContextMenu,
                 },
                 core::PSTR,
             };
@@ -378,7 +375,7 @@ mod tests {
             let context: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject).unwrap();
             let menu = windows::checked::create_popup_menu().unwrap();
             let populated =
-                context.QueryContextMenu(menu, 0, 1, 0x7fff, CMF_ITEMMENU | CMF_CANRENAME);
+                context.QueryContextMenu(*menu, 0, 1, 0x7fff, CMF_ITEMMENU | CMF_CANRENAME);
             populated.ok().unwrap();
             let mut found = false;
             for command in 0..(populated.0 as u32 & 0xffff) {
@@ -396,7 +393,6 @@ mod tests {
                     found |= verb.starts_with(b"rename\0");
                 }
             }
-            DestroyMenu(menu).unwrap();
             assert!(found, "Shell menu did not expose the native rename verb");
         }
         let renamed = commit_shell_rename(HWND::default(), &identity, "新名字.txt")

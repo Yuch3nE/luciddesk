@@ -857,7 +857,6 @@ Windows.Win32.UI.WindowsAndMessaging.DrawIconEx
 Windows.Win32.UI.WindowsAndMessaging.DM_SETDEFID
 Windows.Win32.UI.WindowsAndMessaging.DefWindowProcW
 Windows.Win32.UI.WindowsAndMessaging.DestroyIcon
-Windows.Win32.UI.WindowsAndMessaging.DestroyMenu
 Windows.Win32.UI.WindowsAndMessaging.DestroyWindow
 Windows.Win32.UI.WindowsAndMessaging.DialogBoxIndirectParamW
 Windows.Win32.UI.WindowsAndMessaging.DispatchMessageW

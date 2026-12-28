@@ -31885,14 +31885,6 @@ pub mod Windows {
                 unsafe { GetLastError() }
             }
             #[inline]
-            pub unsafe fn GlobalFree(hmem: Option<HGLOBAL>) -> windows_core::Result<HGLOBAL> {
-                windows_core::link!("kernel32.dll" "system" fn GlobalFree(hmem : HGLOBAL) -> HGLOBAL);
-                let result__ = unsafe { GlobalFree(hmem.unwrap_or(core::mem::zeroed()) as _) };
-                (!result__.is_invalid())
-                    .then_some(result__)
-                    .ok_or_else(windows_core::Error::from_thread)
-            }
-            #[inline]
             pub unsafe fn LocalFree(hmem: Option<HLOCAL>) -> HLOCAL {
                 windows_core::link!("kernel32.dll" "system" fn LocalFree(hmem : HLOCAL) -> HLOCAL);
                 unsafe { LocalFree(hmem.unwrap_or(core::mem::zeroed()) as _) }
@@ -57548,6 +57540,26 @@ pub mod Windows {
                     unsafe { SHHandleUpdateImage(pidlextra) }
                 }
                 #[inline]
+                pub unsafe fn SHLoadIndirectString<P0>(
+                    pszsource: P0,
+                    pszoutbuf: &mut [u16],
+                    ppvreserved: Option<*const *const core::ffi::c_void>,
+                ) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<windows_core::PCWSTR>,
+                {
+                    windows_core::link!("shlwapi.dll" "system" fn SHLoadIndirectString(pszsource : windows_core::PCWSTR, pszoutbuf : windows_core::PWSTR, cchoutbuf : u32, ppvreserved : *const *const core::ffi::c_void) -> windows_core::HRESULT);
+                    unsafe {
+                        SHLoadIndirectString(
+                            pszsource.param().abi(),
+                            core::mem::transmute(pszoutbuf.as_mut_ptr()),
+                            pszoutbuf.len().try_into().unwrap(),
+                            ppvreserved.unwrap_or(core::mem::zeroed()) as _,
+                        )
+                        .ok()
+                    }
+                }
+                #[inline]
                 pub unsafe fn SHOpenFolderAndSelectItems(
                     pidlfolder: *const Common::ITEMIDLIST,
                     apidl: Option<&[*const Common::ITEMIDLIST]>,
@@ -65890,11 +65902,6 @@ pub mod Windows {
                     unsafe { DeleteMenu(hmenu, uposition, uflags).ok() }
                 }
                 #[inline]
-                pub unsafe fn DestroyMenu(hmenu: HMENU) -> windows_core::Result<()> {
-                    windows_core::link!("user32.dll" "system" fn DestroyMenu(hmenu : HMENU) -> windows_core::BOOL);
-                    unsafe { DestroyMenu(hmenu).ok() }
-                }
-                #[inline]
                 pub unsafe fn DestroyWindow(
                     hwnd: super::super::Foundation::HWND,
                 ) -> windows_core::Result<()> {
@@ -66300,6 +66307,16 @@ pub mod Windows {
                 pub unsafe fn InSendMessageEx(lpreserved: Option<*const core::ffi::c_void>) -> u32 {
                     windows_core::link!("user32.dll" "system" fn InSendMessageEx(lpreserved : *const core::ffi::c_void) -> u32);
                     unsafe { InSendMessageEx(lpreserved.unwrap_or(core::mem::zeroed()) as _) }
+                }
+                #[inline]
+                pub unsafe fn InsertMenuItemW(
+                    hmenu: HMENU,
+                    item: u32,
+                    fbyposition: bool,
+                    lpmi: *const MENUITEMINFOW,
+                ) -> windows_core::Result<()> {
+                    windows_core::link!("user32.dll" "system" fn InsertMenuItemW(hmenu : HMENU, item : u32, fbyposition : windows_core::BOOL, lpmi : *const MENUITEMINFOW) -> windows_core::BOOL);
+                    unsafe { InsertMenuItemW(hmenu, item, fbyposition.into(), lpmi).ok() }
                 }
                 #[inline]
                 pub unsafe fn InsertMenuW<P4>(
@@ -67460,9 +67477,11 @@ pub mod Windows {
                 pub const MF_BYPOSITION: MENU_ITEM_FLAGS = MENU_ITEM_FLAGS(1024);
                 pub const MF_SEPARATOR: MENU_ITEM_FLAGS = MENU_ITEM_FLAGS(2048);
                 pub const MF_STRING: MENU_ITEM_FLAGS = MENU_ITEM_FLAGS(0);
+                pub const MIIM_BITMAP: MENU_ITEM_MASK = MENU_ITEM_MASK(128);
                 pub const MIIM_FTYPE: MENU_ITEM_MASK = MENU_ITEM_MASK(256);
                 pub const MIIM_ID: MENU_ITEM_MASK = MENU_ITEM_MASK(2);
                 pub const MIIM_STATE: MENU_ITEM_MASK = MENU_ITEM_MASK(1);
+                pub const MIIM_STRING: MENU_ITEM_MASK = MENU_ITEM_MASK(64);
                 pub const MIIM_SUBMENU: MENU_ITEM_MASK = MENU_ITEM_MASK(4);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

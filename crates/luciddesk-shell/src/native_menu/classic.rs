@@ -1,6 +1,6 @@
 //! Classic item menus, including the handoff from the Windows 11 flyout.
 use super::{
-    ActiveMenu, Menu, batch,
+    ActiveMenu, batch,
     commands::{
         ItemMenuAction, LAST_SHELL_MENU_COMMAND_ID, canonical_verb, invoke_item,
         normalize_menu_label, prune, shell_menu_command_offset,
@@ -23,8 +23,9 @@ use windows::{
                 CMF_ITEMMENU, IContextMenu, IParentAndItem,
             },
             WindowsAndMessaging::{
-                GetMenuItemCount, GetMenuItemInfoW, HMENU, InsertMenuW, MENU_ITEM_MASK,
+                GetMenuItemCount, GetMenuItemInfoW, HMENU, InsertMenuW,
                 MENUITEMINFOW, MF_BYPOSITION, MF_SEPARATOR, MF_STRING, MFT_SEPARATOR, MIIM_FTYPE,
+                MIIM_STRING,
             },
         },
     },
@@ -129,11 +130,11 @@ pub(crate) fn prewarm() -> Result<()> {
     let popup = PopupOwner::for_warmup()?;
     let context = local_item_context(popup.hwnd, &[sample])?;
     let _site = SiteBinding::for_popup(&context, popup.hwnd);
-    let menu = Menu::new()?;
+    let menu = windows::checked::create_popup_menu()?;
     unsafe {
         context
             .QueryContextMenu(
-                menu.0,
+                *menu,
                 0,
                 1,
                 LAST_SHELL_MENU_COMMAND_ID,
@@ -165,17 +166,17 @@ pub(crate) fn show(
     unsafe {
         let context = local_item_context(popup.hwnd, selected)?;
         let _site = SiteBinding::for_item(&context, popup.hwnd, catalog.clone());
-        let menu = Menu::new()?;
+        let menu = windows::checked::create_popup_menu()?;
         let flags = options.flags(selected.len());
-        let result = context.QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, flags);
+        let result = context.QueryContextMenu(*menu, 0, 1, LAST_SHELL_MENU_COMMAND_ID, flags);
         if let Some(catalog) = catalog {
             catalog.disarm();
         }
         result.ok()?;
         let verbs = crate::modern_menu::ExplorerVerbs::for_items(selected);
-        prune(menu.0, &context, &verbs);
-        add_location_command(menu.0, selected, options.open_location_label)?;
-        let Some((chosen, point)) = popup.track(menu.0, Some(&context), ready)? else {
+        prune(*menu, &context, &verbs);
+        add_location_command(*menu, selected, options.open_location_label)?;
+        let Some((chosen, point)) = popup.track(*menu, Some(&context), ready)? else {
             return Ok(ItemMenuAction::None);
         };
         if chosen.cast_unsigned() == OPEN_LOCATION {
@@ -215,7 +216,6 @@ fn menu_item_is_separator(menu: HMENU, position: u32) -> bool {
 }
 
 fn menu_has_label(menu: HMENU, label: &str) -> bool {
-    const MIIM_STRING_FLAG: MENU_ITEM_MASK = MENU_ITEM_MASK(0x0000_0040);
     let count = unsafe { GetMenuItemCount(Some(menu)) };
     if count <= 0 {
         return false;
@@ -225,7 +225,7 @@ fn menu_has_label(menu: HMENU, label: &str) -> bool {
     for position in 0..count.cast_unsigned() {
         let mut item = MENUITEMINFOW {
             cbSize: size_of::<MENUITEMINFOW>().try_into().unwrap(),
-            fMask: MIIM_FTYPE | MIIM_STRING_FLAG,
+            fMask: MIIM_FTYPE | MIIM_STRING,
             ..Default::default()
         };
         if unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.is_err()
