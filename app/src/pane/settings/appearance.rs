@@ -1,6 +1,49 @@
 //! Appearance value conversion, validation and saved style lookup.
 use super::*;
 
+/// A view of the two saved preferences. Never infer a preset from today's
+/// resolved colors: the system palette and wallpaper can change independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ThemePreset {
+    Unified(PanelTheme),
+    WallpaperPanels,
+    Custom,
+}
+
+impl ThemePreset {
+    pub(super) fn current(app: PanelTheme, panel: Option<PanelTheme>) -> Self {
+        match panel {
+            None => Self::Unified(app),
+            Some(mode) if mode == app => Self::Unified(app),
+            Some(PanelTheme::Wallpaper) if app == PanelTheme::System => Self::WallpaperPanels,
+            Some(_) => Self::Custom,
+        }
+    }
+
+    pub(super) fn select(
+        self, state: &Rc<RefCell<PaneApp>>, selected: PanelId, editing: &mut bool,
+    ) -> Result<(), String> {
+        let current = {
+            let app = state.borrow();
+            Self::current(app.workspace.appearance_or_default().0, app.workspace.panel_theme_override())
+        };
+        // Opening the editor or reselecting an equivalent preset must not
+        // silently drop an explicit panel override.
+        if self != current {
+            let event = match self {
+                Self::Unified(theme) => Some(Event::SetThemes(theme, None)),
+                Self::WallpaperPanels => Some(Event::SetThemes(PanelTheme::System, Some(PanelTheme::Wallpaper))),
+                Self::Custom => None,
+            };
+            if let Some(event) = event {
+                handle(state, selected, event)?;
+            }
+        }
+        *editing = self == Self::Custom;
+        Ok(())
+    }
+}
+
 pub(super) fn grid_range() -> (f32, f32) {
     luciddesk_core::PaneOptions::GRID_SCALE_RANGE
 }

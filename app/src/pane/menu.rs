@@ -582,6 +582,7 @@ pub(super) enum FlyoutMaterial {
         style: TextShadowStyle,
     },
     Immersive {
+        theme: PanelTheme,
         material: Backdrop,
         light_text: bool,
         scrim: f32,
@@ -632,12 +633,22 @@ impl FlyoutMaterial {
             mode.opacity(material)
         };
         Self::Immersive {
+            theme: model.theme,
             material,
             light_text: contrast.light_text,
             scrim: contrast.scrim,
             mode,
             style: options.text_shadow_style,
             shadow,
+        }
+    }
+
+    // Only immersive flyouts borrow the source panel's palette. The classic
+    // shell fallback keeps the app theme even after a Win11 flyout.
+    fn popup_theme(self, app_theme: PanelTheme) -> PanelTheme {
+        match self {
+            Self::Immersive { theme, .. } => theme,
+            _ => app_theme,
         }
     }
 

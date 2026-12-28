@@ -109,6 +109,24 @@ fn panel_material(material: Backdrop, mode: TextShadow) -> FlyoutMaterial {
 }
 
 #[test]
+fn only_immersive_popups_use_the_panel_theme() {
+    let mut model = test_model("Panel");
+    let standard = panel_material(Backdrop::LiquidGlass, TextShadow::Auto);
+    for (app, panel) in [
+        (PanelTheme::Light, PanelTheme::Wallpaper),
+        (PanelTheme::Dark, PanelTheme::Light),
+        (PanelTheme::System, PanelTheme::Dark),
+        (PanelTheme::Wallpaper, PanelTheme::System),
+    ] {
+        model.app_theme = app;
+        model.theme = panel;
+        let immersive = FlyoutMaterial::immersive(&model, MenuInk::default());
+        assert_eq!(standard.popup_theme(model.app_theme), app);
+        assert_eq!(immersive.popup_theme(model.app_theme), panel);
+    }
+}
+
+#[test]
 fn immersive_material_preserves_panel_values_and_respects_text_overrides() {
     use luciddesk_core::{AdaptiveText, PanelText};
     let mut model = test_model("Immersive");

@@ -107,10 +107,11 @@ pub fn show_folder_menu(
     owner: HWND,
     path: &Path,
     extended: bool,
+    theme: luciddesk_core::PanelTheme,
     ready: impl FnOnce(HWND) -> Result<Option<POINT>>,
 ) -> Result<FolderMenuResult> {
     let _active = crate::native_menu::ActiveMenu::acquire()?;
-    let mut popup = PopupOwner::new(owner, luciddesk_core::PanelTheme::System)?;
+    let mut popup = PopupOwner::new(owner, theme)?;
     let context = background_context(popup.hwnd, path)?;
     let created = Rc::new(RefCell::new(None));
     let site: INewMenuClient = NewClient(

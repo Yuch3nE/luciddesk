@@ -96,6 +96,7 @@ enum Action {
     GraphicsMode(luciddesk_core::RenderMode),
     GraphicsAdapter(String),
     Change(Event),
+    ThemePreset(ThemePreset),
     Radius(f32),
     SnapGap(u32),
     GridSize(f32),
@@ -201,6 +202,7 @@ struct Scene {
     separators: Vec<Rect>,
     controls: Vec<Control>,
     previews: Vec<(Rect, Backdrop)>,
+    preview_dark: Option<bool>,
     app_icon: Option<Rect>,
     caption_icon: Option<Rect>,
     window_border_radius: Option<f32>,
@@ -250,6 +252,7 @@ impl Scene {
             separators: Vec::new(),
             controls: Vec::new(),
             previews: Vec::new(),
+            preview_dark: None,
             app_icon: None,
             caption_icon: None,
             window_border_radius: None,
@@ -325,6 +328,7 @@ fn contains(r: &Rect, x: f32, y: f32) -> bool {
 mod layout;
 mod plugin_content;
 pub(in crate::pane) mod plugin_page;
+#[cfg(test)]
 use layout::scene;
 
 const CONTROL_MOTION_TIMER: usize = 0x4c5054;

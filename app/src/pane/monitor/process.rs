@@ -2,7 +2,7 @@
 //! Startup sends Config; presentation and snap peers can change without reconfiguring the renderer.
 use super::super::*;
 use super::Preferences;
-use luciddesk_core::{Backdrop, PanelTheme};
+use luciddesk_core::PanelTheme;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
@@ -17,6 +17,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 struct Config {
     #[serde(default)]
     desktop_hidden: bool,
+    #[serde(default)]
+    app_theme: PanelTheme,
+    #[serde(default)]
+    immersive_menu: bool,
     panel: Panel,
     options: luciddesk_core::PaneOptions,
     preferences: Preferences,
@@ -95,14 +99,13 @@ impl Config {
         panel.set_locked(window.locked);
         panel.set_always_on_top(window.always_on_top);
         panel.set_auto_hide(window.auto_hide);
-        let (theme, backdrop) = s
-            .workspace
-            .appearance()
-            .unwrap_or((PanelTheme::System, Backdrop::Mica));
+        let (theme, backdrop) = s.workspace.panel_defaults();
         panel.set_theme(theme);
         panel.set_backdrop(backdrop);
         Ok(Self {
             desktop_hidden: super::super::desktop_toggle::hidden(),
+            app_theme: s.workspace.appearance_or_default().0,
+            immersive_menu: interface_flags::immersive_menu(),
             panel,
             preferences: serde_json::from_value(value["options"].clone())
                 .map_err(|e| e.to_string())?,
@@ -864,6 +867,8 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
             flag.save(&s.store, value)?;
         }
         interface_flags::save_system_corners(&s.store, config.system_corners)?;
+        interface_flags::save_immersive_menu(&s.store, config.immersive_menu)?;
+        s.workspace.set_appearance_defaults(config.app_theme, config.panel.backdrop());
         s.workspace.set_pane_options(config.options);
         if snap::gap() != config.snap_gap {
             snap::save_gap(&s.store, config.snap_gap)?;
@@ -891,7 +896,7 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
         s.views.first().map(|view| {
             let mut model = view.model.borrow_mut();
             model.title = config.panel.title().into();
-            model.apply_appearance(config.panel.theme(), config.panel.backdrop());
+            model.apply_appearance(config.app_theme, config.panel.theme(), config.panel.backdrop());
             model.options = config.options;
             model.locked = config.panel.locked();
             (view.window.hwnd().cast(), model.collapsed)

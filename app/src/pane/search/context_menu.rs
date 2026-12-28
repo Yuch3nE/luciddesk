@@ -75,7 +75,7 @@ impl Search {
         // this snapshot without borrowing the window state across a menu loop.
         let selection = Rc::downgrade(self.menu_selection.insert(Rc::new(())));
         let owner = MenuOwner::capture(hwnd);
-        let theme = model.theme;
+        let theme = model.app_theme;
         let backdrop = FlyoutMaterial::panel(model, || drawing.map_or_else(Default::default, super::Drawing::menu_ink));
         let extended = shell_menu::extended_requested();
         shell_menu::defer(move || {
@@ -107,7 +107,7 @@ fn show_background(
     const SETTINGS: i32 = 201;
     const CLOSE: i32 = 202;
     let owner = MenuOwner::capture(hwnd);
-    let theme = model.theme;
+    let theme = model.app_theme;
     let backdrop = FlyoutMaterial::panel(model, || drawing.map_or_else(Default::default, super::Drawing::menu_ink));
     shell_menu::defer(move || {
         if !owner.is_current() {

@@ -541,6 +541,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         tab_left_aligned: false,
         header_divider: true,
         show_background: true,
+        app_theme: luciddesk_core::PanelTheme::Dark,
         theme: luciddesk_core::PanelTheme::Dark,
         dark: true,
         hovered_item: None,
@@ -2187,11 +2188,7 @@ fn settings_window_applies_clicks_and_closes_without_exiting() {
             SendMessageW(hwnd, WM_PAINT, 0, 0);
         }
         settings::tests::preference_pages_survive_reentry(&state, hwnd);
-        // Locate the theme control after titlebar/layout changes instead of using
-        // a stale pixel offset that may click an unrelated setting or empty space.
-        let point = settings::tests::dark_theme_control_position(&state, hwnd);
-        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
-        SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+        settings::tests::exercise_theme_presets(&state, hwnd);
         assert_eq!(
             state
                 .borrow()

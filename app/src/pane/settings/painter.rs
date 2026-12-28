@@ -1461,6 +1461,7 @@ impl Painter {
                     }
                     for (r, material) in &s.previews {
                         if !show_item(r) { continue; }
+                        let dark = s.preview_dark.unwrap_or(dark);
                         // Keep only the current image. Theme, strength, custom color or
                         // device/context changes invalidate it; hover and scroll do not.
                         let mut cached = self.preview.borrow_mut();

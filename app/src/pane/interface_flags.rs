@@ -366,7 +366,8 @@ mod event_tests {
             assert_eq!(immersive_menu(), raw == "immersive");
         }
         for enabled in [true, false] {
-            events::handle(&state, model.active_tab, Event::ToggleImmersiveMenu).unwrap();
+            events::handle(&state, model.active_tab, Event::SetImmersiveMenu(enabled)).unwrap();
+            events::handle(&state, model.active_tab, Event::SetImmersiveMenu(enabled)).unwrap();
             assert_eq!(immersive_menu(), enabled);
             IMMERSIVE_MENU.store(!enabled, Ordering::Relaxed);
             load(&state.borrow().store).unwrap();

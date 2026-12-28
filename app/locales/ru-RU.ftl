@@ -787,6 +787,16 @@ ui-light = { "Светлая" }
 # 深色
 ui-dark = { "Тёмная" }
 
+ui-app-theme-description = { "Применяется к окну настроек и обычным контекстным меню." }
+ui-panel-theme = { "Тема панелей" }
+ui-follow-app = { "Как в приложении" }
+ui-theme = { "Тема" }
+ui-theme-custom = { "Своя" }
+ui-wallpaper-scope = { "Учитывать обои" }
+ui-wallpaper-scope-panels = { "Только панели" }
+ui-wallpaper-scope-app = { "Всё приложение" }
+ui-wallpaper-scope-panels-description = { "В приложении — тема Windows." }
+ui-wallpaper-scope-app-description = { "Тема везде зависит от обоев." }
 # 跟随壁纸
 ui-theme-wallpaper = { "По обоям" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "Локально" }
 ui-text-contrast-backing = { "Подложка для текста" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "Иммерсивные контекстные меню" }
-ui-menu-immersive-description = { "Применять интенсивность материала и стиль текста панели. На некоторых фонах текст может быть плохо виден." }
+ui-menu-appearance = { "Стиль контекстного меню" }
+ui-menu-standard = { "Стандартный" }
+ui-menu-immersive = { "Иммерсивный" }
+ui-menu-standard-description = { "Тема приложения и стандартная интенсивность меню." }
+ui-menu-immersive-description = { "Тема, интенсивность материала и цвет текста как у панели. Текст может быть хуже виден." }
 ui-text-readability = { "Читаемость текста" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет светлую или тёмную подложку на всю панель и отключает адаптивный цвет текста." }
 ui-text-shadow = { "Тень текста" }

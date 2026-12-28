@@ -2142,7 +2142,7 @@ fn global_refraction_toggles_are_both_available_and_keep_their_own_state() {
         (PanelTheme::Dark, Backdrop::LiquidGlass),
         Default::default(),
         true,
-        None,
+        layout::ThemeTarget::Global { panel_theme: None, editing: false },
     );
     let live = s
         .controls
@@ -2191,7 +2191,8 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
         let options = PaneOptions { text_shadow: mode, ..Default::default() };
         let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
         layout::theme_materials(
-            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true,
+            layout::ThemeTarget::Global { panel_theme: None, editing: false },
         );
         let shadow_labels = shadows.map(|(_, label)| label);
         let buttons = s.controls.iter().filter_map(|c| {
@@ -2232,7 +2233,8 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
         let options = PaneOptions { text_shadow_style: style, ..Default::default() };
         let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
         layout::theme_materials(
-            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true,
+            layout::ThemeTarget::Global { panel_theme: None, editing: false },
         );
         let style_labels = styles.map(|(_, label)| label);
         let buttons = s.controls.iter().filter_map(|c| {
@@ -2266,7 +2268,8 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
         };
         let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
         layout::theme_materials(
-            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true,
+            layout::ThemeTarget::Global { panel_theme: None, editing: false },
         );
         let (combo, items) = find_text_dropdown(&s);
         assert_eq!(items.len(), 5);
@@ -2280,7 +2283,8 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
     let build = |options: PaneOptions| {
         let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
         layout::theme_materials(
-            &mut s, 940.0, (PanelTheme::Dark, Backdrop::LiquidGlass), options, true, None,
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::LiquidGlass), options, true,
+            layout::ThemeTarget::Global { panel_theme: None, editing: false },
         );
         s
     };
@@ -2605,13 +2609,14 @@ fn control_position(
             .workspace
             .appearance()
             .unwrap_or((PanelTheme::System, Backdrop::Mica));
-        let content = scene(
+        let content = layout::scene_with_mica(
             w,
             h - TITLE_HEIGHT,
             page,
             false,
             appearance,
             Default::default(),
+            layout::SceneOptions { panel_theme: s.workspace.panel_theme_override(), ..Default::default() },
         );
         let mut body = with_titlebar(content, w, false);
         let mut scroll = 0.0;
@@ -2642,12 +2647,33 @@ fn control_position(
     }
 }
 
-pub(in crate::pane) fn dark_theme_control_position(
+pub(in crate::pane) fn exercise_theme_presets(
     state: &Rc<RefCell<PaneApp>>,
     hwnd: windows_sys::Win32::Foundation::HWND,
-) -> isize {
-    control_position(state, hwnd, 0,
-        |action| matches!(action, Action::Change(Event::Theme(PanelTheme::Dark))), 0.5)
+) {
+    use ThemePreset::{Unified, WallpaperPanels};
+    use PanelTheme::{Dark, System, Wallpaper};
+    let click = |predicate: fn(&Action) -> bool| {
+        let point = control_position(state, hwnd, 0, predicate, 0.5);
+        unsafe {
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+        }
+    };
+    let check = |app, panel| {
+        let saved = state.borrow().store.load_workspace().unwrap();
+        assert_eq!(saved.appearance_or_default().0, app);
+        assert_eq!(saved.panel_theme_override(), panel);
+    };
+    click(|a| matches!(a, Action::ThemePreset(WallpaperPanels)));
+    check(System, Some(Wallpaper));
+    click(|a| matches!(a, Action::ThemePreset(Unified(Wallpaper))));
+    check(Wallpaper, None);
+    click(|a| matches!(a, Action::ThemePreset(WallpaperPanels)));
+    check(System, Some(Wallpaper));
+    click(|a| matches!(a, Action::ThemePreset(Unified(Dark))));
+    check(Dark, None);
 }
 
 // Called by the isolated native-window scenario so composition stays on one STA.
@@ -2821,13 +2847,71 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
 }
 
 #[test]
+fn theme_presets_save_both_defaults_together_and_keep_local_choices() {
+    use ThemePreset::{Custom, Unified, WallpaperPanels};
+    use PanelTheme::{Dark, Light, System, Wallpaper};
+    let _sta = crate::pane::test_support::apartment();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut app = crate::pane::tests::test_state();
+    app.store = luciddesk_storage::WorkspaceStore::open(&path).unwrap();
+    let (one, two) = (PanelId::new(1), PanelId::new(2));
+    let material = Backdrop::Acrylic.with_strength(20);
+    app.workspace.set_appearance_and_panel_theme(Light, material, Some(Light));
+    app.workspace.panel_mut(two).unwrap().set_theme(Dark);
+    app.store.save_workspace(&app.workspace).unwrap();
+    let state = Rc::new(RefCell::new(app));
+    let mut editing = false;
+    let before = state.borrow().store.change_count();
+    Custom.select(&state, one, &mut editing).unwrap();
+    assert!(editing);
+    Unified(Light).select(&state, one, &mut editing).unwrap();
+    assert!(!editing);
+    assert_eq!(before, state.borrow().store.change_count());
+    assert_eq!(state.borrow().workspace.panel_theme_override(), Some(Light));
+    for (preset, theme, panel) in [
+        (WallpaperPanels, System, Some(Wallpaper)),
+        (Unified(Wallpaper), Wallpaper, None),
+        (Unified(System), System, None),
+        (Unified(Dark), Dark, None),
+        (Unified(Light), Light, None),
+    ] {
+        preset.select(&state, one, &mut editing).unwrap();
+        let s = state.borrow();
+        let saved = s.store.load_workspace().unwrap();
+        assert_eq!(saved.appearance_or_default(), (theme, material));
+        assert_eq!(saved.panel_theme_override(), panel);
+        assert_eq!(saved.panel(one).unwrap().theme(), panel.unwrap_or(theme));
+        assert_eq!(saved.panel(two).unwrap().theme(), Dark);
+        assert!(!saved.panel(two).unwrap().inherits_theme());
+    }
+    Custom.select(&state, one, &mut editing).unwrap();
+    let previous = state.borrow().workspace.clone();
+    let path = dir.path().join("config.toml");
+    let content = std::fs::read_to_string(&path).unwrap() + "\n# external edit\n";
+    std::fs::write(&path, &content).unwrap();
+    assert!(WallpaperPanels.select(&state, one, &mut editing).is_err());
+    assert!(editing);
+    assert_eq!(state.borrow().workspace, previous);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), content);
+}
+
+#[test]
 fn all_languages_layout_and_render_without_control_overflow() {
     let _apartment = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
-            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16] {
+            let pages = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16];
+            for (page, app, panel, suffix) in pages.into_iter()
+                .map(|page| (page, PanelTheme::Light, None, ""))
+                .chain([
+                    (0, PanelTheme::System, Some(PanelTheme::Wallpaper), "-panels"),
+                    (0, PanelTheme::Wallpaper, None, "-app"),
+                    (0, PanelTheme::Light, Some(PanelTheme::Dark), "-custom"),
+                ])
+            {
                 let width = 800.0;
                 let height = MIN_HEIGHT;
                 let material = if page == 7 {
@@ -2838,13 +2922,14 @@ fn all_languages_layout_and_render_without_control_overflow() {
                 } else {
                     Backdrop::Acrylic
                 };
-                let mut body = scene(
+                let mut body = layout::scene_with_mica(
                     width,
                     height - TITLE_HEIGHT,
                     page,
                     true,
-                    (PanelTheme::Light, material),
+                    (app, material),
                     luciddesk_core::PaneOptions::default(),
+                    layout::SceneOptions { panel_theme: panel, ..Default::default() },
                 );
                 match page {
                     1 => {
@@ -2963,7 +3048,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
                     bmp.extend(pixels);
                     std::fs::write(
                         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join(format!("../target/i18n-{locale}-{page}.bmp")),
+                            .join(format!("../target/i18n-{locale}-{page}{suffix}.bmp")),
                         bmp,
                     )
                     .unwrap();

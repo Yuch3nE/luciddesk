@@ -228,7 +228,7 @@ pub(super) fn show(
     style: Style,
 ) -> i32 {
     let appearance = Appearance {
-        theme,
+        theme: backdrop.popup_theme(theme),
         backdrop,
         style,
     };

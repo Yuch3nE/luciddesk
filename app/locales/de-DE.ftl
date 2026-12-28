@@ -787,6 +787,16 @@ ui-light = { "Hell" }
 # 深色
 ui-dark = { "Dunkel" }
 
+ui-app-theme-description = { "Gilt für die Einstellungen und normale Kontextmenüs." }
+ui-panel-theme = { "Paneldesign" }
+ui-follow-app = { "Wie App" }
+ui-theme = { "Design" }
+ui-theme-custom = { "Benutzerdefiniert" }
+ui-wallpaper-scope = { "Hintergrundbild verwenden für" }
+ui-wallpaper-scope-panels = { "Nur Panels" }
+ui-wallpaper-scope-app = { "Gesamte App" }
+ui-wallpaper-scope-panels-description = { "Die App behält das Windows-Design." }
+ui-wallpaper-scope-app-description = { "Auch die App folgt dem Hintergrundbild." }
 # 跟随壁纸
 ui-theme-wallpaper = { "Nach Hintergrundbild" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "Lokal" }
 ui-text-contrast-backing = { "Kontrasthintergrund" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "Immersive Kontextmenüs" }
-ui-menu-immersive-description = { "Materialstärke und Textstil des Panels übernehmen. Manche Hintergründe erschweren das Lesen." }
+ui-menu-appearance = { "Kontextmenüstil" }
+ui-menu-standard = { "Standard" }
+ui-menu-immersive = { "Immersiv" }
+ui-menu-standard-description = { "App-Design und Standardstärke für Menüs verwenden." }
+ui-menu-immersive-description = { "Design, Materialstärke und Textfarbe des Panels übernehmen. Die Lesbarkeit kann leiden." }
 ui-text-readability = { "Lesbarkeit" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hinterlegt das gesamte Panel hell oder dunkel und deaktiviert die dynamische Textfarbe." }
 ui-text-shadow = { "Textschatten" }

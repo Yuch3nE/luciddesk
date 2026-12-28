@@ -38,6 +38,8 @@ pub(super) fn workspace_preferences(
 ) -> Result<Vec<(&'static str, String)>, StoreError> {
     let mut values = vec![("pane_options", encode_pane_options(workspace.pane_options()))];
     if let Some((theme, backdrop)) = workspace.appearance() {
+        let panel_theme = workspace.panel_theme_override().map_or("app", luciddesk_core::PanelTheme::as_str);
+        values.push(("panel_theme", panel_theme.to_owned()));
         let theme = theme.as_str();
         validate_backdrop(backdrop)?;
         let (kind, opacity, color) = encode_backdrop(backdrop);

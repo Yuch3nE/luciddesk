@@ -97,11 +97,11 @@ impl Open<serde_json::Value> {
                 .show_classic(owner, &selected, options, ready)
                 .map(Outcome::Done)
                 .map_err(|e| e.to_string()),
-            MenuKind::Folder { extended } => {
+            MenuKind::Folder { extended, theme } => {
                 let [ShellIdentity::FileSystem { path, .. }] = selected.as_slice() else {
                     return Err("Expected one directory for the folder menu".into());
                 };
-                let result = luciddesk_shell::show_folder_menu(owner, path, extended, ready)
+                let result = luciddesk_shell::show_folder_menu(owner, path, extended, theme, ready)
                     .map_err(|e| e.to_string())?;
                 Ok(match result {
                     FolderMenuResult::Cancelled => Outcome::Done(ItemMenuAction::None),

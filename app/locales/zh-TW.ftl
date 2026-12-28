@@ -787,6 +787,16 @@ ui-light = { "淺色" }
 # 深色
 ui-dark = { "深色" }
 
+ui-app-theme-description = { "套用至設定和標準選單。" }
+ui-panel-theme = { "面板主題" }
+ui-follow-app = { "跟隨應用程式" }
+ui-theme = { "主題" }
+ui-theme-custom = { "自訂" }
+ui-wallpaper-scope = { "桌布套用範圍" }
+ui-wallpaper-scope-panels = { "僅面板" }
+ui-wallpaper-scope-app = { "整個應用程式" }
+ui-wallpaper-scope-panels-description = { "面板跟隨桌布，應用程式主題跟隨系統。" }
+ui-wallpaper-scope-app-description = { "面板、設定和選單都跟隨桌布。" }
 # 跟随壁纸
 ui-theme-wallpaper = { "跟隨桌布" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "逐項" }
 ui-text-contrast-backing = { "明暗底色保護" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "沉浸式右鍵選單" }
-ui-menu-immersive-description = { "讓右鍵選單沿用面板的材質強度和文字樣式，部分背景下可能較難閱讀。" }
+ui-menu-appearance = { "右鍵選單外觀" }
+ui-menu-standard = { "標準" }
+ui-menu-immersive = { "沉浸式" }
+ui-menu-standard-description = { "跟隨應用程式主題，使用選單預設強度。" }
+ui-menu-immersive-description = { "沿用面板的主題、材質強度和文字顏色，可能影響可讀性。" }
 ui-text-readability = { "文字可讀性" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "疊加柔和磨砂襯底提升可讀性，開啟後固定跟隨主題字色。" }
 ui-text-shadow = { "文字陰影" }

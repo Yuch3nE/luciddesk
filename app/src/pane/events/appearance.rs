@@ -178,6 +178,8 @@ pub(super) enum OptionChange {
 
 pub(super) enum MaterialChange {
     Theme(luciddesk_core::PanelTheme),
+    Themes(luciddesk_core::PanelTheme, Option<luciddesk_core::PanelTheme>),
+    DefaultPanelTheme(Option<luciddesk_core::PanelTheme>),
     Material(luciddesk_core::Backdrop),
 }
 
@@ -234,12 +236,14 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
 pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> Result<bool, String> {
     let mut s = state.borrow_mut();
     let old = s.workspace.clone();
-    let (mut theme, mut backdrop) = s.workspace.appearance_or_default();
+    let (theme, backdrop) = s.workspace.appearance_or_default();
     match change {
-        MaterialChange::Theme(value) => theme = value,
-        MaterialChange::Material(value) => backdrop = value,
+        MaterialChange::Theme(value) => s.workspace.set_appearance(value, backdrop),
+        MaterialChange::Themes(app, panel) => s.workspace.set_appearance_and_panel_theme(app, backdrop, panel),
+        MaterialChange::DefaultPanelTheme(value) => s.workspace.set_panel_theme_override(value),
+        MaterialChange::Material(value) => s.workspace.set_appearance(theme, value),
     }
-    s.workspace.set_appearance(theme, backdrop);
+    let (theme, backdrop) = s.workspace.appearance_or_default();
     if let Err(error) = save(&mut s) {
         s.workspace = old;
         return Err(error);
@@ -256,7 +260,7 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> 
     for view in &s.views {
         let mut model = view.model.borrow_mut();
         let Some(panel) = s.workspace.panel(model.active_tab) else { continue; };
-        model.apply_appearance(panel.theme(), panel.backdrop());
+        model.apply_appearance(theme, panel.theme(), panel.backdrop());
         drop(model);
         window::common::invalidate(view.window.hwnd().cast());
     }

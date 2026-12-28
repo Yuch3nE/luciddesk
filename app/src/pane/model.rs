@@ -56,6 +56,7 @@ pub struct GroupModel {
     pub folder: Option<std::path::PathBuf>,
     pub folder_status: Option<String>,
     pub options: luciddesk_core::PaneOptions,
+    pub app_theme: luciddesk_core::PanelTheme,
     pub theme: luciddesk_core::PanelTheme,
     pub dark: bool,
 
@@ -99,7 +100,11 @@ pub struct GroupModel {
 
 impl GroupModel {
     /// A committed appearance supersedes any pending slider preview.
-    pub(super) fn apply_appearance(&mut self, mode: luciddesk_core::PanelTheme, backdrop: luciddesk_core::Backdrop) {
+    pub(super) fn apply_appearance(
+        &mut self, app_theme: luciddesk_core::PanelTheme, mode: luciddesk_core::PanelTheme,
+        backdrop: luciddesk_core::Backdrop,
+    ) {
+        self.app_theme = app_theme;
         self.theme = mode;
         self.refresh_theme();
         self.backdrop = backdrop;

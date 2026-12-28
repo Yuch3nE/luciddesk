@@ -16,6 +16,7 @@ pub(super) const KEYS: &[&str] = &[
     "cli_enabled",
     "auto_check_updates",
     "appearance",
+    "panel_theme",
     "accent_color",
     "pane_options",
     "solid_style",
@@ -51,6 +52,7 @@ adapter = "auto"
 
 [appearance]
 theme = "system"
+panel_theme = "app"
 material = "mica"
 accent = "system"
 
@@ -247,6 +249,10 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     if luciddesk_core::PanelTheme::parse(&theme).is_none() {
         return Err(error("invalid appearance.theme"));
     }
+    let panel_theme = s(&["appearance", "panel_theme"])?;
+    if panel_theme != "app" && luciddesk_core::PanelTheme::parse(&panel_theme).is_none() {
+        return Err(error("invalid appearance.panel_theme"));
+    }
     let accent = s(&["appearance", "accent"])?;
     let accent = luciddesk_core::AccentColor::parse(&accent)
         .ok_or_else(|| error("invalid appearance.accent"))?
@@ -268,6 +274,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         return Err(error("invalid panel_defaults.text"));
     }
     let mut map = BTreeMap::new();
+    map.insert("panel_theme".into(), panel_theme);
     let (_, rules) = classification(doc)?;
     rules.validate().map_err(error)?;
     let language = s(&["language"])?;
@@ -421,6 +428,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                 set(doc, &["panel_defaults", name], v);
             }
         }
+        "panel_theme" => set(doc, &["appearance", "panel_theme"], value(parts[0])),
         "appearance" if (3..=4).contains(&parts.len()) => {
             set(doc, &["appearance", "theme"], value(parts[0]));
             let material = parts[1].trim_end_matches("_tuned");

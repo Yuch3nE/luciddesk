@@ -266,7 +266,7 @@ enum Event {
     SetSystemRendering(bool),
     SetSystemCorners(interface_flags::SystemCorners),
     ToggleCompactMenu,
-    ToggleImmersiveMenu,
+    SetImmersiveMenu(bool),
     ToggleWallpaperRefraction,
     ToggleLiveRefraction,
     SetTitleEmojiColor(bool),
@@ -313,6 +313,8 @@ enum Event {
     ToggleSnap,
     ResetPaneOptions,
     Theme(luciddesk_core::PanelTheme),
+    SetThemes(luciddesk_core::PanelTheme, Option<luciddesk_core::PanelTheme>),
+    DefaultPanelTheme(Option<luciddesk_core::PanelTheme>),
     SetAccentColor(luciddesk_core::AccentColor),
     // Hover-driven window visibility; never persisted as the manual fold preference.
     AutoHideCollapsed(bool),
@@ -512,6 +514,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         tab_left_aligned: panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get()),
         header_divider: interface_flags::HEADER_DIVIDER.get(),
         show_background: panel.show_background(),
+        app_theme: state.workspace.appearance_or_default().0,
         theme: panel.theme(),
         dark: theme::is_dark(panel.theme()),
 

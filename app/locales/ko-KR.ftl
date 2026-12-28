@@ -787,6 +787,16 @@ ui-light = { "밝게" }
 # 深色
 ui-dark = { "어둡게" }
 
+ui-app-theme-description = { "설정 창과 일반 우클릭 메뉴에 적용됩니다." }
+ui-panel-theme = { "패널 테마" }
+ui-follow-app = { "앱 테마 사용" }
+ui-theme = { "테마" }
+ui-theme-custom = { "사용자 지정" }
+ui-wallpaper-scope = { "배경 화면 적용 범위" }
+ui-wallpaper-scope-panels = { "패널만" }
+ui-wallpaper-scope-app = { "앱 전체" }
+ui-wallpaper-scope-panels-description = { "패널은 배경 화면에 맞추고 앱은 시스템 설정을 따릅니다." }
+ui-wallpaper-scope-app-description = { "패널, 설정 및 메뉴를 배경 화면에 맞춥니다." }
 # 跟随壁纸
 ui-theme-wallpaper = { "배경 화면에 맞춤" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "개별" }
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "몰입형 바로 가기 메뉴" }
-ui-menu-immersive-description = { "패널의 재질 강도와 텍스트 스타일을 사용합니다. 배경에 따라 글자가 잘 보이지 않을 수 있습니다." }
+ui-menu-appearance = { "우클릭 메뉴 스타일" }
+ui-menu-standard = { "표준" }
+ui-menu-immersive = { "몰입형" }
+ui-menu-standard-description = { "앱 테마와 메뉴의 기본 강도를 사용합니다." }
+ui-menu-immersive-description = { "패널의 테마, 재질 강도 및 글자색을 사용합니다. 글자가 잘 안 보일 수 있습니다." }
 ui-text-readability = { "텍스트 가독성" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "패널 전체에 밝거나 어두운 배경을 덧씌웁니다. 켜면 배경 화면 연동 글자색은 꺼집니다." }
 ui-text-shadow = { "텍스트 그림자" }

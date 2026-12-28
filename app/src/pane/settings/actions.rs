@@ -16,6 +16,7 @@ pub(super) struct Context<'a> {
     pub all_fonts: &'a [String],
 
     pub page: &'a mut usize,
+    pub editing_theme: &'a mut bool,
     pub selected_plugin: &'a mut Option<String>,
     pub focus: &'a mut Option<usize>,
     pub hover: &'a mut Option<usize>,
@@ -44,7 +45,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
     let hwnd = context.hwnd;
     let selected = context.selected;
     let appearance = context.appearance;
-    let dark = context.dark;
+    let panel_dark = || state.borrow().workspace.panel_theme_override().map_or(context.dark, theme::is_dark);
     let scale = context.scale;
     let backup_view = context.backup_view;
     let font_search = context.font_search;
@@ -259,13 +260,13 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::SolidReset => {
-            let value = Backdrop::solid_default(dark);
+            let value = Backdrop::solid_default(panel_dark());
             if let Err(error) = handle(&state, selected, Event::Material(value)) {
                 window::error_for(hwnd, &error);
             }
         }
         Action::Change(Event::Material(Backdrop::Solid { .. })) => {
-            let value = solid_style(&state.borrow().store, dark);
+            let value = solid_style(&state.borrow().store, panel_dark());
             if let Err(error) = handle(&state, selected, Event::Material(value)) {
                 window::error_for(hwnd, &error);
             }
@@ -606,9 +607,18 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 window::error_for(hwnd, &error);
             }
         }
+        Action::ThemePreset(preset) => {
+            if let Err(error) = preset.select(state, selected, context.editing_theme) {
+                window::error_for(hwnd, &error);
+            }
+            invalidate = true;
+        }
         Action::Change(event) => {
             if let Err(e) = handle(&state, selected, event.clone()) {
                 window::error_for(hwnd, &e);
+            } else if matches!(event, Event::Theme(_) | Event::DefaultPanelTheme(_)) {
+                // Keep both controls visible even if an intermediate choice matches a preset.
+                *context.editing_theme = true;
             }
         }
     }

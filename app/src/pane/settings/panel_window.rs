@@ -226,7 +226,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             reveal_motions.scope(tab, now, enabled, || {
                                 build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, press.as_ref().and_then(|p| p.preview.as_ref()))
                             }),
-                            scene_dark(&app, target),
+                            theme::is_dark(app.workspace.appearance_or_default().0),
                         )
                     };
                     if let Some(mut scene) = scene {
@@ -398,8 +398,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         if let Some(bounds) = anchor {
                             let appearance = {
                                 let app = state.try_borrow().ok()?;
-                                let mode = if scene_dark(&app, target) { PanelTheme::Dark } else { PanelTheme::Light };
-                                (mode, app.workspace.appearance_or_default().1)
+                                app.workspace.appearance_or_default()
                             };
                             controls::open_dropdown(hwnd, appearance, scale, bounds, &options, action_sender.clone());
                         }
@@ -493,7 +492,8 @@ fn confirm_reset(state: &Rc<RefCell<PaneApp>>, hwnd: HWND, target: PanelId) {
         let app = state.borrow();
         if !current(&app) { return; }
         let panel = app.workspace.panel(target).unwrap();
-        theme::set_message_appearance(panel.theme(), panel.backdrop());
+        let (theme, backdrop) = app.workspace.appearance_or_default();
+        theme::set_message_appearance(theme, backdrop);
         let members = app.workspace.tab_members(&target);
         (reset_message(panel, members.len() > 1), members.to_vec())
     };
@@ -613,17 +613,6 @@ fn slider_event(app: &PaneApp, target: PanelId, value: &Action) -> Option<Event>
     })
 }
 
-fn scene_dark(app: &PaneApp, target: PanelId) -> bool {
-    // Inherited themes are resolved by the workspace. System is also an
-    // explicit panel choice and must track Windows even with a global override.
-    let theme = app
-        .workspace
-        .panel(target)
-        .map(|p| p.theme())
-        .unwrap_or_else(|| app.workspace.appearance_or_default().0);
-    theme::is_dark(theme)
-}
-
 fn build_scene(
     app: &PaneApp,
     target: PanelId,
@@ -634,12 +623,9 @@ fn build_scene(
     preview: Option<&Event>,
 ) -> Option<Scene> {
     let panel = app.workspace.panel(target)?;
-    let dark = scene_dark(app, target);
-    let material = app
-        .workspace
-        .appearance()
-        .map(|a| appearance::settings_backdrop(a.1, dark))
-        .unwrap_or(Backdrop::Mica);
+    let (app_theme, backdrop) = app.workspace.appearance_or_default();
+    let dark = theme::is_dark(app_theme);
+    let material = appearance::settings_backdrop(backdrop, dark);
     let selected = if matches!(tab, COLORS | TEXT_ADVANCED) { THEME_TAB } else { tab };
     let mut entries: Vec<_> = TABS.iter().enumerate()
         .filter(|(index, _)| *index != VIEW_TAB || panel.supports_tabs() || panel.folder().is_some())
@@ -705,7 +691,7 @@ fn build_scene(
             form.group(|form| layout::text_effects(form, options, Some(panel)));
         }
         THEME_TAB => layout::theme_materials(
-            &mut s, width, (panel.theme(), backdrop), options, supports_mica(), Some(panel),
+            &mut s, width, (panel.theme(), backdrop), options, supports_mica(), layout::ThemeTarget::Panel(panel),
         ),
         _ => {
             let mut form = SettingsForm::new(&mut s, width, "");
@@ -1716,7 +1702,7 @@ mod tests {
     }
 
     #[test]
-    fn panel_settings_distinguish_system_theme_from_inheriting_global_theme() {
+    fn panel_settings_keep_the_app_theme_while_the_preview_tracks_the_panel() {
         let _sta = crate::pane::test_support::apartment();
         let mut app = crate::pane::tests::test_state();
         let id = PanelId::new(1);
@@ -1729,11 +1715,113 @@ mod tests {
             if inherit {
                 app.workspace.panel_mut(id).unwrap().inherit_theme(opposite);
             }
-            let expected = if inherit { !dark } else { dark };
-            assert_eq!(scene_dark(&app, id), expected);
             let scene =
                 build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
-            assert_eq!(scene.material, appearance::settings_backdrop(solid, expected));
+            assert_eq!(scene.material, appearance::settings_backdrop(solid, !dark));
+            assert_eq!(scene.preview_dark, Some(if inherit { !dark } else { dark }));
+        }
+    }
+
+    #[test]
+    fn theme_presets_show_only_the_relevant_controls_in_every_language() {
+        use ThemePreset::{Custom, Unified, WallpaperPanels};
+        use PanelTheme::{Dark, Light, System, Wallpaper};
+        let _sta = crate::pane::test_support::apartment();
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                for (app, panel, editing, expected) in [
+                    (System, None, false, Unified(System)),
+                    (System, Some(Wallpaper), false, WallpaperPanels),
+                    (Wallpaper, None, false, Unified(Wallpaper)),
+                    (Wallpaper, Some(Wallpaper), false, Unified(Wallpaper)),
+                    (Light, None, false, Unified(Light)),
+                    (Dark, None, false, Unified(Dark)),
+                    (Dark, Some(Wallpaper), false, Custom),
+                    (System, Some(Light), false, Custom),
+                    (Light, None, true, Custom),
+                ] {
+                    let scene = layout::scene_with_mica(
+                        800.0, 560.0, 0, false, (app, Backdrop::Mica), luciddesk_core::PaneOptions::default(),
+                        layout::SceneOptions { panel_theme: panel, editing_theme: editing, ..Default::default() },
+                    );
+                    let presets: Vec<_> = items(&scene).filter_map(|(label, action, checked)| {
+                        let Action::ThemePreset(value) = action else { return None };
+                        Some((label, *value, checked))
+                    }).collect();
+                    let scope = matches!(expected, WallpaperPanels | Unified(Wallpaper));
+                    assert_eq!(presets.len(), if scope { 7 } else { 5 });
+                    let active: Vec<_> = presets[..5].iter().filter_map(|&(_, value, checked)| checked.then_some(value)).collect();
+                    assert_eq!(active, [expected]);
+                    if locale == 0 {
+                        let (title, _, _) = scene.text.iter().find(|(_, label, _)| label == crate::i18n::text("ui-theme")).unwrap();
+                        let first = scene.controls.iter().find(|c| matches!(c.action, Action::ThemePreset(_))).unwrap();
+                        assert!(title.right <= first.bounds.left && title.bottom > first.bounds.top);
+                    }
+                    if scope {
+                        assert_eq!(presets[5], (crate::i18n::text("ui-wallpaper-scope-panels"), WallpaperPanels, expected == WallpaperPanels));
+                        assert_eq!(presets[6], (crate::i18n::text("ui-wallpaper-scope-app"), Unified(Wallpaper), expected == Unified(Wallpaper)));
+                    }
+                    let custom_rows = items(&scene).filter(|(_, a, _)|
+                        matches!(a, Action::Change(Event::Theme(_) | Event::DefaultPanelTheme(_)))
+                    ).count();
+                    assert_eq!(custom_rows, if expected == Custom { 9 } else { 0 });
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn wallpaper_is_a_distinct_global_and_panel_choice_in_every_language() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        app.workspace.set_appearance(PanelTheme::Wallpaper, Backdrop::Acrylic);
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                let label = crate::i18n::text("ui-theme-wallpaper");
+                let mut scene = Scene::empty(Backdrop::Acrylic, 220.0, 32.0);
+                layout::theme_materials(
+                    &mut scene, 900.0, app.workspace.appearance_or_default(),
+                    luciddesk_core::PaneOptions::default(), true,
+                    layout::ThemeTarget::Global { panel_theme: Some(PanelTheme::Light), editing: false },
+                );
+                let themes: Vec<_> = items(&scene).filter_map(|(name, action, selected)| {
+                    let Action::Change(Event::Theme(mode)) = action else { return None };
+                    if *mode == PanelTheme::Wallpaper {
+                        assert_eq!(name, label);
+                    }
+                    Some((*mode, selected))
+                }).collect();
+                assert_eq!(themes, [
+                    (PanelTheme::System, false), (PanelTheme::Light, false),
+                    (PanelTheme::Dark, false), (PanelTheme::Wallpaper, true),
+                ]);
+                let defaults: Vec<_> = items(&scene).filter_map(|(name, action, selected)| {
+                    let Action::Change(Event::DefaultPanelTheme(mode)) = action else { return None };
+                    if mode.is_none() {
+                        assert_eq!(name, crate::i18n::text("ui-follow-app"));
+                    }
+                    Some((*mode, selected))
+                }).collect();
+                assert_eq!(scene.preview_dark, Some(false));
+                assert_eq!(defaults, [
+                    (None, false), (Some(PanelTheme::System), false), (Some(PanelTheme::Light), true),
+                    (Some(PanelTheme::Dark), false), (Some(PanelTheme::Wallpaper), false),
+                ]);
+                for inherit in [true, false] {
+                    let panel = app.workspace.panel_mut(id).unwrap();
+                    if inherit {
+                        panel.inherit_theme(PanelTheme::Wallpaper);
+                    } else {
+                        panel.set_theme(PanelTheme::Wallpaper);
+                    }
+                    let scene = page(&app, id, THEME_TAB);
+                    assert!(items(&scene).any(|(name, action, selected)| {
+                        matches!(action, Action::Change(Event::PanelTheme(_, PanelTheme::Wallpaper)))
+                            && name == label && selected != inherit
+                    }));
+                }
+            });
         }
     }
 
@@ -1783,8 +1871,9 @@ mod tests {
             assert_eq!(local.previews[0].1, global.previews[0].1);
             assert!(local.controls.iter().any(|c| matches!(c.action,
                 Action::Change(Event::PanelShowBackground(target, _)) if target == id)));
-            assert!(!local.controls.iter().any(|c| matches!(c.action,
-                Action::Change(Event::Material(_) | Event::Theme(_) | Event::SetSystemRendering(_)))));
+            assert!(!items(&local).any(|(_, action, _)| matches!(action,
+                Action::ThemePreset(_) | Action::Change(Event::Material(_) | Event::Theme(_)
+                    | Event::DefaultPanelTheme(_) | Event::SetSystemRendering(_) | Event::SetImmersiveMenu(_)))));
             if material.strength().is_some() {
                 assert!(local.controls.iter().any(|c| c.selected && matches!(c.action,
                     Action::Change(Event::PanelMaterial(target, value)) if target == id && value == material)));
@@ -1892,15 +1981,18 @@ mod tests {
                     assert!(contains(&global, key) && contains(&advanced, key));
                     assert!(!contains(&theme, key) && !contains(&layout, key));
                 }
-                for key in ["ui-menu-immersive", "ui-menu-immersive-description",
+                for key in ["ui-menu-appearance",
                     "ui-text-shadow-style", "ui-text-shadow-style-description"] {
                     assert!(contains(&global, key));
                     assert!(!contains(&theme, key) && !contains(&advanced, key));
                 }
-                assert!(global.controls.iter().any(|control|
-                    matches!(control.action, Action::Change(Event::ToggleImmersiveMenu))
-                        && matches!(control.kind, ControlKind::Toggle)
-                ));
+                for (key, enabled) in [("ui-menu-standard", false), ("ui-menu-immersive", true)] {
+                    assert!(items(&global).any(|(name, action, selected)| {
+                        name == crate::i18n::text(key)
+                            && matches!(action, Action::Change(Event::SetImmersiveMenu(v)) if *v == enabled)
+                            && selected == (interface_flags::immersive_menu() == enabled)
+                    }));
+                }
                 assert!(items(&theme).any(|(label, a, _)| label == crate::i18n::text("ui-advanced-options")
                     && matches!(a, Action::Page(TEXT_ADVANCED))));
                 assert!(items(&advanced).any(|(_, a, _)| matches!(a, Action::Page(THEME_TAB))));

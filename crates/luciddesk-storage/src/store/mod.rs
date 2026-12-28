@@ -370,7 +370,8 @@ impl WorkspaceStore {
                 .transpose()
                 .map_err(|_| StoreError::InvalidData("invalid color".into()))?;
             let backdrop = decode_backdrop(parts[1], Some(opacity), color)?;
-            workspace.set_appearance(theme, backdrop);
+            let panel_theme = self.preference("panel_theme")?.as_deref().and_then(luciddesk_core::PanelTheme::parse);
+            workspace.set_appearance_and_panel_theme(theme, backdrop, panel_theme);
         }
         workspace.set_pane_options(global_options);
         tabs::load(&self.connection, &mut workspace)?;
@@ -519,7 +520,7 @@ impl WorkspaceStore {
         tabs::save(&transaction, workspace)?;
         if self.config.is_none() {
             if workspace.appearance().is_none() {
-                transaction.execute("DELETE FROM metadata WHERE key = 'appearance'", [])?;
+                transaction.execute("DELETE FROM metadata WHERE key IN ('appearance','panel_theme')", [])?;
             }
             for (key, value) in workspace_preferences(workspace)? {
                 transaction.prepare_cached("INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE metadata.value IS NOT excluded.value")?.execute(params![key,value])?;

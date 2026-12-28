@@ -117,7 +117,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         s.workspace.set_pane_options(options);
         s.workspace.set_icon_defaults(loaded.icon_defaults());
         if let Some((theme, backdrop)) = loaded.appearance() {
-            s.workspace.set_appearance(theme, backdrop);
+            s.workspace.set_appearance_and_panel_theme(theme, backdrop, loaded.panel_theme_override());
             theme::set_message_appearance(theme, backdrop);
         }
         let ids: Vec<_> = s.workspace.panels().iter().map(Panel::id).collect();

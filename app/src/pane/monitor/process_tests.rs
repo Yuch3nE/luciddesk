@@ -14,6 +14,8 @@ fn test_config(s: &PaneApp) -> Config {
     panel.set_monitor(true);
     Config {
         desktop_hidden: false,
+        app_theme: s.workspace.appearance_or_default().0,
+        immersive_menu: false,
         panel,
         options: s.workspace.pane_options(),
         preferences: Preferences::default(),

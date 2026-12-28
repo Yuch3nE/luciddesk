@@ -191,6 +191,8 @@ pub(super) enum MenuKind<'a> {
     Classic(luciddesk_shell::ClassicMenuOptions<'a>),
     Folder {
         extended: bool,
+        #[serde(default)]
+        theme: luciddesk_core::PanelTheme,
     },
 }
 
@@ -474,6 +476,7 @@ pub(in crate::pane) fn run_folder(
     point: POINT,
     path: &Path,
     extended: bool,
+    theme: luciddesk_core::PanelTheme,
     current: impl Fn() -> bool,
 ) -> Result<luciddesk_shell::FolderMenuResult, String> {
     use luciddesk_shell::FolderMenuResult;
@@ -482,7 +485,8 @@ pub(in crate::pane) fn run_folder(
         file_id: None,
         volume_id: None,
     };
-    let result = Pending::start(owner, Arc::from([item]), MenuKind::Folder { extended })
+    let theme = crate::pane::theme::resolved(theme);
+    let result = Pending::start(owner, Arc::from([item]), MenuKind::Folder { extended, theme })
         .and_then(|pending| pending.finish_native(point, &current));
     luciddesk_shell::clear_file_menu_busy_cursor();
     match result? {

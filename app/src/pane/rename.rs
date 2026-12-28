@@ -881,6 +881,7 @@ mod tests {
             tab_left_aligned: false,
             header_divider: true,
             show_background: true,
+            app_theme: luciddesk_core::PanelTheme::System,
             theme: luciddesk_core::PanelTheme::System,
             dark: true,
             hovered_item: None,
@@ -1012,6 +1013,7 @@ mod tests {
             tab_left_aligned: false,
             header_divider: true,
             show_background: true,
+            app_theme: luciddesk_core::PanelTheme::System,
             theme: luciddesk_core::PanelTheme::System,
             dark: true,
 

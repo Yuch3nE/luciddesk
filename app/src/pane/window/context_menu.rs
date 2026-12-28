@@ -173,7 +173,7 @@ impl Destination {
 pub(super) fn prepare(hwnd: HWND, local: POINT, model: &GroupModel) {
     // A press only predicts the selection. It must never move focus or select a row.
     if let Destination::Items(items) = Destination::pointer(model, Viewport::read(hwnd), local) {
-        press::begin(hwnd, items.identities, true, model.theme);
+        press::begin(hwnd, items.identities, true, model.app_theme);
     }
 }
 
@@ -277,7 +277,7 @@ impl Request {
         let (theme, checks) = {
             let m = model.borrow();
             (
-                m.theme,
+                m.app_theme,
                 Checks::capture(&m, pinned),
             )
         };
@@ -306,7 +306,7 @@ impl Request {
                 owner: &self.owner,
                 anchor: self.anchor,
                 items: &items.identities,
-                theme: m.theme,
+                theme: m.app_theme,
                 backdrop: self.backdrop,
                 allow_rename: true,
                 extended: self.extended,
@@ -326,12 +326,14 @@ impl Request {
         let path = self.target.folder.as_deref()?;
         model.borrow_mut().clear_selection();
         self.reset_pointer(model);
+        let theme = model.borrow().app_theme;
         let valid = || self.current(model) && model.borrow().selection.is_empty();
         let result = shell_menu::run_folder(
             self.owner.hwnd(),
             self.anchor.point(),
             path,
             self.extended,
+            theme,
             valid,
         );
         if self.current(model) {

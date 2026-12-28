@@ -787,6 +787,16 @@ ui-light = { "Light" }
 # 深色
 ui-dark = { "Dark" }
 
+ui-app-theme-description = { "Applies to Settings and standard context menus." }
+ui-panel-theme = { "Panel theme" }
+ui-follow-app = { "Use app theme" }
+ui-theme = { "Theme" }
+ui-theme-custom = { "Custom" }
+ui-wallpaper-scope = { "Wallpaper scope" }
+ui-wallpaper-scope-panels = { "Panels only" }
+ui-wallpaper-scope-app = { "Entire app" }
+ui-wallpaper-scope-panels-description = { "Settings and standard menus follow Windows." }
+ui-wallpaper-scope-app-description = { "Panels, Settings and menus follow the wallpaper." }
 # 跟随壁纸
 ui-theme-wallpaper = { "Follow wallpaper" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "Local" }
 ui-text-contrast-backing = { "Text contrast backing" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "Immersive context menus" }
-ui-menu-immersive-description = { "Use the panel’s material strength and text style. Some backgrounds may make text harder to read." }
+ui-menu-appearance = { "Context menu style" }
+ui-menu-standard = { "Standard" }
+ui-menu-immersive = { "Immersive" }
+ui-menu-standard-description = { "Use the app theme and default menu strength." }
+ui-menu-immersive-description = { "Use the panel’s theme, material strength and text color. Text may be harder to read." }
 ui-text-readability = { "Text readability" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Add a subtle frosted backing for legibility; disables dynamic wallpaper ink." }
 ui-text-shadow = { "Text shadow" }

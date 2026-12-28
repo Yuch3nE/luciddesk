@@ -316,7 +316,13 @@ impl<'a> SettingsForm<'a> {
             .map_or(0.0, |label| text_width(label, TitleBadge::TEXT_SIZE).ceil() + TitleBadge::HORIZONTAL_SPACE);
         let inner = self.width - 2.0 * Tokens::INSET;
         let available_inline = inner - action_width - Tokens::INSET;
-        let stacked = action_width > 0.0 && available_inline < Tokens::MIN_LABEL_WIDTH;
+        // A short title such as "Theme" can share a row with all five choices.
+        let label_min = if description.is_empty() && badge.is_none() && !activity {
+            title_width.ceil().min(Tokens::MIN_LABEL_WIDTH)
+        } else {
+            Tokens::MIN_LABEL_WIDTH
+        };
+        let stacked = action_width > 0.0 && available_inline < label_min;
         let text_width = if stacked || action_width == 0.0 {
             inner
         } else {

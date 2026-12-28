@@ -253,8 +253,7 @@ mod compatibility_tests {
                     false,
                     (PanelTheme::Light, material),
                     luciddesk_core::PaneOptions::default(),
-                    show_mica,
-                    None,
+                    SceneOptions { show_mica, ..Default::default() },
                 );
                 let choices: Vec<_> = page
                     .controls
@@ -299,7 +298,7 @@ mod compatibility_tests {
                 let tuned = base.with_strength(strength);
                 let page = scene_with_mica(
                     900.0, 700.0, 0, false, (PanelTheme::Dark, tuned),
-                    luciddesk_core::PaneOptions::default(), true, None,
+                    luciddesk_core::PaneOptions::default(), SceneOptions { show_mica: true, ..Default::default() },
                 );
                 assert_eq!(page.material, base);
                 assert_eq!(page.previews[0].1, tuned);
@@ -328,8 +327,7 @@ mod compatibility_tests {
             false,
             (PanelTheme::Dark, Backdrop::Acrylic),
             luciddesk_core::PaneOptions::default(),
-            false,
-            None,
+            SceneOptions { show_mica: false, ..Default::default() },
         );
         assert!(
             !appearance
@@ -348,8 +346,7 @@ mod compatibility_tests {
                 corner_radius: 14.0,
                 ..Default::default()
             },
-            false,
-            None,
+            SceneOptions { show_mica: false, ..Default::default() },
         );
         assert!(!panel_layout.controls.iter().any(|c| matches!(
             &c.action,
@@ -529,6 +526,19 @@ pub(super) fn navigation() -> Vec<Navigation> {
     entries
 }
 
+pub(super) struct SceneOptions<'a> {
+    pub show_mica: bool,
+    pub plugin: Option<&'a str>,
+    pub panel_theme: Option<PanelTheme>,
+    pub editing_theme: bool,
+}
+
+impl Default for SceneOptions<'_> {
+    fn default() -> Self {
+        Self { show_mica: supports_mica(), plugin: None, panel_theme: None, editing_theme: false }
+    }
+}
+
 pub(super) fn plugin_scene(
     width: f32,
     height: f32,
@@ -543,11 +553,11 @@ pub(super) fn plugin_scene(
         false,
         appearance,
         options,
-        supports_mica(),
-        Some(id),
+        SceneOptions { plugin: Some(id), ..Default::default() },
     )
 }
 
+#[cfg(test)]
 pub(super) fn scene(
     width: f32,
     _height: f32,
@@ -563,8 +573,7 @@ pub(super) fn scene(
         search_enabled,
         appearance,
         options,
-        supports_mica(),
-        None,
+        SceneOptions::default(),
     )
 }
 
@@ -843,10 +852,90 @@ fn appearance_choices(
     form.choices(title, "", choices);
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ThemeTarget<'a> {
+    Global { panel_theme: Option<PanelTheme>, editing: bool },
+    Panel(&'a Panel),
+}
+
+fn theme_presets(form: &mut SettingsForm<'_>, selected: ThemePreset) {
+    use crate::i18n::text;
+    use ThemePreset::{Custom, Unified, WallpaperPanels};
+    let whole_app = Unified(PanelTheme::Wallpaper);
+    let wallpaper = if selected == whole_app { whole_app } else { WallpaperPanels };
+    let choice = |label, preset| (text(label), Action::ThemePreset(preset), selected == preset);
+    form.choices(text("ui-theme"), "", vec![
+        choice("ui-system-default", Unified(PanelTheme::System)),
+        choice("ui-theme-wallpaper", wallpaper),
+        choice("ui-light", Unified(PanelTheme::Light)),
+        choice("ui-dark", Unified(PanelTheme::Dark)),
+        choice("ui-theme-custom", Custom),
+    ]);
+    form.reveal("theme-wallpaper-scope", selected == wallpaper, |form| {
+        let description = if selected == whole_app {
+            text("ui-wallpaper-scope-app-description")
+        } else {
+            text("ui-wallpaper-scope-panels-description")
+        };
+        form.choices(text("ui-wallpaper-scope"), description, vec![
+            choice("ui-wallpaper-scope-panels", WallpaperPanels),
+            choice("ui-wallpaper-scope-app", whole_app),
+        ]);
+    });
+}
+
+impl ThemeTarget<'_> {
+    fn choices(self, form: &mut SettingsForm<'_>, selected: PanelTheme) {
+        let modes = [
+            (crate::i18n::text("ui-system-default"), PanelTheme::System),
+            (crate::i18n::text("ui-light"), PanelTheme::Light),
+            (crate::i18n::text("ui-dark"), PanelTheme::Dark),
+            (crate::i18n::text("ui-theme-wallpaper"), PanelTheme::Wallpaper),
+        ];
+        let title = crate::i18n::text("ui-panel-theme");
+        match self {
+            ThemeTarget::Global { panel_theme, editing } => {
+                let preset = if editing { ThemePreset::Custom } else { ThemePreset::current(selected, panel_theme) };
+                theme_presets(form, preset);
+                form.reveal("theme-custom", preset == ThemePreset::Custom, |form| {
+                    form.choices(
+                        crate::i18n::text("ui-app-theme"),
+                        crate::i18n::text("ui-app-theme-description"),
+                        modes.into_iter().map(|(name, mode)| {
+                            (name, Action::Change(Event::Theme(mode)), selected == mode)
+                        }).collect(),
+                    );
+                    let mut choices = vec![(
+                        crate::i18n::text("ui-follow-app"),
+                        Action::Change(Event::DefaultPanelTheme(None)),
+                        panel_theme.is_none(),
+                    )];
+                    choices.extend(modes.map(|(name, mode)| {
+                        (name, Action::Change(Event::DefaultPanelTheme(Some(mode))), panel_theme == Some(mode))
+                    }));
+                    form.choices(title, "", choices);
+                });
+            }
+            ThemeTarget::Panel(p) => appearance_choices(
+                form, title, Some((Event::PanelInheritTheme(p.id()), p.inherits_theme())),
+                modes.into_iter().map(|(name, mode)| {
+                    (name, Action::Change(Event::PanelTheme(p.id(), mode)), selected == mode)
+                }).collect(),
+            ),
+        }
+    }
+}
+
 pub(super) fn theme_materials(
     s: &mut Scene, width: f32, appearance: (PanelTheme, Backdrop),
-    options: luciddesk_core::PaneOptions, show_mica: bool, panel: Option<&Panel>,
+    options: luciddesk_core::PaneOptions, show_mica: bool, target: ThemeTarget<'_>,
 ) {
+    let (panel, preview_theme) = match target {
+        ThemeTarget::Panel(panel) => (Some(panel), panel.theme()),
+        ThemeTarget::Global { panel_theme, .. } => (None, panel_theme.unwrap_or(appearance.0)),
+    };
+    let preview_dark = theme::is_dark(preview_theme);
+    s.preview_dark = Some(preview_dark);
     // A portable configuration may have been saved on Windows 11. Reflect the
     // downlevel acrylic fallback without rewriting the persisted preference.
     let material_strength = appearance.1.strength();
@@ -871,29 +960,7 @@ pub(super) fn theme_materials(
     }
     form.section(crate::i18n::text("ui-appearance"));
     form.group(|form| {
-        appearance_choices(
-            form,
-            crate::i18n::text("ui-app-theme"),
-            panel.map(|p| (Event::PanelInheritTheme(p.id()), p.inherits_theme())),
-            [
-                (crate::i18n::text("ui-system-default"), PanelTheme::System),
-                (crate::i18n::text("ui-theme-wallpaper"), PanelTheme::Wallpaper),
-                (crate::i18n::text("ui-light"), PanelTheme::Light),
-                (crate::i18n::text("ui-dark"), PanelTheme::Dark),
-            ]
-            .into_iter()
-            .map(|(name, value)| {
-                (
-                    name,
-                    Action::Change(match panel {
-                        Some(panel) => Event::PanelTheme(panel.id(), value),
-                        None => Event::Theme(value),
-                    }),
-                    appearance.0 == value,
-                )
-            })
-            .collect(),
-        );
+        target.choices(form, appearance.0);
         if panel.is_none() {
             let current_accent = interface_flags::accent_color();
             let custom_rgb = interface_flags::last_custom_accent();
@@ -930,7 +997,7 @@ pub(super) fn theme_materials(
         let solid = if matches!(appearance.1, Backdrop::Solid { .. }) {
             appearance.1
         } else {
-            Backdrop::solid_default(theme::is_dark(appearance.0))
+            Backdrop::solid_default(preview_dark)
         };
         appearance_choices(
             form,
@@ -982,7 +1049,7 @@ pub(super) fn theme_materials(
         form.material_preview(name, appearance.1);
         let (solid_color, solid_opacity) = match appearance.1 {
             Backdrop::Solid { color, opacity } => (color, opacity),
-            _ => match Backdrop::solid_default(theme::is_dark(appearance.0)) {
+            _ => match Backdrop::solid_default(preview_dark) {
                 Backdrop::Solid { color, opacity } => (color, opacity),
                 _ => (0x202020, 0.85),
             },
@@ -1033,26 +1100,28 @@ pub(super) fn theme_materials(
                 interface_flags::WALLPAPER_REFRACTION.get(),
                 Action::Change(Event::ToggleWallpaperRefraction),
             );
-            form.toggle(
-                crate::i18n::text("ui-menu-immersive"),
-                crate::i18n::text("ui-menu-immersive-description"),
-                interface_flags::immersive_menu(),
-                Action::Change(Event::ToggleImmersiveMenu),
-            );
         });
+        let immersive = interface_flags::immersive_menu();
+        form.choices(
+            crate::i18n::text("ui-menu-appearance"),
+            crate::i18n::text(if immersive { "ui-menu-immersive-description" } else { "ui-menu-standard-description" }),
+            vec![
+                (crate::i18n::text("ui-menu-standard"), Action::Change(Event::SetImmersiveMenu(false)), !immersive),
+                (crate::i18n::text("ui-menu-immersive"), Action::Change(Event::SetImmersiveMenu(true)), immersive),
+            ],
+        );
     }
     text_readability(&mut form, options, panel);
 }
 
-fn scene_with_mica(
+pub(super) fn scene_with_mica(
     width: f32,
     height: f32,
     page: usize,
     search_enabled: bool,
     appearance: (PanelTheme, Backdrop),
     options: luciddesk_core::PaneOptions,
-    show_mica: bool,
-    plugin: Option<&str>,
+    SceneOptions { show_mica, plugin, panel_theme, editing_theme }: SceneOptions<'_>,
 ) -> Scene {
     let content_x = Tokens::content_x();
     let mut s = Scene::empty(visible_material(appearance.1, show_mica), content_x, TITLE_HEIGHT);
@@ -1088,7 +1157,8 @@ fn scene_with_mica(
         return s;
     }
     if page == 0 {
-        theme_materials(&mut s, width, appearance, options, show_mica, None);
+        theme_materials(&mut s, width, appearance, options, show_mica,
+            ThemeTarget::Global { panel_theme, editing: editing_theme });
     } else if page == 1 {
         let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
         let mut form = SettingsForm::new(

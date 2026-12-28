@@ -30,7 +30,7 @@ pub(super) fn apply(
     );
     let mut s = state.borrow_mut();
     let old = s.workspace.clone();
-    let defaults = s.workspace.appearance_or_default();
+    let defaults = s.workspace.panel_defaults();
     let icons = s.workspace.icon_defaults();
     let group_members: Vec<PanelId> = if shared_group {
         s.workspace.tab_members(&target).to_vec()
@@ -184,6 +184,37 @@ mod tests {
             apply(&state, id, Change::Options(choice)).unwrap();
         }
         (state, id, options)
+    }
+
+    #[test]
+    fn changing_app_theme_updates_all_menus_but_preserves_panel_defaults_and_overrides() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let (one, two) = (PanelId::new(1), PanelId::new(2));
+        app.workspace.set_appearance(PanelTheme::Light, luciddesk_core::Backdrop::Acrylic);
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, one).unwrap();
+        create_view(&state, two).unwrap();
+        let check = |id, app, panel| {
+            let s = state.borrow();
+            let model = s.views.iter().find(|v| v.id == id).unwrap().model.borrow();
+            assert_eq!((model.app_theme, model.theme), (app, panel));
+        };
+        handle(&state, one, Event::PanelTheme(one, PanelTheme::Light)).unwrap();
+        handle(&state, two, Event::DefaultPanelTheme(Some(PanelTheme::Wallpaper))).unwrap();
+        check(one, PanelTheme::Light, PanelTheme::Light);
+        check(two, PanelTheme::Light, PanelTheme::Wallpaper);
+        handle(&state, one, Event::Theme(PanelTheme::Dark)).unwrap();
+        check(one, PanelTheme::Dark, PanelTheme::Light);
+        check(two, PanelTheme::Dark, PanelTheme::Wallpaper);
+        handle(&state, one, Event::PanelInheritTheme(one)).unwrap();
+        check(one, PanelTheme::Dark, PanelTheme::Wallpaper);
+        handle(&state, one, Event::PanelTheme(one, PanelTheme::Light)).unwrap();
+        handle(&state, one, Event::PanelResetSettings(one)).unwrap();
+        check(one, PanelTheme::Dark, PanelTheme::Wallpaper);
+        handle(&state, two, Event::DefaultPanelTheme(None)).unwrap();
+        check(one, PanelTheme::Dark, PanelTheme::Dark);
+        check(two, PanelTheme::Dark, PanelTheme::Dark);
     }
 
     #[test]

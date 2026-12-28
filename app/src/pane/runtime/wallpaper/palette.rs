@@ -244,5 +244,24 @@ mod tests {
         check(theme::is_dark(PanelTheme::System));
         assert_eq!(theme::resolved(PanelTheme::Wallpaper), PanelTheme::System);
         PALETTE.with_borrow(|p| assert!(p.reading.is_none()));
+
+        // A wallpaper-driven panel may change while the app and its menus stay light.
+        {
+            let mut app = state.borrow_mut();
+            app.workspace.set_panel_theme_override(Some(PanelTheme::Wallpaper));
+            app.workspace.set_appearance(PanelTheme::Light, Backdrop::Acrylic);
+            for view in &app.views {
+                crate::pane::tabs::sync_panel(&app.workspace, view.id, &mut view.model.borrow_mut());
+            }
+        }
+        for dark in [true, false] {
+            queue(Some(dark));
+            deliver();
+            let app = state.borrow();
+            let follower = app.views[0].model.borrow();
+            assert_eq!(follower.dark, dark);
+            assert_eq!(follower.app_theme, PanelTheme::Light);
+            assert!(!app.views[1].model.borrow().dark);
+        }
     }
 }

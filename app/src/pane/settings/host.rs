@@ -162,11 +162,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     }
     let screen = opening_screen(source);
     let weak = Rc::downgrade(state);
-    let (mut panels, mut appearance) = {
+    let (mut panels, mut appearance, mut panel_theme) = {
         let state = state.borrow();
         (
             state.workspace.panels().to_vec(),
             state.workspace.appearance_or_default(),
+            state.workspace.panel_theme_override(),
         )
     };
     let mut options = state.borrow().workspace.pane_options();
@@ -195,6 +196,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut host = WindowHost::new("pane.settings")?;
     // Navigation belongs to this window, not the saved workspace or connection state.
     let mut page = initial_page;
+    let mut editing_theme = false;
     let mut selected_plugin: Option<String> = None;
     let mut plugin_document: Option<(String, Result<serde_json::Value, String>)> = None;
     let mut plugin_dirty = true;
@@ -307,6 +309,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 common::invalidate(hwnd);
             }
             if msg == REFRESH_SNAPSHOT {
+                editing_theme = false;
                 preference_revision = None;
                 plugin_dirty = true;
                 scene_key = None;
@@ -614,6 +617,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 }
                 options = state.workspace.pane_options();
                 appearance = state.workspace.appearance_or_default();
+                panel_theme = state.workspace.panel_theme_override();
                 true
             } else {
                 false
@@ -658,7 +662,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 h.to_bits(),
                 page,
                 selected,
-                (appearance, dark),
+                (appearance, dark, panel_theme, panel_theme.map(theme::resolved), editing_theme),
                 options,
                 peek::settings(),
                 (recording_peek,
@@ -691,13 +695,14 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 let body = reveal_motions.scope(page, frame_now, anim_enabled, || {
                     let mut body = if let Some(id) = &selected_plugin {
                         layout::plugin_scene(w, h - TITLE_HEIGHT, id, appearance, options)
-                    } else { scene(
+                    } else { layout::scene_with_mica(
                             w,
                             h - TITLE_HEIGHT,
                             page,
                             search_enabled,
                             appearance,
                             options,
+                            layout::SceneOptions { panel_theme, editing_theme, ..Default::default() },
                         ) };
                     if let Some(id) = &selected_plugin {
                         if let Some((loaded, document)) = &plugin_document && loaded == id {
@@ -1114,6 +1119,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     state: &state, hwnd, selected, appearance, dark, scale, backup_view: &backup_view, font_search: font_editor.hwnd, all_fonts: &all_fonts,
                     reload_succeeded: &reload_succeeded,
                     page: &mut page,
+                    editing_theme: &mut editing_theme,
                     selected_plugin: &mut selected_plugin,
                     focus: &mut focus,
                     hover: &mut hover,

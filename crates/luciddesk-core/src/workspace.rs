@@ -8,6 +8,7 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Workspace {
     appearance: Option<(PanelTheme, Backdrop)>,
+    panel_theme: Option<PanelTheme>,
     pane_options: PaneOptions,
     icon_defaults: crate::IconDisplay,
     panels: Vec<Panel>,
@@ -52,6 +53,7 @@ impl Workspace {
         Self {
             panels: Vec::new(),
             appearance: None,
+            panel_theme: None,
             pane_options: PaneOptions::DEFAULT,
             icon_defaults: crate::IconDisplay::DEFAULT,
             desktop_items: Vec::new(),
@@ -74,6 +76,7 @@ impl Workspace {
         Ok(Self {
             panels,
             appearance: None,
+            panel_theme: None,
             pane_options: PaneOptions::DEFAULT,
             icon_defaults: crate::IconDisplay::DEFAULT,
             desktop_items: Vec::new(),
@@ -143,7 +146,7 @@ impl Workspace {
             return Err(WorkspaceError::DuplicatePanel(panel.id()));
         }
         if let Some((theme, backdrop)) = self.appearance {
-            panel.apply_appearance_defaults(theme, backdrop);
+            panel.apply_appearance_defaults(self.panel_theme.unwrap_or(theme), backdrop);
         }
         panel.set_icon_display(self.icon_defaults);
         self.panels.push(panel);
@@ -241,13 +244,39 @@ impl Workspace {
         ))
     }
 
+    /// None means that panels inherit the application theme.
+    #[must_use]
+    pub const fn panel_theme_override(&self) -> Option<PanelTheme> {
+        self.panel_theme
+    }
+
+    #[must_use]
+    pub fn panel_defaults(&self) -> (PanelTheme, Backdrop) {
+        let (app, backdrop) = self.appearance_or_default();
+        (self.panel_theme.unwrap_or(app), backdrop)
+    }
+
+    pub fn set_panel_theme_override(&mut self, theme: Option<PanelTheme>) {
+        let (app, backdrop) = self.appearance_or_default();
+        self.set_appearance_and_panel_theme(app, backdrop, theme);
+    }
+
     /// Updates defaults for new panels without overwriting existing overrides.
     pub fn set_appearance_defaults(&mut self, theme: PanelTheme, backdrop: Backdrop) {
         self.appearance = Some((theme, backdrop));
     }
 
     pub fn set_appearance(&mut self, theme: PanelTheme, backdrop: Backdrop) {
+        self.set_appearance_and_panel_theme(theme, backdrop, self.panel_theme);
+    }
+
+    /// Apply both defaults in one pass, preserving explicit per-panel choices.
+    pub fn set_appearance_and_panel_theme(
+        &mut self, theme: PanelTheme, backdrop: Backdrop, panel_theme: Option<PanelTheme>,
+    ) {
         self.set_appearance_defaults(theme, backdrop);
+        self.panel_theme = panel_theme;
+        let theme = panel_theme.unwrap_or(theme);
         for panel in &mut self.panels {
             panel.apply_appearance_defaults(theme, backdrop);
         }

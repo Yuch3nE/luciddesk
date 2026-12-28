@@ -131,7 +131,14 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 
 ## Theme, materials and appearance
 
-Configure rendering mode, app theme, and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
+Choose a theme, rendering mode and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
+
+Under **Theme**, choose **System default**, **Light** or **Dark** to use the same theme for panels, Settings, dialogs and standard menus. Choose **Follow wallpaper** to reveal **Wallpaper scope**.
+
+- **Panels only** adapts panels to the wallpaper. Settings, dialogs and standard menus follow Windows.
+- **Entire app** adapts panels, Settings, dialogs and standard menus to the wallpaper together.
+
+Choose **Custom** to set **App theme** and **Panel theme** separately. For example, keep the app dark while panels follow the wallpaper. Upgrades preserve existing combinations and show **Custom** when none of the presets match. An individual panel's theme takes priority. Select **Use global** on that panel to restore the panel default.
 
 **Follow wallpaper** uses a light theme for bright wallpapers and a dark theme for dim ones. LucidDesk measures the visible wallpaper on the primary display and limits the influence of isolated highlights and shadows. When light and dark areas nearly balance, it keeps the last theme to avoid frequent switches during slideshows.
 
@@ -146,10 +153,10 @@ LucidDesk checks each time the wallpaper changes. If it cannot read the image, i
 
 Effect strength applies to panels, the search box, and the material preview. Settings and dialogs use their own default strength. In solid color mode they use the theme background.
 
-**Immersive context menus** is off by default. The switch applies to Windows 11 file menus, panel backgrounds, tabs, the search box and their submenus. Classic file menus keep the configured light or dark theme.
+**Context menu style** applies to Windows 11 file menus, panel backgrounds, tabs, the search box and their submenus. Classic file menus, **Show more options** and native folder background menus always follow the app theme.
 
-- With the switch off, menus use the panel’s theme and material type at the default menu strength. Solid menus use the theme background.
-- With the switch on, menus use the panel’s material strength, custom solid color, opacity, text color, shadow and contrast settings. Text may be harder to read over mixed backgrounds.
+- **Standard** (default) uses the app theme and the panel’s material type at the default menu strength. Solid menus use the app theme background.
+- **Immersive** uses the panel’s theme, material strength, custom solid color, opacity, text color, shadow and contrast settings. Text may be harder to read over mixed backgrounds.
 
 Immersive menus and their submenus share the text color chosen when the menu opens. Local adaptive text uses the area around the click. Liquid Glass blurs the content behind the menu.
 

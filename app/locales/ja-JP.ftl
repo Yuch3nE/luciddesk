@@ -787,6 +787,16 @@ ui-light = { "ライト" }
 # 深色
 ui-dark = { "ダーク" }
 
+ui-app-theme-description = { "設定画面と通常の右クリックメニューに適用します。" }
+ui-panel-theme = { "パネルのテーマ" }
+ui-follow-app = { "アプリに合わせる" }
+ui-theme = { "テーマ" }
+ui-theme-custom = { "カスタム" }
+ui-wallpaper-scope = { "壁紙の適用範囲" }
+ui-wallpaper-scope-panels = { "パネルのみ" }
+ui-wallpaper-scope-app = { "アプリ全体" }
+ui-wallpaper-scope-panels-description = { "パネルは壁紙に、アプリはシステムに合わせます。" }
+ui-wallpaper-scope-app-description = { "パネル、設定、メニューを壁紙に合わせます。" }
 # 跟随壁纸
 ui-theme-wallpaper = { "壁紙に合わせる" }
 
@@ -918,8 +928,11 @@ ui-adaptive-text-local = { "個別" }
 ui-text-contrast-backing = { "文字の背景補助" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-immersive = { "没入型コンテキストメニュー" }
-ui-menu-immersive-description = { "パネルと同じ素材の強度と文字スタイルを使います。背景によっては文字が読みにくくなります。" }
+ui-menu-appearance = { "右クリックメニューの外観" }
+ui-menu-standard = { "標準" }
+ui-menu-immersive = { "没入型" }
+ui-menu-standard-description = { "アプリのテーマとメニューの既定の強度を使います。" }
+ui-menu-immersive-description = { "パネルのテーマ、素材の強度、文字色を使います。文字が読みにくくなる場合があります。" }
 ui-text-readability = { "文字の読みやすさ" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "パネル全体に明るい色または暗い色を重ねます。オンにすると壁紙連動の文字色は無効になります。" }
 ui-text-shadow = { "文字の影" }

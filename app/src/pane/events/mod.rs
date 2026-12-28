@@ -114,8 +114,10 @@ pub(super) fn handle(
             shell_menu::prewarm_if_enabled();
             Ok(false)
         }
-        Event::ToggleImmersiveMenu => {
-            interface_flags::save_immersive_menu(&state.borrow().store, !interface_flags::immersive_menu())?;
+        Event::SetImmersiveMenu(enabled) => {
+            if enabled != interface_flags::immersive_menu() {
+                interface_flags::save_immersive_menu(&state.borrow().store, enabled)?;
+            }
             Ok(false)
         }
         Event::SetPanelIconDisplay(target, display) => {
@@ -448,6 +450,8 @@ pub(super) fn handle(
             Ok(false)
         }
         Event::Theme(value) => appearance::material(state, appearance::MaterialChange::Theme(value)),
+        Event::SetThemes(app, panel) => appearance::material(state, appearance::MaterialChange::Themes(app, panel)),
+        Event::DefaultPanelTheme(value) => appearance::material(state, appearance::MaterialChange::DefaultPanelTheme(value)),
         Event::Material(value) => {
             appearance::material(state, appearance::MaterialChange::Material(value))
         }

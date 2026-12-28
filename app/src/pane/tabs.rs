@@ -22,7 +22,7 @@ pub(super) fn sync_panel_with_scroll(
     let Some(panel) = workspace.panel(id) else { return; };
     let old = model.options;
     model.apply_options(workspace.panel_options(id), old, scroll);
-    model.apply_appearance(panel.theme(), panel.backdrop());
+    model.apply_appearance(workspace.appearance_or_default().0, panel.theme(), panel.backdrop());
     model.tab_style = interface_flags::panel_tab_style(panel.tab_style());
     model.tab_underline_accent = interface_flags::TAB_UNDERLINE_ACCENT.get();
     model.tab_left_aligned = panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
@@ -103,7 +103,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         s.tab_models.remove(&to);
         let panel = s.workspace.panel(to).unwrap();
         next.title = panel.title().to_owned();
-        next.apply_appearance(panel.theme(), panel.backdrop());
+        next.apply_appearance(s.workspace.appearance_or_default().0, panel.theme(), panel.backdrop());
         // A tab switch reuses the same window and its transient hover state.
         let live = s.views.iter().find(|v| v.id == from).unwrap().model.borrow();
         next.collapsed = live.collapsed;
@@ -370,7 +370,7 @@ pub(super) fn restore_cached_model(s: &mut PaneApp, id: PanelId) {
         cached.icon_display = fresh.icon_display;
         cached.fixed_grid = fresh.fixed_grid;
         cached.free_layout = fresh.free_layout;
-        cached.apply_appearance(fresh.theme, fresh.backdrop);
+        cached.apply_appearance(fresh.app_theme, fresh.theme, fresh.backdrop);
         cached.collapsed = fresh.collapsed;
         cached.locked = fresh.locked;
         cached.auto_hide = fresh.auto_hide;

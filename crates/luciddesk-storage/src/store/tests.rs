@@ -392,6 +392,48 @@ fn workspace_round_trips() {
 }
 
 #[test]
+fn panel_theme_defaults_survive_backup_without_changing_the_app_or_pinned_panels() {
+    use luciddesk_core::PanelTheme;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("workspace.db");
+    let backup = dir.path().join("themes.db");
+    std::fs::write(dir.path().join("config.toml"), "config_version=1\n[appearance]\ntheme='light'\n").unwrap();
+    let mut store = WorkspaceStore::open(&db).unwrap();
+    let mut workspace = store.load_workspace().unwrap();
+    assert_eq!(workspace.panel_theme_override(), None);
+    assert_eq!(workspace.panel_defaults().0, PanelTheme::Light);
+    let [one, two, three] = [1, 2, 3].map(PanelId::new);
+    for id in [one, two] {
+        workspace.add_panel(Panel::new(id, "Panel", RectDip::default())).unwrap();
+    }
+    workspace.panel_mut(two).unwrap().set_theme(PanelTheme::System);
+    workspace.set_panel_theme_override(Some(PanelTheme::Wallpaper));
+    store.save_workspace(&workspace).unwrap();
+    store.export_backup(&backup).unwrap();
+    workspace.set_panel_theme_override(None);
+    workspace.set_appearance(PanelTheme::Dark, Backdrop::Acrylic);
+    store.save_workspace(&workspace).unwrap();
+    store.restore_backup(&backup).unwrap();
+    drop(store);
+    let mut store = WorkspaceStore::open(&db).unwrap();
+    let mut restored = store.load_workspace().unwrap();
+    assert_eq!(restored.appearance_or_default().0, PanelTheme::Light);
+    assert_eq!(restored.panel_theme_override(), Some(PanelTheme::Wallpaper));
+    restored.add_panel(Panel::new(three, "New", RectDip::default())).unwrap();
+    restored.set_appearance(PanelTheme::Dark, Backdrop::Mica);
+    for id in [one, three] {
+        assert_eq!(restored.panel(id).unwrap().theme(), PanelTheme::Wallpaper);
+    }
+    restored.set_panel_theme_override(None);
+    store.save_workspace(&restored).unwrap();
+    let loaded = store.load_workspace().unwrap();
+    assert_eq!(loaded.panel_theme_override(), None);
+    assert_eq!(loaded.panel(one).unwrap().theme(), PanelTheme::Dark);
+    assert_eq!(loaded.panel(two).unwrap().theme(), PanelTheme::System);
+    assert_eq!(loaded.panel(three).unwrap().theme(), PanelTheme::Dark);
+}
+
+#[test]
 fn wallpaper_theme_preserves_global_and_explicit_choices_through_backup() {
     use luciddesk_core::PanelTheme;
     let dir = tempfile::tempdir().unwrap();
