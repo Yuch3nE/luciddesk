@@ -26,6 +26,7 @@ type Flush = unsafe extern "system" fn();
 #[repr(i32)]
 pub(super) enum Mode {
     Default = 0,
+    AllowDark = 1,
     Dark = 2,
     Light = 3,
 }
@@ -164,6 +165,19 @@ fn configure(owner: HWND, mode: Mode) -> Option<i32> {
 pub struct ScopedTheme {
     preferred: i32,
     pub(super) mode: Mode,
+}
+
+/// Opts the current process into Windows' system dark mode (`AllowDark`) so
+/// Shell-owned dialogs (file delete/empty-recycle-bin confirmations, progress,
+/// properties) match Explorer while still honoring high-contrast mode and
+/// allowing scoped per-menu overrides to restore this baseline on drop.
+pub fn allow_process_dark_mode() -> bool {
+    let Some(api) = api() else { return false };
+    unsafe {
+        (api.preferred)(Mode::AllowDark as i32);
+        (api.flush)();
+    }
+    true
 }
 
 /// An explicit pane preference applies only to this popup tree. With no
@@ -340,7 +354,7 @@ mod tests {
                 mode: Mode::Default,
             };
             let expected = menu_mode(None).unwrap();
-            for prior in [2, 3] {
+            for prior in [Mode::AllowDark as i32, Mode::Dark as i32, Mode::Light as i32] {
                 (api.preferred)(prior);
                 let scope = apply_scoped(std::ptr::null_mut(), None).unwrap();
                 assert_eq!(
@@ -350,11 +364,19 @@ mod tests {
                 assert_eq!(scope.preferred, prior);
                 drop(scope);
                 assert_eq!(
-                    (api.preferred)(1),
+                    (api.preferred)(Mode::AllowDark as i32),
                     prior,
                     "popup cleanup must restore the original process mode"
                 );
             }
+            // The restore check above leaves AllowDark active. Start from a different mode.
+            (api.preferred)(Mode::Light as i32);
+            assert!(allow_process_dark_mode());
+            assert_eq!(
+                (api.preferred)(Mode::AllowDark as i32),
+                Mode::AllowDark as i32,
+                "allow_process_dark_mode must install AllowDark for Shell dialogs"
+            );
         }
     }
 }

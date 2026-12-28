@@ -49,7 +49,7 @@ struct FrameState {
 impl FrameState {
     fn dark(&self) -> Option<bool> {
         match self.theme.borrow().as_ref()?.mode {
-            Mode::Default => None,
+            Mode::Default | Mode::AllowDark => None,
             Mode::Dark => Some(true),
             Mode::Light => Some(false),
         }

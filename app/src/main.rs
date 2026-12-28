@@ -46,6 +46,7 @@ fn run() -> Result<(), String> {
             windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         );
     }
+    let _ = luciddesk_shell::allow_process_dark_mode();
     let _apartment = ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
     // Match the installer shortcuts; keep independent of version and install path.
     // Set before creating any UI, including when launched directly from the EXE.

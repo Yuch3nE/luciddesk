@@ -133,6 +133,7 @@ pub(crate) fn run_menu_host() -> Result<(), String> {
     }
     let parent = unsafe { OwnedHandle::from_raw_handle(raw) };
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let _ = luciddesk_shell::allow_process_dark_mode();
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
     let input = Inbox::new(input)?;
     let mut output = io::stdout().lock();
