@@ -1231,7 +1231,7 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
         for color in [0x123456, 0x7d4441, 0xffffff] {
             for opacity in [0.0, 0.5, 1.0] {
                 assert_eq!(
-                    settings_backdrop(Backdrop::Solid { color, opacity }, dark),
+                    Backdrop::Solid { color, opacity }.kind().window_backdrop(dark),
                     Backdrop::Solid {
                         color: if dark { 0x202020 } else { 0xf3f3f3 },
                         opacity: 1.0
@@ -1243,11 +1243,11 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
     for dark in [false, true] {
         for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt, Backdrop::LiquidGlass] {
             for strength in [0, 50, 100] {
-                assert_eq!(settings_backdrop(base.with_strength(strength), dark), base);
+                assert_eq!(base.with_strength(strength).kind().window_backdrop(dark), base);
             }
         }
         assert_eq!(
-            settings_backdrop(Backdrop::Translucent { opacity: 0.1 }, dark),
+            Backdrop::Translucent { opacity: 0.1 }.kind().window_backdrop(dark),
             Backdrop::Translucent { opacity: 1.0 },
         );
     }
@@ -4237,7 +4237,7 @@ fn preserve_accent_color() -> impl Drop {
         }
     }
     RestoreAccent {
-        accent: interface_flags::accent_color(),
+        accent: accent_color(),
         last_custom: interface_flags::last_custom_accent(),
     }
 }
@@ -4250,7 +4250,7 @@ fn accent_color_settings_follow_system_or_custom_and_persist() {
     let panel_id = PanelId::new(1);
 
     events::handle(&state, panel_id, Event::SetAccentColor(AccentColor::System)).unwrap();
-    assert_eq!(interface_flags::accent_color(), AccentColor::System);
+    assert_eq!(accent_color(), AccentColor::System);
     let system_page = scene(
         800.0,
         700.0,
@@ -4281,11 +4281,11 @@ fn accent_color_settings_follow_system_or_custom_and_persist() {
         Event::SetAccentColor(AccentColor::Custom(0xC239B3)),
     )
     .unwrap();
-    assert_eq!(interface_flags::accent_color(), AccentColor::Custom(0xC239B3));
+    assert_eq!(accent_color(), AccentColor::Custom(0xC239B3));
     assert_eq!(interface_flags::last_custom_accent(), 0xC239B3);
     interface_flags::preview_accent_color(AccentColor::System);
     interface_flags::load_accent_color(&state.borrow().store).unwrap();
-    assert_eq!(interface_flags::accent_color(), AccentColor::Custom(0xC239B3));
+    assert_eq!(accent_color(), AccentColor::Custom(0xC239B3));
 
     let custom_page = scene(
         800.0,

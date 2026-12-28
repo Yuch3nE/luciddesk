@@ -136,7 +136,7 @@ pub(crate) fn run_menu_host() -> Result<(), String> {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
     let input = Inbox::new(input)?;
     let mut output = io::stdout().lock();
-    let mut session = MenuHost::new(windows_version::OsVersion::current().build >= 22000);
+    let mut session = MenuHost::new(!luciddesk_window::composition::windows_before_11());
     send(&mut output, &ToPane::Connected)?;
     loop {
         match input.receive(parent.as_raw_handle(), None)? {

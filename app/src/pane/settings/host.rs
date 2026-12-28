@@ -819,7 +819,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     WindowHost::acknowledge_paint(hwnd);
                     host.paint(hwnd, SettingsFrame {
                         scene, bounds, scale, dark,
-                        material: settings_backdrop(appearance.1, dark),
+                        material: appearance.1.kind().window_backdrop(dark),
                         hover, focus: if keyboard_focus { focus } else { None },
                         toggles: &toggle_motion.positions, motion,
                     });
@@ -1041,7 +1041,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 }
             }
             if let Some((channel, value)) = accent_channel_change.filter(|_| available) {
-                let current = interface_flags::accent_color();
+                let current = accent_color();
                 let base = interface_flags::last_custom_accent();
                 let next = luciddesk_core::AccentColor::Custom(color_channel(base, channel, value));
                 if msg == WM_KEYDOWN {

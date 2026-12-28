@@ -4,6 +4,7 @@ use super::shader::{Params, Pipeline};
 use super::wallpaper::Region;
 use super::super::tone::MaterialTone;
 use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios};
+use luciddesk_window::control_style::relative_luminance_f32 as luminance;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -29,11 +30,6 @@ pub(super) struct Grid {
 struct Patch {
     rgb: [f32; 3],
     detail: bool,
-}
-
-#[inline]
-fn luminance(rgb: [f32; 3]) -> f32 {
-    luciddesk_window::control_style::relative_luminance_f32(rgb)
 }
 
 // Black and white have equal contrast at sqrt(21):1 (relative luminance ~0.179).

@@ -584,7 +584,7 @@ impl Organizer {
             let mut scene = organizer_titlebar(
                 window_scene(
                     (width, height),
-                    visible_material(self.appearance.1, supports_mica()),
+                    visible_material(self.appearance.1, !windows_before_11()),
                     self.tab,
                     owner.workspace.panels(),
                     self.rules.as_ref(),
@@ -668,7 +668,7 @@ impl Organizer {
         self.interface_playing = playing && self.timer.sync(hwnd, true);
         self.host.paint(hwnd, SettingsFrame {
             scene, bounds, scale, dark,
-            material: settings_backdrop(self.appearance.1, dark),
+            material: self.appearance.1.kind().window_backdrop(dark),
             hover: self.hover, focus, toggles: &self.switch_positions, motion,
         });
     }

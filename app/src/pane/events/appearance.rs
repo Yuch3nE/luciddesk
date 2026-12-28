@@ -1,5 +1,6 @@
 //! Appearance gestures and atomic option saves with rollback.
 use super::*;
+use luciddesk_window::control_style;
 
 fn refresh_options(state: &PaneApp) {
     for view in &state.views {
@@ -129,7 +130,7 @@ pub(in crate::pane) fn preview_accent_color(
     state: &mut PaneApp,
     color: luciddesk_core::AccentColor,
 ) {
-    if interface_flags::accent_color() == color {
+    if control_style::accent_color() == color {
         return;
     }
     interface_flags::preview_accent_color(color);
@@ -140,7 +141,7 @@ pub(in crate::pane) fn commit_accent_color(
     state: &mut PaneApp,
     original: luciddesk_core::AccentColor,
 ) -> Result<(), String> {
-    let current = interface_flags::accent_color();
+    let current = control_style::accent_color();
     if current == original {
         return Ok(());
     }
@@ -156,7 +157,7 @@ pub(super) fn accent_color(
     value: luciddesk_core::AccentColor,
 ) -> Result<bool, String> {
     let s = state.borrow();
-    if interface_flags::accent_color() == value {
+    if control_style::accent_color() == value {
         return Ok(false);
     }
     interface_flags::save_accent_color(&s.store, value)?;

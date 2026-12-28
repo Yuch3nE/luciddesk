@@ -625,7 +625,7 @@ fn build_scene(
     let panel = app.workspace.panel(target)?;
     let (app_theme, backdrop) = app.workspace.appearance_or_default();
     let dark = theme::is_dark(app_theme);
-    let material = appearance::settings_backdrop(backdrop, dark);
+    let material = backdrop.kind().window_backdrop(dark);
     let selected = if matches!(tab, COLORS | TEXT_ADVANCED) { THEME_TAB } else { tab };
     let mut entries: Vec<_> = TABS.iter().enumerate()
         .filter(|(index, _)| *index != VIEW_TAB || panel.supports_tabs() || panel.folder().is_some())
@@ -691,7 +691,7 @@ fn build_scene(
             form.group(|form| layout::text_effects(form, options, Some(panel)));
         }
         THEME_TAB => layout::theme_materials(
-            &mut s, width, (panel.theme(), backdrop), options, supports_mica(), layout::ThemeTarget::Panel(panel),
+            &mut s, width, (panel.theme(), backdrop), options, !windows_before_11(), layout::ThemeTarget::Panel(panel),
         ),
         _ => {
             let mut form = SettingsForm::new(&mut s, width, "");
@@ -1845,7 +1845,7 @@ mod tests {
             }
             let scene =
                 build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
-            assert_eq!(scene.material, appearance::settings_backdrop(solid, !dark));
+            assert_eq!(scene.material, solid.kind().window_backdrop(!dark));
             assert_eq!(scene.preview_dark, Some(if inherit { !dark } else { dark }));
         }
     }
@@ -1991,7 +1991,7 @@ mod tests {
             let local = build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
             let choices = |scene: &Scene| scene.controls.iter().filter_map(|c| match c.action {
                 Action::Change(Event::Material(value) | Event::PanelMaterial(_, value)) =>
-                    Some((c.label.clone(), visible_material(value, supports_mica()).base(), c.selected)),
+                    Some((c.label.clone(), visible_material(value, !windows_before_11()).base(), c.selected)),
                 _ => None,
             }).collect::<Vec<_>>();
             assert!(!choices(&global).is_empty());

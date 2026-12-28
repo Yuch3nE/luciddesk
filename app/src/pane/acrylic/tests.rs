@@ -286,8 +286,7 @@ fn mica_wallpaper_pixels_survive_acrylic_host_release() {
 fn wallpaper_source_is_shared_across_windows_with_independent_effects() {
     use windows::{UI::Composition::CompositionEffectBrush, core::HSTRING};
 
-    let version = windows_version::OsVersion::current();
-    if version.major == 10 && version.build < 22000 {
+    if luciddesk_window::composition::windows_before_11() {
         return;
     }
     let _sta = crate::pane::test_support::apartment();

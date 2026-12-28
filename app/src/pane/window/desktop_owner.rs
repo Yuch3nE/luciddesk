@@ -1,5 +1,6 @@
 //! Keep top-level panes above the icon desktop and below ordinary applications.
 use super::*;
+use luciddesk_window::composition::windows_before_11;
 use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Accessibility::*;
@@ -55,7 +56,7 @@ fn register_hooks(flags: u32) -> Vec<HWINEVENTHOOK> {
         (EVENT_OBJECT_PARENTCHANGE, EVENT_OBJECT_PARENTCHANGE),
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
         (EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND)] {
-        if first == EVENT_SYSTEM_MINIMIZEEND && !uses_shell_owner() { continue; }
+        if first == EVENT_SYSTEM_MINIMIZEEND && windows_before_11() { continue; }
         // Ordinary windows in our own process can also end Show Desktop.
         let hook_flags = if first < EVENT_OBJECT_CREATE {
             flags & !WINEVENT_SKIPOWNPROCESS
@@ -379,11 +380,6 @@ fn host(view: HWND, fallback: HWND) -> HWND {
     if root.is_null() { fallback } else { root }
 }
 
-fn uses_shell_owner() -> bool {
-    let os = windows_version::OsVersion::current();
-    os.major > 10 || (os.major == 10 && os.build >= 22000)
-}
-
 pub(super) fn shell_owned(hwnd: HWND) -> bool {
     unsafe { !GetPropW(hwnd, SHELL_OWNED).is_null() }
 }
@@ -395,11 +391,11 @@ pub(in crate::pane) enum DesktopPane {
 
 pub(in crate::pane) fn attach(hwnd: HWND, pane: DesktopPane) {
     // Win10 search keeps its own window ordering.
-    if matches!(pane, DesktopPane::Search) && !uses_shell_owner() {
+    if matches!(pane, DesktopPane::Search) && windows_before_11() {
         return;
     }
     let shell = unsafe { GetShellWindow() };
-    if uses_shell_owner() && !shell.is_null() {
+    if !windows_before_11() && !shell.is_null() {
         // A Win32 owner gives Explorer its original Show Desktop behavior
         // while leaving the pane top-level for DWM host backdrops.
         unsafe {
@@ -1182,7 +1178,7 @@ mod tests {
         let old = WATCH.with(|watch| std::mem::take(&mut watch.borrow_mut().hooks));
         for hook in old { unsafe { UnhookWinEvent(hook); } }
         let hooks = register_hooks(WINEVENT_OUTOFCONTEXT);
-        assert_eq!(hooks.len(), if uses_shell_owner() { 4 } else { 3 });
+        assert_eq!(hooks.len(), if windows_before_11() { 3 } else { 4 });
         WATCH.with(|watch| watch.borrow_mut().hooks = hooks);
         fn pump_until(done: impl Fn() -> bool) {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1394,7 +1390,7 @@ mod tests {
             let search_hwnd = search.hwnd().cast();
             set_layer(search_hwnd, false);
             let shell = GetShellWindow();
-            let shell_owned = uses_shell_owner();
+            let shell_owned = !windows_before_11();
             let expected_owner = if shell_owned { shell } else { std::ptr::null_mut() };
             assert_eq!(GetWindow(hwnd, GW_OWNER), expected_owner);
             assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);

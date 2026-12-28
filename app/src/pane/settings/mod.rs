@@ -10,7 +10,11 @@ use windows_canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
 use super::search::everything_settings;
 use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};
-use luciddesk_window::controls::NavigationItem;
+use luciddesk_window::{
+    composition::windows_before_11,
+    control_style::accent_color,
+    controls::NavigationItem,
+};
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows_sys::Win32::{
     Graphics::Gdi::*,

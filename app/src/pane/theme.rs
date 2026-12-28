@@ -6,6 +6,7 @@
 )]
 
 use luciddesk_core::PanelTheme;
+use luciddesk_window::control_style::relative_luminance_f32 as luminance;
 pub(super) mod readability;
 
 /// Local surfaces only: never fill the pane body with these colors.
@@ -407,11 +408,6 @@ impl ProtectionScrim {
         self.sample = Some(new.clone());
         false
     }
-}
-
-#[inline]
-fn luminance(rgb: [f32; 3]) -> f32 {
-    luciddesk_window::control_style::relative_luminance_f32(rgb)
 }
 
 pub fn panel_contrast(

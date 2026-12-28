@@ -102,8 +102,7 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
             (expected.left, expected.top, expected.right, expected.bottom));
         assert_ne!(IsWindowEnabled(settings), 0);
         assert!(GetWindow(organizer, GW_OWNER).is_null());
-        let os = windows_version::OsVersion::current();
-        if (os.major, os.build) >= (10, 22000) {
+        if !windows_before_11() {
             use windows::Win32::Graphics::Dwm::{
                 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmGetWindowAttribute,
             };

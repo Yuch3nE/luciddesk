@@ -535,7 +535,7 @@ pub(super) struct SceneOptions<'a> {
 
 impl Default for SceneOptions<'_> {
     fn default() -> Self {
-        Self { show_mica: supports_mica(), plugin: None, panel_theme: None, editing_theme: false }
+        Self { show_mica: !windows_before_11(), plugin: None, panel_theme: None, editing_theme: false }
     }
 }
 
@@ -962,7 +962,7 @@ pub(super) fn theme_materials(
     form.group(|form| {
         target.choices(form, appearance.0);
         if panel.is_none() {
-            let current_accent = interface_flags::accent_color();
+            let current_accent = accent_color();
             let custom_rgb = interface_flags::last_custom_accent();
             form.choices(
                 crate::i18n::text("ui-accent-color"),

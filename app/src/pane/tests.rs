@@ -2144,8 +2144,7 @@ fn settings_window_applies_clicks_and_closes_without_exiting() {
             client.bottom,
             "no system caption band"
         );
-        let os = windows_version::OsVersion::current();
-        if (os.major, os.build) >= (10, 22000) {
+        if !luciddesk_window::composition::windows_before_11() {
             use windows::Win32::Graphics::Dwm::{
                 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmGetWindowAttribute,
             };

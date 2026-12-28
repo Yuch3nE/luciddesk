@@ -1,6 +1,7 @@
 //! Process-wide display preferences, persisted before their cached value changes.
 use luciddesk_core::PanelTabStyle;
 use luciddesk_storage::WorkspaceStore;
+use luciddesk_window::control_style::accent_color;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
@@ -80,10 +81,6 @@ pub(super) fn title_bold(folder: bool) -> &'static Flag {
 
 static LAST_CUSTOM_ACCENT: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(u32::MAX);
-
-pub(super) fn accent_color() -> luciddesk_core::AccentColor {
-    luciddesk_window::control_style::accent_color()
-}
 
 pub(super) fn last_custom_accent() -> u32 {
     if let luciddesk_core::AccentColor::Custom(rgb) = accent_color() {

@@ -483,7 +483,7 @@ impl Painter {
                 };
                 let palette = components::Palette::for_theme(dark);
                 let bg = color(palette.background);
-                let base = settings_backdrop(s.material, dark);
+                let base = s.material.kind().window_backdrop(dark);
                 let mut chrome = super::super::theme::material_chrome(base, dark);
                 if !native {
                     chrome.card = color(palette.card);

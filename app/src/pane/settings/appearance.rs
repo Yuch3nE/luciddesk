@@ -128,15 +128,6 @@ pub(super) fn edited_solid(backdrop: Backdrop, percentage: bool, text: &str) -> 
     Some(Backdrop::Solid { color, opacity })
 }
 
-pub(super) fn settings_backdrop(backdrop: Backdrop, dark: bool) -> Backdrop {
-    backdrop.kind().window_backdrop(dark)
-}
-
-pub(super) fn supports_mica() -> bool {
-    let version = windows_version::OsVersion::current();
-    version.major > 10 || (version.major == 10 && version.build >= 22000)
-}
-
 pub(super) fn visible_material(backdrop: Backdrop, mica_supported: bool) -> Backdrop {
     if !mica_supported && matches!(backdrop.base(), Backdrop::Mica | Backdrop::MicaAlt) {
         Backdrop::Acrylic.with_strength(backdrop.strength().unwrap_or(50))
