@@ -1,4 +1,4 @@
-<!-- manual-version: 0.31.0 -->
+<!-- manual-version: 0.32.0 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.31.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.32.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.
@@ -88,7 +88,7 @@ Under **Settings for this panel → Panel layout → Tabs**, you can set either 
 
 > Only desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
 
-Selected tabs use a background highlight. With a solid backdrop, the highlight adapts to the background color for contrast. With other materials, it follows the light or dark theme. The default light solid color is `#E9EDF2` (`#202020` in dark mode, `85%` opacity by default). Upgrades preserve saved custom colors.
+On translucent panels, tab highlights and drop indicators adapt to the panel text color. Mica Alt uses the theme, and more opaque solid panels use the fill color. Solid colors default to `#E9EDF2` in light mode and `#202020` in dark mode at `85%` opacity. Upgrades preserve custom colors.
 
 ## Folder panels
 
@@ -133,7 +133,7 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 
 Choose a theme, rendering mode and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
-New workspaces follow Windows for both **Theme** and **Accent color** and use **Acrylic** as the window material.
+New workspaces follow Windows for both **Theme** and **Accent color** and use **Acrylic** as the window material. Choose **Custom** under **Accent color** to change the color of switches and selection indicators. To extend it to tab underlines, turn on **Use accent color for tab underlines** in **Panel layout**.
 
 Under **Theme**, choose **System default**, **Light** or **Dark** to use the same theme for panels, Settings, dialogs and standard menus. Choose **Follow wallpaper** to reveal **Wallpaper scope**.
 
@@ -147,8 +147,8 @@ Choose **Custom** to set **App theme** and **Panel theme** separately. For examp
 LucidDesk checks each time the wallpaper changes. If it cannot read the image, it follows the system theme. With third-party animated wallpapers, it uses the underlying Windows wallpaper.
 
 - **Solid color:** Choose a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
-- **Liquid Glass** shows the desktop through a clear surface. The strength slider adjusts refraction and edge highlights. For a still image, turn on **Static wallpaper refraction** in the global theme settings. Move a panel to see bending and color separation at the edges. For animation, enable **Live wallpaper refraction** on the same page. Turning it off restores the previous static setting.
-- Live mode is off by default. It looks for Wallpaper Engine and selected Lively players and captures their desktop layer, which may include desktop icons. Windows may show a capture border. Panels keep a clear surface and edge highlights if no matching player is found, capture fails, or the panel spans separate wallpapers.
+- **Liquid Glass** uses effect strength to adjust refraction and edge highlights. **Static wallpaper refraction** and **Live wallpaper refraction** are independent and both default to on. Live wallpaper takes priority. If capture cannot start, LucidDesk uses the Windows wallpaper when static refraction is enabled. If neither source is available, the translucent tint and edge highlights remain.
+- Live refraction supports Wallpaper Engine and selected Lively players. The captured desktop layer may include desktop icons, and Windows may show a capture border. To use only the Windows wallpaper, turn off **Live wallpaper refraction**.
 - **Acrylic and Mica:** Adjust **Effect strength** (centered is the default). Mica Alt uses a fixed effect.
 - **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
 - **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
@@ -173,7 +173,7 @@ Under **Theme & materials** for all panels or an individual panel, both **Panel 
 
 Choose **Follow theme** to stop switching text colors with the wallpaper, or select a fixed light or dark text color.
 
-With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text stays shadow-free. Select **On** to give dark text a soft light shadow.
+With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text gets no white shadow or individual light background. If some file names are hard to read over dark patches, try **Wallpaper (Local)** or enable **Text contrast backing**. Select **On** to give dark text a soft light shadow.
 
 Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. With backing on, the panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
 

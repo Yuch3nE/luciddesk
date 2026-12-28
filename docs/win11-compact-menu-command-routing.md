@@ -49,6 +49,12 @@ Windows 11 风格菜单按应用包清单加载 `IExplorerCommand`。直接在�
 - [原生弹窗](../crates/luciddesk-shell/src/native_menu/popup.rs)用独立隐藏窗口接收菜单消息，使用[共享转发逻辑](../crates/luciddesk-menu/src/shell.rs)优先调用 `IContextMenu3`，不支持时使用 `IContextMenu2`。精简菜单读取延迟加载的子菜单也复用这套处理。只有原面板可以授权当前宿主获得前台。宿主释放菜单站点后销毁窗口，新的面板输入通过 `WM_CANCELMODE` 关闭本次弹窗。
 - `QueryContextMenu` 按需带上 `CMF_EXTENDEDVERBS` 和 `CMF_CANRENAME`。按规范命令名过滤已知依赖 Explorer 的固定命令，保留第三方命令 ID 和动态子菜单。菜单遵循系统的左右对齐偏好。构建耗时达到 250 毫秒时跳过本次开场动画，等待松开按钮的时间不计入构建耗时。
 
+### 原生菜单的主题作用域
+
+- 主程序和独立菜单宿主启动时启用 `AllowDark`。主程序收到 `WM_SETTINGCHANGE` 或 `WM_THEMECHANGED` 时刷新系统主题策略，常驻菜单宿主在处理打开请求时也刷新。这个步骤与单次菜单临时指定的深浅色分开处理。
+- [主题管理](../crates/luciddesk-menu/src/theme.rs)在进入菜单时记录进程原有偏好。根弹窗创建时再校正一次，防止扩展在枚举命令时改变偏好。[弹窗钩子](../crates/luciddesk-menu/src/frame.rs)让根菜单和子菜单共用外层作用域。绘制期间若发现扩展改色，临时切回菜单主题，绘制结束后恢复扩展偏好。
+- 单次切换仅在进程偏好实际变化时刷新菜单缓存。取消或结束跟踪后，外层作用域恢复原有偏好。系统高对比度优先，缺少必要的系统接口时保留原生行为。
+
 ## 预热和回收
 
 - [`MenuHost`](../crates/luciddesk-shell/src/modern_menu/host.rs)为两种菜单管理同一个宿主会话。首次请求可来自预热、经典菜单或精简菜单。切换时复用共享目标的发现结果和已发出的文件夹类工厂请求，每次打开都重新绑定当前选择。

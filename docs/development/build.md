@@ -252,7 +252,7 @@ Windows x64 MSVC 构建通过 `.cargo/config.toml` 的 `target-feature=+crt-stat
 
 项目在 `0.x` 阶段采用以下约定：新增功能递增次版本并将修订号归零；只有兼容修复时递增修订号。破坏兼容性的变更在 `0.x` 阶段递增次版本并明确记录迁移要求；稳定的兼容性承诺从 `1.0.0` 开始。进入 `1.x` 后，破坏兼容的变更递增主版本。参见 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。
 
-已有版本记录和 Git 标签不追溯重编号。尚未发布的变更先记录在双语 Changelog 的“未发布 / Unreleased”章节，确定版本后移入对应版本章节。发布时只修改根目录的工作区版本，再运行 `cargo metadata --format-version 1` 更新 `Cargo.lock`，同步双语 README 徽章和双语 Changelog；不再分别修改各成员版本。打包和构建 CI 使用 Cargo metadata 解析版本，发布说明工作流读取根目录版本。CI 校验内部包继承关系与锁文件版本，发布标签必须为 `<应用版本>` 或 `v<应用版本>`。
+已有版本记录和 Git 标签不追溯重编号。尚未发布的变更先记录在双语 Changelog 的“未发布 / Unreleased”章节，确定版本后移入对应版本章节。修改根目录工作区版本后，运行 `cargo metadata --format-version 1` 更新 `Cargo.lock`，同步 `version.json`、双语 README 的徽章和亮点、双语 Changelog、使用手册及网站文档的版本标记。开发更新日志按上一个正式发布点汇总，未单独发布的中间构建并入本次记录。打包和构建 CI 使用 Cargo metadata 解析版本，发布说明工作流读取根目录版本。CI 校验内部包继承关系与锁文件版本，发布标签必须为 `<应用版本>` 或 `v<应用版本>`。
 
 `plugins/` 下的插件保留独立包版本，例如系统监控插件；插件 SDK 和宿主库作为内部 crate 继承工作区版本，但其包版本不等于兼容协议版本。插件的 `ABI_VERSION`、`PROTOCOL_VERSION`、CLI 通信协议及其他数据格式版本按各自兼容性规则维护，不随应用版本自动递增。独立工具 workspace 也不受此次统一管理影响。
 

@@ -2,11 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.31.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.32.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.31.0 · 2026-12-26
+## 0.32.0 · 2026-12-29
 
 ### New Windows 11 file context menus
 
@@ -14,23 +14,62 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - **Cut, Copy, Rename, Share, and Delete** sit in one row. Near the bottom of the screen, the menu opens upward and moves that row to the bottom, keeping common actions close to the pointer.
 - Depending on the selection, the menu offers commands such as **Open with**, **Compress to**, and **Extract All**. Supported apps can add commands directly to the compact menu. In a synced OneDrive folder, for example, open the OneDrive submenu for cloud actions.
 - Choose **Show more options** or hold **Shift** and right-click a file to open the classic menu. Selected files stay highlighted while you switch menus.
+- When the classic menu can identify duplicate commands, it keeps the traditional entry. Extensions that only provide modern commands can also appear in the classic menu.
+- Choose between two **context menu styles**. Keep **Standard** for a readable menu even on a very transparent panel, or choose **Immersive** to match the panel’s background, opacity and text colors. Classic menus still follow the app theme.
 
 ### Settings for individual panels
 
 - Open **… → Settings for this panel** to change its layout, view, theme, or material. For example, give a folder panel a solid background while keeping it in sync with the global light or dark theme. You can also right-click a tab to configure its panel.
+- The view, icon size, arrangement and visible columns can each follow global settings. Increase the icon size in one panel while keeping its view and arrangement in sync with the others.
+- Turn off **Show background** under **Settings for this panel → Theme & materials** to see the desktop directly behind your icons. Select **Use global** for a single setting or **Reset this panel** to restore the panel defaults.
 - Turn on **Expand on hover** to peek inside a manually collapsed panel. It collapses again when you move the pointer away.
-- Choose **Tab** or **Button** styling for the tab bar. Switching tabs and scrolling through files now feel smoother.
 
-### Liquid Glass and text readability
+### Drag tabs to rearrange, group or separate panels
 
-- **Liquid Glass** is now available under **Theme & materials**. With wallpaper refraction enabled, the wallpaper bends at the edges as you move the panel. Still and live wallpapers have separate controls. Live refraction is off by default.
-- Panel text can now adapt to the background beneath each part of a label. A single filename can show black text over a bright area and white text over a dark area. You can also turn text shadows on or off independently.
+- Hold a tab for about 0.3 seconds until it lifts, then drag left or right to reorder it. Nearby tabs slide aside without shrinking. Drag immediately to move the whole panel.
+- Drag a tab out of the title bar to preview its contents. Drop it on another desktop panel’s title bar to join that group, or on the desktop to create a separate panel. Press `Esc` before releasing to cancel.
+- Choose **Tab** or **Button** styling and fill the bar or align tabs to the left. The selection indicator adapts to the background. You can also use the accent color for tab underlines. Switching tabs and scrolling through files now feel smoother.
 
-### GPU acceleration and fixes
+### Wallpaper themes and custom accent colors
+
+- New workspaces follow the Windows theme and accent color and use Acrylic. You can now pick a custom accent color for switches and selection indicators.
+- **Follow wallpaper** switches between light and dark based on the wallpaper on your primary display. Choose **Panels only** to keep Settings and standard menus in sync with Windows, or **Entire app** to switch them together.
+- **Custom** lets you set the app and panel themes independently. For example, keep Settings and standard menus dark while panels adapt to your wallpaper.
+
+### New Liquid Glass material
+
+- Select **Liquid Glass** under **Theme & materials**. As you drag a panel, the glass edges bend and separate the colors of your wallpaper. This works with Windows wallpapers, Wallpaper Engine and selected Lively players.
+- Static and live wallpaper refraction have separate controls. Both are on by default. LucidDesk tries a supported live wallpaper first and falls back to the Windows wallpaper if capture cannot start. Turn off **Live wallpaper refraction** to use only the still image.
+- Changing the Windows wallpaper updates the glass background and text colors. Settings and dialogs use fixed material strength, and reopening Settings no longer briefly shows the previous background.
+
+### Text that adapts to the wallpaper
+
+- **Wallpaper (Panel)** keeps a single text color across the panel. If one side of your wallpaper is bright and the other dark, try **Wallpaper (Local)**. A single filename can appear black over a bright area and white over a dark one.
+- For busy wallpapers, turn on **Text contrast backing** to keep a single text color and lighten or darken the background as needed. You can also follow the theme or choose light or dark text yourself.
+- **Text shadow** offers **Windows** and **Soft** styles. Automatic mode adds shadows only when light text needs them. Dark text has no white shadow or individual light background.
+- Descriptions and selections are easier to see in light mode. File name shadows are more consistent at 125% scaling.
+
+### Background search updates and backups for larger workspaces
+
+- **Everything search** checks results in the background while you keep using the list. Only changes to the entries trigger a list update. If only the total changes, the count at the bottom updates on its own. This requires Everything 1.5 with change notifications. Press `F5` with Everything 1.4.1 or versions without notifications.
+- Backups no longer have a fixed file size limit. A restore stops if LucidDesk cannot save a snapshot first. A failed export preserves the existing copy.
+
+### GPU selection and everyday improvements
 
 - **GPU acceleration is on by default**, and Windows chooses the GPU automatically. If you have multiple GPUs, go to **Settings → General → Graphics** to select one and see which device is in use. Turning acceleration off switches to CPU rendering and preserves your GPU choice for next time.
+- Icons, list rows and search results now use consistent selection highlights. It’s easier to tell selected items from items under the pointer in light mode.
+- In narrow Settings windows, long descriptions end in an ellipsis so buttons and switches stay on the same row. Hover over the description to read it in full.
 - Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
 - Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
+
+### Organizing your desktop with an AI assistant
+
+- The included command-line tool can now install or update the LucidDesk skill offline. Preview the installation and check the destination before making changes. See the [CLI and skill installation guide](docs/cli.md#cli-控制开关与-skill-安装) (Chinese).
+
+### Upgrading
+
+- When an older workspace or backup lacks inheritance settings, LucidDesk compares the view, icon size, arrangement and visible columns with their previous global values. Matching settings stay in sync. Other values stay fixed. Choose **Use global** to resume syncing any setting.
+- The former **Follow panel** menu option maps to **Standard**. Existing **Immersive** selections are preserved.
 
 ## 0.30.2 · 2026-12-20
 

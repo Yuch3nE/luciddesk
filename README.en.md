@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.31.0](https://img.shields.io/badge/Version-0.31.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.32.0](https://img.shields.io/badge/Version-0.32.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -37,14 +37,16 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-## What’s new in 0.31.0
+## What’s new in 0.32.0
 
-- **New Windows 11 file context menus** work across desktop panels, folder panels, and search results. When the menu opens upward, actions like Cut and Copy move to the bottom to stay near the pointer. Apps such as OneDrive can group commands in their own submenus.
-- **Per-panel settings** let you give a work folder a solid background while keeping other panels unchanged. Turn on **Expand on hover** to peek inside a collapsed panel.
-- **Liquid Glass** supports refraction for still and live wallpapers. **Adaptive text** lets a single filename appear black over a bright area and white over a dark one.
-- **GPU acceleration is on by default**. Windows chooses the GPU automatically. On a multi-GPU system, you can select a specific GPU without restarting LucidDesk.
+- **New Windows 11 file context menus** keep Cut, Copy and other everyday actions near the pointer in desktop panels, folder panels and search results. When the menu opens upward, the action row moves to the bottom. Apps such as OneDrive can group commands in their own submenus.
+- **Arrange panels like browser tabs.** Press and hold a tab until it lifts, then reorder it, move it to another group or drop it on the desktop as a separate panel. Preview the contents as you drag and press `Esc` before releasing to cancel.
+- **Per-panel settings** let you give a work folder a solid background or enlarge your favorite app icons while other settings stay in sync. Turn on **Expand on hover** to peek inside a collapsed panel.
+- **New Liquid Glass material.** As you drag a panel, the glass edges bend and separate the colors of a still or live wallpaper. With local text colors enabled, even a single filename can appear black over a bright area and white over a dark one.
+- **Follow wallpaper** lets panels switch between light and dark while Settings and standard menus follow Windows. You can also apply it to the entire app and pick your own accent color.
+- **GPU acceleration is on by default.** Windows chooses the GPU automatically. On a multi-GPU system, you can select a specific GPU without restarting LucidDesk.
 
-[See all changes in 0.31.0](CHANGELOG.en.md#0310--2026-12-26)
+[See all changes in 0.32.0](CHANGELOG.en.md#0320--2026-12-29)
 
 <a id="getting-started"></a>
 
@@ -79,11 +81,12 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Desktop panels and tabs | Group icons by project, merge or detach panels, and choose **Tab** or **Button** styling with **Fill** or **Left aligned** placement |
 | Automatic classification | Sort new icons automatically by extension, keyword, regex, or icon type; includes built-in templates, a dedicated **Organize now** preview window, and **Undo last organization** |
 | Arrangement and sorting | Use **Auto arrange icons**, **Align to grid**, or free placement; sort by name, modified date, type, or size |
-| Per-panel settings | Open **… → Settings for this panel** to change the layout, choose a view (**Icons and names**, **Icons only**, or **List**), or override the global theme and material independently |
+| Per-panel settings | Open **… → Settings for this panel** to change the layout, choose a view (**Icons and names**, **Icons only**, or **List**), or override the theme and material independently. Set a custom icon size while keeping the arrangement in sync with global settings |
 | Folder panels | Browse folders and subfolders directly on the desktop, syncing File Explorer's hidden-item and extension settings, with optional **Colored folder icon** headers and automatic refresh |
 | Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
-| Liquid Glass | In **Settings → Theme & materials**, adjust the effect strength and enable refraction for still or supported live wallpapers. Set **Panel text** to **Automatic** to adapt text to the background |
-| Appearance and focus | Customize materials, corners, fonts, bold titles and edge snapping. Use **Auto-collapse** to save space. Lock panels, keep them on top, or use **Expand on hover** to peek inside a collapsed panel |
+| Liquid Glass and text | Toggle static and live wallpaper refraction separately. Under **Settings → Theme & materials → Panel text**, choose **Wallpaper (Panel)** for one text color or **Wallpaper (Local)** to adapt each file name to its background |
+| Context menu style | **Standard** uses the app theme at a fixed strength. Choose **Immersive** to match the panel’s background and text colors |
+| Appearance and focus | Customize the accent color, materials, corners, fonts, bold titles and edge snapping. Lock panels, keep them on top, auto-collapse them or expand them on hover |
 | GPU acceleration | On by default. In **Settings → General → Graphics**, let Windows choose the GPU, select one yourself, or turn acceleration off for CPU rendering |
 | File context menus | Open a file with another app, compress it, or copy its path from the Windows 11 menu. Choose **Show more options** or hold **Shift** and right-click for the classic menu |
 | Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
