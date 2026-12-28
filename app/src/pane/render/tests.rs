@@ -2263,6 +2263,11 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
         (1.75, false, Some((0.0, true)), false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
         (1.25, false, Some((0.0, false)), true, TextShadowStyle::Windows, Backdrop::Acrylic),
         (1.25, false, Some((0.0, true)), true, TextShadowStyle::Windows, Backdrop::Acrylic),
+        // Exercise the second line of grid filenames as the wallpaper edge
+        // crosses them, including when the tab underline is on the color layer.
+        (1.25, false, Some((0.0, false)), false, TextShadowStyle::Windows, Backdrop::Acrylic),
+        (1.25, false, Some((0.0, true)), false, TextShadowStyle::Windows, Backdrop::Acrylic),
+        (1.25, false, None, false, TextShadowStyle::Soft, Backdrop::Acrylic),
         (1.25, false, None, true, TextShadowStyle::Soft, Backdrop::LiquidGlass),
     ] {
         let tabs = tab.is_some();

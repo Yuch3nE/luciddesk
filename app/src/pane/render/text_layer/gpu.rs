@@ -1,6 +1,6 @@
 //! Live text-layer renderer. DirectWrite shapes and rasterizes each layout at
 //! its two endpoint colors once. Subsequent ink frames only update constants.
-use super::{ColorF, Glyphs, Ink, RECT, Scene, canvas};
+use super::{ColorF, Glyphs, Ink, RECT, Run, Scene, canvas};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
@@ -24,6 +24,7 @@ use windows::{
                 ID3D11DeviceContext, ID3D11PixelShader, ID3D11SamplerState,
                 ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
             },
+            DirectWrite::DWRITE_LINE_METRICS,
             Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGISurface},
         },
     },
@@ -38,6 +39,7 @@ struct Params {
     bounds: Quad,
     ink: Quad,
     shadow: Quad,
+    baseline: Quad,
 }
 #[repr(C)]
 struct Frame {
@@ -89,7 +91,13 @@ impl Drop for RestoreTarget<'_> {
 
 struct Masks {
     views: [Option<ID3D11ShaderResourceView>; 2],
-    bounds: Vec<Quad>,
+    geometry: Vec<Geometry>,
+}
+
+struct Geometry {
+    bounds: Quad,
+    baseline: Quad,
+    pad: f32,
 }
 
 struct SharedPipeline {
@@ -190,7 +198,12 @@ impl Pipeline {
         })
     }
 
-    fn rasterize(&self, scene: &Scene, tone: f32) -> Result<ID3D11ShaderResourceView> {
+    fn rasterize(
+        &self,
+        scene: &Scene,
+        geometry: &[Geometry],
+        tone: f32,
+    ) -> Result<ID3D11ShaderResourceView> {
         let [w, h, scale, _] = self.frame.extent;
         let mut desc = D3D11_TEXTURE2D_DESC {
             Width: w as u32,
@@ -242,7 +255,7 @@ impl Pipeline {
         );
         canvas::draw_cached(context, scale, &scene.cache, |target| {
             target.clear(ColorF::new(0., 0., 0., 0.));
-            scene.draw_runs(target, &mut flat, None)
+            scene.draw_runs(target, &mut flat, None, |i| geometry[i].pad / scale)
         })?;
         Ok(view.ok_or(E_FAIL)?)
     }
@@ -292,8 +305,43 @@ fn intersects(a: Quad, b: Quad) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
-fn bounds(scene: &Scene, width_px: u32, height_px: u32) -> Option<Vec<Quad>> {
-    let mut result: Vec<Quad> = Vec::with_capacity(scene.runs.len());
+// DirectWrite snaps the baseline after each shadow offset. Store the fractional
+// position lost when drawing each line into the unshifted mask. Other glyphs
+// and unsupported layouts keep the original linear sampling.
+fn label_baselines(run: &Run, scale: f32, lines: &mut Vec<DWRITE_LINE_METRICS>) -> Quad {
+    let Glyphs::Label(layout) = &run.glyphs else {
+        return [0.; 4];
+    };
+    let metrics = layout.metrics();
+    // Ellipsized lines still count toward the buffer size, with zero height.
+    // Reuse this scratch space across labels only when building new masks.
+    lines.resize(metrics.line_count as usize, DWRITE_LINE_METRICS::default());
+    let mut count = 0;
+    if lines.is_empty()
+        || unsafe { layout.raw().GetLineMetrics(Some(lines), &raw mut count) }.is_err()
+        || count != metrics.line_count
+        || lines.get(2).is_some_and(|line| line.height > 0.)
+    {
+        return [0.; 4];
+    }
+    let top = run.rect.top + metrics.top;
+    let next = top + lines[0].height;
+    let phase = |y: f32| {
+        let px = y * scale;
+        px - px.round()
+    };
+    let first = phase(top + lines[0].baseline);
+    let second = lines
+        .get(1)
+        .filter(|line| line.height > 0.)
+        .map_or(first, |line| phase(next + line.baseline));
+    // The last partially covered row can contain a first-line descender.
+    [first, second, (next * scale - first).ceil(), 1.]
+}
+
+fn mask_geometry(scene: &Scene, width_px: u32, height_px: u32) -> Option<Vec<Geometry>> {
+    let mut result: Vec<Geometry> = Vec::with_capacity(scene.runs.len());
+    let mut lines = Vec::new();
     for (index, (clip, run)) in scene.runs.iter().enumerate() {
         let rect = run.rect;
         if let Glyphs::Button { hover, pressed, .. } = &run.glyphs
@@ -322,7 +370,7 @@ fn bounds(scene: &Scene, width_px: u32, height_px: u32) -> Option<Vec<Quad>> {
         // A sort arrow lives in the trailing whitespace of the preceding
         // column caption. Its probe is tight even when the layout is wide.
         if matches!(run.glyphs, Glyphs::Button { .. })
-            && let Some(prev) = result.last_mut()
+            && let Some(Geometry { bounds: prev, .. }) = result.last_mut()
             && (pixels[1], pixels[3]) == (prev[1], prev[3])
             && intersects(pixels, *prev)
         {
@@ -336,12 +384,32 @@ fn bounds(scene: &Scene, width_px: u32, height_px: u32) -> Option<Vec<Quad>> {
                 }
             }
         }
-        // Each output pixel must have a single style owner. Preserve normal
-        // Direct2D painter order for overlapping labels and pressed controls.
-        if result.iter().any(|&other| intersects(pixels, other)) {
-            return None;
+        // An accent above the clip may still cast a shadow inside it. Reserve
+        // one source row only where it cannot sample or overwrite a neighbour.
+        let mut pad: f32 = if matches!(run.glyphs, Glyphs::Label(_)) && pixels[1] > 0. {
+            1.
+        } else {
+            0.
+        };
+        for other in &mut result {
+            let b = other.bounds;
+            if pixels[0] >= b[2] || pixels[2] <= b[0] {
+                continue;
+            }
+            if pixels[1] >= b[3] {
+                pad = pad.min(pixels[1] - b[3]);
+            } else if pixels[3] <= b[1] {
+                other.pad = other.pad.min(b[1] - pixels[3]);
+            } else {
+                // Overlapping output pixels require Direct2D painter order.
+                return None;
+            }
         }
-        result.push(pixels);
+        result.push(Geometry {
+            bounds: pixels,
+            baseline: label_baselines(run, scene.scale, &mut lines),
+            pad,
+        });
     }
     Some(result)
 }
@@ -414,11 +482,11 @@ impl State {
         }
         // Overlapping glyphs must use painter order. Reject that layout before
         // touching the swap-chain texture or compiling the shader on first use.
-        let new_bounds = if self.masks.is_none() {
-            let Some(bounds) = bounds(scene, w, h) else {
+        let new_geometry = if self.masks.is_none() {
+            let Some(geometry) = mask_geometry(scene, w, h) else {
                 return Ok(false);
             };
-            Some(bounds)
+            Some(geometry)
         } else {
             None
         };
@@ -434,12 +502,12 @@ impl State {
                 .pipeline
                 .insert(Pipeline::new(&texture, w, h, scene.scale)?),
         };
-        if let Some(bounds) = new_bounds {
+        if let Some(geometry) = new_geometry {
             let views = [
-                Some(pipeline.rasterize(scene, 0.)?),
-                Some(pipeline.rasterize(scene, 1.)?),
+                Some(pipeline.rasterize(scene, &geometry, 0.)?),
+                Some(pipeline.rasterize(scene, &geometry, 1.)?),
             ];
-            self.masks = Some(Masks { views, bounds });
+            self.masks = Some(Masks { views, geometry });
         }
         let masks = self.masks.as_ref().ok_or(E_FAIL)?;
         let damage = [
@@ -454,7 +522,8 @@ impl State {
         };
         pipeline.frame.dirty = damage;
         let mut count = 0;
-        for ((_, run), &b) in scene.runs.iter().zip(&masks.bounds) {
+        for ((_, run), geometry) in scene.runs.iter().zip(&masks.geometry) {
+            let b = geometry.bounds;
             if !intersects(b, damage) {
                 continue;
             }
@@ -475,7 +544,8 @@ impl State {
             pipeline.frame.runs[count] = Params {
                 bounds: b,
                 ink: [left, right, edge, 1. / run.alpha.max(0.001)],
-                shadow: [op_for(left), op_for(right), 0., 0.],
+                shadow: [op_for(left), op_for(right), 1., geometry.pad],
+                baseline: geometry.baseline,
             };
             count += 1;
         }
@@ -498,12 +568,91 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{
-        acrylic::refraction::Sample,
-        render::{Redraw, text_layer::Run},
-    };
-    use crate::pane::native_graphics::GpuDevice;
+    use crate::pane::{acrylic::refraction::Sample, native_graphics::GpuDevice, render::Redraw};
     use windows::canvas::{Rect, TextFormat, TextLayout};
+
+    #[test]
+    fn clipped_filenames_keep_their_shadow_when_switching_to_gpu_masks() {
+        use luciddesk_core::{AdaptiveText, PanelText, TextShadow, TextShadowStyle};
+        let _sta = crate::pane::test_support::apartment();
+        let device = GpuDevice::new_warp().unwrap();
+        let surface = canvas::Offscreen::new(&device, 240, 120).unwrap();
+        let mut model = crate::pane::tests::test_model("Filename shadows");
+        model.options.text_shadow = TextShadow::On;
+        model.options.adaptive_text = AdaptiveText::Off;
+        let dirty = Some(RECT { left: 0, top: 0, right: 240, bottom: 120 });
+        let long = "Project 0 · 很长的文件名超过采样宽度.txt".repeat(5);
+        // Ellipsis can leave many hidden lines. Accents and descenders exercise
+        // the mask's top edge and the boundary between the two visible lines.
+        for (dpi, size, name) in [
+            (120, 12., long.as_str()),
+            (120, 12., "ÉÀgj_tfjA字典文件名_yyyzz"),
+            (168, 11., "ÉÀgj_tfjA字典文件名_yyyzz"),
+        ] {
+            let scale = dpi as f32 / 96.;
+            let label = crate::pane::label::layout_with_font(
+                name, (88. * scale).round() as u32, dpi, 2, 1., "Microsoft YaHei UI", size,
+            )
+            .unwrap();
+            let x = (12. * scale).round() / scale + 2.;
+            let y = 13. / scale;
+            let rect = Rect::from_xywh(x, y, label.clip_size.0, label.clip_size.1);
+            let mut scene = Scene::new(surface.target.clone(), scale);
+            scene.add(Run {
+                rect,
+                probe: [x, y, rect.width(), rect.height()],
+                alpha: 1.,
+                glyphs: Glyphs::Label(label.layout),
+            });
+            for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
+                model.options.text_shadow_style = style;
+                for text in [PanelText::Light, PanelText::Dark] {
+                    model.options.text = text;
+                    let mut ink = Ink::default();
+                    let mut render = |damage| {
+                        scene
+                            .paint(&mut ink, &model, (240. / scale, 120. / scale), false, damage, &mut Redraw::Idle)
+                            .unwrap();
+                        surface.pixels().unwrap()
+                    };
+                    let full = render(None);
+                    let partial = render(dirty);
+                    assert!(partial.iter().any(|&v| v != 0));
+                    assert!(partial[..13 * 240 * 4].iter().all(|&v| v == 0));
+                    if text == PanelText::Light {
+                        // A black shadow can change alpha but cannot recolor the foreground.
+                        assert!(full.iter().step_by(4).eq(partial.iter().step_by(4)));
+                    }
+                    let peak = full.iter().zip(&partial).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                    assert!(peak <= 40, "dpi={dpi} {style:?} {text:?} {name} max={peak}");
+                }
+            }
+            assert_eq!(scene.shader_draws(), 4);
+        }
+    }
+
+    #[test]
+    fn adjacent_label_masks_do_not_borrow_each_others_pixels() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = GpuDevice::new_warp().unwrap();
+        let surface = canvas::Offscreen::new(&device, 200, 80).unwrap();
+        let format = TextFormat::new("Segoe UI", 14.).unwrap();
+        let label = |y| Run {
+            rect: Rect::from_xywh(8., y, 120., 20.),
+            probe: [8., y, 120., 20.],
+            alpha: 1.,
+            glyphs: Glyphs::Label(TextLayout::new("Édit", &format, 120., 20.).unwrap()),
+        };
+        for order in [[8., 28.], [28., 8.]] {
+            let mut scene = Scene::new(surface.target.clone(), 1.25);
+            for y in order {
+                scene.add(label(y));
+            }
+            let mut geometry = mask_geometry(&scene, 200, 80).unwrap();
+            geometry.sort_by(|a, b| a.bounds[1].total_cmp(&b.bounds[1]));
+            assert_eq!([geometry[0].pad, geometry[1].pad], [1., 0.]);
+        }
+    }
 
     #[test]
     fn damage_stays_local_and_a_new_layout_discards_the_masks() {

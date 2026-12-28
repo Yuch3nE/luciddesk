@@ -40,6 +40,7 @@ impl Run {
         ink: &mut Ink,
         target: &canvas::DrawPass<'_>,
         fallback: Option<&Brush>,
+        mask_pad: f32,
     ) -> Result<()> {
         let rect = self.rect;
         match &self.glyphs {
@@ -48,8 +49,9 @@ impl Run {
                 super::tabview::paint_indicator(target, rect, ColorF::new(tone, tone, tone, self.alpha))
             }
             Glyphs::Label(layout) => {
+                let clip = Rect { top: rect.top - mask_pad, ..rect };
                 ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
-                    target.clipped_layout_in(layout, &rect, color);
+                    target.layout_with_shadow(layout, rect.left, rect.top, &clip, color);
                 })
             }
             Glyphs::Color { layout, fade } => {
@@ -103,7 +105,7 @@ impl Frame<'_, '_> {
             scene.add(run);
             Ok(())
         } else {
-            run.paint(self.ink, self.target, fallback)
+            run.paint(self.ink, self.target, fallback, 0.)
         }
     }
 
@@ -188,14 +190,15 @@ impl Scene {
         }
     }
 
-    // The fallback surface and the GPU masks must use identical glyph clips.
+    // Only an offscreen mask can keep extra ink above a label for its shadow.
     fn draw_runs(
         &self,
         target: &canvas::DrawPass<'_>,
         ink: &mut Ink,
         clip: Option<Rect>,
+        mask_pad: impl Fn(usize) -> f32,
     ) -> Result<()> {
-        for (outer, run) in &self.runs {
+        for (i, (outer, run)) in self.runs.iter().enumerate() {
             let r = run.rect;
             if clip.is_some_and(|c| {
                 r.right < c.left || r.left > c.right || r.bottom + 1. < c.top || r.top > c.bottom
@@ -203,7 +206,7 @@ impl Scene {
                 continue;
             }
             let _clip = outer.as_ref().map(|r| target.clip(r));
-            run.paint(ink, target, None)?;
+            run.paint(ink, target, None, mask_pad(i))?;
         }
         Ok(())
     }
@@ -253,7 +256,7 @@ impl Scene {
                 target.set_text_shadow(contrast.light_text, opacity, shadow_style);
                 let _damage = clip.as_ref().map(|rect| target.clip(rect));
                 target.clear(ColorF::new(0., 0., 0., 0.));
-                self.draw_runs(target, ink, clip)
+                self.draw_runs(target, ink, clip, |_| 0.)
             })?;
         }
         if ink.finish() {

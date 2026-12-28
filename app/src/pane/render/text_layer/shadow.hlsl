@@ -3,7 +3,8 @@
 struct Run {
     float4 bounds;
     float4 ink;     // left and right tone, split x, inverse label opacity
-    float4 shadow;  // left opacity, right opacity, unused, unused
+    float4 shadow;  // left opacity, right opacity, unused, mask top padding
+    float4 baseline; // signed offsets from snapped baselines, line boundary, enabled
 };
 cbuffer Frame : register(b0) {
     float4 extent;  // width, height, DPI scale, shadow style (0 = Windows, 1 = Soft)
@@ -31,13 +32,40 @@ Vertex vertex(uint v : SV_VertexID, uint id : SV_InstanceID) {
     o.id = id;
     return o;
 }
-float coverage(float2 p, float4 bounds, float shade, float inverseAlpha, float2 invExtent) {
+float coverage(float2 p, Run r, float shade, float2 invExtent) {
+    float4 bounds = r.bounds;
+    bounds.y -= r.shadow.w;
+    float inverseAlpha = r.ink.w;
+    if (r.baseline.w > 0) {
+        // Snap each shifted baseline as DirectWrite does. A tap can leave a
+        // gap between lines or bring their two adjacent rows onto one pixel.
+        float2 rows = ceil(p.y - r.baseline.xy) - 0.5;
+        bool first = rows.x < r.baseline.z;
+        bool second = rows.y >= r.baseline.z;
+        if (!first && !second) return 0;
+        p.y = first ? rows.x : rows.y;
+        if (first && second) {
+            p.y = (rows.x + rows.y) * 0.5;
+            inverseAlpha *= 2;
+        }
+    }
     // Keep a neighbouring label outside the convolution, even in dense lists.
     float2 q = clamp(p, bounds.xy + 0.5, bounds.zw - 0.5);
     float2 fade = saturate(1 - abs(p - q));
     float2 uv = q * invExtent;
-    float a = lerp(dark.SampleLevel(linearClamp,uv,0).a, light.SampleLevel(linearClamp,uv,0).a, shade);
-    return saturate(a * inverseAlpha) * fade.x * fade.y;
+    float darkAlpha = dark.SampleLevel(linearClamp, uv, 0).a;
+    float lightAlpha = light.SampleLevel(linearClamp, uv, 0).a;
+    float a = saturate(lerp(darkAlpha, lightAlpha, shade) * inverseAlpha);
+    if (r.baseline.w > 0) {
+        // Linear filtering averages an already antialiased edge a second time.
+        // Recover edge contrast between texel centers, easing toward the mean
+        // coverage of the two DirectWrite masks. Whole-pixel taps stay exact.
+        float f = frac(p.x - 0.5);
+        float mean = saturate((darkAlpha + lightAlpha) * 0.5 * inverseAlpha);
+        float edge = smoothstep(0, 1, a) + 0.25 * (mean - a);
+        a = lerp(a, edge, 4 * f * (1 - f));
+    }
+    return saturate(a) * fade.x * fade.y;
 }
 float4 pixel(Vertex input) : SV_Target {
     if (input.id == 0) return 0;
@@ -61,12 +89,12 @@ float4 pixel(Vertex input) : SV_Target {
         float wDiag = 1 - pow(t, 0.80 / 6.5);
         float wOuter = 1 - pow(t, 0.45 / 6.5);
         float2 sp = p - extent.z * float2(0.5, 1.0);
-        transmittance *= 1 - wCore * coverage(sp, r.bounds, shade, r.ink.w, invExtent);
+        transmittance *= 1 - wCore * coverage(sp, r, shade, invExtent);
         [unroll] for (int i = 0; i < 4; ++i) {
             float2 side = float2(-axis.y, axis.x);
-            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w, invExtent);
-            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.9*(axis + side), r.bounds, shade, r.ink.w, invExtent);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*1.8*axis, r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r, shade, invExtent);
+            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.9*(axis + side), r, shade, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*1.8*axis, r, shade, invExtent);
             axis = side;
         }
     } else {
@@ -77,10 +105,10 @@ float4 pixel(Vertex input) : SV_Target {
         float2 sp = p - float2(0, 0.45 * extent.z);
         [unroll] for (int i = 0; i < 4; ++i) {
             float2 side = float2(-axis.y, axis.x);
-            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w, invExtent);
-            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.7*(axis + side), r.bounds, shade, r.ink.w, invExtent);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis + 0.7*side), r.bounds, shade, r.ink.w, invExtent);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis - 0.7*side), r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r, shade, invExtent);
+            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.7*(axis + side), r, shade, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis + 0.7*side), r, shade, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis - 0.7*side), r, shade, invExtent);
             axis = side;
         }
     }
