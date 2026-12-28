@@ -1,4 +1,7 @@
-use super::super::{GroupModel, layout::Grid};
+use super::super::{
+    GroupModel,
+    layout::{Grid, HEADER},
+};
 use windows_sys::Win32::Foundation::RECT;
 
 /// One pixel-aligned dirty rectangle shared by hover, wallpaper and animation updates.
@@ -13,6 +16,32 @@ pub(in crate::pane) enum Redraw {
 }
 
 impl Redraw {
+    // Match the pixel snapped edge shared by the divider and the content clip.
+    pub(super) fn header_height(scale: f32) -> i32 {
+        (HEADER * scale).round() as i32
+    }
+
+    pub(in crate::pane) fn header_rect(width: i32, scale: f32) -> RECT {
+        RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: Self::header_height(scale),
+        }
+    }
+
+    pub(super) fn covers_header(r: RECT, width: i32, scale: f32) -> bool {
+        r.left == 0 && r.top == 0 && r.right == width && r.bottom >= Self::header_height(scale)
+    }
+
+    pub(in crate::pane) fn include_header(&mut self, model: &GroupModel, width: f32, scale: f32) {
+        if model.tabs.len() >= 2 {
+            self.include_rect(Self::header_rect((width * scale).round() as i32, scale));
+        } else {
+            *self = Self::Full;
+        }
+    }
+
     pub(in crate::pane) fn hover(
         model: &GroupModel,
         grid: Grid,

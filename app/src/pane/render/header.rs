@@ -87,6 +87,12 @@ impl Header {
 }
 
 impl Frame<'_, '_> {
+    pub(super) fn animate_header(&mut self, playing: bool) {
+        if playing {
+            self.next.include_header(self.model, self.width, self.scale);
+        }
+    }
+
     pub(super) fn header(
         &mut self,
         header: &mut Header,
@@ -236,7 +242,7 @@ impl Frame<'_, '_> {
                 now,
                 animate && enabled,
             );
-            self.playing |= feedback.playing;
+            self.animate_header(feedback.playing);
             if !self.intersects(Rect::from_xywh(
                 x,
                 top,

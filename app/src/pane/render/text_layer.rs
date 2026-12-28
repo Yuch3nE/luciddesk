@@ -1,12 +1,12 @@
-//! The content swap chain keeps the icons and selection chrome. Only a complete
-//! layout replaces the retained glyph list. Wallpaper frames reuse its positions,
+//! The content swap chain keeps the icons and selection chrome. Tab animations
+//! replace only the header glyphs. Wallpaper frames reuse their positions,
 //! DirectWrite layouts and clipping rectangles on a separate transparent visual.
 use super::{
     Brush, ColorF, Frame, GroupModel, ID2D1DeviceContext, Paint, RECT, Rect, Redraw, Renderer,
     Result, RoundedRect, canvas, ink::Ink,
 };
 use crate::pane::composition::Surface;
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
 use windows::canvas::{TextFormat, TextLayout};
 
 mod gpu;
@@ -153,11 +153,18 @@ pub(super) struct Scene {
     context: ID2D1DeviceContext,
     gpu: RefCell<gpu::State>,
     cache: RefCell<canvas::FrameCache>,
-    runs: Vec<(Option<Rect>, Run)>,
+    runs: VecDeque<(Option<Rect>, Run)>,
+    header_len: usize,
     pub clip: Option<Rect>,
-    recording: bool,
+    recording: Recording,
     hover: Option<usize>,
     scale: f32,
+}
+
+enum Recording {
+    Full,
+    Header { retained: usize },
+    Reuse,
 }
 
 impl Scene {
@@ -166,9 +173,10 @@ impl Scene {
             context,
             gpu: RefCell::default(),
             cache: RefCell::default(),
-            runs: Vec::new(),
+            runs: VecDeque::new(),
+            header_len: 0,
             clip: None,
-            recording: true,
+            recording: Recording::Full,
             hover: None,
             scale,
         }
@@ -176,17 +184,42 @@ impl Scene {
 
     pub fn begin(&mut self, full: bool, hover: Option<usize>) {
         self.hover = hover;
-        self.recording = full;
+        self.recording = if full { Recording::Full } else { Recording::Reuse };
         self.clip = None;
         if full {
+            self.header_len = 0;
             self.runs.clear();
             self.gpu.get_mut().invalidate();
         }
     }
 
+    pub fn replace_header(&mut self) {
+        self.runs.drain(..self.header_len);
+        self.recording = Recording::Header { retained: self.runs.len() };
+        self.gpu.get_mut().invalidate();
+    }
+
+    pub fn finish_header(&mut self) {
+        match self.recording {
+            Recording::Full => self.header_len = self.runs.len(),
+            Recording::Header { retained } => {
+                // New runs were appended in painter order. Move just that short
+                // suffix in front of the unchanged body without copying layouts.
+                self.header_len = self.runs.len() - retained;
+                self.runs.rotate_right(self.header_len);
+                self.recording = Recording::Reuse;
+            }
+            Recording::Reuse => {}
+        }
+    }
+
+    pub fn recording(&self) -> bool {
+        !matches!(self.recording, Recording::Reuse)
+    }
+
     pub fn add(&mut self, run: Run) {
-        if self.recording {
-            self.runs.push((self.clip, run));
+        if self.recording() {
+            self.runs.push_back((self.clip, run));
         }
     }
 
@@ -198,7 +231,14 @@ impl Scene {
         clip: Option<Rect>,
         mask_pad: impl Fn(usize) -> f32,
     ) -> Result<()> {
-        for (i, (outer, run)) in self.runs.iter().enumerate() {
+        let count = if self.header_len > 0
+            && clip.is_some_and(|r| r.bottom <= Redraw::header_height(self.scale) as f32 / self.scale)
+        {
+            self.header_len
+        } else {
+            self.runs.len()
+        };
+        for (i, (outer, run)) in self.runs.iter().take(count).enumerate() {
             let r = run.rect;
             if clip.is_some_and(|c| {
                 r.right < c.left || r.left > c.right || r.bottom + 1. < c.top || r.top > c.bottom
@@ -245,7 +285,14 @@ impl Scene {
             shadow_scrim,
         );
         let shadow_style = model.options.text_shadow_style;
-        let drawn = model.options.text_shadow != luciddesk_core::TextShadow::Off
+        // Moving labels invalidate the cached masks. Rasterize the strip
+        // directly instead of rebuilding two full-size masks on every tick.
+        let width = (panel_size.0 * scale).round() as i32;
+        let tabs = model.tabs.len() >= 2 && dirty.is_some_and(|r| Redraw::covers_header(r, width, scale));
+        if tabs {
+            ink.refresh_header();
+        }
+        let drawn = !tabs && model.options.text_shadow != luciddesk_core::TextShadow::Off
             && dirty.is_some_and(|r| {
                 self.gpu
                     .borrow_mut()
@@ -310,6 +357,7 @@ impl Renderer {
             update = None;
         }
         let only_ink = matches!(previous, Redraw::Idle | Redraw::Ink(_))
+            && !update.is_some_and(|r| paint.covers_tabs(r))
             && self
                 .text_scene
                 .as_ref()
@@ -336,8 +384,9 @@ impl Renderer {
             }
             (next, dirty)
         };
+        let refresh_tabs = !only_ink && dirty.is_some_and(|r| paint.covers_tabs(r));
         if let Some(scene) = &self.text_scene
-            && (dirty.is_none() || !matches!(self.ink.pending, Redraw::Idle))
+            && (refresh_tabs || dirty.is_none() || !matches!(self.ink.pending, Redraw::Idle))
         {
             scene.paint(
                 &mut self.ink,

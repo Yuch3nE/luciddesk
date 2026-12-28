@@ -1114,7 +1114,7 @@ where
                                     animate: scrollbar_animated && projected.is_none(),
                                     composition_clip,
                                 },
-                                moving_or_sizing || lift.is_some() || projected.is_some(),
+                                moving_or_sizing || projected.is_some(),
                                 previous,
                                 update.filter(|_| gpu.active() && surface.partial_present()),
                             )?;

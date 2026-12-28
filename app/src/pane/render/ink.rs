@@ -462,6 +462,19 @@ impl Ink {
         self.frame = frame;
     }
 
+    /// A moving tab samples a new position each frame. Keep the previous
+    /// header's history for unchanged probes, without accumulating old positions
+    /// or dropping the still-visible file names below the strip.
+    pub(super) fn refresh_header(&mut self) {
+        if self.areas.is_empty() {
+            return;
+        }
+        self.previous.clear();
+        self.previous.extend(self.areas.extract_if(|&([_, y, _, h], _), _| {
+            y + h <= super::HEADER as i32
+        }));
+    }
+
     pub(super) fn finish(&mut self) -> bool {
         self.from_theme = None;
         !matches!(self.pending, Redraw::Idle)
@@ -690,6 +703,26 @@ mod tests {
         let expected = ink.sample.as_ref().map(|_| 0.0);
         assert_eq!(ink.sample_style([0., 0., 20., 20.]), (1.0, expected));
         (tone, ink.finish())
+    }
+
+    #[test]
+    fn moving_tabs_retire_old_probes_without_losing_file_names() {
+        let mut ink = Ink::default();
+        ink.sync(Some(Sample::live_split_at(120.)));
+        begin_local(&mut ink, true, true, None);
+        let file = [12., 64., 80., 24.];
+        ink.sample_style(file);
+        for x in 0..180 {
+            begin_local(&mut ink, false, true, None);
+            ink.refresh_header();
+            ink.sample_style([x as f32, 6., 60., 28.]);
+            assert_eq!(ink.areas.len(), 2);
+            assert!(ink.previous.len() <= 1);
+        }
+        // The body was never repainted, but the next wallpaper frame must
+        // still be able to invalidate this file name.
+        assert!(ink.sync(Some(Sample::live_split_at(0.))));
+        assert!(ink.pending.region().unwrap().bottom >= 88);
     }
 
     #[test]

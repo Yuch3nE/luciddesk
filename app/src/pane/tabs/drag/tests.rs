@@ -146,6 +146,7 @@ fn floating_tab_keeps_its_width_and_opens_a_matching_gap_in_both_directions() {
 
 #[test]
 fn leaving_and_reentering_the_strip_projects_the_right_page_without_changing_the_live_view() {
+    use windows_sys::Win32::Graphics::Gdi::{GetUpdateRect, ValidateRect};
     let _sta = apartment();
     let state = grouped();
     let [a, b, c] = [1, 2, 3].map(PanelId::new);
@@ -158,12 +159,26 @@ fn leaving_and_reentering_the_strip_projects_the_right_page_without_changing_the
     let outside = POINT { x: rect.left + 60, y: rect.top + 160 };
     let saved = s.store.load_workspace().unwrap();
     let model = s.views[0].model.clone();
+    let damage = || unsafe {
+        let mut r = RECT::default();
+        let changed = GetUpdateRect(owner, &raw mut r, 0) != 0;
+        ValidateRect(owner, std::ptr::null());
+        changed.then_some((r.left, r.top, r.right, r.bottom))
+    };
+    let client = window::common::client(owner);
+    let full = Some((0, 0, client.right, client.bottom));
+    let strip = (layout::HEADER * window::common::scale(owner)).round() as i32;
     for (tab, active, remaining) in [(a, b, [b, c]), (b, a, [a, c])] {
         let mut preview = Preview::new(owner, tab, PointDip::new(60., 20.));
+        damage();
         preview.update(&s, a, inside);
+        assert_eq!(damage(), Some((0, 0, client.right, strip)));
+        preview.update(&s, a, inside);
+        assert_eq!(damage(), None);
         assert_eq!(preview.lift.unwrap().tab, tab);
         assert!(preview.floating.is_none() && preview.source().is_none());
         preview.update(&s, a, outside);
+        assert_eq!(damage(), full);
         let (hwnd, floating, count) = preview.floating.as_ref().unwrap().inspect();
         assert_eq!(floating, tab);
         assert_eq!(count, items_for(&s, tab).len());
@@ -177,6 +192,7 @@ fn leaving_and_reentering_the_strip_projects_the_right_page_without_changing_the
         assert_eq!(model.borrow().tabs.len(), 3);
         assert_eq!(s.store.load_workspace().unwrap(), saved);
         preview.update(&s, a, inside);
+        assert_eq!(damage(), full);
         assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
         assert!(preview.lift.is_some() && preview.source().is_none());
         preview.update(&s, a, outside);

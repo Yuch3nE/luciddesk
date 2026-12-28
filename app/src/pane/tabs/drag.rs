@@ -253,15 +253,15 @@ impl Preview {
             let lift = Lift::new(self.tab, slot, x - self.grab.x);
             match self.lift.replace(lift) {
                 // Returning from a detached preview also restores the page content.
-                None => window::common::invalidate(self.owner),
-                Some(previous) if previous != lift => {
-                    let mut header = window::common::client(self.owner);
-                    header.bottom = (layout::HEADER * scale).ceil() as i32;
+                None if self.remaining.is_some() => window::common::invalidate(self.owner),
+                Some(previous) if previous == lift => {}
+                _ => {
+                    let width = window::common::client(self.owner).right;
+                    let header = crate::pane::render::Redraw::header_rect(width, scale);
                     unsafe {
                         InvalidateRect(self.owner, &raw const header, 0);
                     }
                 }
-                _ => {}
             }
             return;
         }

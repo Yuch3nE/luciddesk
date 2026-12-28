@@ -64,6 +64,10 @@ impl Paint<'_> {
     fn viewport(self) -> ViewportKey {
         ViewportKey::new(self.width, self.height, self.scale, self.model)
     }
+
+    fn covers_tabs(self, r: RECT) -> bool {
+        self.model.tabs.len() >= 2 && Redraw::covers_header(r, self.width.cast_signed(), self.scale)
+    }
 }
 
 pub struct Renderer {
@@ -244,9 +248,14 @@ impl Renderer {
             })
             .and_then(|r| paint.damage(self.ink.pending, r));
         let clip = dirty.map(|r| redraw::dip_rect(r, scale));
+        let refresh_tabs = dirty.is_some_and(|r| paint.covers_tabs(r));
+        let tabs_only = refresh_tabs && dirty.is_some_and(|r| r.bottom == Redraw::header_height(scale));
         let backing_active = scrim > 0.001;
         if let Some(scene) = &mut self.text_scene {
             scene.begin(clip.is_none(), model.hovered_item);
+            if refresh_tabs {
+                scene.replace_header();
+            }
         } else {
             self.ink.set_shadow_scale(super::theme::adaptive_shadow_scale(
                 backing_active,
@@ -261,6 +270,9 @@ impl Renderer {
                 (paint.width as f32 / scale, paint.height as f32 / scale),
                 animate.then_some(now),
             );
+            if refresh_tabs {
+                self.ink.refresh_header();
+            }
         }
         let shadow_opacity = super::theme::panel_shadow_opacity(
             model.options.text_shadow,
@@ -304,13 +316,18 @@ impl Renderer {
             let _damage = clip.as_ref().map(|rect| pass.clip(rect));
             let mask = frame.background(paint.composition_clip);
             frame.header(&mut self.header, mask)?;
-            frame.content(
-                &mut self.viewport,
-                &mut self.items,
-                self.monitor.as_mut(),
-                enter,
-                self.marquee,
-            )?;
+            if let Some(scene) = &mut frame.scene {
+                scene.finish_header();
+            }
+            if !tabs_only {
+                frame.content(
+                    &mut self.viewport,
+                    &mut self.items,
+                    self.monitor.as_mut(),
+                    enter,
+                    self.marquee,
+                )?;
+            }
             #[cfg(test)]
             super::test_support::draw_visibility_marker(pass, model)?;
             Ok((frame.playing, frame.next))
@@ -409,7 +426,7 @@ impl Frame<'_, '_> {
     }
 
     fn needs_text(&self) -> bool {
-        self.scene.is_none() || self.clip.is_none()
+        self.scene.as_ref().is_none_or(|scene| scene.recording())
     }
 }
 

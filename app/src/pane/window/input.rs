@@ -78,15 +78,20 @@ pub(super) fn update_pointer(
     } else {
         (None, None, None, false, None)
     };
-    let chrome_changed = (m.hovered_button, m.hovered_column, m.scrollbar.hovered, m.hovered_tab)
-        != (button, column, hovered, tab);
+    let header_changed = (m.hovered_button, m.hovered_tab) != (button, tab);
+    let chrome_changed = (m.hovered_column, m.scrollbar.hovered) != (column, hovered);
     let item_changed = m.hovered_item != item;
-    if chrome_changed || item_changed {
-        let redraw = if chrome_changed {
+    if header_changed || chrome_changed || item_changed {
+        let mut redraw = if chrome_changed {
             Redraw::Full
-        } else {
+        } else if item_changed {
             Redraw::hover(&m, grid, viewport.scale, item)
+        } else {
+            Redraw::Idle
         };
+        if header_changed {
+            redraw.include_header(&m, viewport.width, viewport.scale);
+        }
         m.hovered_tab = tab;
         m.hovered_button = button;
         m.hovered_item = item;
@@ -388,6 +393,26 @@ mod dpi_tests {
         assert_eq!((area.top, area.bottom), (first.top, third.bottom));
         assert!(Redraw::Items(second).update(bounds, bounds.right, bounds.bottom).is_none());
         assert!(Redraw::Full.update(third, bounds.right, bounds.bottom).is_none());
+
+        let [one, two] = [1, 2].map(luciddesk_core::PanelId::new);
+        model.borrow_mut().tabs = vec![(one, "First".into()), (two, "Second".into())];
+        model.borrow_mut().active_tab = one;
+        let tab = |index: usize| {
+            let rect = crate::pane::tabs::strip(&model.borrow(), viewport.width)[index].1;
+            POINT {
+                x: ((rect.x + rect.width / 2.) * viewport.scale) as i32,
+                y: ((rect.y + rect.height / 2.) * viewport.scale) as i32,
+            }
+        };
+        // Crossing into the strip must also erase the old item highlight.
+        update_pointer(hwnd, &model, Some(tab(0)));
+        let mixed = dirty().unwrap();
+        assert_eq!((mixed.top, mixed.bottom), (0, third.bottom));
+        for pointer in [Some(tab(1)), None] {
+            update_pointer(hwnd, &model, pointer);
+            let r = dirty().unwrap();
+            assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, bounds.right, (HEADER * viewport.scale).round() as i32));
+        }
     }
 
     #[test]

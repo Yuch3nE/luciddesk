@@ -2822,6 +2822,131 @@ fn folder_list_visual_hierarchy_and_empty_state_clear_column_header() {
 }
 
 #[test]
+fn tab_animations_schedule_only_the_strip_until_the_page_changes() {
+    use crate::pane::tabs::drag::Lift;
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let bitmap = canvas::Offscreen::new(&device, 720, 360).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    let [one, two] = [1, 2].map(luciddesk_core::PanelId::new);
+    model.tabs = vec![(one, "工作".into()), (two, "Notes".into())];
+    model.active_tab = one;
+    model.options.text_protection = false;
+    let strip = Redraw::header_rect(720, 1.25);
+    let draw = |renderer: &mut Renderer, model: &GroupModel, animate| {
+        renderer.paint_window(&bitmap.target, 720, 360, 1.25, model, animate, true, Some(strip)).unwrap()
+    };
+    let check = |(next, dirty): (Redraw, Option<RECT>)| {
+        for r in [next.region().unwrap(), &dirty.unwrap()] {
+            assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 720, 50));
+        }
+    };
+    assert!(draw(&mut renderer, &model, false).1.is_none());
+    model.hovered_tab = Some(two);
+    check(draw(&mut renderer, &model, true));
+    model.hovered_tab = None;
+    draw(&mut renderer, &model, false);
+    // The active page stays put while its underline moves to the other slot.
+    model.tabs.swap(0, 1);
+    check(draw(&mut renderer, &model, true));
+    draw(&mut renderer, &model, false);
+    renderer.lift_tab(Some(Lift::new(one, 0, -120.)));
+    check(draw(&mut renderer, &model, true));
+    renderer.lift_tab(None);
+    draw(&mut renderer, &model, false);
+    model.image_revision += 1;
+    assert!(draw(&mut renderer, &model, false).1.is_none());
+    model.active_tab = two;
+    assert!(matches!(draw(&mut renderer, &model, true), (Redraw::Full, None)));
+}
+
+#[test]
+fn tab_strip_updates_match_complete_frames_with_and_without_retained_text() {
+    use crate::pane::{acrylic::refraction::Sample, tabs::drag::Lift};
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let (w, h) = (731_u32, 340_u32);
+    let [one, two] = [1, 2].map(luciddesk_core::PanelId::new);
+    let mut model = sample_model();
+    model.tabs = vec![(one, "工作工具 Work".into()), (two, "设计资源 Design".into())];
+    model.active_tab = one;
+    model.options.border = true;
+    model.options.text_protection = false;
+    model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
+    model.options.text_shadow = luciddesk_core::TextShadow::Auto;
+    model.folder = Some("C:\\Documents".into());
+    for (scale, style, layered) in [
+        (1.25, PanelTabStyle::Tab, false),
+        (1.25, PanelTabStyle::Button, true),
+        (1.5, PanelTabStyle::Tab, true),
+        (1.5, PanelTabStyle::Button, false),
+        (1.75, PanelTabStyle::Tab, true),
+        (1.75, PanelTabStyle::Button, false),
+        (109. / 96., PanelTabStyle::Button, true),
+        (110. / 96., PanelTabStyle::Tab, false),
+    ] {
+        model.tab_style = style;
+        model.list_view = style == PanelTabStyle::Tab;
+        model.tab_left_aligned = scale > 1.6;
+        model.backdrop = if model.list_view {
+            luciddesk_core::Backdrop::Acrylic
+        } else {
+            luciddesk_core::Backdrop::LiquidGlass
+        };
+        let size = (w as f32 / scale, h as f32 / scale);
+        let grid = model.grid(size.0, size.1);
+        let strip = Redraw::header_rect(w.cast_signed(), scale);
+        let split = strip.bottom as usize * w as usize * 4;
+        let mut local = Renderer::new().unwrap();
+        let mut full = Renderer::new().unwrap();
+        let sample = Sample::live_split_at(230.);
+        local.ink.sync(Some(sample.clone()));
+        full.ink.sync(Some(sample));
+        let bitmap = || canvas::Offscreen::new(&device, w, h).unwrap();
+        let (partial_target, full_target) = (bitmap(), bitmap());
+        let overlays = layered.then(|| (bitmap(), bitmap()));
+        if let Some((left, right)) = &overlays {
+            local.text_scene = Some(text_layer::Scene::new(left.target.clone(), scale));
+            full.text_scene = Some(text_layer::Scene::new(right.target.clone(), scale));
+        }
+        let mut before = None;
+        for (i, dx) in [None, Some(-56.), Some(-148.), None, None].into_iter().enumerate() {
+            let lift = dx.map(|d| Lift::new(two, 1, d));
+            model.hovered_tab = (i == 3).then_some(one);
+            // The last frame combines leaving the tab with entering a file.
+            model.hovered_item = (i == 4).then_some(0);
+            let mut damage = Redraw::Items(strip);
+            if let Some(index) = model.hovered_item {
+                let (x, y) = model.visual_cell(grid, index);
+                damage.include(grid, x, y, scale);
+            }
+            let draw = |renderer: &mut Renderer, bitmap: &canvas::Offscreen, partial: bool| {
+                renderer.lift_tab(lift);
+                let update = if partial { damage.region().copied() } else { None };
+                let (mut next, dirty) = renderer.paint_window(
+                    &bitmap.target, w, h, scale, &model, false, layered, update,
+                ).unwrap();
+                assert_eq!(dirty.is_some(), partial);
+                if let Some(scene) = &renderer.text_scene {
+                    scene.paint(&mut renderer.ink, &model, size, false, dirty, &mut next).unwrap();
+                    assert_eq!(scene.shader_draws(), 0, "a tab update rebuilt the full text masks");
+                }
+            };
+            draw(&mut local, &partial_target, i > 0);
+            draw(&mut full, &full_target, false);
+            let actual = partial_target.pixels().unwrap();
+            assert!(actual == full_target.pixels().unwrap(), "content at {scale}, step {i}");
+            let unchanged = before.get_or_insert_with(|| actual[split..].to_vec())[..] == actual[split..];
+            assert_eq!(unchanged, i < 4);
+            if let Some((left, right)) = &overlays {
+                assert!(left.pixels().unwrap() == right.pixels().unwrap(), "text at {scale}, step {i}");
+            }
+        }
+    }
+}
+
+#[test]
 fn tab_switch_slides_and_fades_content_then_settles() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();

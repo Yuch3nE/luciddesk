@@ -74,7 +74,7 @@ impl Frame<'_, '_> {
         let motion = header.reorder.frame(
             model, &mut strip, self.width, header.lift, self.now, self.animate,
         );
-        self.playing |= motion.playing;
+        self.animate_header(motion.playing);
         let lifted = motion.raised;
         let cover = lifted.map(|(_, bounds)| self.snapped_bounds(RectDip {
             x: bounds.x - gap,
@@ -108,7 +108,7 @@ impl Frame<'_, '_> {
                 self.now,
                 self.animate,
             );
-            self.playing |= feedback.playing;
+            self.animate_header(feedback.playing);
             if active {
                 active_bounds = Some(bounds);
                 indicator_mask = cover;
@@ -225,7 +225,7 @@ impl Frame<'_, '_> {
     ) -> Result<()> {
         let target = active.map(|bounds| tabview::indicator_span(bounds, chrome.glass));
         let (indicator, sliding) = header.slide.sample(target, self.now, self.animate && !header.reorder.active());
-        self.playing |= sliding;
+        self.animate_header(sliding);
         if let (Some(span), Some(bounds)) = (indicator, active) {
             self.behind_lift(bounds, cover, |frame, visible, fade| {
                 let mut alpha = chrome.indicator(hover).a;
