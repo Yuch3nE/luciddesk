@@ -138,13 +138,6 @@ impl NativeDesktopSnapshot {
     }
 }
 
-/// Captures the actual desktop view, including its visibility preferences and display names.
-/// # Errors
-/// Returns an error when Explorer's desktop COM view cannot be reached.
-pub fn native_desktop_snapshot() -> Result<NativeDesktopSnapshot, NativeDesktopError> {
-    capture_desktop_snapshot()
-}
-
 /// Read only Explorer's in-memory item IDs on a worker STA. Metadata is resolved
 /// by the full snapshot only after a revision change has been detected.
 #[derive(Default)]
@@ -254,7 +247,10 @@ fn desktop_folder(
     }
 }
 
-fn capture_desktop_snapshot() -> Result<NativeDesktopSnapshot, NativeDesktopError> {
+/// Captures the actual desktop view, including its visibility preferences and display names.
+/// # Errors
+/// Returns an error when Explorer's desktop COM view cannot be reached.
+pub fn native_desktop_snapshot() -> Result<NativeDesktopSnapshot, NativeDesktopError> {
     unsafe {
         let capture = || -> windows::core::Result<NativeDesktopSnapshot> {
             let shell: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)

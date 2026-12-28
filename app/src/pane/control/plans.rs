@@ -375,7 +375,7 @@ impl Plans {
         let changed = plan.action.changed(&state.workspace);
         let membership =
             matches!(&plan.action, PreparedAction::Workspace(change) if change.membership);
-        if changed && membership && !state.session.as_ref().is_some_and(hybrid::is_alive) {
+        if changed && membership && !state.session.as_ref().is_some_and(hybrid::Session::is_alive) {
             return fail(
                 "CAPABILITY_UNAVAILABLE",
                 "desktop integration must be connected for item operations",

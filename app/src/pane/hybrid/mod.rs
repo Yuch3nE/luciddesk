@@ -77,9 +77,19 @@ pub(super) struct Session {
     save_due: Option<Instant>,
 }
 
+impl Session {
+    pub(super) fn is_alive(&self) -> bool {
+        self.hook.is_alive()
+    }
+
+    fn can_start_desktop_operation(&self) -> bool {
+        self.is_alive() && !self.desktop_operation_active.get()
+    }
+}
+
 pub(super) fn visibility_hook(s: &PaneApp) -> Option<(Rc<FilterSession>, bool)> {
     s.session.as_ref().map(|h| (Rc::clone(&h.hook),
-        h.membership_pending.is_none() && !h.desktop_operation_active.get() && is_alive(h)))
+        h.membership_pending.is_none() && h.can_start_desktop_operation()))
 }
 
 pub(super) fn folder_keys(s: &PaneApp) -> std::collections::HashSet<String> {
@@ -122,7 +132,7 @@ pub(super) fn membership_status(s: &PaneApp) -> &'static str {
     let Some(session) = &s.session else {
         return "disconnected";
     };
-    if !session.hook.is_alive() {
+    if !session.is_alive() {
         return "disconnected";
     }
     if session.desktop_operation_active.get() {
@@ -135,9 +145,6 @@ pub(super) fn membership_status(s: &PaneApp) -> &'static str {
     } else {
         "applied"
     }
-}
-pub(super) fn is_alive(session: &Session) -> bool {
-    session.hook.is_alive()
 }
 
 pub(super) fn drop_icon_pending(s: &PaneApp, key: &str) -> bool {
@@ -893,7 +900,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
     if h.desktop_operation_active.get() {
         return Ok(());
     }
-    if !h.hook.is_alive() {
+    if !h.is_alive() {
         let error = crate::i18n::text("ui-explorer-view-filter-disconnected");
         diagnostics::failure(diagnostics::Operation::ValidateHook, error);
         return Err(error.into());
@@ -980,7 +987,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
 
 pub(super) fn clear_desktop_selection(s: &PaneApp) -> Result<(), String> {
     if let Some(h) = &s.session {
-        if !h.hook.is_alive() {
+        if !h.is_alive() {
             // Focus can return again when the first error dialog closes. Let
             // the supervisor retire the session instead of opening another one.
             h.wake.notify();

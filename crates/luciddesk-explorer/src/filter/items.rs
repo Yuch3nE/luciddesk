@@ -522,9 +522,6 @@ impl Item {
         self.position_known.then_some(self.position)
     }
 }
-pub fn key(name: &str) -> String {
-    name.to_lowercase()
-}
 
 #[derive(PartialEq, Eq)]
 struct RowRevision {
@@ -635,7 +632,7 @@ fn read_rows(
             let mut row = read_item(folder, index, positions)?;
             let revision = row_revision(&row)?;
             row.parsing_name = name(row.pidl(), &revision.id)?;
-            row.name = key(&row.parsing_name);
+            row.name = row.parsing_name.to_lowercase();
             result.push(row);
             before.push(revision);
         }
@@ -713,13 +710,13 @@ impl Membership {
 
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
         self.clean_view = None;
-        self.target.desired = names.iter().map(|name| key(name)).collect();
+        self.target.desired = names.iter().map(|name| name.to_lowercase()).collect();
         let mut seen = BTreeSet::new();
         // A newer drop takes precedence for an item. Keep the other offsets
         // relative to their original cursor, even if the original anchor moved.
         for drop in drops.iter_mut().rev() {
             drop.items.retain_mut(|item| {
-                item.name = key(&item.name);
+                item.name = item.name.to_lowercase();
                 !self.target.desired.contains(&item.name) && seen.insert(item.name.clone())
             });
         }
@@ -849,8 +846,8 @@ impl Membership {
 
     pub fn replace_identity(&mut self, old: &str, parsing_name: &str) -> Result<()> {
         self.clean_view = None;
-        let old = key(old);
-        let new = key(parsing_name);
+        let old = old.to_lowercase();
+        let new = parsing_name.to_lowercase();
         if !self.target.desired.contains(&old) {
             return Ok(());
         }
@@ -1182,7 +1179,7 @@ mod tests {
     #[test]
     fn release_and_exit_check_the_original_path_even_when_case_folding_expands_it() {
         let path = "İstanbul.txt";
-        let id = key(path);
+        let id = path.to_lowercase();
         assert_ne!(id, path);
         for exiting in [false, true] {
             let mut membership = Membership::default();
@@ -1981,8 +1978,8 @@ mod tests {
         let after = root.join("İstanbul.txt");
         std::fs::write(&before, b"owned rename regression").unwrap();
         {
-            let old = key(&before.to_string_lossy());
-            let new = key(&after.to_string_lossy());
+            let old = before.to_string_lossy().to_lowercase();
+            let new = after.to_string_lossy().to_lowercase();
             let mut membership = Membership::default();
             membership.target.desired.insert(old.clone());
             membership
@@ -2003,7 +2000,7 @@ mod tests {
                 unsafe { SHCreateItemFromIDList(membership.recovery.hidden[&new].pidl()).unwrap() };
             let raw = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH).unwrap() };
             let actual = unsafe { windows::checked::TaskMemWide::take_string(raw).unwrap() };
-            assert_eq!(key(&actual), new);
+            assert_eq!(actual.to_lowercase(), new);
             assert!(
                 membership
                     .replace_identity(&new, &root.join("missing.txt").to_string_lossy())

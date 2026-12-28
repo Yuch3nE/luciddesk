@@ -279,7 +279,7 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>, force: bool) -> Result<(), 
         .borrow()
         .session
         .as_ref()
-        .is_some_and(|session| !hybrid::is_alive(session))
+        .is_some_and(|session| !session.is_alive())
     {
         suspend(state);
     }

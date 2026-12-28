@@ -88,7 +88,7 @@ fn native_sorted_batch_release_and_detach() {
         .map(|i| {
             let path = root.path().join(format!("Lab-{i:04}.txt"));
             std::fs::write(&path, []).unwrap();
-            key(&path.to_string_lossy())
+            path.to_string_lossy().to_lowercase()
         })
         .collect();
     let targets: Vec<_> = all.iter().step_by(2).cloned().collect();

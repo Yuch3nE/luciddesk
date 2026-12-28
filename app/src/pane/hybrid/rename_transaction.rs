@@ -146,7 +146,7 @@ fn queue_recovery(s: &mut PaneApp, old: ShellIdentity, renamed: luciddesk_shell:
 }
 
 pub(in crate::pane) fn recovery_deadline(s: &PaneApp) -> Option<Instant> {
-    s.session.as_ref().filter(|h| is_alive(h) && !h.desktop_operation_active.get())?;
+    s.session.as_ref().filter(|h| h.can_start_desktop_operation())?;
     s.pending_desktop_renames.iter().filter_map(|pending| pending.retry_at).min()
 }
 
