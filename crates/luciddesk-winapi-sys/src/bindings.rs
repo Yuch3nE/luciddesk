@@ -1639,6 +1639,7 @@ pub mod Windows {
             }
             pub mod Controls {
                 windows_link::link!("comctl32.dll" "system" fn InitCommonControlsEx(picce : *const INITCOMMONCONTROLSEX) -> crate::core::BOOL);
+                windows_link::link!("uxtheme.dll" "system" fn SetWindowTheme(hwnd : super::super::Foundation::HWND, pszsubappname : crate::core::PCWSTR, pszsubidlist : crate::core::PCWSTR) -> crate::core::HRESULT);
                 pub const CDDS_PREPAINT: NMCUSTOMDRAW_DRAW_STAGE = 1;
                 pub const CDRF_SKIPDEFAULT: u32 = 4;
                 #[repr(C)]
@@ -1790,6 +1791,7 @@ pub mod Windows {
                 pub const TTM_ADDTOOLW: u32 = 1074;
                 pub const TTM_NEWTOOLRECTW: u32 = 1076;
                 pub const TTM_POP: u32 = 1052;
+                pub const TTM_SETMARGIN: u32 = 1050;
                 pub const TTM_SETMAXTIPWIDTH: u32 = 1048;
                 pub const TTM_UPDATETIPTEXTW: u32 = 1081;
                 pub const TTS_ALWAYSTIP: u32 = 1;

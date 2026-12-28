@@ -8,7 +8,8 @@
 use super::GroupModel;
 use super::native_editor::{self, wide};
 use luciddesk_core::ShellIdentity;
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
+use windows::{Win32::Graphics::Gdi as gdi, core::Owned};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -42,10 +43,9 @@ fn title_colors(light_text: bool) -> (u32, u32) {
     (ink, native_editor::color_key(light_text))
 }
 
-#[derive(Clone, Copy)]
 struct EditAppearance {
     light_text: bool,
-    background: HBRUSH,
+    background: Owned<gdi::HBRUSH>,
 }
 
 impl EditAppearance {
@@ -55,8 +55,8 @@ impl EditAppearance {
         if background.is_null() {
             return None;
         }
+        let background = unsafe { Owned::new(gdi::HBRUSH(background)) };
         if !native_editor::set_key(edit, light_text, None) {
-            unsafe { DeleteObject(background); }
             return None;
         }
         Some(Self { light_text, background })
@@ -104,15 +104,26 @@ struct Editor {
     identity: ShellIdentity,
     model: Rc<RefCell<GroupModel>>,
     name: Name,
-    font: HFONT,
+    font: Owned<gdi::HFONT>,
     composing: bool,
     finishing: bool,
     title_target: Option<luciddesk_core::PanelId>,
     title_commit: Option<Box<dyn Fn(String) -> Result<(), String>>>,
     item_commit: Option<Rc<dyn Fn(&ShellIdentity, &str) -> Result<bool, String>>>,
-    appearance: Cell<Option<EditAppearance>>,
+    appearance: RefCell<Option<EditAppearance>>,
     emoji: Option<emoji::Painter>,
 }
+
+impl Editor {
+    // Do not keep a RefCell borrow across a window message.
+    fn appearance(&self) -> Option<(bool, HBRUSH)> {
+        self.appearance
+            .borrow()
+            .as_ref()
+            .map(|a| (a.light_text, a.background.0))
+    }
+}
+
 pub(super) fn show_title(
     owner: HWND,
     model: Rc<RefCell<GroupModel>>,
@@ -216,6 +227,7 @@ fn show_editor(
         if font.is_null() {
             return Err(crate::i18n::text("ui-could-not-create-rename-font").into());
         }
+        let owned_font = Owned::new(gdi::HFONT(font));
         let name = Name::new(identity, label);
         let text = wide(&name.text);
         let edit = CreateWindowExW(
@@ -244,14 +256,12 @@ fn show_editor(
             std::ptr::null(),
         );
         if edit.is_null() {
-            DeleteObject(font);
             return Err(crate::i18n::text("ui-could-not-create-icon-name-editor").into());
         }
         let appearance = if styled {
             let light_text = editor_light_text(&model.borrow());
             let Some(appearance) = EditAppearance::apply(edit, light_text) else {
                 DestroyWindow(edit);
-                DeleteObject(font);
                 return Err(crate::i18n::text("ui-could-not-create-icon-name-editor").into());
             };
             Some(appearance)
@@ -263,7 +273,7 @@ fn show_editor(
             identity: identity.clone(),
             model: model.clone(),
             name,
-            font,
+            font: owned_font,
             composing: false,
             finishing: false,
             emoji: if title {
@@ -279,17 +289,13 @@ fn show_editor(
             title_commit,
             title_target,
             item_commit,
-            appearance: Cell::new(appearance),
+            appearance: RefCell::new(appearance),
         });
         let selection = editor.name.selection;
         let pointer = Box::into_raw(editor);
         if SetWindowSubclass(edit, Some(edit_proc), SUBCLASS, pointer as usize) == 0 {
-            if let Some(appearance) = (*pointer).appearance.get() {
-                DeleteObject(appearance.background);
-            }
             drop(Box::from_raw(pointer));
             DestroyWindow(edit);
-            DeleteObject(font);
             return Err(crate::i18n::text("ui-could-not-attach-name-editor").into());
         }
         if SetPropW(owner, PROPERTY, edit) == 0
@@ -328,22 +334,19 @@ fn text(edit: HWND) -> String {
 
 unsafe fn sync_appearance(owner: HWND, edit: HWND, pointer: *mut Editor) {
     let editor = unsafe { &*pointer };
-    let Some(appearance) = editor.appearance.get() else { return; };
+    let Some((previous, _)) = editor.appearance() else { return; };
     let Ok(model) = editor.model.try_borrow() else { return; };
     let light_text = editor_light_text(&model);
     drop(model);
-    if light_text == appearance.light_text {
+    if light_text == previous {
         return;
     }
     unsafe {
         if let Some(next) = EditAppearance::apply(edit, light_text) {
             if GetPropW(owner, PROPERTY) != edit {
-                DeleteObject(next.background);
                 return;
             }
-            if let Some(previous) = (*pointer).appearance.replace(Some(next)) {
-                DeleteObject(previous.background);
-            }
+            (*pointer).appearance.replace(Some(next));
             InvalidateRect(edit, std::ptr::null(), 1);
         }
     }
@@ -357,7 +360,7 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
     let scale = super::window::common::scale(editor.owner);
     let title = editor.title_commit.is_some();
     let list = model.is_list();
-    let (owner, font) = (editor.owner, editor.font);
+    let (owner, font) = (editor.owner, editor.font.0);
     let (origin, width, height) = if title {
         let bounds = model.title_edit_bounds(client.right as f32 / scale, editor.title_target);
         drop(model);
@@ -576,7 +579,7 @@ unsafe extern "system" fn edit_proc(
 ) -> isize {
     let pointer = data as *mut Editor;
     match msg {
-        WM_PAINT if unsafe { (*pointer).appearance.get().is_some() } => unsafe {
+        WM_PAINT if unsafe { (*pointer).appearance().is_some() } => unsafe {
             let result = DefSubclassProc(edit, msg, wp, lp);
             let dc = GetDC(edit);
             paint_emoji(edit, pointer, dc);
@@ -593,10 +596,10 @@ unsafe extern "system" fn edit_proc(
             return result;
         },
         WM_ERASEBKGND => unsafe {
-            if let Some(appearance) = (*pointer).appearance.get() {
+            if let Some((_, background)) = (*pointer).appearance() {
                 let mut rect = RECT::default();
                 GetClientRect(edit, &raw mut rect);
-                FillRect(wp as HDC, &rect, appearance.background);
+                FillRect(wp as HDC, &raw const rect, background);
                 return 1;
             }
         },
@@ -641,10 +644,6 @@ unsafe extern "system" fn edit_proc(
                 }
                 KillTimer(edit, INVALID_TIMER);
                 let result = DefSubclassProc(edit, msg, wp, lp);
-                DeleteObject(editor.font);
-                if let Some(appearance) = editor.appearance.get() {
-                    DeleteObject(appearance.background);
-                }
                 InvalidateRect(editor.owner, std::ptr::null(), 0);
                 PostMessageW(editor.owner, super::window::SYNC_POINTER, 0, 0);
                 return result;
@@ -670,10 +669,10 @@ unsafe fn paint_emoji(edit: HWND, pointer: *mut Editor, dc: HDC) {
     unsafe {
         if super::interface_flags::TITLE_EMOJI.get() && !(*pointer).composing
             && let Some(painter) = &(*pointer).emoji
-            && let Some(appearance) = (*pointer).appearance.get() {
-                let (_, key) = title_colors(appearance.light_text);
+            && let Some((light_text, _)) = (*pointer).appearance() {
+                let (_, key) = title_colors(light_text);
                 HideCaret(edit);
-                if let Err(error) = painter.paint(edit, dc, &text(edit), appearance.light_text, key) {
+                if let Err(error) = painter.paint(edit, dc, &text(edit), light_text, key) {
                     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
                         "pane.rename.emoji", "Color emoji paint failed: {error}");
                 }
@@ -703,14 +702,16 @@ unsafe extern "system" fn owner_proc(
 ) -> isize {
     let edit = unsafe { GetPropW(owner, PROPERTY) };
     let pointer = data as *mut Editor;
-    let appearance = unsafe { (*pointer).appearance.get() };
-    if let Some(appearance) = appearance.filter(|_| msg == WM_CTLCOLOREDIT && lp == edit as isize) {
-        let (fg, bg) = title_colors(appearance.light_text);
+    let appearance = unsafe { (*pointer).appearance() };
+    if let Some((light_text, background)) =
+        appearance.filter(|_| msg == WM_CTLCOLOREDIT && lp == edit as isize)
+    {
+        let (fg, bg) = title_colors(light_text);
         unsafe {
             SetTextColor(wp as HDC, fg);
             SetBkColor(wp as HDC, bg);
         }
-        return appearance.background as isize;
+        return background as isize;
     }
     if appearance.is_some() && !edit.is_null() {
         unsafe {

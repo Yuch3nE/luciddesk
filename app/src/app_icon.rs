@@ -1,5 +1,6 @@
 //! The executable, windows and notification area share one embedded icon.
 use std::{cell::RefCell, collections::BTreeMap, ptr::null};
+use windows::Win32::UI::WindowsAndMessaging::HICON;
 use windows_sys::Win32::{
     Foundation::HWND,
     System::LibraryLoader::GetModuleHandleW,
@@ -11,13 +12,7 @@ use windows_sys::Win32::{
 
 const APP_ICON: u16 = 1;
 
-pub(crate) struct Icon(pub HICON);
-
-impl Drop for Icon {
-    fn drop(&mut self) {
-        unsafe { DestroyIcon(self.0) };
-    }
-}
+pub(crate) type Icon = windows::core::Owned<HICON>;
 
 pub(crate) fn load(width: i32, height: i32) -> Result<Icon, String> {
     let icon = unsafe {
@@ -33,7 +28,7 @@ pub(crate) fn load(width: i32, height: i32) -> Result<Icon, String> {
     if icon.is_null() {
         Err(crate::i18n::format("ui-could-not-load-app-icon", &[("arg0", format!("{}", std::io::Error::last_os_error()))]))
     } else {
-        Ok(Icon(icon))
+        Ok(unsafe { Icon::new(HICON(icon)) })
     }
 }
 

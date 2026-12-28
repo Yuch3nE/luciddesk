@@ -1,5 +1,6 @@
 //! Installed outline fonts with coverage for the active interface language, shared by GDI and DirectWrite.
 use std::sync::RwLock;
+use windows::{Win32::Graphics::Gdi::HFONT as Font, core::Owned};
 use windows_sys::Win32::Graphics::Gdi::*;
 const KEY: &str = "ui_font_family";
 static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -16,52 +17,37 @@ pub(super) const ICON_GLYPHS: &[u32] = &[
 pub(super) const DRAG_HANDLE_ICON: &str = "\u{e9f8}";
 pub(super) const DRAG_HANDLE_FALLBACK: &str = "\u{e784}";
 
-pub(super) struct DragHandleFont {
-    pub(super) layout: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout,
-    loader: windows::Win32::Graphics::DirectWrite::IDWriteInMemoryFontFileLoader,
-    factory: windows::Win32::Graphics::DirectWrite::IDWriteFactory5,
-}
+pub(super) fn drag_handle_layout(
+    size: f32,
+) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
+    use windows_text::{FontCollection, ParagraphAlignment, TextAlignment, TextFormat, TextLayout};
 
-impl DragHandleFont {
-    pub(super) fn new(size: f32) -> windows::core::Result<Self> {
-        use windows::Win32::Graphics::DirectWrite::*;
-        use windows::core::{IUnknown, w};
-
-        static DATA: &[u8] = include_bytes!("../../assets/fluent-reorder.ttf");
-        unsafe {
-            let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)?;
-            let loader = factory.CreateInMemoryFontFileLoader()?;
-            factory.RegisterFontFileLoader(&loader)?;
-            let file = loader.CreateInMemoryFontFileReference(
-                &factory, DATA.as_ptr().cast(), DATA.len() as u32, None::<&IUnknown>,
-            )?;
-            let builder = factory.CreateFontSetBuilder()?;
-            builder.AddFontFile(&file)?;
-            let collection = factory.CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?;
-            let format = factory.CreateTextFormat(
-                w!("FluentSystemIcons-Regular"), &collection, DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"),
-            )?;
-            format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            let glyph = [DRAG_HANDLE_ICON.encode_utf16().next().unwrap()];
-            let extent = luciddesk_window::control_style::HEIGHT;
-            let layout = factory.CreateTextLayout(&glyph, &format, extent, extent)?;
-            Ok(Self { layout, factory, loader })
-        }
-    }
-}
-
-impl Drop for DragHandleFont {
-    fn drop(&mut self) {
-        let _ = unsafe { self.factory.UnregisterFontFileLoader(&self.loader) };
-    }
+    // The in-memory loader retains its data for the life of the process.
+    static FONT: std::sync::OnceLock<Option<FontCollection>> = std::sync::OnceLock::new();
+    // windows-text uses infallible constructors. Let the painter use its fallback on failure.
+    std::panic::catch_unwind(|| {
+        let collection = FONT.get_or_init(|| {
+            let data: &[u8] = include_bytes!("../../assets/fluent-reorder.ttf");
+            FontCollection::from_data([data]).ok()
+        });
+        let format = TextFormat::new("FluentSystemIcons-Regular", size)
+            .with_collection(collection.as_ref()?)
+            .with_locale("en-us")
+            .with_alignment(TextAlignment::Center)
+            .with_paragraph_alignment(ParagraphAlignment::Center);
+        let extent = luciddesk_window::control_style::HEIGHT;
+        TextLayout::new(DRAG_HANDLE_ICON, &format, extent, extent)
+            .to_interface()
+            .ok()
+    })
+    .ok()
+    .flatten()
 }
 
 /// Prefers Windows 11's native WinUI 3 UI font (`Segoe UI Variable Text`), falling back to `Segoe UI`.
 pub(super) fn win11_menu_family() -> &'static str {
     static WIN11_FONT: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
-        if system_font_exists("Segoe UI Variable Text") {
+        if system_font("Segoe UI Variable Text").is_some() {
             "Segoe UI Variable Text"
         } else {
             "Segoe UI"
@@ -70,26 +56,14 @@ pub(super) fn win11_menu_family() -> &'static str {
     *WIN11_FONT
 }
 
-fn system_font_exists(name: &str) -> bool {
-    use windows::Win32::Graphics::DirectWrite::*;
-    unsafe {
-        let Ok(factory) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else {
-            return false;
-        };
-        let mut collection = None;
-        if factory.GetSystemFontCollection(&raw mut collection, false).is_err() {
-            return false;
-        }
-        let Some(collection) = collection else {
-            return false;
-        };
-        let mut index = 0;
-        let mut exists = windows::core::BOOL(0);
-        collection
-            .FindFamilyName(&windows::core::HSTRING::from(name), &raw mut index, &raw mut exists)
-            .is_ok()
-            && exists.as_bool()
-    }
+fn system_font(name: &str) -> Option<windows_text::FontFace> {
+    use windows_text::{FontCollection, FontStyle, FontWeight};
+
+    std::panic::catch_unwind(|| {
+        FontCollection::system().find(name, FontWeight::NORMAL, FontStyle::Normal)
+    })
+    .ok()
+    .flatten()
 }
 
 /// Private-use glyphs cannot rely on normal text fallback. Check the actual
@@ -107,25 +81,22 @@ fn choose_icon_family(supports: impl FnOnce(&str) -> bool) -> &'static str {
 }
 
 fn icon_coverage(name: &str) -> windows::core::Result<bool> {
-    use windows::Win32::Graphics::DirectWrite::*;
+    let Some(font) = system_font(name) else {
+        return Ok(false);
+    };
+    // Check the entire symbol set in one DirectWrite call.
+    let face: windows::Win32::Graphics::DirectWrite::IDWriteFontFace = font.to_interface()?;
+    let mut glyphs = [0u16; ICON_GLYPHS.len()];
     unsafe {
-        let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-        let mut collection = None;
-        factory.GetSystemFontCollection(&raw mut collection, false)?;
-        let collection = collection.unwrap();
-        let mut index = 0;
-        let mut exists = windows::core::BOOL(0);
-        collection.FindFamilyName(&windows::core::HSTRING::from(name), &raw mut index, &raw mut exists)?;
-        if !exists.as_bool() { return Ok(false); }
-        let font = collection.GetFontFamily(index)?.GetFirstMatchingFont(
-            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+        face.GetGlyphIndices(
+            ICON_GLYPHS.as_ptr(),
+            ICON_GLYPHS.len() as u32,
+            glyphs.as_mut_ptr(),
         )?;
-        let face = font.CreateFontFace()?;
-        let mut glyphs = vec![0u16; ICON_GLYPHS.len()];
-        face.GetGlyphIndices(ICON_GLYPHS.as_ptr(), ICON_GLYPHS.len() as u32, glyphs.as_mut_ptr())?;
-        Ok(glyphs.iter().all(|glyph| *glyph != 0))
     }
+    Ok(!glyphs.contains(&0))
 }
+
 pub(super) fn family() -> String { with_family(str::to_owned) }
 pub(crate) fn with_family<T>(read: impl FnOnce(&str) -> T) -> T {
     let value = FAMILY.read().unwrap();
@@ -182,14 +153,18 @@ impl CoverageProbe {
         unsafe {
             let mut lf = LOGFONTW { lfHeight: -16, lfWeight: FW_NORMAL as i32, ..Default::default() };
             for (out, unit) in lf.lfFaceName.iter_mut().zip(name.encode_utf16()) { *out = unit; }
-            let font = CreateFontIndirectW(&lf);
-            if font.is_null() { return false; }
-            let old = SelectObject(self.dc, font);
+            let font = Owned::new(Font(CreateFontIndirectW(&raw const lf)));
+            if font.is_invalid() {
+                return false;
+            }
+            let old = SelectObject(self.dc, font.0);
+            if old.is_null() {
+                return false;
+            }
             self.glyphs.fill(0xffff);
             let count = GetGlyphIndicesW(self.dc, self.sample.as_ptr(), self.sample.len() as i32,
                 self.glyphs.as_mut_ptr(), GGI_MARK_NONEXISTING_GLYPHS);
             SelectObject(self.dc, old);
-            DeleteObject(font);
             count != u32::MAX && self.glyphs.iter().all(|g| *g != 0xffff && *g != 0)
         }
     }
@@ -358,9 +333,9 @@ mod tests {
         use windows::Win32::Graphics::DirectWrite::*;
         use windows::core::Interface;
 
-        let icon = DragHandleFont::new(20.0).unwrap();
+        let layout = drag_handle_layout(20.0).unwrap();
         unsafe {
-            let format: IDWriteTextFormat = icon.layout.cast().unwrap();
+            let format: IDWriteTextFormat = layout.cast().unwrap();
             let collection = format.GetFontCollection().unwrap();
             assert_eq!(collection.GetFontFamilyCount(), 1);
             let family = collection.GetFontFamily(0).unwrap();

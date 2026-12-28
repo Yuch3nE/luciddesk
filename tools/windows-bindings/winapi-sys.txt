@@ -564,12 +564,14 @@ Windows.Win32.UI.Controls.ODS_DISABLED
 Windows.Win32.UI.Controls.ODS_FOCUS
 Windows.Win32.UI.Controls.ODS_NOFOCUSRECT
 Windows.Win32.UI.Controls.ODS_SELECTED
+Windows.Win32.UI.Controls.SetWindowTheme
 Windows.Win32.UI.Controls.TOOLTIPS_CLASSW
 Windows.Win32.UI.Controls.TTF_SUBCLASS
 Windows.Win32.UI.Controls.TTM_ACTIVATE
 Windows.Win32.UI.Controls.TTM_ADDTOOLW
 Windows.Win32.UI.Controls.TTM_NEWTOOLRECTW
 Windows.Win32.UI.Controls.TTM_POP
+Windows.Win32.UI.Controls.TTM_SETMARGIN
 Windows.Win32.UI.Controls.TTM_SETMAXTIPWIDTH
 Windows.Win32.UI.Controls.TTM_UPDATETIPTEXTW
 Windows.Win32.UI.Controls.TTS_ALWAYSTIP

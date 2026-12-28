@@ -290,9 +290,14 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
             }
             widgets::Alignment::ActionIcon => {
                 let label = if label == fonts::DRAG_HANDLE_ICON {
-                    let font = self.painter.drag_handle.get_or_init(|| fonts::DragHandleFont::new(20.0).ok());
-                    if font.as_ref().is_some_and(|font| {
-                        self.pass.clipped_native_icon(&font.layout, &bounds, brush).is_ok()
+                    let layout = self
+                        .painter
+                        .drag_handle
+                        .get_or_init(|| fonts::drag_handle_layout(20.0));
+                    if layout.as_ref().is_some_and(|layout| {
+                        self.pass
+                            .clipped_native_icon(layout, &bounds, brush)
+                            .is_ok()
                     }) {
                         return;
                     }
@@ -330,7 +335,8 @@ pub(super) struct Painter {
     selected_nav_format: windows::canvas::TextFormat,
     new_group_format: windows::canvas::TextFormat,
     font_preview_formats: RefCell<HashMap<String, windows::canvas::TextFormat>>,
-    drag_handle: std::cell::OnceCell<Option<fonts::DragHandleFont>>,
+    drag_handle:
+        std::cell::OnceCell<Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout>>,
 }
 impl Drop for Painter {
     fn drop(&mut self) {
@@ -643,9 +649,7 @@ impl Painter {
                         let icon = crate::app_icon::load(256, 256).map_err(|message| {
                             windows::core::Error::new(windows::Win32::Foundation::E_FAIL, message)
                         })?;
-                        let pixels = super::super::assets::icon_pixels(
-                            windows::Win32::UI::WindowsAndMessaging::HICON(icon.0),
-                        )?;
+                        let pixels = super::super::assets::icon_pixels(*icon)?;
                         *cached = Some((context.clone(), t.create_bitmap(
                             &pixels.data, pixels.width, pixels.height,
                         )?));

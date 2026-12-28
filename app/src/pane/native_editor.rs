@@ -1,8 +1,9 @@
 //! Shared Win32 EDIT primitives. The host owns input, focus and IME policy.
+use windows::{Win32::Graphics::Gdi::HFONT as Font, core::Owned};
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Gdi::{
-        ANTIALIASED_QUALITY, CreateFontW, DC_BRUSH, DEFAULT_CHARSET, DeleteObject, FW_NORMAL,
+        ANTIALIASED_QUALITY, CreateFontW, DC_BRUSH, DEFAULT_CHARSET, FW_NORMAL,
         GetStockObject, HBRUSH, HDC, HFONT, SetBkColor, SetDCBrushColor, SetTextColor,
     },
     UI::WindowsAndMessaging::{
@@ -29,7 +30,9 @@ pub(super) fn read_text(hwnd: HWND, buffer: &mut [u16]) -> String {
     String::from_utf16_lossy(&buffer[..count.max(0) as usize])
 }
 
-pub(super) struct EditFont(HFONT);
+pub(super) struct EditFont {
+    font: Owned<Font>,
+}
 
 impl EditFont {
     pub fn new(family: &str, height_px: i32) -> Option<Self> {
@@ -52,25 +55,24 @@ impl EditFont {
                 face.as_ptr(),
             )
         };
-        (!font.is_null()).then(|| Self(font))
+        (!font.is_null()).then(|| Self {
+            font: unsafe { Owned::new(Font(font)) },
+        })
     }
 
     pub fn apply(&self, hwnd: HWND, redraw: bool) {
         unsafe {
-            SendMessageW(hwnd, WM_SETFONT, self.0 as usize, isize::from(redraw));
+            SendMessageW(
+                hwnd,
+                WM_SETFONT,
+                self.handle() as usize,
+                isize::from(redraw),
+            );
         }
     }
 
     pub fn handle(&self) -> HFONT {
-        self.0
-    }
-}
-
-impl Drop for EditFont {
-    fn drop(&mut self) {
-        unsafe {
-            DeleteObject(self.0);
-        }
+        self.font.0
     }
 }
 

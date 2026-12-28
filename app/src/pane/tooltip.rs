@@ -1,28 +1,23 @@
 //! Shared native hover text; callers supply a client rectangle in physical pixels.
+use super::native_editor::EditFont;
 use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL,
     DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
-    Graphics::Gdi::{
-        ANTIALIASED_QUALITY, CreateFontW, DEFAULT_CHARSET, DeleteObject, FW_NORMAL, HFONT,
-    },
     UI::{
         Controls::{
-            TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ACTIVATE, TTM_ADDTOOLW, TTM_NEWTOOLRECTW, TTM_POP,
-            TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
+            SetWindowTheme, TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ACTIVATE, TTM_ADDTOOLW,
+            TTM_NEWTOOLRECTW, TTM_POP, TTM_SETMARGIN, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW,
+            TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, SendMessageW, WM_SETFONT, WS_EX_NOACTIVATE,
+            CreateWindowExW, DestroyWindow, SendMessageW, WS_EX_NOACTIVATE,
             WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
-
-const TTM_SETMARGIN: u32 = 0x0400 + 26;
-
-windows_link::link!("uxtheme.dll" "system" fn SetWindowTheme(hwnd: HWND, app_name: *const u16, id_list: *const u16) -> i32);
 
 fn owner_is_dark(owner: HWND) -> bool {
     let mut dark = 0i32;
@@ -47,7 +42,7 @@ pub(super) struct Tooltip {
     hwnd: HWND,
     tool: TTTOOLINFOW,
     text: Vec<u16>,
-    font: HFONT,
+    font: Option<EditFont>,
     font_family: String,
     dpi: u32,
     dark: Option<bool>,
@@ -94,7 +89,7 @@ impl Tooltip {
                 hwnd,
                 tool,
                 text,
-                font: std::ptr::null_mut(),
+                font: None,
                 font_family: String::new(),
                 dpi: 0,
                 dark: None,
@@ -127,33 +122,9 @@ impl Tooltip {
         }
         if self.dpi != dpi || self.font_family != family {
             let scale = dpi as f32 / 96.0;
-            let face: Vec<u16> = family.encode_utf16().chain([0]).collect();
-            let font = unsafe {
-                CreateFontW(
-                    -((12.0 * scale).round() as i32),
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET as u32,
-                    0,
-                    0,
-                    ANTIALIASED_QUALITY as u32,
-                    0,
-                    face.as_ptr(),
-                )
-            };
-            if !font.is_null() {
-                unsafe {
-                    SendMessageW(self.hwnd, WM_SETFONT, font as usize, 0);
-                    if !self.font.is_null() {
-                        DeleteObject(self.font);
-                    }
-                }
-                self.font = font;
+            if let Some(font) = EditFont::new(&family, (12.0 * scale).round() as i32) {
+                font.apply(self.hwnd, false);
+                self.font = Some(font);
                 self.font_family = family;
             }
             let margin = RECT {
@@ -208,9 +179,6 @@ impl Drop for Tooltip {
     fn drop(&mut self) {
         unsafe {
             DestroyWindow(self.hwnd);
-            if !self.font.is_null() {
-                DeleteObject(self.font);
-            }
         }
     }
 }

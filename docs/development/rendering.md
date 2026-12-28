@@ -115,6 +115,8 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。面板、搜索和下拉勾选图标共用 `windows-text` 格式创建入口，生成的格式交给现有 DirectWrite 布局。格式创建发生 panic 时重试 DirectWrite 以保留 HRESULT 错误，彩色文件夹图标失败时沿用单色图标。分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引继续使用 DirectWrite。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
 
+系统字体查询和拖动手柄的内嵌字体由 `windows-text` 的 `FontCollection` 管理。内嵌字体集合按需加载一次，设置窗口持有各自的布局。图标字体选择仍通过 DirectWrite 批量检查应用用到的私用区字形，避免逐字查询。
+
 Canvas 的 `Result` 可直接用 `?` 传播，保留原始错误和 HRESULT。`native_graphics` 模块负责合成层和窗口属性。
 
 | 入口 | 用途 |
