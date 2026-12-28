@@ -1,4 +1,5 @@
 //! Process-wide display preferences, persisted before their cached value changes.
+use luciddesk_core::PanelTabStyle;
 use luciddesk_storage::WorkspaceStore;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -40,38 +41,28 @@ pub(super) fn save_immersive_menu(store: &WorkspaceStore, enabled: bool) -> Resu
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
 pub(super) static TAB_UNDERLINE_ACCENT: Flag = Flag::new("pane_tab_underline_accent", false);
-static TAB_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static TAB_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(PanelTabStyle::Tab as u8);
 pub(super) static HEADER_DIVIDER: Flag = Flag::new("pane_header_divider", true);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum TabStyle { Tab, Button }
-impl TabStyle {
-    pub fn name(self) -> &'static str {
-        match self { Self::Tab => "tab", Self::Button => "button" }
-    }
-    pub fn parse(value: &str) -> Option<Self> {
-        match value { "tab" => Some(Self::Tab), "button" => Some(Self::Button), _ => None }
+pub(super) fn tab_style() -> PanelTabStyle {
+    if TAB_STYLE.load(Ordering::Relaxed) == PanelTabStyle::Button as u8 {
+        PanelTabStyle::Button
+    } else {
+        PanelTabStyle::Tab
     }
 }
-pub(super) fn tab_style() -> TabStyle {
-    if TAB_STYLE.load(Ordering::Relaxed) == 1 { TabStyle::Button } else { TabStyle::Tab }
+pub(super) fn panel_tab_style(value: Option<PanelTabStyle>) -> PanelTabStyle {
+    value.unwrap_or_else(tab_style)
 }
-pub(super) fn panel_tab_style(value: Option<luciddesk_core::PanelTabStyle>) -> TabStyle {
-    match value {
-        Some(luciddesk_core::PanelTabStyle::Tab) => TabStyle::Tab,
-        Some(luciddesk_core::PanelTabStyle::Button) => TabStyle::Button,
-        None => tab_style(),
-    }
-}
-pub(super) fn read_tab_style(store: &WorkspaceStore) -> Result<TabStyle, String> {
+pub(super) fn read_tab_style(store: &WorkspaceStore) -> Result<PanelTabStyle, String> {
     Ok(store.preference("pane_tab_style").map_err(|e| e.to_string())?
-        .as_deref().and_then(TabStyle::parse).unwrap_or(TabStyle::Tab))
+        .as_deref().and_then(PanelTabStyle::parse).unwrap_or(PanelTabStyle::Tab))
 }
 fn load_tab_style(store: &WorkspaceStore) -> Result<(), String> {
     TAB_STYLE.store(read_tab_style(store)? as u8, Ordering::Relaxed);
     Ok(())
 }
-pub(super) fn save_tab_style(store: &WorkspaceStore, value: TabStyle) -> Result<(), String> {
+pub(super) fn save_tab_style(store: &WorkspaceStore, value: PanelTabStyle) -> Result<(), String> {
     store.save_preference("pane_tab_style", value.name()).map_err(|e| e.to_string())?;
     TAB_STYLE.store(value as u8, Ordering::Relaxed);
     Ok(())
@@ -226,7 +217,7 @@ pub(super) struct DisplayPreferences {
     header_divider: bool,
     tab_left_aligned: bool,
     tab_underline_accent: bool,
-    tab_style: TabStyle,
+    tab_style: PanelTabStyle,
     panel_shadow: bool,
     icon_only: bool,
     icon_size: IconSize,
@@ -868,13 +859,12 @@ mod panel_icon_defaults_tests {
 mod tab_alignment_tests {
     use super::*;
     use crate::pane::{Event, PanelId, create_model, create_view, events, tabs, tests::test_state};
-    use luciddesk_core::PanelTabStyle;
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
     fn live_panels_inherit_tab_style_and_alignment_independently() {
         let _sta = crate::pane::test_support::apartment();
-        struct Restore(TabStyle, bool);
+        struct Restore(PanelTabStyle, bool);
         impl Drop for Restore {
             fn drop(&mut self) {
                 TAB_STYLE.store(self.0 as u8, Ordering::Relaxed);
@@ -884,7 +874,7 @@ mod tab_alignment_tests {
         let _restore = Restore(tab_style(), TAB_LEFT_ALIGNED.get());
         let state = Rc::new(RefCell::new(test_state()));
         let [one, two] = [1, 2].map(PanelId::new);
-        events::handle(&state, one, Event::SetTabStyle(TabStyle::Tab)).unwrap();
+        events::handle(&state, one, Event::SetTabStyle(PanelTabStyle::Tab)).unwrap();
         events::handle(&state, one, Event::SetTabLeftAligned(false)).unwrap();
         create_view(&state, one).unwrap();
         create_view(&state, two).unwrap();
@@ -895,16 +885,16 @@ mod tab_alignment_tests {
         };
         events::handle(&state, one, Event::PanelTabStyle(one, Some(PanelTabStyle::Tab))).unwrap();
         events::handle(&state, two, Event::PanelTabLeftAligned(two, Some(false))).unwrap();
-        events::handle(&state, one, Event::SetTabStyle(TabStyle::Button)).unwrap();
+        events::handle(&state, one, Event::SetTabStyle(PanelTabStyle::Button)).unwrap();
         events::handle(&state, one, Event::SetTabLeftAligned(true)).unwrap();
-        assert_eq!(current(one), (TabStyle::Tab, true));
-        assert_eq!(current(two), (TabStyle::Button, false));
+        assert_eq!(current(one), (PanelTabStyle::Tab, true));
+        assert_eq!(current(two), (PanelTabStyle::Button, false));
 
         events::handle(&state, one, Event::PanelTabStyle(one, None)).unwrap();
         events::handle(&state, two, Event::PanelTabLeftAligned(two, None)).unwrap();
         let saved = state.borrow().store.load_workspace().unwrap();
         for id in [one, two] {
-            assert_eq!(current(id), (TabStyle::Button, true));
+            assert_eq!(current(id), (PanelTabStyle::Button, true));
             let panel = saved.panel(id).unwrap();
             assert_eq!((panel.tab_style(), panel.tab_left_aligned()), (None, None));
         }
@@ -1044,14 +1034,14 @@ mod tab_alignment_tests {
         model.select_item(0, false, false);
         let mut renderer = crate::pane::render::Renderer::new().unwrap();
         let tab = renderer.pixels(600, 240, 1.0, &model).unwrap();
-        events::handle(&state, PanelId::new(1), Event::SetTabStyle(TabStyle::Button)).unwrap();
-        assert_eq!(tab_style(), TabStyle::Button);
+        events::handle(&state, PanelId::new(1), Event::SetTabStyle(PanelTabStyle::Button)).unwrap();
+        assert_eq!(tab_style(), PanelTabStyle::Button);
         assert_eq!(state.borrow().store.preference("pane_tab_style").unwrap().as_deref(), Some("button"));
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         let button = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(tab, button);
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
-        assert_eq!(tab_style(), TabStyle::Tab);
+        assert_eq!(tab_style(), PanelTabStyle::Tab);
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         assert_eq!(renderer.pixels(600, 240, 1.0, &model).unwrap(), tab);
     }

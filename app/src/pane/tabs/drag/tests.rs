@@ -17,14 +17,13 @@ fn grouped() -> Rc<RefCell<PaneApp>> {
 
 #[test]
 fn gaps_follow_tab_midpoints_including_overflow_and_single_titles() {
-    use interface_flags::TabStyle;
     let _sta = apartment();
     let mut model = create_model(&test_state(), PanelId::new(1)).unwrap();
     assert_eq!(insertion(&model, 360.0, 5.0, None).0, 0);
     assert_eq!(insertion(&model, 360.0, 300.0, None).0, 1);
     model.tabs = (1..=9).map(|n| (PanelId::new(n), format!("Tab {n}"))).collect();
     model.active_tab = PanelId::new(7);
-    for style in [TabStyle::Tab, TabStyle::Button] {
+    for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
         model.tab_style = style;
         for left in [false, true] {
             model.tab_left_aligned = left;
@@ -54,7 +53,7 @@ fn edge_crossing_reorders_before_the_pointer_reaches_the_next_title() {
         .collect();
     for left in [false, true] {
         model.tab_left_aligned = left;
-        for style in [interface_flags::TabStyle::Tab, interface_flags::TabStyle::Button] {
+        for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
             model.tab_style = style;
             let tabs = strip(&model, 640.);
             let (id, r) = tabs[1];
@@ -87,7 +86,7 @@ fn raised_tab_keeps_the_material_visible_in_both_themes() {
     model.backdrop = luciddesk_core::Backdrop::Mica;
     for dark in [false, true] {
         model.dark = dark;
-        for style in [interface_flags::TabStyle::Tab, interface_flags::TabStyle::Button] {
+        for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
             model.tab_style = style;
             let mut renderer = crate::pane::render::Renderer::new().unwrap();
             renderer.lift_tab(Some(Lift::new(model.active_tab, 0, 0.)));
@@ -100,7 +99,6 @@ fn raised_tab_keeps_the_material_visible_in_both_themes() {
 
 #[test]
 fn floating_tab_keeps_its_width_and_opens_a_matching_gap_in_both_directions() {
-    use interface_flags::TabStyle;
     let _sta = apartment();
     let mut model = create_model(&test_state(), PanelId::new(1)).unwrap();
     model.tabs = ["A", "项目文档", "Downloads", "Local tools"]
@@ -109,7 +107,7 @@ fn floating_tab_keeps_its_width_and_opens_a_matching_gap_in_both_directions() {
         .map(|(i, title)| (PanelId::new(i as u64 + 1), title.to_owned()))
         .collect();
     let width = 640.0;
-    for style in [TabStyle::Tab, TabStyle::Button] {
+    for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
         model.tab_style = style;
         for left in [false, true] {
             model.tab_left_aligned = left;

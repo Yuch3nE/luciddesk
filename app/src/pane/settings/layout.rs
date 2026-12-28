@@ -1199,8 +1199,8 @@ pub(super) fn scene_with_mica(
                 crate::i18n::text("ui-tab-style"),
                 crate::i18n::text("ui-tab-style-description"),
                 vec![
-                    (crate::i18n::text("ui-tab-style-tab"), Action::Change(Event::SetTabStyle(interface_flags::TabStyle::Tab)), interface_flags::tab_style() == interface_flags::TabStyle::Tab),
-                    (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(interface_flags::TabStyle::Button)), interface_flags::tab_style() == interface_flags::TabStyle::Button),
+                    (crate::i18n::text("ui-tab-style-tab"), Action::Change(Event::SetTabStyle(PanelTabStyle::Tab)), interface_flags::tab_style() == PanelTabStyle::Tab),
+                    (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(PanelTabStyle::Button)), interface_flags::tab_style() == PanelTabStyle::Button),
                 ],
             );
             form.toggle(

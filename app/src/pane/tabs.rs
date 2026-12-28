@@ -779,11 +779,11 @@ fn title_width(title: &str) -> f32 {
     width
 }
 
-fn tab_rects<'a>(titles: impl Iterator<Item = &'a str>, available: f32, left_aligned: bool, style: interface_flags::TabStyle) -> Vec<RectDip> {
+fn tab_rects<'a>(titles: impl Iterator<Item = &'a str>, available: f32, left_aligned: bool, style: PanelTabStyle) -> Vec<RectDip> {
     let mut widths: Vec<_> = titles.map(|title| if left_aligned { title_width(title) } else { 0.0 }).collect();
     if widths.is_empty() { return Vec::new(); }
     let count = widths.len() as f32;
-    let gap = if style == interface_flags::TabStyle::Button {
+    let gap = if style == PanelTabStyle::Button {
         if left_aligned { 4.0_f32.min(available / (count * 4.0)) } else { 6.0 }
     } else {
         8.0_f32.min(available / (count * 4.0))

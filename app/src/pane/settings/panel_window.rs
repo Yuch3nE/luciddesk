@@ -771,12 +771,12 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
                 (
                     crate::i18n::text("ui-tab-style-tab"),
                     Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Tab))),
-                    style == interface_flags::TabStyle::Tab,
+                    style == PanelTabStyle::Tab,
                 ),
                 (
                     crate::i18n::text("ui-tab-style-button"),
                     Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Button))),
-                    style == interface_flags::TabStyle::Button,
+                    style == PanelTabStyle::Button,
                 ),
             ];
             form.add_global_choice(

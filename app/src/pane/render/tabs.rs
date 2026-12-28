@@ -4,8 +4,8 @@ use super::{
     ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, header::Header,
     tabview,
 };
-use crate::pane::{interface_flags::TabStyle, layout, tabs};
-use luciddesk_core::RectDip;
+use crate::pane::{layout, tabs};
+use luciddesk_core::{PanelTabStyle, RectDip};
 use luciddesk_window::control_style::Palette;
 
 const INDICATOR_BOTTOM: f32 = HEADER - 3.0;
@@ -158,7 +158,7 @@ impl Frame<'_, '_> {
             &self.contrast,
             self.model.backdrop,
             self.model.dark,
-            self.model.tab_style == TabStyle::Button,
+            self.model.tab_style == PanelTabStyle::Button,
         )
     }
 
@@ -191,7 +191,7 @@ impl Frame<'_, '_> {
         } else {
             &self.formats.tab_title
         };
-        let buttons = self.model.tab_style == TabStyle::Button;
+        let buttons = self.model.tab_style == PanelTabStyle::Button;
         let width = area.width - 2.0 * tabs::title_padding(area.width, buttons);
         let size = (if buttons { width } else { width.max(1.0) }, area.height);
         if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {

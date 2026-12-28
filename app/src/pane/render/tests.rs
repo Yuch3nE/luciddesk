@@ -1,5 +1,7 @@
 //! Offscreen adapters and rendering regressions. All frames exercise the
 //! live drawing path; only the readback target and upload budget differ.
+use luciddesk_core::PanelTabStyle;
+
 impl Renderer {
     pub(in crate::pane) fn pixels(
         &mut self, width: u32, height: u32, scale: f32, model: &GroupModel,
@@ -547,7 +549,7 @@ fn check_tab_gradient_cache(backdrop: luciddesk_core::Backdrop) {
     model.tabs = vec![(one, "One".into()), (two, "Two".into())];
     model.active_tab = one;
     model.backdrop = backdrop;
-    model.tab_style = crate::pane::interface_flags::TabStyle::Button;
+    model.tab_style = PanelTabStyle::Button;
 
     // Hover only changes the translucent fill, including during the animation.
     renderer.paint(&bitmap.target, w, h, 1.0, &model).unwrap();
@@ -565,7 +567,7 @@ fn check_tab_gradient_cache(backdrop: luciddesk_core::Backdrop) {
 
 #[test]
 fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
-    use crate::pane::{acrylic::refraction::Sample, interface_flags::TabStyle, tabs};
+    use crate::pane::{acrylic::refraction::Sample, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, PanelText, TextShadow};
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
@@ -573,7 +575,7 @@ fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
     model.tabs = vec![(a, "游戏".into()), (b, "社交娱乐".into())];
     model.active_tab = b;
     model.tab_left_aligned = false;
-    model.tab_style = TabStyle::Tab;
+    model.tab_style = PanelTabStyle::Tab;
     model.options.text = PanelText::Auto;
     model.options.text_protection = false;
     model.options.text_shadow = TextShadow::Off;
@@ -614,7 +616,7 @@ fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
 
 #[test]
 fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
-    use crate::pane::{interface_flags::TabStyle, tabs};
+    use crate::pane::tabs;
     use luciddesk_core::{AccentColor, Backdrop, PanelId, PanelText, TextShadow};
     use luciddesk_window::control_style::{Palette, accent_color, set_accent_color};
 
@@ -640,13 +642,13 @@ fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
             model.dark = dark;
             model.backdrop = backdrop;
             let [red, green, blue] = Palette::unpack_rgb(Palette::for_theme(dark).accent);
-            for style in [TabStyle::Tab, TabStyle::Button] {
+            for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
                 model.tab_style = style;
                 model.tab_underline_accent = false;
                 let neutral = renderer.pixels(696, 60, 1.5, &model).unwrap();
                 model.tab_underline_accent = true;
                 let themed = renderer.pixels(696, 60, 1.5, &model).unwrap();
-                if style == TabStyle::Button {
+                if style == PanelTabStyle::Button {
                     assert!(neutral == themed, "button tabs must stay neutral");
                     continue;
                 }
@@ -668,7 +670,7 @@ fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
 
 #[test]
 fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
-    use crate::pane::{acrylic::refraction::Sample, interface_flags::TabStyle, tabs};
+    use crate::pane::{acrylic::refraction::Sample, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, TextShadow};
 
     let _sta = crate::pane::test_support::apartment();
@@ -685,7 +687,7 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
     let mut renderer = Renderer::new().unwrap();
     for dark in [false, true] {
         model.dark = dark;
-        model.tab_style = TabStyle::Tab;
+        model.tab_style = PanelTabStyle::Tab;
         let bounds = tabs::strip(&model, 464.0)[0].1;
         let center = ((bounds.x + bounds.width * 0.5) * 1.5) as usize;
         for (split, light) in [(500.0, true), (0.0, false), (500.0, true)] {
@@ -696,7 +698,7 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
             assert!(p[3] > 210);
             assert_eq!(p[0], if light { p[3] } else { 0 });
         }
-        model.tab_style = TabStyle::Button;
+        model.tab_style = PanelTabStyle::Button;
         let pixels = renderer.pixels(464, 40, 1.0, &model).unwrap();
         let sample = |y: usize| {
             let i = (y * 464 + 32) * 4;
@@ -714,7 +716,7 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
 
 #[test]
 fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
-    use crate::pane::{interface_flags::TabStyle, model::TitleEditing, tabs::drag::Lift};
+    use crate::pane::{model::TitleEditing, tabs::drag::Lift};
     use luciddesk_core::{Backdrop, PanelId};
 
     let _sta = crate::pane::test_support::apartment();
@@ -735,7 +737,7 @@ fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
             Backdrop::solid_default(!dark),
         ] {
             model.backdrop = backdrop;
-            for style in [TabStyle::Tab, TabStyle::Button] {
+            for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
                 model.tab_style = style;
                 // Read the transparent header layer before desktop composition.
                 let check = |renderer: &mut Renderer, model: &GroupModel| {
@@ -765,7 +767,7 @@ fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
 
 #[test]
 fn tab_drag_preserves_the_neighbor_outside_the_soft_edge() {
-    use crate::pane::{interface_flags::TabStyle, tabs::{self, drag::Lift}};
+    use crate::pane::tabs::{self, drag::Lift};
     use luciddesk_core::{PanelId, TextShadow};
 
     let _sta = crate::pane::test_support::apartment();
@@ -780,7 +782,7 @@ fn tab_drag_preserves_the_neighbor_outside_the_soft_edge() {
     let (width, scale) = (480.0, 1.5);
     let px = |x: f32| (x * scale).round() as usize;
     let (w, h) = (px(width) as u32, px(HEADER) as u32);
-    for style in [TabStyle::Tab, TabStyle::Button] {
+    for style in [PanelTabStyle::Tab, PanelTabStyle::Button] {
         model.tab_style = style;
         for left in [false, true] {
             model.tab_left_aligned = left;
@@ -824,7 +826,7 @@ fn tab_drag_preserves_the_neighbor_outside_the_soft_edge() {
                                 "{style:?}, left={left}, at={at}, cover={cover:?}, ({col},{y})");
                         }
                     }
-                    if style == TabStyle::Tab && left {
+                    if style == PanelTabStyle::Tab && left {
                         assert!(faded_ink, "missing fade at {cover:?}, dragging from {at}");
                     }
                 }
@@ -835,7 +837,7 @@ fn tab_drag_preserves_the_neighbor_outside_the_soft_edge() {
 
 #[test]
 fn tab_drag_rounds_the_exposed_button_and_dissolves_thin_slivers() {
-    use crate::pane::{interface_flags::TabStyle, tabs::{self, drag::Lift}};
+    use crate::pane::tabs::{self, drag::Lift};
     use luciddesk_core::{PanelId, TextShadow};
 
     let _sta = crate::pane::test_support::apartment();
@@ -845,7 +847,7 @@ fn tab_drag_rounds_the_exposed_button_and_dissolves_thin_slivers() {
     model.tabs = vec![(held, "社交娱乐".into()), (active, "游戏".into())];
     model.active_tab = active;
     model.tab_left_aligned = false;
-    model.tab_style = TabStyle::Button;
+    model.tab_style = PanelTabStyle::Button;
     model.options.text_shadow = TextShadow::Off;
     model.options.text_protection = false;
     model.options.border = false;
@@ -2274,7 +2276,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
             model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
         }
         if let Some((_, accent)) = tab {
-            model.tab_style = crate::pane::interface_flags::TabStyle::Tab;
+            model.tab_style = PanelTabStyle::Tab;
             model.tab_underline_accent = accent;
             model.tab_left_aligned = false;
             model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()),

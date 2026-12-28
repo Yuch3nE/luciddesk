@@ -4203,7 +4203,7 @@ fn tab_style_dropdown_exposes_tab_and_button() {
     assert_eq!(options.len(), 2);
     for (index, (_, action, selected)) in options.iter().enumerate() {
         let Action::Change(Event::SetTabStyle(style)) = action else { panic!("style action"); };
-        assert_eq!(*style, if index == 0 { interface_flags::TabStyle::Tab } else { interface_flags::TabStyle::Button });
+        assert_eq!(*style, if index == 0 { PanelTabStyle::Tab } else { PanelTabStyle::Button });
         assert_eq!(*selected, *style == interface_flags::tab_style());
     }
 }

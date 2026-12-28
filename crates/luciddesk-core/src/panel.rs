@@ -49,7 +49,7 @@ impl ViewInheritance {
     pub const GLOBAL: Self = Self { mode: true, icon_size: true, arrangement: true };
 }
 
-/// A pane with a mutually exclusive desktop, folder, search, or monitor source.
+/// Tab appearance shared by the global preference and per-panel overrides.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTabStyle { Tab, Button }
 impl PanelTabStyle {
@@ -57,6 +57,7 @@ impl PanelTabStyle {
     pub fn parse(value: &str) -> Option<Self> { match value { "tab" => Some(Self::Tab), "button" => Some(Self::Button), _ => None } }
 }
 
+/// A pane with a mutually exclusive desktop, folder, search, or monitor source.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 // These flags are independent UI preferences, not mutually exclusive states.
 #[allow(clippy::struct_excessive_bools)]

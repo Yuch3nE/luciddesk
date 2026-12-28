@@ -519,7 +519,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         folder: None,
         folder_status: None,
         options: luciddesk_core::PaneOptions::default(),
-        tab_style: crate::pane::interface_flags::TabStyle::Tab,
+        tab_style: PanelTabStyle::Tab,
         tab_underline_accent: false,
         tab_left_aligned: false,
         header_divider: true,

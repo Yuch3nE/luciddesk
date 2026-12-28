@@ -152,7 +152,7 @@ pub(super) fn handle(
             for view in &s.views {
                 let mut model = view.model.borrow_mut();
                 model.tab_underline_accent = enabled;
-                let visible = model.tab_style == interface_flags::TabStyle::Tab
+                let visible = model.tab_style == PanelTabStyle::Tab
                     && (model.tabs.len() > 1 || !model.merge_preview.is_empty());
                 drop(model);
                 if visible {

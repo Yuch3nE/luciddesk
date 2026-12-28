@@ -78,7 +78,7 @@ pub(crate) use monitor::process::run as run_monitor_child;
 pub(crate) use fonts::with_family as with_interface_font;
 
 use luciddesk_core::{
-    DesktopItem, DesktopPlacement, GridPosition, Panel, PanelId, RectDip, ShellIdentity, Workspace,
+    DesktopItem, DesktopPlacement, GridPosition, Panel, PanelId, PanelTabStyle, RectDip, ShellIdentity, Workspace,
 };
 use luciddesk_shell::{ShellApartment, open_shell_identity};
 use luciddesk_storage::WorkspaceStore;
@@ -251,7 +251,7 @@ enum Event {
     ToggleHeaderDivider,
     ToggleAutoHideHover,
     SetTabLeftAligned(bool),
-    SetTabStyle(interface_flags::TabStyle),
+    SetTabStyle(PanelTabStyle),
     ToggleTabUnderlineAccent,
     ToggleIconOnly,
     SetPanelIconSize(PanelId, luciddesk_core::IconSize),
@@ -276,7 +276,7 @@ enum Event {
     ClosePane,
     PanelSettings(PanelId),
     PanelOptions(PanelId, PanelOption),
-    PanelTabStyle(PanelId, Option<luciddesk_core::PanelTabStyle>),
+    PanelTabStyle(PanelId, Option<PanelTabStyle>),
     PanelTabLeftAligned(PanelId, Option<bool>),
     PanelAutoHideHover(PanelId, Option<bool>),
     PanelShowBackground(PanelId, bool),

@@ -74,7 +74,7 @@ pub struct GroupModel {
     pub pressed_button: Option<usize>,
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
-    pub tab_style: interface_flags::TabStyle,
+    pub tab_style: PanelTabStyle,
     pub tab_underline_accent: bool,
     pub tab_left_aligned: bool,
     pub header_divider: bool,

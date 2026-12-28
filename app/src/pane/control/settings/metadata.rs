@@ -108,7 +108,7 @@ pub(super) fn patch(
             (MENU_MODE, Text(name)) => matches!(name.as_str(), "standard" | "immersive" | "follow"),
             ("panel_defaults.icon_size", Text(name)) => interface_flags::IconSize::parse(name).is_some(),
             ("interface.system_corners", Text(name)) => interface_flags::SystemCorners::parse(name).is_some(),
-            ("interface.tab_style", Text(name)) => interface_flags::TabStyle::parse(name).is_some(),
+            ("interface.tab_style", Text(name)) => PanelTabStyle::parse(name).is_some(),
             ("font.family", Text(name)) => {
                 name.is_empty() || name == crate::i18n::default_font() || fonts::available(name)
             }

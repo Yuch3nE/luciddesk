@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) enum Change {
     Options(PanelOption),
-    TabStyle(Option<luciddesk_core::PanelTabStyle>),
+    TabStyle(Option<PanelTabStyle>),
     TabLeftAligned(Option<bool>),
     AutoHideHover(Option<bool>),
     ShowBackground(bool),
@@ -441,14 +441,14 @@ mod tests {
         create_view(&state, id).unwrap();
         interface_flags::AUTO_HIDE_HOVER.save(&state.borrow().store, true).unwrap();
         handle(&state, id, Event::ToggleAutoHideHover).unwrap();
-        handle(&state, id, Event::SetTabStyle(interface_flags::TabStyle::Button)).unwrap();
+        handle(&state, id, Event::SetTabStyle(PanelTabStyle::Button)).unwrap();
         assert!(!state.borrow().views[0].model.borrow().auto_hide_hover);
         handle(&state, id, Event::ResetPaneOptions).unwrap();
         let s = state.borrow();
         assert_eq!(s.store.preference("pane_auto_hide_hover").unwrap().as_deref(), Some("true"));
         let model = s.views[0].model.borrow();
         assert!(model.auto_hide_hover);
-        assert_eq!(model.tab_style, interface_flags::TabStyle::Tab);
+        assert_eq!(model.tab_style, PanelTabStyle::Tab);
     }
 
     #[test]
@@ -516,10 +516,9 @@ mod tests {
         create_view(&state, active).unwrap();
 
         let global_style = interface_flags::tab_style();
-        let (other_style, global_panel_style) = if global_style == interface_flags::TabStyle::Tab {
-            (PanelTabStyle::Button, PanelTabStyle::Tab)
-        } else {
-            (PanelTabStyle::Tab, PanelTabStyle::Button)
+        let other_style = match global_style {
+            PanelTabStyle::Tab => PanelTabStyle::Button,
+            PanelTabStyle::Button => PanelTabStyle::Tab,
         };
         let global_left = interface_flags::TAB_LEFT_ALIGNED.get();
         let global_hover = interface_flags::AUTO_HIDE_HOVER.get();
@@ -545,13 +544,13 @@ mod tests {
         }
 
         // An explicit match is persisted for both members until each option is cleared.
-        handle(&state, inactive, Event::PanelTabStyle(inactive, Some(global_panel_style))).unwrap();
+        handle(&state, inactive, Event::PanelTabStyle(inactive, Some(global_style))).unwrap();
         handle(&state, inactive, Event::PanelTabLeftAligned(inactive, Some(global_left))).unwrap();
         handle(&state, inactive, Event::PanelAutoHideHover(inactive, Some(global_hover))).unwrap();
         let saved = state.borrow().store.load_workspace().unwrap();
         for id in [active, inactive] {
             let panel = saved.panel(id).unwrap();
-            assert_eq!(panel.tab_style(), Some(global_panel_style));
+            assert_eq!(panel.tab_style(), Some(global_style));
             assert_eq!(panel.tab_left_aligned(), Some(global_left));
             assert_eq!(panel.auto_hide_hover(), Some(global_hover));
         }
