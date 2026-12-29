@@ -3,6 +3,25 @@ use luciddesk_shell::ShellApartment;
 use std::sync::OnceLock;
 use super::native_graphics::GraphicsLifetime;
 
+/// Center of the visible ink in a region of a transparent BGRA readback.
+#[track_caller]
+pub(super) fn ink_center(
+    pixels: &[u8], width: u32, xs: std::ops::Range<u32>, ys: std::ops::Range<u32>,
+) -> (f32, f32) {
+    let (mut left, mut top, mut right, mut bottom) = (xs.end, ys.end, 0, 0);
+    for y in ys {
+        for x in xs.clone() {
+            if pixels[((y * width + x) * 4 + 3) as usize] <= 16 { continue; }
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    assert!(left < right && top < bottom, "empty ink region");
+    ((left + right) as f32 * 0.5, (top + bottom) as f32 * 0.5)
+}
+
 /// Set the keys observed by `GetKeyState` on this test thread only.
 /// Restore the original state even if an assertion fails during dispatch.
 #[must_use]

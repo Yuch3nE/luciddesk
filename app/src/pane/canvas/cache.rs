@@ -1,5 +1,5 @@
 //! Renderer-owned, bounded scratch resources. No process/thread-global COM cache.
-use super::{ColorLayout, c, text_ink_center_offset};
+use super::{ColorLayout, c, ink_center_offset};
 use hashlink::{LinkedHashMap, linked_hash_map::Entry};
 use luciddesk_window::control_style::ElevationGradient;
 use std::collections::VecDeque;
@@ -31,7 +31,7 @@ struct Icon {
     format: c::TextFormat,
     size: (f32, f32),
     layout: c::TextLayout,
-    offset: f32,
+    offset: c::Vector2,
 }
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq)]
@@ -334,7 +334,7 @@ impl FrameCache {
         text: &str,
         format: &c::TextFormat,
         size: (f32, f32),
-    ) -> windows_core::Result<(c::TextLayout, f32)> {
+    ) -> windows_core::Result<(c::TextLayout, c::Vector2)> {
         let matches = |entry: &Icon| {
             entry.text == text && entry.format.raw() == format.raw() && entry.size == size
         };
@@ -349,7 +349,7 @@ impl FrameCache {
             return Ok(result);
         }
         let layout = c::TextLayout::new(text, format, size.0, size.1)?;
-        let offset = text_ink_center_offset(&layout).unwrap_or(0.0);
+        let offset = ink_center_offset(layout.raw()).unwrap_or_default();
         #[cfg(test)]
         {
             self.creations.1 += 1;

@@ -491,6 +491,41 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
 }
 
 #[test]
+fn win11_menu_font_fallbacks_center_in_the_image_slots() {
+    use crate::pane::menu;
+    let _sta = crate::pane::test_support::apartment();
+    let renderer = FlyoutRenderer::new().unwrap();
+    let bar = menu::ActionBar {
+        bottom: false,
+        buttons: vec![menu::ActionButton {
+            id: 1, enabled: true, icon: menu::CLOSE_ICON, svg_icon: None,
+            label: "Close".into(), shortcut: "",
+        }],
+    };
+    let rows = [menu::entry(2, "Add", "+", ""), menu::entry(3, "Close", menu::CLOSE_ICON, "")];
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let metrics = menu::RowMetrics::new(&rows, Some(&bar), true, scale);
+        let width = (216.0 * scale) as u32;
+        let height = (metrics.menu_height * scale).ceil() as u32;
+        let pixels = renderer.flyout_with_bar(
+            width, height, scale, &rows, None, Some(&bar), None, true, true,
+        ).unwrap();
+        let check = |cx: f32, cy: f32| {
+            let span = |c: f32| ((c - 10.) * scale).floor() as u32..((c + 10.) * scale).ceil() as u32;
+            let (x, y) = crate::pane::test_support::ink_center(&pixels, width, span(cx), span(cy));
+            assert!((x - cx * scale).abs() <= 0.5 && (y - cy * scale).abs() <= 0.5,
+                "{scale}x center ({cx}, {cy}) DIP rendered at ({x}, {y}) px");
+        };
+        let action = menu::action_button_rect(&bar, 0, 216., metrics.menu_height);
+        // The 16 DIP SVG starts 9 DIP below the top of the action button.
+        check(action.x + action.width * 0.5, action.y + 17.);
+        for (_, top) in metrics.positioned_rows(&rows, Some(&bar)) {
+            check(24., top + metrics.height * 0.5);
+        }
+    }
+}
+
+#[test]
 fn flyout_close_icon_uses_a_smaller_optical_size() {
     use crate::pane::menu;
     let _apartment = crate::pane::test_support::apartment();

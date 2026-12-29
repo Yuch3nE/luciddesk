@@ -76,10 +76,12 @@ pub(super) fn apply_tabular_figures(
     }
 }
 
-/// Center the visible glyphs, rather than the font's asymmetric line box.
-pub fn text_ink_center_offset(layout: &c::TextLayout) -> Result<f32> {
-    let ink = unsafe { layout.raw().GetOverhangMetrics()? };
-    Ok((ink.top - ink.bottom) * 0.5)
+/// DirectWrite overhangs are signed distances from the layout box to the ink.
+pub(super) fn ink_center_offset(
+    layout: &windows::Win32::Graphics::DirectWrite::IDWriteTextLayout,
+) -> Result<c::Vector2> {
+    let ink = unsafe { layout.GetOverhangMetrics()? };
+    Ok(c::Vector2::new((ink.left - ink.right) * 0.5, (ink.top - ink.bottom) * 0.5))
 }
 
 /// Preserve the final path component or extension when trimming long labels.
@@ -802,7 +804,7 @@ impl DrawPass<'_> {
         let (layout, offset) = match self.cache {
             Some(cache) => cache.borrow_mut().icon(text, format, size),
             None => c::TextLayout::new(text, format, size.0, size.1).map(|layout| {
-                let offset = text_ink_center_offset(&layout).unwrap_or(0.0);
+                let offset = ink_center_offset(layout.raw()).unwrap_or_default();
                 (layout, offset)
             }),
         }?;
@@ -811,7 +813,7 @@ impl DrawPass<'_> {
         } else {
             D2D1_DRAW_TEXT_OPTIONS_NONE
         };
-        let origin = c::Vector2::new(bounds.left, bounds.top + offset);
+        let origin = c::Vector2::new(bounds.left + offset.x, bounds.top + offset.y);
         self.with_clip(bounds, || {
             self.shadow_layout(&layout, origin.x, origin.y);
             unsafe { self.native.DrawTextLayout(origin, layout.raw(), native_brush(brush), options) };
@@ -825,10 +827,11 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) -> Result<()> {
-        let ink = unsafe { layout.GetOverhangMetrics()? };
-        let origin = windows_numerics::Vector2::new(
-            bounds.left + (ink.left - ink.right) * 0.5,
-            bounds.top + (ink.top - ink.bottom) * 0.5,
+        let offset = ink_center_offset(layout)?;
+        // The embedded drag handle reuses a fixed-size layout across slots.
+        let origin = c::Vector2::new(
+            bounds.left + (bounds.width() - unsafe { layout.GetMaxWidth() }) * 0.5 + offset.x,
+            bounds.top + (bounds.height() - unsafe { layout.GetMaxHeight() }) * 0.5 + offset.y,
         );
         self.with_clip(bounds, || unsafe {
             self.native.DrawTextLayout(origin, layout, native_brush(brush), D2D1_DRAW_TEXT_OPTIONS_NONE);

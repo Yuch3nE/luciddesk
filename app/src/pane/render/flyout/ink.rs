@@ -1,6 +1,17 @@
 //! Draw each visible row once. The optional shadow mask omits full-color images.
 use super::{Brush, FlyoutFrame, Formats, InkBrushes, Rect, Win11Columns, canvas, menu, win11_svg};
 
+// SVG, bitmap and font fallbacks share the same slot center.
+const IMAGE_SIZE: f32 = 16.0;
+
+fn icon_image(slot: Rect, edge: f32) -> Rect {
+    Rect::from_xywh(
+        slot.left + (slot.width() - edge) * 0.5,
+        slot.top + (slot.height() - edge) * 0.5,
+        edge, edge,
+    )
+}
+
 impl<'a> InkBrushes<'a> {
     fn primary(self, enabled: bool) -> &'a Brush {
         if enabled { self.primary } else { self.disabled }
@@ -22,6 +33,7 @@ impl FlyoutFrame<'_> {
     ) {
         for (index, button) in bar.buttons.iter().enumerate() {
             let rect = menu::action_button_rect(bar, index, self.width(), self.metrics.menu_height);
+            let slot = Rect::from_xywh(rect.x, rect.y + 7.0, rect.width, 20.0);
             let svg = button
                 .svg_icon
                 .and_then(|name| win11_svg::load_svg_bytes(name, self.light_ink()));
@@ -29,11 +41,8 @@ impl FlyoutFrame<'_> {
                 if shadow {
                     return true;
                 }
-                let slot =
-                    Rect::from_xywh(rect.x + (rect.width - 16.0) * 0.5, rect.y + 9.0, 16.0, 16.0);
-                target.draw_svg_bytes(&bytes, &slot, if button.enabled { 1.0 } else { 0.4 })
+                target.draw_svg_bytes(&bytes, &icon_image(slot, IMAGE_SIZE), if button.enabled { 1.0 } else { 0.4 })
             }) {
-                let slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
                 target.clipped_icon(
                     button.icon,
                     &fonts.action_bar_icons,
@@ -66,49 +75,31 @@ impl FlyoutFrame<'_> {
         shadow: bool,
     ) {
         let metrics = self.metrics;
-        let left = if metrics.win11 {
-            Win11Columns::INSET - 0.5
-        } else {
-            12.0
-        };
-        let snap = |dip| {
-            if metrics.win11 {
-                metrics.snap(dip)
-            } else {
-                dip
-            }
-        };
-        // Pixel-align bitmaps to avoid a second bilinear resample.
-        let image = || {
-            Rect::from_xywh(
-                snap(left + 1.0),
-                snap(top + (metrics.height - 16.0) * 0.5),
-                snap(16.0),
-                snap(16.0),
-            )
-        };
+        let left = if metrics.win11 { Win11Columns::INSET - 1.0 } else { 12.0 };
+        let slot = Rect::from_xywh(left, top, 18.0, metrics.height);
         let opacity = if row.enabled { 1.0 } else { 0.4 };
         if let Some(bitmap) = &row.bitmap {
             if !shadow
                 && let Ok(image_bitmap) =
                     target.create_bitmap(&bitmap.bgra, bitmap.width, bitmap.height)
             {
-                target.draw_bitmap(&image_bitmap, &image(), opacity);
+                // Fit the bitmap to whole physical pixels before centering it.
+                let edge = metrics.snap(IMAGE_SIZE);
+                let image = icon_image(slot, edge);
+                let bitmap_rect = Rect::from_xywh(
+                    metrics.snap(image.left), metrics.snap(image.top), edge, edge,
+                );
+                target.draw_bitmap(&image_bitmap, &bitmap_rect, opacity);
             }
             return;
         }
         if let Some(bytes) = row
             .svg_icon
             .and_then(|name| win11_svg::load_svg_bytes(name, self.light_ink()))
+            && (shadow || target.draw_svg_bytes(&bytes, &icon_image(slot, IMAGE_SIZE), opacity))
         {
-            if !shadow && !target.draw_svg_bytes(&bytes, &image(), opacity) && !row.icon.is_empty()
-            {
-                let slot = Rect::from_xywh(left, top, 18.0, metrics.height);
-                target.clipped_icon(row.icon, &fonts.menu_icons, &slot, brush);
-            }
             return;
         }
-        let slot = Rect::from_xywh(snap(left), top, 18.0, metrics.height);
         match row.icon.chars().next() {
             Some('\u{e000}'..='\u{f8ff}') => {
                 // The close glyph uses the full em square.
@@ -119,7 +110,7 @@ impl FlyoutFrame<'_> {
                 };
                 target.clipped_icon(row.icon, format, &slot, brush);
             }
-            Some(_) => target.clipped_cached_text(row.icon, &fonts.regular_label, &slot, brush),
+            Some(_) => target.clipped_icon(row.icon, &fonts.regular_label, &slot, brush),
             None => {}
         }
     }

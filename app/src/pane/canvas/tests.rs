@@ -389,6 +389,25 @@ const WHITE: c::ColorF = c::ColorF {
 };
 
 #[test]
+fn fixed_drag_handle_layout_centers_in_a_wider_slot() {
+    let device = GpuDevice::new_warp().unwrap();
+    let layout = crate::pane::fonts::drag_handle_layout(20.0).unwrap();
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let size = (64.0 * scale) as u32;
+        let surface = Offscreen::new(&device, size, size).unwrap();
+        draw(&surface.target, scale, |frame| {
+            frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
+            let ink = frame.create_solid_brush(WHITE)?;
+            frame.clipped_native_icon(&layout, &bounds(8., 12., 56., 52.), &ink)
+        }).unwrap();
+        let pixels = surface.pixels().unwrap();
+        let (x, y) = crate::pane::test_support::ink_center(&pixels, size, 0..size, 0..size);
+        let center = size as f32 * 0.5;
+        assert!((x - center).abs() <= 0.5 && (y - center).abs() <= 0.5, "{scale}x: ({x}, {y})");
+    }
+}
+
+#[test]
 fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
     let device = GpuDevice::new_warp().unwrap();
     for family in ["Segoe MDL2 Assets", super::super::fonts::icon_family()] {
@@ -398,38 +417,33 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
             .with_paragraph_alignment(c::ParagraphAlignment::Center)
             .with_word_wrapping(c::WordWrapping::NoWrap);
         let format = glyph_format(family, 20.0, c::TextAlignment::Center).unwrap();
-        for scale in [1.0, 1.5, 2.0] {
+        let cache = std::cell::RefCell::new(FrameCache::default());
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             let size = (64.0 * scale) as u32;
             let surface = Offscreen::new(&device, size, size).unwrap();
-            for glyph in [
-                "\u{e790}", "\u{f0e2}", "\u{e721}", "\u{e70d}", "\u{e70e}", "\u{e73e}", "\u{e8bb}",
-                "\u{e713}", "\u{f2b7}", "\u{e8d2}", "\u{e8b7}", "\u{e890}", "\u{e81c}", "\u{e946}",
-                "\u{e9d9}",
-            ] {
-                let paint = |format| {
-                    draw(&surface.target, scale, |frame| {
+            for &code in super::super::fonts::ICON_GLYPHS {
+                let mut utf8 = [0; 4];
+                let glyph = char::from_u32(code).unwrap().encode_utf8(&mut utf8);
+                let paint = |format, cached| {
+                    let render = |frame: &mut DrawPass<'_>| {
                         frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
                         let ink = frame.create_solid_brush(WHITE)?;
-                        frame.clipped_icon(glyph, format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
+                        frame.clipped_icon(glyph, format, &bounds(8.0, 12.0, 56.0, 52.0), &ink);
                         Ok(())
-                    })
-                    .unwrap();
+                    };
+                    if cached {
+                        draw_cached(&surface.target, scale, &cache, render).unwrap();
+                    } else {
+                        draw(&surface.target, scale, render).unwrap();
+                    }
                     surface.pixels().unwrap()
                 };
-                let pixels = paint(&format);
-                assert_eq!(pixels, paint(&native), "{family} {glyph} scale={scale}");
-                let rows: Vec<_> = (0..size as usize)
-                    .filter(|y| {
-                        pixels[y * size as usize * 4..(y + 1) * size as usize * 4]
-                            .chunks_exact(4)
-                            .any(|pixel| pixel[3] > 16)
-                    })
-                    .collect();
-                let center = (*rows.first().unwrap() + *rows.last().unwrap() + 1) as f32 / 2.0;
-                assert!(
-                    (center - 28.0 * scale).abs() <= 1.0,
-                    "{family} {glyph} scale={scale} ink center={center}"
-                );
+                let pixels = paint(&format, true);
+                assert_eq!(pixels, paint(&native, false), "{family} {glyph} scale={scale}");
+                let (x, y) = crate::pane::test_support::ink_center(&pixels, size, 0..size, 0..size);
+                let center = size as f32 * 0.5;
+                assert!((x - center).abs() <= 0.5 && (y - center).abs() <= 0.5,
+                    "{family} U+{code:X} scale={scale}: ({x}, {y})");
             }
         }
     }

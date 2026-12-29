@@ -162,7 +162,7 @@ impl Frame<'_, '_> {
                     &cached.layout,
                     scale,
                 )?),
-                canvas::text_ink_center_offset(&cached.layout)?,
+                canvas::ink_center_offset(cached.layout.raw())?.y,
             ));
         }
 
