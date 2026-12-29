@@ -73,7 +73,11 @@ function pushTags(repo, tag, token) {
     ? execFileSync('git', ['tag', '--list'], { encoding: 'utf8' }).split('\n').filter(t => stable.test(t))
     : [tag];
   if (!tags.includes(tag)) throw Error('Missing local release tag');
-  const refs = tags.map(t => 'refs/tags/' + t + ':refs/tags/' + t);
+  pushRefs(repo, token, tags.map(t => 'refs/tags/' + t + ':refs/tags/' + t));
+}
+
+function pushRefs(repo, token, refs) {
+  // Never force a tag or branch update. Divergent CNB history needs manual review.
   // Keep credentials out of the remote URL, the repository config and command arguments.
   const credentials = Buffer.from('cnb:' + token).toString('base64');
   execFileSync('git', ['push', 'https://cnb.cool/' + repo + '.git', ...refs], {
@@ -187,6 +191,19 @@ export async function verifyPublic(repo, tag, files) {
   }
 }
 
+export async function verifyAndAdvanceMain({ repo, release, files, mainSha }, latestTag, push) {
+  const tag = release.tag_name;
+  await verifyPublic(repo, tag, files);
+  // A newer release may have appeared during the upload. Backfills only publish their tags.
+  if (tag !== latestTag()) {
+    console.log('Historical release: leaving CNB main unchanged');
+    return;
+  }
+  if (!/^[a-f0-9]{40}$/.test(mainSha)) throw Error('Invalid GitHub main snapshot');
+  push(mainSha + ':refs/heads/main');
+  console.log('Synced GitHub main at ' + mainSha + ' for ' + tag);
+}
+
 async function main() {
   const { CNB_REPO: repo, CNB_TOKEN: token, RELEASE_TAG, BUILD_SHA } = process.env;
   const dryRun = process.argv.includes('--dry-run');
@@ -203,8 +220,10 @@ async function main() {
   const files = download(release, tag);
   if (dryRun) return;
   pushTags(repo, tag, token);
-  await mirror({ repo, release, files, commit, latest });
-  await verifyPublic(repo, tag, files);
+  const source = { repo, release, files, commit, latest, mainSha: process.env.MAIN_SHA };
+  await mirror(source);
+  await verifyAndAdvanceMain(source, () => gh('releases/latest').tag_name,
+    ref => pushRefs(repo, token, [ref]));
   console.log('Verified https://cnb.cool/' + repo + '/-/releases/tag/' + tag);
 }
 

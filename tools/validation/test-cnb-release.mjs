@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { mirror, packages, verifyFiles } from '../release/cnb-release.mjs';
+import { mirror, packages, verifyAndAdvanceMain, verifyFiles } from '../release/cnb-release.mjs';
 
 const tag = 'v0.30.2';
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -89,6 +89,27 @@ test('a published tag is verified by the caller without overwriting any files', 
     assert.equal(method, 'GET');
     return { tag_name: tag, id: '42', draft: false };
   }, () => assert.fail('unexpected upload'));
+});
+
+test('sync the captured GitHub main SHA after verification, never the tag commit or a backfill', async t => {
+  const source = { ...fixture(), mainSha: 'b'.repeat(40) };
+  const fetched = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const name = new URL(url).pathname.split('/').pop();
+    fetched.push(name);
+    return new Response(source.files.find(f => f.name === name).data);
+  });
+  for (const latest of [tag, 'v0.31.0']) {
+    fetched.length = 0;
+    const pushes = [];
+    await verifyAndAdvanceMain(source, () => {
+      assert.deepEqual(fetched, source.files.map(f => f.name));
+      return latest;
+    }, ref => pushes.push(ref));
+    assert.deepEqual(pushes, latest === tag ? [source.mainSha + ':refs/heads/main'] : []);
+  }
+  await assert.rejects(verifyAndAdvanceMain({ ...source, mainSha: undefined },
+    () => tag, () => assert.fail('unexpected push')), /Invalid GitHub main snapshot/);
 });
 
 test('request the CNB API media type when looking up the release', async t => {

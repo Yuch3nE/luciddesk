@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tools/validation/test-cnb-release.mjs
-      - name: Mirror verified assets and check anonymous downloads
+      - name: Mirror release and sync main after anonymous download checks
         env:
           GH_TOKEN: ${{ github.token }}
           CNB_REPO: ${{ vars.CNB_REPO }}
@@ -49,4 +49,6 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
           SYNC_ALL_TAGS: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_all_tags }}
           BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Snapshot of main at dispatch, independent of the tagged Build CI commit.
+          MAIN_SHA: ${{ github.sha }}
         run: node tools/release/cnb-release.mjs
