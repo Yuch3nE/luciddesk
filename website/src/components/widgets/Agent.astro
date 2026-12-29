@@ -4,28 +4,43 @@ const lang = localeOf(Astro.url.pathname);
 const en = lang === 'en';
 const t = translator(lang);
 
-import { Sparkles, Terminal } from "lucide-react";
+import { CheckCircle2, Sparkles, Terminal } from "lucide-react";
 import Button from '~/components/ui/Button.astro';
 import SectionHeading from '~/components/ui/SectionHeading.astro';
 import Section from '~/components/ui/Section.astro';
 
 const steps = [
   {
+    num: '01',
     title: t('读取工作区'),
-    detail: en ? 'Inspect live panels, icon assignments, and window layout—never stale IDs.' : '读取当前面板、图标归属与窗口布局，始终基于最新状态。',
+    detail: en ? 'Inspect live panels & layout' : '读取实时面板与布局',
   },
   {
-    title: t('生成计划并预览'),
-    detail: en ? 'Generate a change summary and full diff preview before touching the desktop.' : '生成变更摘要与差异预览，核对无误后再提交。',
+    num: '02',
+    title: t('差异预览'),
+    detail: en ? 'Review full plan diff first' : '先看变更摘要与差异',
   },
   {
-    title: t('应用并检查结果'),
-    detail: en ? 'Apply approved changes and verify results—plus manage backups via CLI.' : '应用确认的方案并校验结果，同样支持备份、导出与恢复配置。',
+    num: '03',
+    title: t('确认应用'),
+    detail: en ? 'Apply & verify, backup anytime' : '安全提交，支持随时回滚',
   },
 ];
+
+const diffRows = en
+  ? [
+      { kind: 'add', symbol: '+', op: 'create', text: 'Panel "Work Projects" (left · 6 items)' },
+      { kind: 'mod', symbol: '~', op: 'move', text: 'Terminal.lnk, Code.lnk → "Everyday Tools"' },
+      { kind: 'ok', symbol: '✓', op: 'safe', text: '0 files moved on disk · backup snapshot ready' },
+    ]
+  : [
+      { kind: 'add', symbol: '+', op: 'create', text: '新建面板「工作项目」（左屏 · 6 项）' },
+      { kind: 'mod', symbol: '~', op: 'move', text: '终端.lnk、常用工具 → 归入「常用工具」' },
+      { kind: 'ok', symbol: '✓', op: 'safe', text: '磁盘原文件 0 改动 · 已生成可恢复快照' },
+    ];
 ---
 <Section id="agent">
-  <div class="grid items-center gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
+  <div class="grid items-center gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14">
     <div>
       <SectionHeading tagline="AGENT & CLI" title={t("你决定怎么摆，<br/>Agent 帮你动手。")} align="left"/>
       <p class="max-w-lg text-base leading-relaxed text-muted">
@@ -41,37 +56,56 @@ const steps = [
       </p>
     </div>
 
-    <div data-motion="sequence" class="min-w-0 rounded-3xl border border-line bg-elevated p-6 shadow-sm sm:p-8">
-      <div class="mb-5 flex items-center justify-between gap-2 text-xs font-semibold tracking-wider text-primary dark:text-blue-300">
-        <span class="inline-flex items-center gap-2">
-          <Sparkles size={15} aria-hidden="true"/>
-          {en ? 'FROM REQUEST TO WORKSPACE' : '从一句话，到有序桌面'}
+    <div data-motion="sequence" class="agent-console min-w-0 overflow-hidden rounded-3xl border border-line bg-elevated">
+      <div class="flex items-center justify-between gap-2 border-b border-line/85 bg-surface/70 px-5 py-3.5 text-xs">
+        <span class="inline-flex items-center gap-2 font-semibold text-heading">
+          <Sparkles size={14} className="text-primary dark:text-blue-300" aria-hidden="true"/>
+          <span>{en ? 'Workspace Plan Preview' : '工作区编排预览'}</span>
         </span>
-        <span class="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-medium tracking-normal text-muted">
+        <span class="rounded-full border border-line bg-elevated px-2.5 py-0.5 font-mono text-[11px] text-muted">
           --dry-run --json
         </span>
       </div>
 
-      <blockquote data-motion-stage class="rounded-2xl rounded-tl-sm border border-primary/18 bg-primary/[0.04] p-5 text-base font-medium leading-relaxed text-heading dark:border-blue-400/20 dark:bg-blue-400/[0.06] sm:text-lg">
-        {t("“把工作文件放在左边，")}<br/>{t("常用工具放在右边。”")}
-      </blockquote>
+      <div class="space-y-4 p-5 sm:p-6">
+        <blockquote data-motion-stage class="rounded-2xl rounded-tl-sm border border-primary/20 bg-primary/[0.045] px-4 py-3.5 text-sm font-medium leading-relaxed text-heading dark:border-blue-400/20 dark:bg-blue-400/[0.07] sm:text-base">
+          {t("“把工作文件放在左边，")}{en ? ' ' : ''}{t("常用工具放在右边。”")}
+        </blockquote>
 
-      <div data-motion-stage class="mt-4 flex items-center gap-2.5 overflow-x-auto rounded-xl border border-line bg-page/90 px-4 py-3 font-mono text-xs text-default shadow-inner">
-        <Terminal size={14} className="shrink-0 text-primary dark:text-blue-300" aria-hidden="true"/>
-        <code class="whitespace-nowrap text-heading">luciddesk-cli pane create --title "{en ? 'Work' : '工作'}" --dry-run --json</code>
+        <div data-motion-stage class="overflow-hidden rounded-2xl border border-slate-800/80 bg-[#0d1117] font-mono text-xs text-slate-200 shadow-inner">
+          <div class="flex items-center gap-2 border-b border-white/10 px-4 py-2.5 text-[11px] text-slate-400">
+            <Terminal size={13} className="shrink-0 text-sky-400" aria-hidden="true"/>
+            <code class="truncate text-slate-200">luciddesk plan apply --dry-run --json</code>
+          </div>
+          <div class="space-y-1.5 px-4 py-3.5 leading-6">
+            {diffRows.map(row => (
+              <div class:list={[
+                'flex items-start gap-2.5 rounded-lg px-2.5 py-1',
+                row.kind === 'add' && 'bg-emerald-500/10 text-emerald-300',
+                row.kind === 'mod' && 'bg-sky-500/10 text-sky-300',
+                row.kind === 'ok' && 'text-slate-400',
+              ]}>
+                <span class="w-3 shrink-0 text-center font-bold">{row.symbol}</span>
+                <span class="w-12 shrink-0 opacity-75">{row.op}</span>
+                <span class="min-w-0 flex-1 text-slate-100/90">{row.text}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <ol data-motion-stage class="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
+          {steps.map(step => (
+            <li class="rounded-xl border border-line/85 bg-surface/65 px-3.5 py-3">
+              <div class="flex items-center gap-1.5 text-[11px] font-semibold text-primary dark:text-blue-300">
+                <CheckCircle2 size={13} aria-hidden="true"/>
+                <span class="font-mono">{step.num}</span>
+                <span class="text-heading">{step.title}</span>
+              </div>
+              <p class="mt-1 text-xs leading-5 text-muted">{step.detail}</p>
+            </li>
+          ))}
+        </ol>
       </div>
-
-      <ol class="relative mt-6 space-y-5 before:pointer-events-none before:absolute before:top-3.5 before:bottom-3.5 before:left-[13px] before:w-px before:bg-line">
-        {steps.map(({ title, detail }, index) => (
-          <li data-motion-stage class="agent-step relative flex items-start gap-3.5">
-            <span class="relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-elevated text-xs font-semibold text-primary shadow-xs dark:border-blue-400/30 dark:text-blue-300" aria-hidden="true">0{index + 1}</span>
-            <div class="min-w-0 pb-1">
-              <h3 class="text-sm font-semibold text-heading">{title}</h3>
-              <p class="mt-1 text-xs leading-6 text-muted">{detail}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
     </div>
   </div>
 </Section>

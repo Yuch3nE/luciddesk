@@ -211,16 +211,13 @@ const description = pick(
       <p class="mx-auto mt-5 max-w-2xl text-base leading-8 text-muted">{description}</p>
       <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
         <StoreBadge/>
-        <Button href="/guide/" variant="secondary" icon="book-open" text={pick('阅读使用指南', 'Read the user guide')}/>
+        <Button href="/guide/" variant="secondary" icon="book-open" class="h-[44px] rounded-xl px-4" text={pick('阅读使用指南', 'Read the user guide')}/>
       </div>
     </header>
 
-    <nav aria-label={pick('功能目录', 'Feature sections')} class="my-10 flex flex-wrap justify-center gap-2 text-xs">
+    <nav aria-label={pick('功能目录', 'Feature sections')} class="pf-nav-bar my-9">
       {features.map(({ id, Icon, navLabel }) => (
-        <a
-          href={`#${id}`}
-          class="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-elevated px-3.5 py-2 font-medium text-muted shadow-xs transition-colors hover:border-primary/35 hover:bg-primary/5 hover:text-primary dark:hover:text-blue-300"
-        >
+        <a href={`#${id}`} class="pf-nav-pill">
           <Icon className="size-3.5" aria-hidden="true"/>
           <span>{navLabel}</span>
         </a>
@@ -257,7 +254,8 @@ const description = pick(
             {index === 0 && <WorkspaceIllustration/>}
 
             {index === 1 && (
-              <Card className="illustration-window gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
+              <div class="pf-stage">
+                <Card className="illustration-window w-full gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
                 <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-4 text-sm font-semibold text-heading">
                   <span class="flex items-center gap-2.5"><WandSparkles className="size-4.5 text-primary dark:text-blue-300" aria-hidden="true"/>{pick('自动分类 · 规则管理', 'Auto-classify · Manage rules')}</span>
                   <span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary dark:bg-blue-400/15 dark:text-blue-300">{pick('按优先级匹配', 'Priority order')}</span>
@@ -290,10 +288,12 @@ const description = pick(
                   <span class="text-muted">{pick('原文件不移动', 'Originals stay')}</span>
                 </div>
               </Card>
+              </div>
             )}
 
             {index === 2 && (
-              <Card className="illustration-window gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
+              <div class="pf-stage">
+                <Card className="illustration-window w-full gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
                 <div class="flex items-center gap-3 border-b border-line px-6 py-4 text-sm font-semibold text-heading">
                   <FolderOpen className="size-5 text-primary dark:text-blue-300" aria-hidden="true"/>
                   {pick('项目资料', 'Project files')}
@@ -315,10 +315,12 @@ const description = pick(
                   {pick('文件变化，内容同步刷新 · 双击进入子文件夹', 'Contents refresh automatically · Double-click to enter subfolders')}
                 </div>
               </Card>
+              </div>
             )}
 
             {index === 3 && (
-              <Card className="illustration-window gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
+              <div class="pf-stage">
+                <Card className="illustration-window w-full gap-0 overflow-hidden rounded-2xl border-line p-0 shadow-sm">
                 <div class="p-5 sm:p-6">
                   <div class="flex items-center gap-3 rounded-xl border border-line bg-page px-4 py-3 text-sm text-heading">
                     <Search className="size-4.5 text-primary dark:text-blue-300" aria-hidden="true"/>
@@ -339,6 +341,7 @@ const description = pick(
                   <span>{pick('先预览，再打开', 'Preview before opening')}</span>
                 </div>
               </Card>
+              </div>
             )}
 
             <figcaption class="mx-auto mt-4 max-w-md text-center text-xs leading-6 text-muted">{feature.example}</figcaption>
@@ -347,9 +350,9 @@ const description = pick(
       ))}
     </div>
 
-    <div class="border-t border-line py-4">
+    <div class="space-y-4 border-t border-line pt-10">
       {features.slice(4).map(feature => (
-        <section id={feature.id} class="grid gap-6 border-b border-line py-10 md:grid-cols-[0.82fr_1.38fr] md:gap-12">
+        <section id={feature.id} class="pf-cap-card grid gap-6 md:grid-cols-[0.82fr_1.38fr] md:gap-10">
           <div>
             <div class="mb-3 inline-flex items-center gap-2 text-primary dark:text-blue-300">
               <span class="flex size-8 items-center justify-center rounded-lg bg-primary/10 dark:bg-blue-400/15">
@@ -372,14 +375,14 @@ const description = pick(
                 </li>
               ))}
             </ul>
-            <p class="mt-5 rounded-r-xl border-l-2 border-primary/45 bg-surface/70 py-2.5 pr-4 pl-4 text-sm leading-7 text-heading">{feature.example}</p>
+            <p class="mt-5 rounded-xl border border-primary/20 border-l-[3px] border-l-primary bg-primary/[0.045] px-4 py-3 text-sm leading-7 text-heading dark:border-blue-400/20 dark:border-l-blue-400 dark:bg-blue-400/[0.08]">{feature.example}</p>
             <p class="mt-3.5 text-xs leading-6 text-muted">{feature.note}</p>
           </div>
         </section>
       ))}
     </div>
 
-    <div class="mt-10 flex flex-wrap items-center justify-between gap-6 rounded-3xl border border-line bg-elevated p-6 shadow-sm sm:p-8">
+    <div class="site-cta-card mt-10">
       <div>
         <h2 class="font-heading text-xl font-bold text-heading sm:text-2xl">{pick('从一个面板开始', 'Start with one panel.')}</h2>
         <p class="mt-2 text-sm text-muted">
@@ -387,8 +390,8 @@ const description = pick(
         </p>
       </div>
       <div class="flex flex-wrap gap-3">
-        <Button href="/#download" variant="primary" icon="download" text={pick('选择下载版本', 'Choose a download')}/>
-        <Button href="/changelog/" variant="secondary" text={pick('查看更新日志', 'View changelog')}/>
+        <Button href="/#download" variant="primary" icon="download" class="rounded-xl" text={pick('选择下载版本', 'Choose a download')}/>
+        <Button href="/changelog/" variant="secondary" class="rounded-xl" text={pick('查看更新日志', 'View changelog')}/>
       </div>
     </div>
   </div>

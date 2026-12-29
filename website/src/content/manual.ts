@@ -22,6 +22,31 @@ const anchors: Record<string, string> = {
   '检查更新': 'updates', 'Updates': 'updates',
 };
 
+const KEYBOARD_TOKEN = /^(?:(?:Ctrl|Alt|Shift|Win|Cmd|Meta)\s*\+\s*)*(?:Esc|Enter|Tab|Space|空格|Delete|Backspace|Home|End|PageUp|PageDown|Left|Right|Up|Down|←|→|↑|↓|F(?:[1-9]|1[0-2])|Shift|Ctrl|Alt|Win|[A-Z0-9])$/i;
+const WARNING_CALLOUT = /(?:安全说明|文件操作提示|注意[:：]|Warning|Caution|Important|Safety|Note on file)/i;
+
+function enhanceManualHtml(raw: string, english: boolean): string {
+  // Wrap tables for accessible horizontal scrolling.
+  let out = raw
+    .replace(/<table>/g, '<div class="manual-table" tabindex="0" role="region" aria-label="' + (english ? 'Scrollable table' : '可横向滚动的表格') + '"><table>')
+    .replace(/<\/table>/g, '</table></div>');
+
+  // Tag warning/safety blockquotes vs informational tips for distinct visual styling.
+  out = out.replace(/<blockquote>([\s\S]*?)<\/blockquote>/g, (_m, inner: string) => {
+    const kind = WARNING_CALLOUT.test(inner.slice(0, 140)) ? 'warning' : 'info';
+    return `<blockquote data-callout="${kind}">${inner}</blockquote>`;
+  });
+
+  // Promote inline keyboard shortcut <code> tokens (outside <pre>) into tactile <kbd> keycaps.
+  const parts = out.split(/(<pre\b[\s\S]*?<\/pre>)/g);
+  return parts.map((chunk, i) => {
+    if (i % 2 === 1) return chunk;
+    return chunk.replace(/<code>([^<]+)<\/code>/g, (full, token: string) => (
+      KEYBOARD_TOKEN.test(token.trim()) ? `<kbd>${token}</kbd>` : full
+    ));
+  }).join('');
+}
+
 async function manualPage(source: typeof zhManual, english: boolean): Promise<HelpPage> {
   const ref = import.meta.env.RELEASE_TAG || 'main';
   if (ref !== 'main' && !/^v?\d+\.\d+\.\d+$/.test(ref)) throw new Error('Invalid manual release reference');
@@ -49,9 +74,7 @@ async function manualPage(source: typeof zhManual, english: boolean): Promise<He
     const start = blocks[index].index! + blocks[index][0].length;
     return {
       id: ids.get(heading.slug)!, title: heading.text,
-      html: html.slice(start, blocks[index + 1]?.index ?? html.length)
-        .replace(/<table>/g, '<div class="manual-table" tabindex="0" role="region" aria-label="' + (english ? 'Scrollable table' : '可横向滚动的表格') + '"><table>')
-        .replace(/<\/table>/g, '</table></div>'),
+      html: enhanceManualHtml(html.slice(start, blocks[index + 1]?.index ?? html.length), english),
     };
   });
   return {

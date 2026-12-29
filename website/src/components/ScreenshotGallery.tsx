@@ -11,6 +11,7 @@ type Props = {
   lang: Locale;
   panels: { label: string; desktop: Pair; folder: Pair; search: Pair }[];
   settings: { theme: Pair; views: Pair };
+  hideHeading?: boolean;
 };
 
 function useSwipe(step: (by: number) => void) {
@@ -90,7 +91,7 @@ let lastMaterial = 0;
 let previewDark: boolean | undefined;
 let siteTheme: string | undefined;
 
-export default function ScreenshotGallery({ lang, panels, settings }: Props) {
+export default function ScreenshotGallery({ lang, panels, settings, hideHeading = false }: Props) {
   const en = lang === 'en';
   const pick = (zh: string, english: string) => en ? english : zh;
   const [material, setMaterial] = useState(0);
@@ -173,8 +174,10 @@ export default function ScreenshotGallery({ lang, panels, settings }: Props) {
   const control = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-default hover:bg-surface hover:text-heading';
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-heading text-2xl font-bold tracking-tight text-heading sm:text-3xl md:text-4xl lg:mr-auto">{pick('界面截图', 'Screenshots')}</h2>
+      <div className={`mb-5 flex flex-wrap items-center gap-3 ${hideHeading ? 'justify-between' : 'justify-between'}`}>
+        {!hideHeading && (
+          <h2 className="font-heading text-2xl font-bold tracking-tight text-heading sm:text-3xl md:text-4xl lg:mr-auto">{pick('界面截图', 'Screenshots')}</h2>
+        )}
         {materialSwitch(false)}
         {themeSwitch}
       </div>
@@ -186,7 +189,7 @@ export default function ScreenshotGallery({ lang, panels, settings }: Props) {
             setCovered({ shot, alt });
             dialog.current?.showModal();
           }}
-          className="group relative aspect-video w-full cursor-zoom-in touch-pan-y touch-pinch-zoom overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
+          className="screenshot-stage-frame group relative aspect-video w-full cursor-zoom-in touch-pan-y touch-pinch-zoom overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
           {dark === undefined
             ? <noscript><Photo shot={shot} alt={alt}/></noscript>
             : <Photo {...(covered ?? { shot, alt })}/>}

@@ -18,7 +18,7 @@ const {title, subtitle, tagline, items = [], id} = Astro.props;
         <ArrowRight size={15} aria-hidden="true"/>
       </a>
     </div>
-    <div class="min-w-0 rounded-2xl border border-line bg-elevated px-5 sm:px-7">
+    <div class="min-w-0 border-t border-line lg:border-t-0">
       <FAQAccordion items={items} client:load />
     </div>
   </div>

@@ -1,28 +1,59 @@
 ---
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
 import { localeOf, translator } from '~/lib/i18n';
 import StoreBadge from '~/components/StoreBadge.astro';
 import Button from '~/components/ui/Button.astro';
-const lang = localeOf(Astro.url.pathname);
-const en = lang === 'en';
-const t = translator(lang);
-
 import Layout from '~/layouts/PageLayout.astro';
-import { Badge } from '~/components/ui/badge';
-import { ShieldCheck, Globe, RefreshCw, Cpu } from 'lucide-react';
+import { ShieldCheck, Globe, RefreshCw, Cpu, ArrowRight, Sparkles } from 'lucide-react';
 import repository from '~/data/repository.json';
 import HomeHero from '~/components/widgets/HomeHero.astro';
+import HeroShowcase, { type HeroMaterialItem } from '~/components/HeroShowcase';
 import HomeFeatures from '~/components/widgets/HomeFeatures.astro';
 import Screenshots from '~/components/widgets/Screenshots.astro';
 import FAQs from '~/components/widgets/FAQs.astro';
 import Agent from '~/components/widgets/Agent.astro';
 import Downloads from '~/components/widgets/Downloads.astro';
-import WorkspaceIllustration from '~/components/WorkspaceIllustration.astro';
+
+const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
+const t = translator(lang);
+
+const heroImages = import.meta.glob<ImageMetadata>(
+  '../../../../screenshot/{zh,en}/{liquid-glass,pane,mica}{,-light}.png',
+  { import: 'default', eager: true },
+);
+
+async function optimizeHero(src: ImageMetadata) {
+  const widths = [640, 1024, 1536, 1920];
+  const options = { src, width: 1280, widths };
+  const [avif, webp] = await Promise.all([
+    getImage({ ...options, format: 'avif', quality: 78 }),
+    getImage({ ...options, format: 'webp', quality: 88 }),
+  ]);
+  return { avif: avif.srcSet.attribute, webp: webp.srcSet.attribute, fallback: webp.src };
+}
+
+const heroSpecs = [
+  { id: 'liquid-glass', file: 'liquid-glass', label: en ? 'Liquid Glass' : '液态玻璃' },
+  { id: 'acrylic', file: 'pane', label: en ? 'Acrylic' : '亚克力' },
+  { id: 'mica', file: 'mica', label: 'Mica' },
+] as const;
+
+const heroMaterials: HeroMaterialItem[] = await Promise.all(heroSpecs.map(async spec => {
+  const base = `../../../../screenshot/${lang}/${spec.file}`;
+  const darkMeta = heroImages[`${base}.png`];
+  const lightMeta = heroImages[`${base}-light.png`];
+  if (!darkMeta || !lightMeta) throw new Error(`Missing hero screenshot pair: ${base}`);
+  const [dark, light] = await Promise.all([optimizeHero(darkMeta), optimizeHero(lightMeta)]);
+  return { id: spec.id, label: spec.label, dark, light };
+}));
 
 const highlights = [
   {
     Icon: ShieldCheck,
     title: en ? 'Non-destructive' : '不搬动原文件',
-    detail: en ? 'References only—originals stay put' : '收纳仅存引用，随时拖回桌面',
+    detail: en ? 'References only, originals stay put' : '收纳仅存引用，随时拖回桌面',
   },
   {
     Icon: Cpu,
@@ -31,13 +62,13 @@ const highlights = [
   },
   {
     Icon: RefreshCw,
-    title: en ? 'Store updates' : '商店更新',
-    detail: en ? 'Microsoft Store keeps LucidDesk up to date' : '商店版由 Microsoft Store 管理更新',
+    title: en ? 'Store updates' : '商店自动更新',
+    detail: en ? 'Managed by Microsoft Store' : 'Microsoft Store 托管更新',
   },
   {
     Icon: Globe,
     title: en ? '7 UI languages' : '7 种界面语言',
-    detail: en ? 'Follows Windows locale, switches live' : '自动跟随系统，切换即时生效',
+    detail: en ? 'Follows Windows, switches live' : '跟随系统语言，切换即时生效',
   },
 ];
 
@@ -73,40 +104,63 @@ const faqs = [
 ];
 ---
 <Layout>
-  <HomeHero tagline={t("开源 · 免费 · 为 Windows 打造")}>
+  <HomeHero>
+    <a slot="announcement" href="/changelog/" class="hero-announce" aria-label={en ? `Latest release ${repository.version}, view changelog` : `最新版本 ${repository.version}，查看更新日志`}>
+      <span class="hero-announce-badge">
+        <Sparkles size={12} aria-hidden="true"/>
+        <span>{repository.version}</span>
+      </span>
+      <span class="hero-announce-text">
+        {en ? 'Open source · Free · Native Windows desktop organizer' : '开源免费 · 原生 Windows 桌面整理 · 查看更新日志'}
+      </span>
+      <ArrowRight size={13} className="hero-announce-arrow" aria-hidden="true"/>
+    </a>
+
+    <Fragment slot="title">
+      <span>{t("桌面有序")}</span>{en ? ' ' : '，'}<span class="bg-gradient-to-r from-primary via-blue-500 to-sky-500 bg-clip-text text-transparent dark:from-blue-400 dark:via-sky-400 dark:to-cyan-300">{t("专注自在")}</span>
+    </Fragment>
+
+    <Fragment slot="subtitle">
+      {en
+        ? 'Collect scattered desktop icons into translucent Liquid Glass, Acrylic, or Mica panels—fast, native, and completely non-destructive.'
+        : '把零散图标收进液态玻璃、亚克力或 Mica 面板，让常用文件与搜索触手可及，始终不改动磁盘上的原文件。'}
+    </Fragment>
+
     <Fragment slot="actions">
       <StoreBadge/>
-      <Button text={t("探索功能")} href="#features" icon="arrow-right" class="w-[161px] px-3 sm:w-auto sm:px-5"/>
+      <Button text={t("探索功能")} href="#features" icon="arrow-right" class="h-[44px] w-[161px] rounded-xl px-4 sm:w-auto sm:px-5"/>
     </Fragment>
-    <Fragment slot="title">
-      <span class="block">{t("桌面有序")}</span>
-      <span class="block bg-gradient-to-r from-primary to-sky-500 bg-clip-text text-transparent dark:from-blue-400 dark:to-sky-300">{t("专注自在")}</span>
-    </Fragment>
-    <Fragment slot="subtitle">{t("把零散图标收进面板，让常用文件触手可及。")}</Fragment>
-    <div slot="content" class="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-muted lg:justify-start">
-      <a href="/changelog/" aria-label={en ? `Current version ${repository.version}, view changelog` : `当前版本 ${repository.version}，查看更新日志`} class="rounded-full outline-offset-4 transition-opacity hover:opacity-85">
-        <Badge variant="outline" className="rounded-full border-primary/25 bg-primary/8 px-3 py-1 font-medium text-primary dark:border-blue-400/25 dark:bg-blue-400/12 dark:text-blue-300">
-          {`${en ? 'Latest' : '当前版本'} ${repository.version}`}
-        </Badge>
-      </a>
-      <span>{en ? 'Windows 10 1809+ / Windows 11 · x64' : 'Windows 10 1809 及以上 / Windows 11 · x64'}</span>
-      <a href="#download" class="font-medium text-primary underline underline-offset-4 dark:text-blue-300">{en ? 'Other downloads' : '其他下载方式'}</a>
-    </div>
-    <figure slot="image" class="mx-auto max-w-5xl"><WorkspaceIllustration/></figure>
 
-    <div slot="footer" class="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-7 lg:mt-14 lg:grid-cols-4 lg:gap-4">
+    <div slot="content" class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted">
+      <span>{en ? 'Windows 10 1809+ / Windows 11 · x64' : 'Windows 10 1809+ / Windows 11 · x64'}</span>
+      <span aria-hidden="true" class="opacity-45">·</span>
+      <a href="#download" class="font-medium text-default underline decoration-line underline-offset-4 transition-colors hover:text-primary hover:decoration-primary dark:hover:text-blue-300">
+        {en ? 'EXE / Portable / Standard ZIP' : '安装版 / 便携版 / 普通 ZIP'}
+      </a>
+    </div>
+
+    <div slot="image">
+      <HeroShowcase lang={lang} items={heroMaterials} client:load/>
+      <noscript>
+        <div class="hero-frame">
+          <img src={heroMaterials[0].light.fallback} alt={en ? 'LucidDesk Liquid Glass desktop preview' : 'LucidDesk 液态玻璃桌面预览'} width="1920" height="1080" class="block aspect-video w-full object-cover"/>
+        </div>
+      </noscript>
+    </div>
+
+    <ul slot="footer" class="hero-trust-strip" aria-label={en ? 'Core highlights' : '核心特性'}>
       {highlights.map(({ Icon, title, detail }) => (
-        <div class="motion-card flex items-start gap-3 rounded-2xl border border-line/85 bg-elevated/80 px-4 py-3.5 backdrop-blur-sm">
-          <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 dark:bg-blue-400/15 dark:text-blue-300 dark:ring-blue-400/20">
+        <li class="hero-trust-item">
+          <span class="hero-trust-icon">
             <Icon size={16} aria-hidden="true" />
           </span>
           <div class="min-w-0">
-            <p class="text-sm font-semibold leading-snug text-heading">{title}</p>
-            <p class="mt-0.5 text-xs leading-relaxed text-muted">{detail}</p>
+            <p class="text-sm font-semibold leading-snug text-heading lg:whitespace-nowrap">{title}</p>
+            <p class="mt-0.5 text-xs leading-relaxed text-muted lg:whitespace-nowrap">{detail}</p>
           </div>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   </HomeHero>
 
   <HomeFeatures/>

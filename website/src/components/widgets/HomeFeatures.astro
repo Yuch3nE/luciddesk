@@ -2,11 +2,10 @@
 import Section from '~/components/ui/Section.astro';
 import Button from '~/components/ui/Button.astro';
 import {
-  LayoutGrid, FolderOpen, Search, WandSparkles, ArrowRight, Sun, Moon,
-  MousePointer2, Folder, FileText, ChevronDown, ChevronRight, Ellipsis, ArrowLeft, Check, GripVertical
+  LayoutGrid, FolderOpen, Search, WandSparkles, ArrowRight,
+  Folder, FileText, ChevronDown, ChevronRight, Ellipsis, ArrowLeft, Check, GripVertical
 } from 'lucide-react';
 import { localeOf } from '~/lib/i18n';
-import { materials } from '~/lib/materials';
 const lang = localeOf(Astro.url.pathname);
 const en = lang === 'en';
 const pick = (zh: string, english: string) => en ? english : zh;
@@ -18,9 +17,12 @@ const features = [
     wide: true,
     title: pick('按项目收纳，按习惯摆放', 'A place for every project'),
     description: pick(
-      '把文件、文件夹和快捷方式收进桌面面板，用标签页区分不同任务。每个面板均可独立设置图标、列表或纯图标视图，支持自动排列、自由摆放、锁定，以及直接拖入 Windows Terminal。',
-      'Collect files, folders, and shortcuts into desktop panels organized by tabs. Customize icon, list, or icon-only view per panel—with auto-arrange, free placement, panel locking, and direct drag-and-drop into Windows Terminal.'
+      '用标签页区隔不同任务，长按标签即可拖出拆分或合并面板，收起后悬停即可临时展开。每个面板都能独立设置视图、主题与材质，并共用全新 Windows 11 风格右键菜单。',
+      'Organize projects in tabbed panels—hold a tab to detach or merge, hover collapsed panels to peek, and customize view, theme, and material per panel with unified Windows 11 context menus.'
     ),
+    chips: en
+      ? ['Per-panel material & view', 'Hold to split tabs', 'Hover expand', 'Win11 context menu']
+      : ['单面板独立设置', '长按拆分标签', '悬停展开', 'Win11 右键菜单'],
     note: pick('收纳仅保存引用，不会移动或删除原文件。', 'Panels store icon references only—original files never move.'),
     href: '/features/#panels',
   },
@@ -33,6 +35,9 @@ const features = [
       '按扩展名、关键字、正则表达式或图标类型设定规则，规则表直观呈现匹配条件。通过「一键整理」先预览去向再应用，开启自动整理后新图标也会自动归位。',
       'Route icons by extension, keyword, regex, or icon type, with inline condition summaries right in the rules table. Preview every move with Organize now, or sort newly added icons automatically.'
     ),
+    chips: en
+      ? ['Preview before apply', 'Regex & icon rules', 'Auto-sort new icons']
+      : ['应用前先预览', '正则 / 图标规则', '新图标自动归位'],
     note: pick('支持内置模板、拖拽或 Alt+↑/↓ 排序与撤销删除，原文件保留在原位。', 'Includes built-in templates, drag or Alt+↑/↓ reordering, and undo—originals stay in place.'),
     href: '/features/#classify',
   },
@@ -42,9 +47,12 @@ const features = [
     wide: false,
     title: pick('常用目录，抬眼直达', 'Your folders, right on the desktop'),
     description: pick(
-      '把下载、素材和活跃项目目录直接映射到桌面。文件变动自动刷新，面板内双击进入子目录、按 Alt + ← 返回上级，少切几个资源管理器窗口。',
-      'Pin downloads, assets, and active project folders straight to your desktop. Contents refresh automatically—double-click into subfolders and press Alt + Left to go back without juggling Explorer windows.'
+      '把下载、素材和活跃项目目录直接映射到桌面。实时跟随资源管理器的隐藏项目与扩展名设置，大目录后台异步加载，按 Alt + ← 返回上级。',
+      'Pin downloads, assets, and active project folders straight to your desktop. Mirrors Explorer’s hidden-item and extension settings, loads large folders in the background, and goes back with Alt + Left.'
     ),
+    chips: en
+      ? ['Mirrors Explorer view', 'Background scan', 'Alt + ← back']
+      : ['同步资源管理器设置', '后台加载大目录', 'Alt + ← 返回上级'],
     note: pick('文件夹面板直接操作真实目录，拖入或删除会作用于原文件。', 'Folder panels work directly on real directories—drops copy files and deletes affect originals.'),
     href: '/features/#folders',
   },
@@ -54,9 +62,12 @@ const features = [
     wide: true,
     title: pick('即搜即得，打开前先预览', 'Find it. Preview it. Open it.'),
     description: pick(
-      '接入 Everything 按文件名或查询语法极速检索本机文件，彩色图标一目了然；选中任意文件按空格，即可调用 PowerToys Peek 或 QuickLook 预览内容。',
-      'Search local files instantly with Everything using filenames or query syntax and full-color file icons. Select any file and press Space to preview with PowerToys Peek or QuickLook.'
+      '接入 Everything 按文件名或查询语法极速检索，Everything 1.5 支持后台静默刷新结果；选中文件按空格即可调用 PowerToys Peek 或 QuickLook 预览，全程默认 GPU 硬件加速。',
+      'Search local files instantly with Everything—with silent live updates on Everything 1.5. Press Space to preview with PowerToys Peek or QuickLook, powered by GPU acceleration with selectable adapters.'
     ),
+    chips: en
+      ? ['Everything 1.5 live refresh', 'Space to preview', 'GPU adapter selection']
+      : ['Everything 1.5 静默刷新', '空格键即时预览', '多显卡 GPU 加速'],
     note: pick('需另行安装 Everything 及 Peek 或 QuickLook，并在设置中开启。', 'Requires Everything and Peek or QuickLook, installed separately and enabled in Settings.'),
     href: '/features/#search',
   },
@@ -92,6 +103,11 @@ const classifyRules = [
           </div>
           <h3 class="text-balance text-2xl font-semibold leading-snug text-heading">{feature.title}</h3>
           <p class="mt-3.5 text-sm leading-7 text-muted">{feature.description}</p>
+          <ul class="mt-4 flex flex-wrap gap-1.5" aria-label={pick('关键特性', 'Highlights')}>
+            {feature.chips.map(chip => (
+              <li class="feature-chip">{chip}</li>
+            ))}
+          </ul>
           <a href={feature.href} class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary dark:text-blue-300">
             {pick('了解更多', 'Learn more')}<ArrowRight size={15} aria-hidden="true"/>
           </a>
@@ -122,7 +138,7 @@ const classifyRules = [
                 ))}
               </div>
               <div class="demo-footer-bar">
-                <span>{pick('独立视图：图标 · 列表 · 纯图标', 'Per-panel view: Icon · List · Icon-only')}</span>
+                <span>{pick('长按拆分标签 · 单面板独立材质 · Win11 右键菜单', 'Hold to detach tabs · Per-panel material · Win11 menu')}</span>
               </div>
             </div>
           )}
@@ -222,94 +238,6 @@ const classifyRules = [
   </div>
 </Section>
 
-<Section id="appearance">
-  <div class="rounded-3xl border border-line bg-elevated/85 p-6 shadow-sm sm:p-10 lg:grid lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-16 lg:p-12">
-    <div data-motion>
-      <p class="section-eyebrow mb-4">{pick('外观与专注', 'APPEARANCE & FOCUS')}</p>
-      <h2 class="font-heading text-3xl font-bold leading-snug tracking-tight text-heading md:text-4xl">
-        {pick('你的桌面，随你定义。', 'Make yourself at home.')}
-      </h2>
-      <p class="mt-4 text-sm leading-7 text-muted">
-        {pick(
-          '切换深浅主题，看看液态玻璃如何在面板边缘折射壁纸。你还可以调整圆角、字体、吸附间距和标签栏对齐方式。需要专注时，双击桌面空白处即可隐去图标与面板。',
-          'Try light and dark themes and see how Liquid Glass bends the wallpaper at panel edges. Adjust corners, fonts, snap gaps and tab alignment. Double-click empty desktop space to hide icons and panels.'
-        )}
-      </p>
-      <div class="mt-5 flex flex-wrap gap-2">
-        {materials.map(m => (
-          <span class:list={[
-            'inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium',
-            m.id === 'acrylic'
-              ? 'border-primary/30 bg-primary/10 text-primary dark:border-blue-400/30 dark:bg-blue-400/15 dark:text-blue-300'
-              : 'border-line bg-surface text-muted'
-          ]}>
-            {m[lang]}
-          </span>
-        ))}
-      </div>
-      <p class="mt-4 text-xs leading-6 text-muted">
-        {pick('Mica 系列材质需要 Windows 11，实际显示效果随系统与壁纸变化。', 'Mica materials require Windows 11. Appearance varies with your system and wallpaper.')}
-      </p>
-      <a href="/features/#focus" class="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary dark:text-blue-300">
-        {pick('了解外观与专注', 'Explore appearance and focus')}<ArrowRight size={15} aria-hidden="true"/>
-      </a>
-    </div>
-
-    <div data-motion class="mt-8 grid grid-cols-2 gap-4 lg:mt-0" aria-label={pick('浅色与深色外观示意', 'Light and dark appearance illustrations')}>
-      {[false, true].map(dark => (
-        <div class:list={[
-          'motion-card relative overflow-hidden rounded-2xl border p-4 sm:p-5',
-          dark
-            ? 'border-slate-700/80 bg-[radial-gradient(circle_at_20%_15%,rgb(59_130_246/.24),transparent_55%),linear-gradient(145deg,#0f172a,#1e293b)] text-slate-100 shadow-lg shadow-black/25'
-            : 'border-slate-200/90 bg-[radial-gradient(circle_at_20%_15%,rgb(96_165_250/.22),transparent_55%),linear-gradient(145deg,#ffffff,#e8eff8)] text-slate-800 shadow-sm'
-        ]}>
-          <div class="flex items-center justify-between">
-            <span class:list={[
-              'flex size-8 items-center justify-center rounded-lg',
-              dark ? 'bg-blue-400/15 text-blue-300' : 'bg-blue-600/10 text-blue-600'
-            ]}>
-              {dark ? <Moon size={16}/> : <Sun size={16}/>}
-            </span>
-            <span class:list={['text-xs font-semibold', dark ? 'text-slate-200' : 'text-slate-700']}>
-              {dark ? pick('深色 · 亚克力', 'Dark · Acrylic') : pick('浅色 · Mica', 'Light · Mica')}
-            </span>
-          </div>
-          <div class:list={[
-            'mt-4 rounded-xl border p-3 backdrop-blur-md',
-            dark ? 'border-white/12 bg-slate-900/65 shadow-inner' : 'border-white/90 bg-white/80 shadow-xs'
-          ]} aria-hidden="true">
-            <div class:list={['mb-2.5 flex items-center justify-between border-b pb-2', dark ? 'border-white/10' : 'border-slate-200/80']}>
-              <span class:list={['rounded px-1.5 py-0.5 text-[9px] font-semibold', dark ? 'bg-blue-400/20 text-blue-200' : 'bg-blue-600/10 text-blue-700']}>
-                {pick('工作', 'Work')}
-              </span>
-              <span class:list={['h-1.5 w-4 rounded-full', dark ? 'bg-slate-600' : 'bg-slate-300']}></span>
-            </div>
-            <div class="grid grid-cols-3 gap-2">
-              {[0, 1, 2].map(i => (
-                <div class="flex flex-col items-center gap-1.5">
-                  <span class:list={[
-                    'flex size-7 items-center justify-center rounded-lg',
-                    dark ? 'bg-white/6' : 'bg-slate-100/90'
-                  ]}>
-                    {i === 0
-                      ? <Folder size={15} strokeWidth={1.6} className="illustration-folder"/>
-                      : <FileText size={15} strokeWidth={1.6} className="illustration-document"/>}
-                  </span>
-                  <span class:list={['h-1 w-6 rounded-full', dark ? 'bg-slate-600' : 'bg-slate-300']}></span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      ))}
-      <div class="col-span-2 flex items-center justify-center gap-2 rounded-xl border border-line bg-surface/80 px-4 py-2.5 text-xs font-medium text-muted">
-        <MousePointer2 size={14} className="text-primary dark:text-blue-300"/>
-        <span>{pick('双击桌面空白处隐藏，再次双击恢复原状', 'Double-click empty desktop to hide. Double-click again to restore.')}</span>
-      </div>
-    </div>
-  </div>
-</Section>
-
 <style>
 .feature-grid {
   display: grid;
@@ -317,16 +245,38 @@ const classifyRules = [
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .feature-story {
+  position: relative;
   min-width: 0;
   padding: 28px;
   overflow: hidden;
   border: 1px solid var(--aw-color-line);
   border-radius: 24px;
-  background: var(--aw-color-surface-elevated);
-  box-shadow: 0 10px 30px -24px rgb(15 23 42 / .18);
+  background:
+    radial-gradient(52% 60% at 100% 0%, rgb(37 99 235 / .045), transparent 72%),
+    var(--aw-color-surface-elevated);
+  box-shadow: 0 12px 32px -24px rgb(15 23 42 / .18);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+.feature-story:hover {
+  border-color: color-mix(in srgb, var(--aw-color-primary) 28%, var(--aw-color-line));
 }
 :global(.dark) .feature-story {
-  box-shadow: 0 14px 36px -24px rgb(0 0 0 / .6), inset 0 1px 0 rgb(255 255 255 / .04);
+  background:
+    radial-gradient(52% 60% at 100% 0%, rgb(59 130 246 / .085), transparent 72%),
+    var(--aw-color-surface-elevated);
+  box-shadow: 0 16px 38px -24px rgb(0 0 0 / .65), inset 0 1px 0 rgb(255 255 255 / .055);
+}
+.feature-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: .22rem .6rem;
+  border-radius: .5rem;
+  border: 1px solid var(--aw-color-line);
+  background: color-mix(in srgb, var(--aw-color-surface) 80%, transparent);
+  color: var(--aw-color-text-default);
+  font-size: .74rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
 .feature-copy {
   display: flex;
@@ -347,9 +297,9 @@ const classifyRules = [
 .feature-wide {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1fr 1.05fr;
+  grid-template-columns: 1fr 1.08fr;
   align-items: center;
-  gap: 36px;
+  gap: 32px;
   padding: 32px;
 }
 .feature-wide .feature-copy > a {
@@ -360,14 +310,29 @@ const classifyRules = [
   order: -1;
 }
 .feature-demo {
+  position: relative;
   display: flex;
   min-width: 0;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  background: transparent;
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--aw-color-line) 85%, transparent);
+  background:
+    radial-gradient(65% 75% at 50% 0%, rgb(37 99 235 / .07), transparent 72%),
+    radial-gradient(rgb(15 23 42 / .06) 1px, transparent 1px),
+    color-mix(in srgb, var(--aw-color-surface) 82%, var(--aw-color-bg-page));
+  background-size: auto, 18px 18px, auto;
+}
+:global(.dark) .feature-demo {
+  background:
+    radial-gradient(65% 75% at 50% 0%, rgb(59 130 246 / .13), transparent 72%),
+    radial-gradient(rgb(255 255 255 / .05) 1px, transparent 1px),
+    color-mix(in srgb, var(--aw-color-surface) 75%, #0c1018);
+  background-size: auto, 18px 18px, auto;
 }
 .feature-wide .feature-demo {
-  align-items: center;
+  padding: 22px;
 }
 
 .demo-window {

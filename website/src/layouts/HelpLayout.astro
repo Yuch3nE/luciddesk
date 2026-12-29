@@ -1,21 +1,26 @@
 ---
 import { localeOf, translator, localizedPath } from '~/lib/i18n';
 const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
 const t = translator(lang);
 
 import Layout from './PageLayout.astro';
 import Button from '~/components/ui/Button.astro';
 import StoreBadge from '~/components/StoreBadge.astro';
-import { Card } from '~/components/ui/card';
 import HelpPageLinks from '~/components/HelpPageLinks';
-import { ChevronRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight, Hash, List } from 'lucide-react';
 import { helpPagesEn } from '~/content/help.en';
 import { helpPages, type HelpPage } from '~/content/help';
+
 interface Props { page: HelpPage }
 const { page } = Astro.props;
 const navigation = lang === 'en' ? helpPagesEn : helpPages;
+const currentIndex = navigation.findIndex(item => item.slug === page.slug);
+const prevPage = currentIndex > 0 ? navigation[currentIndex - 1] : null;
+const nextPage = currentIndex >= 0 && currentIndex < navigation.length - 1 ? navigation[currentIndex + 1] : null;
 ---
 <Layout title={`${page.label} · LucidDesk`} description={page.description}>
+  <div class="page-hero-backdrop">
   <div class="help-layout mx-auto max-w-6xl px-5 py-8 sm:px-8 lg:py-12">
     <nav aria-label={t("当前位置")} class="mb-7 flex items-center gap-2 text-xs font-medium text-muted">
       <a href={localizedPath("/", lang)} class="transition-colors hover:text-primary">{t("首页")}</a>
@@ -23,63 +28,164 @@ const navigation = lang === 'en' ? helpPagesEn : helpPages;
       <span class="text-heading" aria-current="page">{page.label}</span>
     </nav>
 
-    <div class="grid items-start gap-8 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-12">
-      <aside class="min-w-0 lg:sticky lg:top-24">
-        <Card className="gap-0 rounded-2xl border-line p-3 lg:p-4">
+    <div class="help-shell">
+      {/* Left sidebar: Documentation navigation + tablet TOC fallback */}
+      <aside class="help-sidebar">
+        <div class="help-sidebar-inner">
+          <p class="help-rail-label">{en ? 'Documentation' : '帮助文档'}</p>
           <nav aria-label={t("帮助文档")}>
-            <HelpPageLinks pages={navigation.map(({slug,label}) => ({slug,label}))} current={page.slug}/>
+            <HelpPageLinks pages={navigation.map(({ slug, label }) => ({ slug, label }))} current={page.slug}/>
           </nav>
-          <nav aria-label={t("本页目录")} class="help-toc mt-4 hidden border-t border-line pt-4 lg:block lg:max-h-[60vh] lg:overflow-y-auto">
-            <p class="mb-2.5 px-3 text-[11px] font-semibold tracking-wider text-muted">{t("本页内容")}</p>
-            <ul class="grid grid-cols-2 gap-x-2 gap-y-0.5 lg:grid-cols-1">
+
+          <div class="help-rail-related hidden lg:block">
+            <p class="help-rail-label">{en ? 'More resources' : '更多入口'}</p>
+            <div class="help-related-links">
+              <a href={localizedPath("/features/", lang)}>
+                <span>{en ? 'All features' : '全部功能'}</span>
+                <ArrowUpRight className="size-3.5 opacity-60" aria-hidden="true"/>
+              </a>
+              <a href={localizedPath("/changelog/", lang)}>
+                <span>{en ? 'Changelog' : '更新日志'}</span>
+                <ArrowUpRight className="size-3.5 opacity-60" aria-hidden="true"/>
+              </a>
+            </div>
+          </div>
+
+          {/* Laptop (lg..xl) TOC inside left sidebar */}
+          <nav aria-label={t("本页目录")} class="help-toc help-toc-left hidden lg:block xl:hidden">
+            <p class="help-rail-label">{t("本页内容")}</p>
+            <ul class="help-toc-list">
               {page.sections.map((section, index) => (
                 <li>
-                  <a class="flex gap-2 rounded-lg px-3 py-1.5 text-xs leading-5 text-muted transition-colors hover:bg-primary/6 hover:text-primary dark:hover:text-blue-300" href={`#${section.id}`}>
-                    <span class="shrink-0 font-mono tabular-nums opacity-55" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                  <a href={`#${section.id}`}>
+                    <span class="help-toc-num" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                     <span>{section.title}</span>
                   </a>
                 </li>
               ))}
             </ul>
           </nav>
-          <details class="mt-4 border-t border-line pt-3.5 lg:hidden">
-            <summary class="cursor-pointer px-3 text-sm font-medium text-heading">{t("本页内容")} · {page.sections.length}</summary>
+
+          {/* Mobile/tablet collapsible TOC */}
+          <details class="help-mobile-toc lg:hidden">
+            <summary>
+              <span class="inline-flex items-center gap-2">
+                <List className="size-4 text-primary dark:text-blue-300" aria-hidden="true"/>
+                <span>{t("本页内容")}</span>
+              </span>
+              <span class="help-mobile-toc-count tabular-nums">{page.sections.length}</span>
+            </summary>
             <nav aria-label={t("本页目录")} class="help-toc mt-3 max-h-[50vh] overflow-y-auto">
-              <ul class="grid grid-cols-2 gap-1.5">
+              <ul class="grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {page.sections.map((section, index) => (
                   <li>
-                    <a class="block rounded-lg px-3 py-2 text-xs leading-5 text-muted hover:bg-primary/6 hover:text-primary dark:hover:text-blue-300" href={`#${section.id}`}>
-                      {String(index + 1).padStart(2, '0')} · {section.title}
+                    <a class="help-mobile-toc-link" href={`#${section.id}`}>
+                      <span class="help-toc-num" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                      <span>{section.title}</span>
                     </a>
                   </li>
                 ))}
               </ul>
             </nav>
           </details>
-        </Card>
+        </div>
       </aside>
 
-      <article class="help-article min-w-0 max-w-[45rem]">
-        <header class="mb-9 border-b border-line pb-7">
-          <p class="section-eyebrow mb-3.5">{page.label}</p>
-          <h1 class="font-heading text-2xl font-bold leading-snug tracking-tight text-heading sm:text-3xl">{page.title}</h1>
+      {/* Center reading column */}
+      <article class="help-article min-w-0">
+        <header class="help-hero">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="section-eyebrow">{page.label}</p>
+            <span class="help-chapter-pill tabular-nums">
+              {en ? `${page.sections.length} sections` : `共 ${page.sections.length} 章`}
+            </span>
+          </div>
+          <h1 class="mt-3.5 font-heading text-3xl font-bold leading-tight tracking-tight text-heading sm:text-[2.15rem]">
+            {page.title}
+          </h1>
           <p class="mt-3.5 text-sm leading-7 text-muted sm:text-base">{page.description}</p>
           {page.slug === 'installation' && <div class="mt-5"><StoreBadge/></div>}
         </header>
+
+        {/* Note: check-manual.mjs asserts <section> count matches Markdown ## headings. */}
         {page.sections.map((section, index) => (
-          <section id={section.id} class="help-section border-b border-line py-8 first-of-type:pt-0 last-of-type:border-0">
-            <h2 class="mb-5 flex items-baseline gap-3 font-heading text-lg font-semibold leading-relaxed text-heading sm:text-xl">
-              <span class="font-mono text-xs font-medium tabular-nums text-primary/70 dark:text-blue-300/70" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <span>{section.title}</span>
+          <section id={section.id} class="help-section">
+            <h2 class="help-section-heading">
+              <span class="help-section-num" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+              <span class="min-w-0 flex-1">{section.title}</span>
+              <a
+                href={`#${section.id}`}
+                class="help-section-anchor"
+                aria-label={en ? `Link to ${section.title}` : `复制章节「${section.title}」链接`}
+              >
+                <Hash className="size-4" aria-hidden="true"/>
+              </a>
             </h2>
             <div class="help-copy" set:html={section.html}/>
           </section>
         ))}
-        <div class="mt-8 flex flex-wrap gap-3 rounded-2xl border border-line bg-surface/60 p-5">
-          <Button href={localizedPath("/#download", lang)} text={t("下载 LucidDesk")} icon="download" variant="primary"/>
-          <Button href={localizedPath("/", lang)} text={t("返回首页")} variant="secondary"/>
+
+        {/* Contextual prev/next documentation navigation */}
+        {(prevPage || nextPage) && (
+          <nav class="help-pager" aria-label={en ? 'Adjacent documents' : '上一篇与下一篇文档'}>
+            <div>
+              {prevPage && (
+                <a href={localizedPath(`/${prevPage.slug}/`, lang)} class="help-pager-card">
+                  <span class="help-pager-dir">
+                    <ArrowLeft className="size-3.5" aria-hidden="true"/>
+                    <span>{en ? 'Previous' : '上一篇'}</span>
+                  </span>
+                  <strong class="help-pager-title">{prevPage.label}</strong>
+                  <span class="help-pager-desc">{prevPage.title}</span>
+                </a>
+              )}
+            </div>
+            <div>
+              {nextPage && (
+                <a href={localizedPath(`/${nextPage.slug}/`, lang)} class="help-pager-card is-next">
+                  <span class="help-pager-dir">
+                    <span>{en ? 'Next' : '下一篇'}</span>
+                    <ArrowRight className="size-3.5" aria-hidden="true"/>
+                  </span>
+                  <strong class="help-pager-title">{nextPage.label}</strong>
+                  <span class="help-pager-desc">{nextPage.title}</span>
+                </a>
+              )}
+            </div>
+          </nav>
+        )}
+
+        <div class="site-cta-card mt-5">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-heading">{en ? 'Ready to organize your desktop?' : '准备好整理你的桌面了吗？'}</p>
+            <p class="mt-0.5 text-xs text-muted">{en ? 'Free, open source, and native for Windows 10 & 11.' : '免费开源，原生轻量，支持 Windows 10 / 11。'}</p>
+          </div>
+          <div class="flex flex-wrap gap-2.5">
+            <Button href={localizedPath("/#download", lang)} text={t("下载 LucidDesk")} icon="download" variant="primary" class="rounded-xl"/>
+            <Button href={localizedPath("/", lang)} text={t("返回首页")} variant="secondary" class="rounded-xl"/>
+          </div>
         </div>
       </article>
+
+      {/* Right sticky On-this-page TOC rail (xl+) */}
+      <aside class="help-right-rail hidden xl:block">
+        <div class="help-right-rail-inner">
+          <p class="help-rail-label">{t("本页内容")}</p>
+          <nav aria-label={t("本页目录")} class="help-toc">
+            <ul class="help-toc-rail-list">
+              {page.sections.map((section, index) => (
+                <li>
+                  <a href={`#${section.id}`}>
+                    <span class="help-toc-num" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                    <span>{section.title}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+      </aside>
     </div>
+  </div>
   </div>
 </Layout>

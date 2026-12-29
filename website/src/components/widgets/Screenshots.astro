@@ -1,12 +1,15 @@
 ---
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
+import { ArrowRight, MousePointer2 } from 'lucide-react';
 import { localeOf } from '~/lib/i18n';
 import { materials } from '~/lib/materials';
-import Section from '~/components/ui/Section.astro';
 import ScreenshotGallery from '~/components/ScreenshotGallery';
 
 const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
+const pick = (zh: string, english: string) => en ? english : zh;
+
 // Desktop and settings have PNG originals. Extra folder and search views use full-size WebP.
 const images = import.meta.glob<ImageMetadata>([
   '../../../../screenshot/{zh,en}/{pane,folder,search,setting,liquid-glass,mica,solid}*.png',
@@ -33,6 +36,7 @@ async function pair(name: string, ext = 'png') {
   if (!dark || !light) throw new Error(`Missing screenshot pair: ${path}`);
   return { dark: await optimize(dark), light: await optimize(light) };
 }
+
 const panels = await Promise.all(materials.map(async material => {
   const { id } = material;
   const view = (name: string) => id === 'acrylic' ? pair(name) : pair(`${id}-${name}`, 'webp');
@@ -45,9 +49,38 @@ const panels = await Promise.all(materials.map(async material => {
 }));
 const settings = { theme: await pair('setting'), views: await pair('folder-settings') };
 ---
-<Section id="screenshots">
-  <ScreenshotGallery client:load lang={lang} panels={panels} settings={settings}/>
-</Section>
+<section id="screenshots" class="screenshots-band">
+  <div class="mx-auto max-w-6xl px-5 py-14 sm:px-8 lg:py-20">
+    <div data-motion class="mb-8 flex flex-wrap items-end justify-between gap-5">
+      <div class="max-w-2xl">
+        <p class="section-eyebrow mb-3.5">{pick('外观与实机预览', 'APPEARANCE & SCREENSHOTS')}</p>
+        <h2 class="font-heading text-3xl font-bold leading-snug tracking-tight text-heading md:text-4xl">
+          {pick('你的桌面，随你定义。', 'Make yourself at home.')}
+        </h2>
+        <p class="mt-3 text-sm leading-7 text-muted sm:text-base">
+          {pick(
+            '实时切换五种面板材质与深浅主题，感受液态玻璃折射壁纸与高可读字色；覆盖桌面、文件夹、搜索与设置全场景。',
+            'Switch live between five panel materials and light or dark themes—see Liquid Glass refraction across desktop, folder, search, and settings views.'
+          )}
+        </p>
+      </div>
+      <a href="/features/#focus" class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary transition-colors hover:opacity-80 dark:text-blue-300">
+        <span>{pick('了解外观与专注', 'Explore appearance & focus')}</span>
+        <ArrowRight size={15} aria-hidden="true"/>
+      </a>
+    </div>
+
+    <ScreenshotGallery client:load lang={lang} panels={panels} settings={settings} hideHeading/>
+
+    <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line/80 pt-4 text-xs text-muted">
+      <span class="inline-flex items-center gap-2">
+        <MousePointer2 size={14} className="shrink-0 text-primary dark:text-blue-300" aria-hidden="true"/>
+        <span>{pick('双击桌面空白处即可隐藏全部图标与面板，再次双击恢复原状。', 'Double-click empty desktop space to hide all icons and panels. Double-click again to restore.')}</span>
+      </span>
+      <span>{pick('Mica / Mica Alt 需 Windows 11，实际观感随壁纸变化。', 'Mica & Mica Alt require Windows 11; appearance adapts to your wallpaper.')}</span>
+    </div>
+  </div>
+</section>
 
 <style>
   :global(html:has(#screenshots dialog[open])) { overflow: hidden; }

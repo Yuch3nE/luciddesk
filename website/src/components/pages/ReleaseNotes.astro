@@ -1,10 +1,11 @@
 ---
-import { ChangelogBody, type ChangelogEntry } from '~/components/ChangelogAccordion';
-import { changeType } from '~/lib/change-types';
+import { BreakdownBar, ChangelogDetailBody, ChangelogStaticFallback } from '~/components/ChangelogView';
 import Layout from '~/layouts/PageLayout.astro';
 import { Badge } from '~/components/ui/badge';
+import { ArrowUpRight, Download, Sparkles } from 'lucide-react';
 import { localeOf, localizedPath } from '~/lib/i18n';
-import { releasesByLocale, releaseDate, releaseId, inlineNote } from '~/content/changelog';
+import { releasesByLocale, buildChangelogEntry, releaseDate } from '~/content/changelog';
+
 interface Props { version: string }
 const { version } = Astro.props;
 const lang = localeOf(Astro.url.pathname);
@@ -14,34 +15,115 @@ const releases = releasesByLocale[lang];
 const index = releases.findIndex(release => release.version === version);
 const release = releases[index];
 const title = en ? `What's new in v${version}` : `v${version} 更新内容`;
-const entry: ChangelogEntry = {
-  version, id: releaseId(version), date: release.date,
-  dateLabel: release.date ? releaseDate(release.date, lang) : en ? 'Feature baseline · Not a standalone release' : '功能基线 · 未单独发布',
-  latest: index === 0, introduction: release.introduction.map(inlineNote),
-  groups: release.groups.map(group => ({title: group.title, items: group.items.map(item => ({html: inlineNote(item), type:changeType(group.title,item)}))})),
-};
+const entry = buildChangelogEntry(release, lang, index === 0);
+const newer = index > 0 ? releases[index - 1] : null;
+const older = index < releases.length - 1 ? releases[index + 1] : null;
+const githubReleaseUrl = release.date ? `https://github.com/Yuch3nE/luciddesk/releases/tag/v${version}` : null;
 ---
 <Layout title={`${title} · LucidDesk`} description={en ? `All features, improvements, and fixes recorded for LucidDesk ${version}.` : `查看 LucidDesk ${version} 的全部功能改进与问题修复。`}>
+  <div class="page-hero-backdrop">
   <article class="release-page mx-auto max-w-6xl px-5 py-10 sm:px-8 lg:py-14">
-    <nav class="mb-8" aria-label={en ? 'Breadcrumb' : '当前位置'}><a class="release-permalink" href={path('/changelog/')}><span aria-hidden="true">←</span>{en ? 'All updates' : '全部更新'}</a></nav>
-    <header class="release-page-header">
-      <div class="mb-4 flex flex-wrap items-center gap-3 text-sm text-muted">
-        {index === 0 && <Badge className="border-primary/15 bg-primary/10 text-primary dark:text-blue-300">{en ? 'Latest version' : '最新版本'}</Badge>}
-        {release.date ? <time datetime={release.date}>{entry.dateLabel}</time> : <span>{entry.dateLabel}</span>}
-      </div>
-      <h1 class="text-3xl font-bold tracking-tight text-heading sm:text-4xl">{title}</h1>
-      <nav class="release-jump-links" aria-label={en ? 'In this release' : '本次更新目录'}>
-        {entry.groups.map((group, i) => <a href={`#${entry.id}-section-${i}`}>{group.title}</a>)}
-      </nav>
-    </header>
-    <div class="release-card release-detail"><ChangelogBody entry={entry} lang={lang} headingLevel={2}/></div>
-    <aside class="release-update-note">
-      <p>{en ? 'Before updating, exit LucidDesk and back up your layout. Keep the data folder when updating a portable copy.' : '更新前请退出 LucidDesk 并备份布局；便携版请保留原有 data 文件夹。'}</p>
-      <a class="release-permalink" href={path('/installation/#updates')}>{en ? 'Read the update guide' : '查看更新步骤'} <span aria-hidden="true">→</span></a>
-    </aside>
-    <nav class="release-adjacent" aria-label={en ? 'Adjacent versions' : '相邻版本'}>
-      {releases[index-1] ? <a href={path(`/changelog/${releases[index-1].version}/`)}><span class="text-sm text-muted">← {en ? 'Newer version' : '较新版本'}</span><strong>v{releases[index-1].version}</strong></a> : <span/>}
-      {releases[index+1] && <a class="text-right" href={path(`/changelog/${releases[index+1].version}/`)}><span class="text-sm text-muted">{en ? 'Older version' : '较早版本'} →</span><strong>v{releases[index+1].version}</strong></a>}
+    <nav class="mb-6" aria-label={en ? 'Breadcrumb' : '当前位置'}>
+      <a class="release-permalink" href={path('/changelog/')}><span aria-hidden="true">←</span>{en ? 'All updates' : '全部更新'}</a>
     </nav>
+
+    <header class="cl-detail-hero">
+      <div class="cl-detail-head">
+        <div class="min-w-0 flex-1">
+          <div class="mb-3 flex flex-wrap items-center gap-2.5 text-sm text-muted">
+            {index === 0 && (
+              <Badge className="border-primary/20 bg-primary/10 text-primary dark:text-blue-300">
+                <Sparkles className="mr-1 size-3" aria-hidden="true"/>
+                {en ? 'Latest version' : '最新版本'}
+              </Badge>
+            )}
+            {release.date ? <time datetime={release.date}>{entry.dateLabel}</time> : <span>{entry.dateLabel}</span>}
+            <span aria-hidden="true">·</span>
+            <span class="tabular-nums">{entry.totalItems} {en ? 'updates' : '项更新'}</span>
+          </div>
+          <h1 class="font-heading text-3xl font-bold tracking-tight text-heading sm:text-4xl">{title}</h1>
+        </div>
+
+        <div class="cl-detail-aside">
+          <BreakdownBar counts={entry.counts} total={entry.totalItems} lang={lang}/>
+          <div class="cl-detail-actions">
+            {index === 0 && (
+              <a class="cl-action-primary" href={path('/#download')}>
+                <Download className="size-4" aria-hidden="true"/>
+                <span>{en ? 'Download' : '下载新版'}</span>
+              </a>
+            )}
+            {githubReleaseUrl && (
+              <a class="cl-action-secondary" href={githubReleaseUrl} target="_blank" rel="noopener noreferrer">
+                <span>GitHub Release</span>
+                <ArrowUpRight className="size-4" aria-hidden="true"/>
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {entry.groups.length > 1 && (
+        <nav class="release-jump-links lg:hidden" aria-label={en ? 'Sections in this release' : '本版本主题'}>
+          {entry.groups.map((group, i) => <a href={`#${entry.id}-section-${i}`}>{group.title}</a>)}
+        </nav>
+      )}
+    </header>
+
+    <div class="cl-detail-layout">
+      <div class="min-w-0">
+        <ChangelogDetailBody entry={entry} lang={lang} client:load/>
+        <noscript>
+          <div class="release-card release-detail"><ChangelogStaticFallback entry={entry} lang={lang}/></div>
+        </noscript>
+
+        <aside class="release-update-note">
+          <p>{en ? 'Before updating the portable build, close LucidDesk and keep the existing data folder.' : '升级便携版前请先退出程序，并保留原有的 data 文件夹。'}</p>
+          <a class="release-permalink" href={path('/installation/#updates')}>{en ? 'View update guide' : '查看升级说明'}</a>
+        </aside>
+
+        {(newer || older) && (
+          <nav class="release-adjacent" aria-label={en ? 'Adjacent releases' : '相邻版本'}>
+            <div>
+              {newer && (
+                <a href={path(`/changelog/${newer.version}/`)}>
+                  <span class="text-xs text-muted">{en ? '← Newer release' : '← 较新版本'}</span>
+                  <strong>v{newer.version}</strong>
+                  <span class="text-xs text-muted">{newer.date ? releaseDate(newer.date, lang) : (en ? 'Baseline' : '功能基线')}</span>
+                </a>
+              )}
+            </div>
+            <div class="text-right">
+              {older && (
+                <a href={path(`/changelog/${older.version}/`)} class="items-end">
+                  <span class="text-xs text-muted">{en ? 'Older release →' : '更早版本 →'}</span>
+                  <strong>v{older.version}</strong>
+                  <span class="text-xs text-muted">{older.date ? releaseDate(older.date, lang) : (en ? 'Baseline' : '功能基线')}</span>
+                </a>
+              )}
+            </div>
+          </nav>
+        )}
+      </div>
+
+      {entry.groups.length > 1 && (
+        <aside class="cl-toc hidden lg:block" aria-label={en ? 'On this page' : '本页目录'}>
+          <div class="cl-toc-inner">
+            <p class="cl-toc-heading">{en ? 'On this page' : '本页目录'}</p>
+            <ol class="cl-toc-list">
+              {entry.groups.map((group, i) => (
+                <li>
+                  <a href={`#${entry.id}-section-${i}`}>
+                    <span>{group.title}</span>
+                    <span class="cl-toc-count tabular-nums">{group.items.length}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </aside>
+      )}
+    </div>
   </article>
+  </div>
 </Layout>
