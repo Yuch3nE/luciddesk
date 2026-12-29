@@ -994,9 +994,17 @@ unsafe fn paint_material_edit(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>) {
 
 unsafe fn set_progress_notes(edit: HWND, dialog: &Dialog<'_>, notes: &[ProgressDialogNote]) {
     unsafe {
+        let card = dialog.card_palette();
         if dialog.is_rich_edit()
-            && notes::set_text(edit, notes, &dialog.family, dialog.body_ink_color(),
-                colorref(dialog.card_palette().ink), dialog.card_background_color())
+            && notes::set_text(
+                edit,
+                notes,
+                &dialog.family,
+                dialog.body_ink_color(),
+                colorref(card.ink),
+                colorref(card.accent),
+                dialog.card_background_color(),
+            )
         {
             return;
         }

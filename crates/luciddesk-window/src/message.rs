@@ -25,11 +25,29 @@ pub enum ProgressStatusTone {
     Danger,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProgressNoteTone {
+    #[default]
+    Neutral,
+    Feature,
+    Improvement,
+    Fix,
+    Performance,
+    Docs,
+    Packaging,
+    Removed,
+    Warning,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProgressDialogNote {
     Paragraph(String),
     Heading(String),
     Bullet(String),
+    Summary { meta: String, counts: Vec<(String, ProgressNoteTone)> },
+    Section { title: String, count: usize },
+    TaggedBullet { tag: String, tone: ProgressNoteTone, text: String },
+    Callout { title: String, text: String },
 }
 
 #[derive(PartialEq, Eq)]

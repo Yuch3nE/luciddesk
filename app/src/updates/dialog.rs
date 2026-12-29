@@ -1,7 +1,8 @@
 use super::{Controller, PAGE, http};
 use crate::i18n;
 use luciddesk_window::{
-    ProgressDialogEvent as Event, ProgressDialogNote as Note, ProgressDialogState, ProgressStatusTone, show_progress_dialog,
+    ProgressDialogEvent as Event, ProgressDialogNote as Note, ProgressDialogState, ProgressNoteTone,
+    ProgressStatusTone, show_progress_dialog,
 };
 use std::{
     cell::RefCell,
@@ -231,7 +232,7 @@ fn fetch_notes(version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Opt
                 Err(_) => return None,
             };
             if let Ok(markdown) = std::str::from_utf8(&bytes)
-                && let Some(notes) = release_section(markdown, version)
+                && let Some(notes) = release_section(markdown, version, chinese)
             {
                 return Some(notes);
             }
@@ -240,7 +241,7 @@ fn fetch_notes(version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Opt
     None
 }
 
-fn release_section(markdown: &str, version: &str) -> Option<Vec<Note>> {
+fn release_section(markdown: &str, version: &str, chinese: bool) -> Option<Vec<Note>> {
     let section = markdown
         .lines()
         .skip_while(|line| {
@@ -250,29 +251,220 @@ fn release_section(markdown: &str, version: &str) -> Option<Vec<Note>> {
         })
         .skip(1)
         .take_while(|line| !line.starts_with("## "));
-    let mut notes = Vec::new();
+
+    struct ParsedSection {
+        title: String,
+        is_callout: bool,
+        items: Vec<(ProgressNoteTone, String)>,
+    }
+
+    let mut intro: Vec<String> = Vec::new();
+    let mut sections: Vec<ParsedSection> = Vec::new();
     let mut remaining = 16_000usize;
+
     for line in section.map(str::trim).filter(|line| !line.is_empty()) {
-        let (kind, text): (fn(String) -> Note, _) = if let Some(item) = line.strip_prefix("- ") {
-            (Note::Bullet, item)
+        if is_html_comment(line) {
+            continue;
+        }
+        if let Some(item) = line.strip_prefix("- ") {
+            let text: String = rich_inline_line(item).chars().take(remaining).collect();
+            if !text.is_empty() {
+                remaining = remaining.saturating_sub(text.chars().count() + 1);
+                if sections.is_empty() {
+                    sections.push(ParsedSection {
+                        title: if chinese { "本次更新".into() } else { "What changed".into() },
+                        is_callout: false,
+                        items: Vec::new(),
+                    });
+                }
+                let current = sections.last_mut().unwrap();
+                let tone = classify_item_tone(&current.title, &text);
+                current.items.push((tone, text));
+            }
         } else if line.starts_with('#') {
-            (Note::Heading, line.trim_start_matches('#').trim_start())
+            let raw_title = line.trim_start_matches('#').trim_start();
+            let title: String = plain_line(raw_title).chars().take(remaining).collect();
+            if !title.is_empty() {
+                remaining = remaining.saturating_sub(title.chars().count() + 1);
+                let is_callout = is_upgrade_heading(&title);
+                sections.push(ParsedSection {
+                    title,
+                    is_callout,
+                    items: Vec::new(),
+                });
+            }
         } else {
-            (Note::Paragraph, line)
-        };
-        let text: String = plain_line(text).chars().take(remaining).collect();
-        if !text.is_empty() {
-            remaining = remaining.saturating_sub(text.chars().count() + 1);
-            notes.push(kind(text));
+            let text: String = rich_inline_line(line).chars().take(remaining).collect();
+            if !text.is_empty() {
+                remaining = remaining.saturating_sub(text.chars().count() + 1);
+                if let Some(current) = sections.last_mut()
+                    && let Some((_, last)) = current.items.last_mut()
+                {
+                    last.push(' ');
+                    last.push_str(&text);
+                } else {
+                    intro.push(text);
+                }
+            }
         }
         if remaining == 0 {
             break;
         }
     }
+
+    if intro.is_empty() && sections.is_empty() {
+        return None;
+    }
+
+    let mut notes = Vec::new();
+    let regular_sections = sections.iter().filter(|s| !s.is_callout && !s.items.is_empty()).count();
+    let buckets = [
+        ProgressNoteTone::Feature,
+        ProgressNoteTone::Improvement,
+        ProgressNoteTone::Fix,
+        ProgressNoteTone::Performance,
+        ProgressNoteTone::Docs,
+        ProgressNoteTone::Packaging,
+        ProgressNoteTone::Removed,
+    ];
+    let mut bucket_counts = [0usize; 7];
+    let mut total_items = 0usize;
+    for sec in sections.iter().filter(|s| !s.is_callout) {
+        for (tone, _) in &sec.items {
+            total_items += 1;
+            let idx = buckets.iter().position(|b| b == tone).unwrap_or(1);
+            bucket_counts[idx] += 1;
+        }
+    }
+    if total_items > 0 {
+        let meta = if chinese {
+            format!("{regular_sections} 个主题 · {total_items} 项更新")
+        } else {
+            format!("{regular_sections} topics · {total_items} updates")
+        };
+        let counts = buckets
+            .into_iter()
+            .zip(bucket_counts)
+            .filter(|(_, count)| *count > 0)
+            .map(|(tone, count)| (format!("{} {count}", tone_label(tone, chinese)), tone))
+            .collect();
+        notes.push(Note::Summary { meta, counts });
+    }
+
+    for line in intro {
+        notes.push(Note::Paragraph(plain_line(&line)));
+    }
+
+    // Surface upgrade/breaking callouts before regular sections so users never miss them.
+    for sec in sections.iter().filter(|s| s.is_callout) {
+        if sec.items.is_empty() {
+            notes.push(Note::Heading(sec.title.clone()));
+        } else {
+            for (_, text) in &sec.items {
+                notes.push(Note::Callout {
+                    title: sec.title.clone(),
+                    text: text.clone(),
+                });
+            }
+        }
+    }
+
+    for sec in sections.iter().filter(|s| !s.is_callout) {
+        if sec.items.is_empty() {
+            notes.push(Note::Heading(sec.title.clone()));
+            continue;
+        }
+        notes.push(Note::Section {
+            title: sec.title.clone(),
+            count: sec.items.len(),
+        });
+        for (tone, text) in &sec.items {
+            notes.push(Note::TaggedBullet {
+                tag: tone_label(*tone, chinese).into(),
+                tone: *tone,
+                text: text.clone(),
+            });
+        }
+    }
+
     (!notes.is_empty()).then_some(notes)
 }
 
-fn plain_line(mut line: &str) -> String {
+fn is_html_comment(line: &str) -> bool {
+    line.starts_with("<!--") && line.ends_with("-->")
+}
+
+fn is_upgrade_heading(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    title.starts_with("升级提示")
+        || (title.starts_with('从') && title.contains("升级"))
+        || lower.starts_with("upgrade note")
+        || lower == "upgrading"
+        || lower.starts_with("upgrading ")
+        || lower.starts_with("before upgrading")
+}
+
+fn classify_item_tone(section: &str, entry: &str) -> ProgressNoteTone {
+    let lower_sec = section.to_ascii_lowercase();
+    let plain = entry.replace("**", "").replace('`', "");
+    let lower = plain.to_ascii_lowercase();
+    if plain.starts_with("移除") || plain.starts_with("删除") || lower.starts_with("remove ") {
+        return ProgressNoteTone::Removed;
+    }
+    if matches!(section, "新增功能" | "新功能") || lower_sec == "new features" {
+        return ProgressNoteTone::Feature;
+    }
+    if matches!(section, "问题修复" | "修复") || lower_sec == "fixes" {
+        return ProgressNoteTone::Fix;
+    }
+    if matches!(section, "性能优化" | "性能") || lower_sec == "performance" {
+        return ProgressNoteTone::Performance;
+    }
+    if section == "使用说明" || lower_sec == "documentation" {
+        return ProgressNoteTone::Docs;
+    }
+    if matches!(section, "安装与发布" | "发布流程") || matches!(lower_sec.as_str(), "packaging" | "release process") {
+        return ProgressNoteTone::Packaging;
+    }
+    if plain.starts_with("修复") || plain.starts_with("解决") || lower.starts_with("fix ") || lower.starts_with("resolve ") {
+        return ProgressNoteTone::Fix;
+    }
+    if plain.starts_with("新增") || plain.starts_with("增加") || lower.starts_with("add ") || lower.starts_with("introduce ") {
+        return ProgressNoteTone::Feature;
+    }
+    if plain.contains("内存占用") || plain.contains("开销") || plain.contains("GPU 加速")
+        || lower.contains("memory usage") || lower.contains("overhead") || lower.contains("gpu acceleration")
+    {
+        return ProgressNoteTone::Performance;
+    }
+    ProgressNoteTone::Improvement
+}
+
+fn tone_label(tone: ProgressNoteTone, chinese: bool) -> &'static str {
+    match (tone, chinese) {
+        (ProgressNoteTone::Feature, true) => "新增",
+        (ProgressNoteTone::Feature, false) => "Added",
+        (ProgressNoteTone::Improvement, true) => "优化",
+        (ProgressNoteTone::Improvement, false) => "Improved",
+        (ProgressNoteTone::Fix, true) => "修复",
+        (ProgressNoteTone::Fix, false) => "Fixed",
+        (ProgressNoteTone::Performance, true) => "性能",
+        (ProgressNoteTone::Performance, false) => "Perf",
+        (ProgressNoteTone::Docs, true) => "文档",
+        (ProgressNoteTone::Docs, false) => "Docs",
+        (ProgressNoteTone::Packaging, true) => "发布",
+        (ProgressNoteTone::Packaging, false) => "Pkg",
+        (ProgressNoteTone::Removed, true) => "移除",
+        (ProgressNoteTone::Removed, false) => "Removed",
+        (ProgressNoteTone::Warning, true) => "提示",
+        (ProgressNoteTone::Warning, false) => "Note",
+        (ProgressNoteTone::Neutral, true) => "更新",
+        (ProgressNoteTone::Neutral, false) => "Update",
+    }
+}
+
+/// Strips Markdown links `[label](url)` while keeping `**bold**` and `` `code` `` for RichEdit styling.
+fn rich_inline_line(mut line: &str) -> String {
     let mut text = String::new();
     while let Some((before, link)) = line.split_once('[') {
         let Some((label, destination)) = link.split_once("](") else {
@@ -286,7 +478,11 @@ fn plain_line(mut line: &str) -> String {
         line = after;
     }
     text.push_str(line);
-    text.replace('\u{0060}', "").replace("**", "")
+    text.trim().to_owned()
+}
+
+fn plain_line(line: &str) -> String {
+    rich_inline_line(line).replace('\u{0060}', "").replace("**", "")
 }
 
 #[cfg(test)]
@@ -294,27 +490,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_only_the_target_version_and_flattens_its_markdown() {
-        let changelog = "# Changelog\n\n## 1.2.30 · Later\n- Future\n## 1.2.3 · Now\n\n### Changes\n- **Open** [the guide](docs/guide.md) with \u{0060}F2\u{0060}.\n\n## 1.1.0 · Earlier\n- Past";
+    fn extracts_only_the_target_version_and_strips_links_and_html_comments() {
+        let changelog = "# Changelog\n\n## 1.2.30 · Later\n- Future\n## 1.2.3 · Now\n\n### Changes\n<!-- comment -->\n- Add **Open** [the guide](docs/guide.md) with \u{0060}F2\u{0060}.\n\n## 1.1.0 · Earlier\n- Past";
         assert_eq!(
-            release_section(changelog, "1.2.3").as_deref(),
-            Some([Note::Heading("Changes".into()), Note::Bullet("Open the guide with F2.".into())].as_slice())
+            release_section(changelog, "1.2.3", false).as_deref(),
+            Some([
+                Note::Summary {
+                    meta: "1 topics · 1 updates".into(),
+                    counts: vec![("Added 1".into(), ProgressNoteTone::Feature)],
+                },
+                Note::Section { title: "Changes".into(), count: 1 },
+                Note::TaggedBullet {
+                    tag: "Added".into(),
+                    tone: ProgressNoteTone::Feature,
+                    text: "Add **Open** the guide with \u{0060}F2\u{0060}.".into(),
+                },
+            ].as_slice())
         );
-        assert_eq!(release_section(changelog, "1.2"), None);
+        assert_eq!(release_section(changelog, "1.2", false), None);
     }
 
     #[test]
-    fn attaches_subheadings_to_their_items_while_separating_sections() {
-        let changelog = "## 1.0.0\n\nIntro summary.\n\n### First\n\n- Alpha\n- Beta\n\n### Second\n\n- Gamma\n";
+    fn surfaces_upgrade_callouts_and_categorizes_sections() {
+        let changelog = "## 1.0.0 · 2026-12-29\n\n汇总说明。\n\n### 功能与修复\n\n- 新增 **液态玻璃**。\n- 修复启动闪烁。\n- 移除旧选项。\n\n### 升级提示\n\n- 请先退出程序。\n";
         assert_eq!(
-            release_section(changelog, "1.0.0").as_deref(),
+            release_section(changelog, "1.0.0", true).as_deref(),
             Some([
-                Note::Paragraph("Intro summary.".into()),
-                Note::Heading("First".into()),
-                Note::Bullet("Alpha".into()),
-                Note::Bullet("Beta".into()),
-                Note::Heading("Second".into()),
-                Note::Bullet("Gamma".into()),
+                Note::Summary {
+                    meta: "1 个主题 · 3 项更新".into(),
+                    counts: vec![
+                        ("新增 1".into(), ProgressNoteTone::Feature),
+                        ("修复 1".into(), ProgressNoteTone::Fix),
+                        ("移除 1".into(), ProgressNoteTone::Removed),
+                    ],
+                },
+                Note::Paragraph("汇总说明。".into()),
+                Note::Callout {
+                    title: "升级提示".into(),
+                    text: "请先退出程序。".into(),
+                },
+                Note::Section { title: "功能与修复".into(), count: 3 },
+                Note::TaggedBullet {
+                    tag: "新增".into(),
+                    tone: ProgressNoteTone::Feature,
+                    text: "新增 **液态玻璃**。".into(),
+                },
+                Note::TaggedBullet {
+                    tag: "修复".into(),
+                    tone: ProgressNoteTone::Fix,
+                    text: "修复启动闪烁。".into(),
+                },
+                Note::TaggedBullet {
+                    tag: "移除".into(),
+                    tone: ProgressNoteTone::Removed,
+                    text: "移除旧选项。".into(),
+                },
             ].as_slice())
         );
     }
