@@ -49,6 +49,7 @@ const BODY_LABEL: i32 = 107;
 const BODY_LABEL_FORMAT: DRAW_TEXT_FORMAT = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL;
 const COPIED_TIMER: usize = 0x4c48;
 const PROGRESS_TIMER: usize = 0x4c49;
+const PROGRESS_FRAME_TIMER: usize = 0x4c4c;
 const FIRST_FRAME_TIMER: usize = 0x4c4b;
 const COPIED_FEEDBACK_MS: u32 = 1800;
 const EM_LINESCROLL: u32 = 0x00b6;
@@ -63,6 +64,7 @@ const HEADING_ICON_GAP: f32 = 12.0;
 const PROGRESS_STATUS_HEIGHT: i32 = 18;
 const PROGRESS_TRACK_GAP: i32 = 8;
 const PROGRESS_TRACK_HEIGHT: i32 = 4;
+const STATUS_GAP: i32 = 20;
 const FOOTER_PADDING: i32 = 18;
 const PROGRESS_BAR_DURATION: Duration = Duration::from_millis(220);
 const COPIED_MOTION_DURATION: Duration = Duration::from_millis(160);
@@ -109,7 +111,10 @@ struct Progress<'a> {
     subtitle: Vec<u16>,
     state: RefCell<ProgressDialogState>,
     update: RefCell<&'a mut dyn FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>>,
-    progress_fill: RefCell<Option<ScalarMotion>>,
+    track_motion: RefCell<ScalarMotion>,
+    fill_motion: RefCell<ScalarMotion>,
+    track_reveal: Cell<f32>,
+    fill_fraction: Cell<f32>,
     rich_edit: Cell<bool>,
 }
 
@@ -638,14 +643,14 @@ pub(super) fn show_progress(
 ) -> bool {
     let library = notes::load_library();
     let body = notes::plain_text(&initial.details);
-    let initial_fill = initial
-        .download_percent
-        .map(|percent| ScalarMotion::settled(f32::from(percent.min(100)) / 100.0));
     show_dialog(owner, title, &body, MessageKind::Information, Buttons::Confirm, backdrop, Some(Progress {
         subtitle: wide(subtitle),
         state: RefCell::new(initial),
         update: RefCell::new(update),
-        progress_fill: RefCell::new(initial_fill),
+        track_motion: RefCell::default(),
+        fill_motion: RefCell::default(),
+        track_reveal: Cell::default(),
+        fill_fraction: Cell::default(),
         rich_edit: Cell::new(library.is_some()),
     }), None)
 }
@@ -812,6 +817,38 @@ unsafe extern "system" fn control_proc(
             let parent = parent as HWND;
             let dialog = GetWindowLongPtrW(parent, GWLP_USERDATA) as *const Dialog;
             if let Some(dialog) = dialog.as_ref() {
+                if id == BODY && dialog.progress.is_some() {
+                    // Release notes are a reading surface. Keep keyboard scrolling and
+                    // accessibility focus without activating the native editing caret.
+                    match msg {
+                        WM_SETCURSOR => {
+                            SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
+                            return 1;
+                        }
+                        WM_LBUTTONDOWN => {
+                            SetFocus(hwnd);
+                            return 0;
+                        }
+                        WM_SETFOCUS | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEMOVE
+                        | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_CONTEXTMENU => return 0,
+                        WM_KEYDOWN => {
+                            let command = match u16::try_from(wp).unwrap_or_default() {
+                                VK_UP => Some(SB_LINEUP),
+                                VK_DOWN => Some(SB_LINEDOWN),
+                                VK_PRIOR => Some(scrollbar::SB_PAGEUP),
+                                VK_NEXT => Some(SB_PAGEDOWN),
+                                VK_HOME => Some(SB_TOP),
+                                VK_END => Some(SB_BOTTOM),
+                                _ => None,
+                            };
+                            if let Some(command) = command {
+                                dialog.scrollbar.vscroll(GetDlgItem(parent, BODY_SCROLLBAR), hwnd, command);
+                                return 0;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 if id == BODY_SCROLLBAR {
                     if let Some(result) = dialog.scrollbar.message(
                         hwnd,
@@ -829,17 +866,14 @@ unsafe extern "system" fn control_proc(
                     dialog.scrollbar.wheel(GetDlgItem(parent, BODY_SCROLLBAR), hwnd, wp);
                     return 0;
                 } else if id == BODY && msg == WM_VSCROLL {
-                    dialog.scrollbar.vscroll(GetDlgItem(parent, BODY_SCROLLBAR), hwnd, wp);
+                    let command = i32::try_from(wp & 0xffff).unwrap();
+                    dialog.scrollbar.vscroll(GetDlgItem(parent, BODY_SCROLLBAR), hwnd, command);
                     return 0;
                 } else if id == PROGRESS_STATUS && let Some(progress) = &dialog.progress {
                     match msg {
                         // Keep the native accessibility text without the STATIC control's immediate repaint.
                         WM_SETTEXT => return DefWindowProcW(hwnd, msg, wp, lp),
                         WM_ERASEBKGND => return 1,
-                        WM_TIMER if wp == gdi::POINTER_TIMER => {
-                            InvalidateRect(hwnd, null(), 0);
-                            return 0;
-                        }
                         WM_PAINT => {
                             let mut paint = PAINTSTRUCT::default();
                             let dc = BeginPaint(hwnd, &raw mut paint);
@@ -850,9 +884,6 @@ unsafe extern "system" fn control_proc(
                         WM_PRINTCLIENT => {
                             paint_progress_status(hwnd, wp as HDC, dialog, progress);
                             return 0;
-                        }
-                        WM_NCDESTROY => {
-                            KillTimer(hwnd, gdi::POINTER_TIMER);
                         }
                         _ => {}
                     }
@@ -1021,38 +1052,22 @@ unsafe fn paint_progress_status(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, progre
     } else {
         Tone::Accent
     };
-    let fill_fraction = if let Some(percent) = state.download_percent {
-        let target = f32::from(percent.min(100)) / 100.0;
-        let now = Instant::now();
-        let animated = animations_enabled();
-        let mut fill = progress.progress_fill.borrow_mut();
-        let (mut fraction, playing) = match fill.as_mut() {
-            Some(motion) => motion.retarget(target, now, animated, PROGRESS_BAR_DURATION),
-            None => {
-                *fill = Some(ScalarMotion::settled(target));
-                (target, false)
-            }
-        };
-        unsafe {
-            if !playing {
-                KillTimer(hwnd, gdi::POINTER_TIMER);
-            } else if SetTimer(hwnd, gdi::POINTER_TIMER, USER_TIMER_MINIMUM, None) == 0 {
-                fraction = target;
-                *fill = Some(ScalarMotion::settled(target));
-            }
-        }
-        Some(fraction)
-    } else {
-        *progress.progress_fill.borrow_mut() = None;
-        unsafe { KillTimer(hwnd, gdi::POINTER_TIMER); }
-        None
-    };
     unsafe {
         GetClientRect(hwnd, &raw mut rect);
         dialog.paint_footer_control(dc, rect, |mem_dc, local, _| {
             if !state.status.is_empty() {
                 let text = wide(normalized(&state.status));
-                let mut label = RECT { bottom: local.top + dialog.px(PROGRESS_STATUS_HEIGHT), ..local };
+                let mut label = local;
+                let line = dialog.px(PROGRESS_STATUS_HEIGHT);
+                let flags = DT_WORDBREAK | DT_NOPREFIX;
+                let height = measure_text_height(mem_dc, dialog.subtitle_font(), &text,
+                    local.right - local.left, flags);
+                if state.download_percent.is_some() {
+                    label.bottom -= dialog.px(PROGRESS_TRACK_HEIGHT + PROGRESS_TRACK_GAP);
+                    label.top = (label.bottom - height - (line - height).max(0) / 2).max(local.top);
+                } else {
+                    label.top += (local.bottom - local.top + line - height).max(0) / 2;
+                }
                 let old = SelectObject(mem_dc, dialog.subtitle_font());
                 SetBkMode(mem_dc, TRANSPARENT as i32);
                 SetTextColor(mem_dc, dialog.progress_status_color());
@@ -1061,14 +1076,15 @@ unsafe fn paint_progress_status(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, progre
                     text.as_ptr(),
                     -1,
                     &raw mut label,
-                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    flags | DT_END_ELLIPSIS,
                 );
                 SelectObject(mem_dc, old);
             }
-            if let Some(fraction) = fill_fraction {
+            if state.download_percent.is_some() && progress.track_reveal.get() > 0.0 {
                 let mut canvas = GdiCanvas { dc: mem_dc, scale: dialog.scale.get(), palette: &palette };
-                let track = canvas.bounds(RECT { top: local.bottom - dialog.px(PROGRESS_TRACK_HEIGHT), ..local });
-                ProgressBar::paint_fraction_with_tone(&mut canvas, track, fraction, bar_tone);
+                let mut track = canvas.bounds(RECT { top: local.bottom - dialog.px(PROGRESS_TRACK_HEIGHT), ..local });
+                track.width *= progress.track_reveal.get();
+                ProgressBar::paint_fraction_with_tone(&mut canvas, track, progress.fill_fraction.get(), bar_tone);
             }
         });
     }
@@ -1462,7 +1478,7 @@ unsafe fn position_dialog(hwnd: HWND, dialog: &Dialog<'_>, width: i32, height: i
     }
 }
 
-unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) {
+unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) -> i32 {
     unsafe {
         let padding = dialog.horizontal_padding();
         let control_height = dialog.dip(style::HEIGHT);
@@ -1477,7 +1493,8 @@ unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) 
             (rect.right + dialog.dip(pad_x)).max(dialog.px(min_w))
         };
         let (primary_width, cancel_width, copy_width) = if dialog.progress.is_some() {
-            let max_pair = (width - padding * 2 - gap).max(dialog.px(160));
+            let reserve = if stacked_progress(dialog, width) { 0 } else { dialog.px(STATUS_GAP + 160) };
+            let max_pair = (width - padding * 2 - gap - reserve).max(dialog.px(160));
             let mut primary_w = measure_button(0, 116, style::BUTTON_PADDING * 2.0 + 4.0);
             let mut cancel_w = measure_button(1, 96, style::BUTTON_PADDING * 2.0);
             if primary_w + cancel_w > max_pair {
@@ -1503,48 +1520,64 @@ unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) 
         }
         MoveWindow(GetDlgItem(hwnd, IDOK), primary_left, top, primary_width, control_height, 1);
         if dialog.confirmation {
-            MoveWindow(GetDlgItem(hwnd, IDCANCEL), primary_left - gap - cancel_width,
-                top, cancel_width, control_height, 1);
+            let cancel_left = primary_left - gap - cancel_width;
+            MoveWindow(GetDlgItem(hwnd, IDCANCEL), cancel_left, top, cancel_width, control_height, 1);
+            cancel_left
+        } else {
+            primary_left
         }
     }
 }
 
-fn progress_status_height(dialog: &Dialog<'_>, state: &ProgressDialogState) -> i32 {
-    if state.download_percent.is_some() {
-        dialog.px(PROGRESS_STATUS_HEIGHT) + dialog.px(PROGRESS_TRACK_GAP) + dialog.px(PROGRESS_TRACK_HEIGHT)
-    } else if !state.status.is_empty() {
-        dialog.px(PROGRESS_STATUS_HEIGHT)
-    } else {
-        0
+// Animate only the buffered status control. Resizing the top-level HWND for
+// every frame would recreate the glass backdrop and invalidate the notes.
+unsafe fn progress_frame(hwnd: HWND, progress: &Progress<'_>, now: Instant) {
+    let percent = progress.state.borrow().download_percent;
+    let target = f32::from(percent.unwrap_or(0).min(100)) / 100.0;
+    let sample = |animated| {
+        let (reveal, opening) = progress.track_motion.borrow_mut()
+            .retarget(f32::from(percent.is_some()), now, animated, PROGRESS_BAR_DURATION);
+        let (fill, filling) = progress.fill_motion.borrow_mut()
+            .retarget(target, now, animated, PROGRESS_BAR_DURATION);
+        progress.track_reveal.set(reveal);
+        progress.fill_fraction.set(fill);
+        opening || filling
+    };
+    unsafe {
+        if !sample(percent.is_some() && animations_enabled()) {
+            KillTimer(hwnd, PROGRESS_FRAME_TIMER);
+        } else if SetTimer(hwnd, PROGRESS_FRAME_TIMER, USER_TIMER_MINIMUM, None) == 0 {
+            sample(false);
+        }
+        InvalidateRect(GetDlgItem(hwnd, PROGRESS_STATUS), null(), 0);
     }
+}
+
+fn stacked_progress(dialog: &Dialog<'_>, width: i32) -> bool {
+    width < dialog.px(500)
 }
 
 unsafe fn layout_progress_footer(hwnd: HWND, dialog: &Dialog<'_>, width: i32, work: RECT, center: bool) {
-    let progress = dialog.progress.as_ref().unwrap();
-    let status_height = progress_status_height(dialog, &progress.state.borrow());
-    let footer_top = dialog.footer_top.get();
+    let padding = dialog.horizontal_padding();
     let footer_padding = dialog.px(FOOTER_PADDING);
-    let status_top = footer_top + dialog.px(14);
-    let button_top = if status_height == 0 {
-        footer_top + footer_padding
-    } else {
-        status_top + status_height + dialog.px(14)
-    };
-    let height = button_top + dialog.dip(style::HEIGHT) + footer_padding;
+    let row_top = dialog.footer_top.get() + footer_padding;
+    let button_height = dialog.dip(style::HEIGHT);
+    let status_height = dialog.px(PROGRESS_STATUS_HEIGHT + PROGRESS_TRACK_GAP + PROGRESS_TRACK_HEIGHT);
+    // Reserve a separate row on narrow displays before the download starts.
+    let stacked = stacked_progress(dialog, width);
+    let button_top = if stacked { row_top + status_height + dialog.px(10) } else { row_top };
     unsafe {
-        position_dialog(hwnd, dialog, width, height, work, center);
+        position_dialog(hwnd, dialog, width, button_top + button_height + footer_padding, work, center);
+        let left = layout_buttons(hwnd, dialog, width, button_top);
+        let right = if stacked { width - padding } else { left - dialog.px(STATUS_GAP) };
         let status = GetDlgItem(hwnd, PROGRESS_STATUS);
-        if status_height == 0 {
-            ShowWindow(status, SW_HIDE);
-        } else {
-            let padding = dialog.horizontal_padding();
-            SetWindowPos(status, null_mut(), padding, status_top, width - 2 * padding, status_height,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        }
-        layout_buttons(hwnd, dialog, width, button_top);
-        // Windows can copy the old bottom rim into the footer when the progress bar appears.
-        let footer = RECT { left: 0, top: footer_top, right: width, bottom: height };
-        InvalidateRect(hwnd, &footer, 1);
+        let state = dialog.progress.as_ref().unwrap().state.borrow();
+        let visible = state.download_percent.is_some() || !state.status.is_empty();
+        // Long translations can wrap into the top padding without resizing the window.
+        let extra_line = dialog.px(PROGRESS_STATUS_HEIGHT);
+        let top = row_top + (button_height - status_height) / 2 - extra_line;
+        SetWindowPos(status, null_mut(), padding, top, (right - padding).max(1), status_height + extra_line,
+            SWP_NOZORDER | SWP_NOACTIVATE | if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW });
     }
 }
 
@@ -1682,7 +1715,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             (body_top, card_top, heading_left, body_top, heading_width)
         };
         let work_height = work.bottom - work.top;
-        // Plan the card against the expanded footer so revealing progress never shrinks the notes.
+        // Allow for two footer rows on narrow screens.
         let footer_reserve = dialog.px(150);
         let body_limit = if is_progress {
             (work_height - body_top - footer_reserve).max(dialog.px(80))
@@ -1703,7 +1736,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
         let text_height = lines.saturating_mul(line_height).saturating_add(dialog.px(4));
         let (card_height, body_height, scrolls) = if is_progress {
             let max_card = (work_height - card_top - footer_reserve).max(dialog.px(120));
-            let card_h = dialog.px(292).min(max_card);
+            let card_h = dialog.px(340).min(max_card);
             let inner_h = (card_h - 2 * card_pad_y).max(dialog.px(52));
             MoveWindow(edit, body_left, body_top, body_width, inner_h, 0);
             let scrolls = dialog.scrollbar.measure(edit, line_height, dialog.is_rich_edit());
@@ -1849,13 +1882,17 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
         let tone_changed = old.is_none_or(|old| old.status_tone != state.status_tone);
         let progress_changed = old.is_none_or(|old| old.download_percent != state.download_percent);
         let footer_changed = old.is_some_and(|old| old.primary != state.primary || old.cancel != state.cancel
-            || progress_status_height(dialog, old) != progress_status_height(dialog, &state));
+            || old.status.is_empty() != state.status.is_empty()
+            || old.download_percent.is_some() != state.download_percent.is_some());
         (body, status, tone_changed, progress_changed, footer_changed, (state.primary, state.primary_enabled), (state.cancel, state.cancel_enabled))
     };
     unsafe {
         let progress_hwnd = GetDlgItem(hwnd, PROGRESS_STATUS);
         if let Some(status) = &status {
             SetWindowTextW(progress_hwnd, status.as_ptr());
+        }
+        if progress_changed {
+            progress_frame(hwnd, progress, Instant::now());
         }
         if let Some(body) = body {
             set_progress_notes(GetDlgItem(hwnd, BODY), dialog, &body);
@@ -1868,7 +1905,7 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
         if tone_changed {
             InvalidateRect(hwnd, &dialog.heading_icon_bounds(), 1);
         }
-        if status.is_some() || progress_changed || tone_changed {
+        if !progress_changed && (status.is_some() || tone_changed) {
             InvalidateRect(progress_hwnd, null(), 0);
         }
         let primary_hwnd = GetDlgItem(hwnd, IDOK);
@@ -2077,6 +2114,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         }
                     }
                     _ => return 0,
+                }
+                1
+            }
+            WM_TIMER if wp == PROGRESS_FRAME_TIMER => {
+                if let Some(progress) = &dialog.progress {
+                    progress_frame(hwnd, progress, Instant::now());
                 }
                 1
             }
@@ -2446,6 +2489,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 KillTimer(hwnd, motion::TIMER);
                 KillTimer(hwnd, COPIED_TIMER);
                 KillTimer(hwnd, PROGRESS_TIMER);
+                KillTimer(hwnd, PROGRESS_FRAME_TIMER);
                 KillTimer(hwnd, FIRST_FRAME_TIMER);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() {
@@ -3591,6 +3635,16 @@ mod tests {
             };
             let first_line = || SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
             let start = first_line();
+            let cursor = GetCursor();
+            SendMessageW(edit, WM_SETCURSOR, edit as usize, isize::try_from(HTCLIENT).unwrap());
+            let reading_cursor = GetCursor() == LoadCursorW(null_mut(), IDC_ARROW);
+            SetCursor(cursor);
+            SendMessageW(edit, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+            SendMessageW(edit, WM_LBUTTONUP, 0, 0);
+            SendMessageW(edit, WM_KEYDOWN, VK_NEXT as usize, 0);
+            let page_scrolled = first_line() > start;
+            SendMessageW(edit, WM_KEYDOWN, VK_HOME as usize, 0);
+            let reading_works = reading_cursor && page_scrolled && first_line() == start;
             SendMessageW(edit, WM_MOUSEWHEEL, usize::from(-120i16 as u16) << 16, 0);
             let after_wheel = first_line();
             let at = |y: i32| ((y as isize) << 16) | (bar_bounds.right / 2) as isize;
@@ -3603,18 +3657,21 @@ mod tests {
             let initial_notes = notes_layout();
             RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
             SendMessageW(hwnd, WM_COMMAND, IDOK as usize, 0);
+            let now = Instant::now();
+            progress_frame(hwnd, progress, now + Duration::from_millis(50));
+            let partial_width = progress.track_reveal.get();
+            let partial_fill = progress.fill_fraction.get();
+            let animated = !animations_enabled() || (partial_width > 0.0 && partial_width < 1.0
+                && partial_fill > 0.0 && partial_fill < 0.42);
+            progress_frame(hwnd, progress, now + PROGRESS_BAR_DURATION);
             RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
-            let dc = GetDC(hwnd);
-            let footer_sample = |offset| GetPixel(dc, dialog.px(80), initial_height + offset);
-            let old_edge = [footer_sample(-2), footer_sample(-1), footer_sample(0)];
-            ReleaseDC(hwnd, dc);
-            let footer_repainted = old_edge[0] != u32::MAX && old_edge == [old_edge[0]; 3];
             let downloading = child_is_shown(status) && IsWindowEnabled(primary) == 0
                 && report(status) == "Downloading… 42%";
             let downloading_height = client_height();
             let downloading_button_top = child_bounds(primary).1;
-            let footer_expands = downloading_button_top > initial_button_top
-                && downloading_height - initial_height == downloading_button_top - initial_button_top;
+            let footer_stable = downloading_button_top == initial_button_top
+                && downloading_height == initial_height
+                && child_bounds(status).2 < child_bounds(GetDlgItem(hwnd, IDCANCEL)).0;
             let notes_stable = initial_notes == notes_layout();
             let (sw, sh, download_pixels) = capture_dib(status, WM_PRINTCLIENT, PRF_CLIENT as isize);
             let track_y = sh - dialog.px(PROGRESS_TRACK_HEIGHT) / 2 - 1;
@@ -3626,7 +3683,8 @@ mod tests {
             let percent_drawn = download_pixels[lead..lead + 4] == accent_bgra
                 && download_pixels[tail..tail + 4] != accent_bgra
                 && download_pixels[tail..tail + 4] != footer_bgra;
-            let label_pixels = &download_pixels[..(sw * dialog.px(PROGRESS_STATUS_HEIGHT) * 4) as usize];
+            let label_height = sh - dialog.px(PROGRESS_TRACK_HEIGHT + PROGRESS_TRACK_GAP);
+            let label_pixels = &download_pixels[..usize::try_from(sw * label_height * 4).unwrap()];
             let label_drawn = label_pixels.chunks_exact(sw as usize * 4)
                 .all(|row| row[row.len() - 4..] == footer_bgra)
                 && label_pixels.chunks_exact(4).any(|px| px != footer_bgra)
@@ -3639,10 +3697,11 @@ mod tests {
                 && downloading_height == client_height() && downloading_button_top == child_bounds(primary).1;
             let progress_matches = initial && gutter_is_themed && surfaces_match
                 && scrolling_works && downloading && ready && percent_drawn && material_matches
-                && footer_compact && footer_expands && label_drawn && layout_stable && notes_formatted
-                && shared_header && footer_repainted;
+                && footer_compact && footer_stable && label_drawn && layout_stable && notes_formatted
+                && shared_header && animated && reading_works;
             if !progress_matches {
-                eprintln!("progress initial={initial} gutter={gutter_is_themed} surfaces={surfaces_match} scroll={scrolling_works} downloading={downloading} ready={ready} track={percent_drawn} material={material_matches} compact={footer_compact} expands={footer_expands} footer_edge={old_edge:x?} label={label_drawn} stable={layout_stable} formatted={notes_formatted} header={shared_header}");
+                eprintln!("animated={animated}, reading={reading_works}, partial_width={partial_width}, partial_fill={partial_fill}");
+                eprintln!("progress initial={initial} gutter={gutter_is_themed} surfaces={surfaces_match} scroll={scrolling_works} downloading={downloading} ready={ready} track={percent_drawn} material={material_matches} compact={footer_compact} stable_footer={footer_stable} label={label_drawn} stable={layout_stable} formatted={notes_formatted} header={shared_header}");
             }
             OBSERVED.set(progress_matches);
             PostMessageW(hwnd, WM_COMMAND, IDOK as usize, 0);

@@ -11,6 +11,7 @@ use windows_sys::Win32::{
 };
 
 const EM_LINESCROLL: u32 = 0x00b6;
+pub(super) const SB_PAGEUP: i32 = 2;
 const SPI_GETWHEELSCROLLLINES: u32 = 0x0068;
 const WHEEL_DELTA: i32 = 120;
 
@@ -64,12 +65,11 @@ impl BodyScrollbar {
         }
     }
 
-    pub fn vscroll(&self, bar: HWND, edit: HWND, wp: usize) {
-        const SB_PAGEUP: i32 = 2;
+    pub fn vscroll(&self, bar: HWND, edit: HWND, command: i32) {
         let first = unsafe { SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) };
         let page = self.visible_lines(edit) as isize;
         let max = self.max_line.get().max(0);
-        let target = match (wp & 0xffff) as i32 {
+        let target = match command {
             SB_LINEUP => first - 1,
             SB_LINEDOWN => first + 1,
             SB_PAGEUP => first - page,
