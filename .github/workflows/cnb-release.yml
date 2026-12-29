@@ -1,0 +1,47 @@
+name: Mirror release to CNB
+
+on:
+  workflow_run:
+    workflows: ['Build CI']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published stable tag (empty = latest stable release)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-release-${{ inputs.release_tag || github.event.workflow_run.head_branch || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.repository == 'Yuch3nE/luciddesk' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.CNB_REPO != '' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - run: node --test tools/validation/test-cnb-release.mjs
+      - name: Mirror verified assets and check anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_REPO: ${{ vars.CNB_REPO }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
+          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node tools/release/cnb-release.mjs
