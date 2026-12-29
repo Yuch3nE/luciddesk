@@ -10,15 +10,26 @@ import { pathToFileURL } from 'node:url';
 const github = 'Yuch3nE/luciddesk';
 const api = 'https://api.cnb.cool';
 const stable = /^v?[0-9]+\.[0-9]+\.[0-9]+$/;
+const beforeManifest = new Set([
+  '0.19.1', '0.20.0', '0.20.1', '0.20.2', '0.20.3', '0.20.4', '0.21.2', '0.22.2', '0.23.0', '0.25.3',
+]);
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 const gh = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + github + '/' + path]));
 
 export function packages(release, tag) {
   if (!stable.test(tag) || release.tag_name !== tag || release.draft || release.prerelease || !release.published_at)
     throw Error('Expected a published stable GitHub release for ' + tag);
-  const prefix = 'LucidDesk-' + tag.replace(/^v/, '') + '-windows-x64-';
-  const names = ['setup.exe', 'portable.zip', 'standard.zip'].map(s => prefix + s);
-  return [...names, ...names.map(n => n + '.sha256'), 'version.json'].map(name => {
+  const version = tag.replace(/^v/, '');
+  const prefix = 'LucidDesk-' + version + '-';
+  const ordinary = release.assets.filter(({ name }) => name.startsWith(prefix) &&
+    /^(?:windows-x64-standard|[0-9a-f]{7,40}-windows-x64-\d+(?:-\d+)*)\.zip$/.test(name.slice(prefix.length)));
+  if (ordinary.length !== 1) throw Error('Expected one standard ZIP for ' + tag);
+  const names = [prefix + 'windows-x64-setup.exe', prefix + 'windows-x64-portable.zip', ordinary[0].name];
+  const expected = [...names, ...names.map(n => n + '.sha256')];
+  // Earlier releases predate the update manifest. Never synthesize missing files.
+  if (!beforeManifest.has(version) || release.assets.some(a => a.name === 'version.json'))
+    expected.push('version.json');
+  return expected.map(name => {
     const matches = release.assets.filter(a => a.name === name && a.state === 'uploaded');
     const asset = matches[0];
     if (matches.length !== 1 || !Number.isSafeInteger(asset.size) || asset.size <= 0 ||
@@ -57,11 +68,15 @@ function download(release, tag) {
   }
 }
 
-function pushTag(repo, tag, token) {
-  const ref = 'refs/tags/' + tag;
+function pushTags(repo, tag, token) {
+  const tags = process.env.SYNC_ALL_TAGS === 'true'
+    ? execFileSync('git', ['tag', '--list'], { encoding: 'utf8' }).split('\n').filter(t => stable.test(t))
+    : [tag];
+  if (!tags.includes(tag)) throw Error('Missing local release tag');
+  const refs = tags.map(t => 'refs/tags/' + t + ':refs/tags/' + t);
   // Keep credentials out of the remote URL, the repository config and command arguments.
   const credentials = Buffer.from('cnb:' + token).toString('base64');
-  execFileSync('git', ['push', 'https://cnb.cool/' + repo + '.git', ref + ':' + ref], {
+  execFileSync('git', ['push', 'https://cnb.cool/' + repo + '.git', ...refs], {
     stdio: 'inherit',
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: 'http.https://cnb.cool/.extraHeader',
@@ -187,7 +202,7 @@ async function main() {
     throw Error('GitHub release tag does not match source commit');
   const files = download(release, tag);
   if (dryRun) return;
-  pushTag(repo, tag, token);
+  pushTags(repo, tag, token);
   await mirror({ repo, release, files, commit, latest });
   await verifyPublic(repo, tag, files);
   console.log('Verified https://cnb.cool/' + repo + '/-/releases/tag/' + tag);
