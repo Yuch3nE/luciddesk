@@ -6,8 +6,12 @@ import {
 import type { Locale } from '~/lib/i18n';
 
 type Shot = { original: string; avif: string; webp: string; fallback: string };
-type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light: Shot; dark: Shot }>;
-type Props = { lang: Locale; shots: Shots };
+type Pair = { light: Shot; dark: Shot };
+type Props = {
+  lang: Locale;
+  panels: { label: string; desktop: Pair; folder: Pair; search: Pair }[];
+  settings: { theme: Pair; views: Pair };
+};
 
 function useSwipe(step: (by: number) => void) {
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -42,7 +46,7 @@ function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: bo
   const changing = shown.original !== shot.original;
   // The desktop layout reserves 19rem for the menu and 2rem for the gap.
   const sizes = zoom
-    ? 'min(96vw, calc(160vh - 14.22rem))'
+    ? '(min-width: 48rem) min(96vw, calc(160vh - 14.22rem)), min(96vw, calc(160vh - 21.33rem))'
     : 'auto, (min-width: 72rem) 47rem, (min-width: 64rem) calc(100vw - 25rem), (min-width: 40rem) calc(100vw - 4rem), calc(100vw - 2.5rem)';
 
   function reveal(img: HTMLImageElement) {
@@ -72,7 +76,7 @@ function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: bo
             <img src={frame.fallback} srcSet={frame.webp} sizes={sizes} alt={current ? alt : ''} width="1920" height="1080"
               loading={zoom ? 'eager' : 'lazy'} decoding="async"
               onLoad={incoming ? event => reveal(event.currentTarget) : undefined}
-              className={`block w-full ${zoom ? 'max-h-[calc(90dvh-8rem)] object-contain' : ''} ${incoming ? 'opacity-0' : ''}`}/>
+              className={`block w-full ${zoom ? 'max-h-[calc(90dvh-12rem)] object-contain md:max-h-[calc(90dvh-8rem)]' : ''} ${incoming ? 'opacity-0' : ''}`}/>
           </picture>
         );
       })}
@@ -82,22 +86,28 @@ function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: bo
 
 // Language changes replace the page body. Keep the selection in this tab until a reload.
 let lastIndex = 0;
+let lastMaterial = 0;
 let previewDark: boolean | undefined;
 let siteTheme: string | undefined;
 
-export default function ScreenshotGallery({ lang, shots }: Props) {
+export default function ScreenshotGallery({ lang, panels, settings }: Props) {
   const en = lang === 'en';
   const pick = (zh: string, english: string) => en ? english : zh;
-  const items = [
+  const [material, setMaterial] = useState(0);
+  const shots = panels[material];
+  const panelItems = [
     { shot: shots.desktop, Icon: LayoutGrid, short: pick('桌面', 'Desktop'), title: pick('桌面全景', 'Desktop overview'),
       detail: pick('常用工具、文件夹与搜索框', 'Apps, folders and search in one place') },
     { shot: shots.folder, Icon: FolderOpen, short: pick('文件夹', 'Folders'), title: pick('文件夹面板', 'Folder panels'),
       detail: pick('并排浏览图标与列表视图', 'Icon and list views side by side') },
     { shot: shots.search, Icon: Search, short: pick('搜索', 'Search'), title: pick('Everything 搜索', 'Everything search'),
       detail: pick('从桌面查找本地文件', 'Find local files from the desktop') },
-    { shot: shots.theme, Icon: Palette, short: pick('外观', 'Theme'), title: pick('主题与材质', 'Theme & materials'),
-      detail: pick('调整窗口材质与模糊强度', 'Window materials and blur strength') },
-    { shot: shots.views, Icon: SlidersHorizontal, short: pick('视图', 'Views'), title: pick('文件夹面板设置', 'Folder panel settings'),
+  ];
+  const items = [
+    ...panelItems,
+    { shot: settings.theme, Icon: Palette, short: pick('外观', 'Theme'), title: pick('主题与材质', 'Theme & materials'),
+        detail: pick('选择面板材质和调节效果强度', 'Panel materials and effect strength') },
+    { shot: settings.views, Icon: SlidersHorizontal, short: pick('视图', 'Views'), title: pick('文件夹面板设置', 'Folder panel settings'),
       detail: pick('选择打开方式和要显示的列', 'Navigation and visible columns') },
   ];
   const [index, setIndex] = useState(0);
@@ -106,7 +116,9 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const item = items[index];
   const shot = dark ? item.shot.dark : item.shot.light;
-  const alt = `${item.title} · ${item.detail}`;
+  const isPanel = index < panelItems.length;
+  const title = isPanel ? `${item.title} · ${shots.label}` : item.title;
+  const alt = `${title} · ${item.detail}`;
   // Freeze the covered preview while the user pages through the viewer.
   const [covered, setCovered] = useState<{ shot: Shot; alt: string } | null>(null);
   function select(i: number) {
@@ -118,6 +130,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
 
   useEffect(() => {
     setIndex(lastIndex);
+    setMaterial(lastMaterial);
     const sync = () => {
       // Language swaps also broadcast theme-updated, without changing the theme.
       const theme = document.documentElement.dataset.theme;
@@ -130,6 +143,19 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
     return () => document.removeEventListener('luciddesk:theme-updated', sync);
   }, []);
 
+  const materialSwitch = (inViewer: boolean) => (
+    <div role="group" aria-label={pick('面板材质', 'Panel material')}
+      className={`order-last flex w-full rounded-xl border border-line bg-surface p-1 text-xs sm:text-sm ${inViewer ? 'md:order-none md:w-auto' : 'lg:order-none lg:w-auto'}`}>
+      {panels.map(({ label }, i) => (
+        <button key={label} type="button" aria-pressed={isPanel && i === material} disabled={!isPanel}
+          title={isPanel ? undefined : pick('在桌面、文件夹或搜索截图中切换材质', 'Choose a material in Desktop, Folders or Search')}
+          onClick={() => { lastMaterial = i; setMaterial(i); }}
+          className="min-h-9 flex-auto whitespace-nowrap rounded-lg px-1 font-medium text-muted transition-colors enabled:hover:text-heading disabled:opacity-60 aria-pressed:bg-elevated aria-pressed:text-heading aria-pressed:shadow-sm sm:px-3">
+          {label}
+        </button>
+      ))}
+    </div>
+  );
   const themeSwitch = (
     <div role="group" aria-label={pick('截图主题', 'Screenshot theme')} className="relative inline-grid grid-cols-2 rounded-xl border border-line bg-surface p-1 text-sm">
       <span aria-hidden="true" className={`pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-lg bg-elevated shadow-sm transition-transform duration-200 ease-out ${dark ? 'translate-x-full' : ''}`}/>
@@ -138,7 +164,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
         return (
           <button key={String(value)} type="button" aria-pressed={value === (dark ?? false)} onClick={() => { previewDark = value; setDark(value); }}
             className="relative flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 font-medium text-muted transition-colors duration-200 hover:text-heading aria-pressed:text-heading sm:px-4">
-            <Icon size={16} aria-hidden="true"/>{value ? pick('深色', 'Dark') : pick('浅色', 'Light')}
+            <Icon size={16} aria-hidden="true" className="max-[22.5rem]:hidden"/>{value ? pick('深色', 'Dark') : pick('浅色', 'Light')}
           </button>
         );
       })}
@@ -148,7 +174,8 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-heading text-2xl font-bold tracking-tight text-heading sm:text-3xl md:text-4xl">{pick('界面截图', 'Screenshots')}</h2>
+        <h2 className="font-heading text-2xl font-bold tracking-tight text-heading sm:text-3xl md:text-4xl lg:mr-auto">{pick('界面截图', 'Screenshots')}</h2>
+        {materialSwitch(false)}
         {themeSwitch}
       </div>
       <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-8">
@@ -194,8 +221,9 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
             step(event.key === 'ArrowLeft' ? -1 : 1);
           }
         }}>
-        <div className="flex items-center justify-between gap-2 p-2 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2 sm:px-4">
           {themeSwitch}
+          {materialSwitch(true)}
           <div className="flex items-center">
             <a href={shot.original} target="_blank" rel="noopener noreferrer" className={control} aria-label={pick('打开原图', 'Open original')} title={pick('打开原图', 'Open original')}><ExternalLink size={19}/></a>
             <button type="button" className={control} aria-label={pick('关闭', 'Close')} onClick={() => dialog.current?.close()}><X size={22}/></button>
@@ -205,7 +233,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
         <div className="flex items-center justify-center gap-2 p-2 sm:gap-5">
           <button type="button" className={control} aria-label={pick('上一张', 'Previous screenshot')} onClick={() => step(-1)}><ChevronLeft/></button>
           <span aria-live="polite" className="text-center text-sm font-medium sm:min-w-64">
-            {item.title} <span className="ml-1 tabular-nums text-muted">{index + 1} / {items.length}</span>
+            {title} <span className="ml-1 tabular-nums text-muted">{index + 1} / {items.length}</span>
           </span>
           <button type="button" className={control} aria-label={pick('下一张', 'Next screenshot')} onClick={() => step(1)}><ChevronRight/></button>
         </div>

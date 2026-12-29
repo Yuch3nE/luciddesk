@@ -2,38 +2,51 @@
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 import { localeOf } from '~/lib/i18n';
+import { materials } from '~/lib/materials';
 import Section from '~/components/ui/Section.astro';
 import ScreenshotGallery from '~/components/ScreenshotGallery';
 
 const lang = localeOf(Astro.url.pathname);
-// Use the original PNGs for responsive variants. Unsuffixed files are dark.
-const images = import.meta.glob<ImageMetadata>('../../../../screenshot/{zh,en}/{pane,folder,search,setting}*.png', {
+// Desktop and settings have PNG originals. Extra folder and search views use full-size WebP.
+const images = import.meta.glob<ImageMetadata>([
+  '../../../../screenshot/{zh,en}/{pane,folder,search,setting,liquid-glass,mica,solid}*.png',
+  '../../../../screenshot/{zh,en}/*-{folder,search}*.webp',
+], {
   import: 'default', eager: true,
 });
 
 async function optimize(src: ImageMetadata) {
-  const options = { src, width: 800, widths: [480, 800, 1152, 1536, 1920] };
+  const widths = [480, 800, 1152, 1536];
+  const options = { src, width: 800, widths: [...widths, 1920] };
   const [avif, webp] = await Promise.all([
     getImage({ ...options, format: 'avif', quality: 78 }),
-    getImage({ ...options, format: 'webp', quality: 88 }),
+    getImage({ ...options, widths: src.format === 'webp' ? widths : options.widths, format: 'webp', quality: 88 }),
   ]);
-  return { original: src.src, avif: avif.srcSet.attribute, webp: webp.srcSet.attribute, fallback: webp.src };
+  const webpSet = webp.srcSet.attribute + (src.format === 'webp' ? `, ${src.src} ${src.width}w` : '');
+  return { original: src.src, avif: avif.srcSet.attribute, webp: webpSet, fallback: webp.src };
 }
 
-async function pair(name: string) {
+async function pair(name: string, ext = 'png') {
   const path = `../../../../screenshot/${lang}/${name}`;
-  const dark = images[`${path}.png`];
-  const light = images[`${path}-light.png`];
+  const dark = images[`${path}.${ext}`];
+  const light = images[`${path}-light.${ext}`];
   if (!dark || !light) throw new Error(`Missing screenshot pair: ${path}`);
   return { dark: await optimize(dark), light: await optimize(light) };
 }
-const shots = {
-  desktop: await pair('pane'), folder: await pair('folder'), search: await pair('search'),
-  theme: await pair('setting'), views: await pair('folder-settings'),
-};
+const panels = await Promise.all(materials.map(async material => {
+  const { id } = material;
+  const view = (name: string) => id === 'acrylic' ? pair(name) : pair(`${id}-${name}`, 'webp');
+  return {
+    label: material[lang],
+    desktop: await pair(id === 'acrylic' ? 'pane' : id),
+    folder: await view('folder'),
+    search: await view('search'),
+  };
+}));
+const settings = { theme: await pair('setting'), views: await pair('folder-settings') };
 ---
 <Section id="screenshots">
-  <ScreenshotGallery client:load lang={lang} shots={shots}/>
+  <ScreenshotGallery client:load lang={lang} panels={panels} settings={settings}/>
 </Section>
 
 <style>

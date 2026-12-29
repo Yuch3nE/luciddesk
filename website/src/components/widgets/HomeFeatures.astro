@@ -6,7 +6,9 @@ import {
   MousePointer2, Folder, FileText, ChevronDown, ChevronRight, Ellipsis, ArrowLeft, Check, GripVertical
 } from 'lucide-react';
 import { localeOf } from '~/lib/i18n';
-const en = localeOf(Astro.url.pathname) === 'en';
+import { materials } from '~/lib/materials';
+const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
 const pick = (zh: string, english: string) => en ? english : zh;
 
 const features = [
@@ -66,12 +68,6 @@ const classifyRules = [
   { target: pick('常用工具', 'Tools'), summary: pick('快捷方式 · lnk, url', 'Shortcut · lnk, url'), enabled: false },
 ];
 
-const materials = [
-  { label: pick('纯色', 'Solid'), active: false },
-  { label: pick('亚克力', 'Acrylic'), active: true },
-  { label: 'Mica', active: false },
-  { label: 'Mica Alt', active: false },
-];
 ---
 <Section id="features">
   <div class="mb-9 flex flex-wrap items-end justify-between gap-5">
@@ -235,19 +231,19 @@ const materials = [
       </h2>
       <p class="mt-4 text-sm leading-7 text-muted">
         {pick(
-          '自由切换浅色或深色主题，搭配纯色、亚克力、Mica 与 Mica Alt 材质；细致调节圆角、字体、吸附间距与标签栏对齐。需要专注时，双击桌面空白处即可隐去全部图标与面板。',
-          'Switch between light and dark themes with Solid, Acrylic, Mica, or Mica Alt backdrops. Fine-tune corners, fonts, snap gaps, and tab alignment—then double-click empty desktop space to clear distractions anytime.'
+          '切换深浅主题，看看液态玻璃如何在面板边缘折射壁纸。你还可以调整圆角、字体、吸附间距和标签栏对齐方式。需要专注时，双击桌面空白处即可隐去图标与面板。',
+          'Try light and dark themes and see how Liquid Glass bends the wallpaper at panel edges. Adjust corners, fonts, snap gaps and tab alignment. Double-click empty desktop space to hide icons and panels.'
         )}
       </p>
       <div class="mt-5 flex flex-wrap gap-2">
         {materials.map(m => (
           <span class:list={[
             'inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium',
-            m.active
+            m.id === 'acrylic'
               ? 'border-primary/30 bg-primary/10 text-primary dark:border-blue-400/30 dark:bg-blue-400/15 dark:text-blue-300'
               : 'border-line bg-surface text-muted'
           ]}>
-            {m.label}
+            {m[lang]}
           </span>
         ))}
       </div>
