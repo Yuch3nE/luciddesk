@@ -8,6 +8,7 @@ pub(crate) mod dialog;
 mod distribution;
 pub(crate) mod probe;
 use crate::i18n;
+use assets::{Route, Source};
 use semver::Version;
 use serde::Deserialize;
 use std::io;
@@ -18,7 +19,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-pub const PAGE: &str = "https://github.com/Yuch3nE/luciddesk/releases/latest";
+pub const PAGE: &str = "https://cnb.cool/yuchen95/luciddesk/-/releases/latest";
 pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?productid=9P8KDKPVHG9J";
 pub(crate) const STORE_WEB_PAGE: &str = "https://apps.microsoft.com/detail/9P8KDKPVHG9J";
 const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -155,6 +156,70 @@ fn newer_version(value: &str, current: &str) -> Result<Option<String>, String> {
     Ok((version.pre.is_empty() && version.build.is_empty() && version > current).then(|| version.to_string()))
 }
 
+fn fetch_latest_version_with(
+    source: Source,
+    current: &str,
+    mut get: impl FnMut(&str, &str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Option<String>, String> {
+    let path = format!("{}/latest/download/version.json", source.prefix());
+    if let Some(bytes) = get(source.host(), &path)? {
+        return parse_manifest(&bytes, current);
+    }
+    if source == Source::Cnb { return Err("Missing CNB release manifest".into()); }
+    let bytes = get("api.github.com", "/repos/Yuch3nE/luciddesk/releases/latest")?
+        .ok_or("No published release")?;
+    parse_release(&bytes, current)
+}
+
+// Only race small manifests. A slow, blocking WinHTTP call must not delay the winner.
+fn latest(
+    route: Route,
+    cancel: &Arc<AtomicBool>,
+    delay: Duration,
+    fetch: impl Fn(Source, &dyn Fn() -> bool) -> Result<Option<String>, String> + Send + Sync + 'static,
+) -> Result<(Source, Option<String>), String> {
+    let canceled = || cancel.load(Ordering::Relaxed);
+    let Some(other) = route.alternate() else {
+        return fetch(route.first, &canceled).map(|version| (route.first, version));
+    };
+    let (send, receive) = mpsc::channel();
+    let done = Arc::new(AtomicBool::new(false));
+    let fetch = Arc::new(fetch);
+    for source in [route.first, other] {
+        let (send, fetch, done, cancel) = (send.clone(), fetch.clone(), done.clone(), cancel.clone());
+        std::thread::Builder::new().name("release-manifest".into()).spawn(move || {
+            let stop = || cancel.load(Ordering::Relaxed) || done.load(Ordering::Relaxed);
+            let started = Instant::now();
+            let result = fetch(source, &stop);
+            let _ = send.send((source, started.elapsed(), result));
+        }).map_err(|e| e.to_string())?;
+    }
+    drop(send);
+    let mut best = None;
+    let mut error = "Release check worker stopped".to_owned();
+    for _ in 0..2 {
+        let response = if best.is_some() {
+            // Allow a short window for a newer release while the mirror is syncing.
+            receive.recv_timeout(delay).ok()
+        } else {
+            receive.recv().ok()
+        };
+        if canceled() { return Err("Update canceled".into()); }
+        let Some((source, elapsed, result)) = response else { break };
+        match result {
+            Ok(version) => {
+                let rank = (version.as_deref().and_then(|v| Version::parse(v).ok()), std::cmp::Reverse(elapsed));
+                if best.as_ref().is_none_or(|(previous, ..)| rank > *previous) {
+                    best = Some((rank, source, version));
+                }
+            }
+            Err(reason) => error = reason,
+        }
+    }
+    done.store(true, Ordering::Relaxed);
+    best.map(|(_, source, version)| (source, version)).ok_or(error)
+}
+
 struct AvailableRelease {
     version: String,
     install: InstallAvailability,
@@ -178,7 +243,7 @@ impl InstallAvailability {
 
 type CheckResult = Result<Option<AvailableRelease>, String>;
 struct Work {
-    receiver: mpsc::Receiver<CheckResult>,
+    receiver: mpsc::Receiver<(Source, CheckResult)>,
     cancel: Arc<AtomicBool>,
 }
 impl Drop for Work {
@@ -190,6 +255,8 @@ impl Drop for Work {
 #[derive(Default)]
 pub struct Controller {
     channel: Channel,
+    fixed: Option<Source>,
+    preferred: Source,
     installer: Option<install::Running>,
     install_failed: bool,
     work: Option<Work>,
@@ -201,6 +268,43 @@ pub struct Controller {
     automatic: bool,
 }
 impl Controller {
+    fn route(&self) -> Route {
+        Route { first: self.fixed.unwrap_or(self.preferred), automatic: self.fixed.is_none() }
+    }
+
+    pub(crate) fn route_key(&self) -> &'static str {
+        match self.fixed {
+            None => "auto",
+            Some(Source::Cnb) => "cnb",
+            Some(Source::GitHub) => "github",
+        }
+    }
+
+    pub(crate) fn release_page(&self) -> &'static str {
+        match self.route().first {
+            Source::Cnb => PAGE,
+            Source::GitHub => "https://github.com/Yuch3nE/luciddesk/releases/latest",
+        }
+    }
+
+    pub(crate) fn load_route(&mut self, store: &luciddesk_storage::WorkspaceStore) {
+        let key = store.preference("update_route").ok().flatten();
+        self.set_route(key.as_deref().unwrap_or("auto"));
+    }
+
+    pub(crate) fn set_route(&mut self, key: &str) {
+        if self.channel != Channel::GitHub || self.installer_running() || self.route_key() == key { return; }
+        let route = Route::new(key, self.preferred);
+        self.fixed = (!route.automatic).then_some(route.first);
+        self.work = None;
+        self.automatic = false;
+        self.available = None;
+        self.checked = false;
+        self.install_failed = false;
+        self.error = None;
+        self.next_check = Some(Instant::now() + FIRST_CHECK_DELAY);
+    }
+
     pub(crate) fn channel(&self) -> Channel {
         self.channel
     }
@@ -311,7 +415,7 @@ impl Controller {
     }
     pub fn install(&mut self) -> Result<(), String> {
         if let Some(version) = self.available_version().filter(|_| self.can_install()) {
-            self.installer = Some(install::launch(version)?);
+            self.installer = Some(install::launch(version, self.route())?);
             self.install_failed = false;
             self.error = None;
         }
@@ -410,39 +514,31 @@ impl Controller {
         if self.channel != Channel::GitHub {
             return Err(self.status());
         }
-        self.start(automatic, now, |cancel| {
-            let canceled = || cancel.load(Ordering::Relaxed);
-            let current = env!("CARGO_PKG_VERSION");
-            let version = if let Some(bytes) = http::get(
-                "github.com",
-                "/Yuch3nE/luciddesk/releases/latest/download/version.json",
-                &canceled,
-            )? {
-                parse_manifest(&bytes, current)?
-            } else {
-                let bytes = http::get(
-                    "api.github.com",
-                    "/repos/Yuch3nE/luciddesk/releases/latest",
-                    &canceled,
-                )?
-                .ok_or("No published release")?;
-                parse_release(&bytes, current)?
-            };
-            Ok(version.map(|version| {
+        let mut route = self.route();
+        self.start(automatic, now, move |cancel, preferred| {
+            let (source, version) = latest(route, &cancel, Duration::from_millis(500), |source, stop| {
+                fetch_latest_version_with(source, env!("CARGO_PKG_VERSION"), |host, path| {
+                    http::get(host, path, &stop)
+                })
+            })?;
+            route.first = source;
+            let available = version.map(|version| {
                 let install = install::kind().map_or(InstallAvailability::Manual, |kind| {
-                    InstallAvailability::from_asset_check(assets::find_asset(
-                        &version, kind, &canceled,
-                    ))
+                    let found = assets::find_asset(route, &version, kind, &|| cancel.load(Ordering::Relaxed));
+                    if let Ok(Some((source, ..))) = &found { route.first = *source; }
+                    InstallAvailability::from_asset_check(found)
                 });
                 AvailableRelease { version, install }
-            }))
+            });
+            if route.automatic { *preferred = route.first; }
+            Ok(available)
         })
     }
     fn start(
         &mut self,
         automatic: bool,
         now: Instant,
-        job: impl FnOnce(Arc<AtomicBool>) -> CheckResult + Send + 'static,
+        job: impl FnOnce(Arc<AtomicBool>, &mut Source) -> CheckResult + Send + 'static,
     ) -> Result<(), String> {
         if self.busy() {
             return Ok(());
@@ -452,10 +548,12 @@ impl Controller {
         let (sender, receiver) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
+        let mut preferred = self.preferred;
         std::thread::Builder::new()
             .name("release-check".into())
             .spawn(move || {
-                let _ = sender.send(job(worker_cancel));
+                let result = job(worker_cancel, &mut preferred);
+                let _ = sender.send((preferred, result));
             })
             .map_err(|e| {
                 self.check_failed(automatic, now, e.to_string());
@@ -495,7 +593,10 @@ impl Controller {
             Err(mpsc::TryRecvError::Disconnected) => {
                 Err("Update check worker stopped".into())
             }
-            Ok(result) => result,
+            Ok((preferred, result)) => {
+                self.preferred = preferred;
+                result
+            },
         };
         self.work = None;
         let automatic = std::mem::take(&mut self.automatic);
@@ -605,7 +706,7 @@ mod tests {
         assert!(cancel.load(Ordering::Relaxed));
         assert!(!controller.busy());
         assert!(!controller.automatic_due(false, disabled_at));
-        assert!(sender.send(Err("canceled worker result".into())).is_err());
+        assert!(sender.send((Source::Cnb, Err("canceled worker result".into()))).is_err());
 
         let enabled_at = disabled_at + Duration::from_secs(5);
         controller.set_automatic_enabled(true, enabled_at);
@@ -616,7 +717,7 @@ mod tests {
 
     fn completed(controller: &mut Controller, result: CheckResult, automatic: bool) {
         let (sender, receiver) = mpsc::channel();
-        sender.send(result).unwrap();
+        sender.send((controller.preferred, result)).unwrap();
         controller.work = Some(Work {
             receiver,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -719,12 +820,12 @@ mod tests {
     #[test]
     fn check_failure_can_be_retried_and_close_cancels_work() {
         let mut controller = Controller::default();
-        controller.start(false, Instant::now(), |_| Err("offline".into())).unwrap();
+        controller.start(false, Instant::now(), |_, _| Err("offline".into())).unwrap();
         wait(&mut controller);
         assert_eq!(controller.error.as_deref(), Some("offline"));
         assert!(!controller.checked);
         controller
-            .start(false, Instant::now(), |_| {
+            .start(false, Instant::now(), |_, _| {
                 Ok(Some(AvailableRelease {
                     version: "0.15.0".into(),
                     install: InstallAvailability::Manual,
@@ -737,7 +838,7 @@ mod tests {
         controller.install().unwrap();
         assert!(controller.installer.is_none());
         assert!(controller.error.is_none());
-        controller.start(false, Instant::now(), |_| Ok(None)).unwrap();
+        controller.start(false, Instant::now(), |_, _| Ok(None)).unwrap();
         let cancel = controller.work.as_ref().unwrap().cancel.clone();
         drop(controller);
         assert!(cancel.load(Ordering::Relaxed));
@@ -831,12 +932,53 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Checks GitHub metadata without downloading packages or opening a browser"]
-    fn live_release_check() {
-        let mut controller = Controller::default();
-        controller.check().unwrap();
-        wait(&mut controller);
-        assert!(controller.error.is_none(), "{:?}", controller.error);
-        assert!(controller.checked);
+    fn manual_routes_never_contact_the_other_host() {
+        for (key, source) in [("cnb", Source::Cnb), ("github", Source::GitHub)] {
+            let route = Route::new(key, Source::GitHub);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let result = latest(route, &cancel, Duration::ZERO, move |actual, _| {
+                assert_eq!(actual, source);
+                fetch_latest_version_with(actual, "0.29.0", |host, _| {
+                    assert_eq!(host, source.host());
+                    Err("offline".into())
+                })
+            });
+            assert_eq!(result.unwrap_err(), "offline");
+            assert_eq!(route.sources().collect::<Vec<_>>(), [source]);
+        }
+    }
+
+    #[test]
+    fn auto_prefers_newer_release_while_mirror_is_syncing() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (source, _) = latest(Route::new("auto", Source::Cnb), &cancel, Duration::from_secs(1),
+            |source, _| Ok(Some(if source == Source::Cnb { "0.9.9" } else { "0.10.0" }.into()))).unwrap();
+        assert_eq!(source, Source::GitHub);
+    }
+
+    #[test]
+    fn auto_handles_slow_or_invalid_manifests_and_remembers_the_winner() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        for slow in [false, true] {
+            let (source, version) = latest(Route::new("auto", Source::Cnb), &cancel,
+                Duration::from_millis(10), move |source, stop| {
+                    fetch_latest_version_with(source, "0.29.0", |host, path| {
+                        if host == "cnb.cool" {
+                            assert_eq!(path, "/yuchen95/luciddesk/-/releases/latest/download/version.json");
+                            if slow {
+                                let start = Instant::now();
+                                while !stop() && start.elapsed() < Duration::from_secs(2) {
+                                    std::thread::sleep(Duration::from_millis(1));
+                                }
+                            }
+                            return Ok(Some(b"invalid".to_vec()));
+                        }
+                        Ok(Some(br#"{"version":"0.30.2"}"#.to_vec()))
+                    })
+                }).unwrap();
+            assert_eq!((source, version.as_deref()), (Source::GitHub, Some("0.30.2")));
+            let route = Route::new("auto", source);
+            assert_eq!(route.sources().collect::<Vec<_>>(), [Source::GitHub, Source::Cnb]);
+        }
     }
 }

@@ -252,19 +252,18 @@ const classifyRules = [
   border: 1px solid var(--aw-color-line);
   border-radius: 24px;
   background:
-    radial-gradient(52% 60% at 100% 0%, rgb(37 99 235 / .045), transparent 72%),
+    radial-gradient(52% 60% at 100% 0%, rgb(37 99 235 / .05), transparent 72%),
     var(--aw-color-surface-elevated);
-  box-shadow: 0 12px 32px -24px rgb(15 23 42 / .18);
+  box-shadow: var(--aw-shadow-card);
   transition: border-color 200ms ease, box-shadow 200ms ease;
 }
 .feature-story:hover {
-  border-color: color-mix(in srgb, var(--aw-color-primary) 28%, var(--aw-color-line));
+  border-color: var(--aw-color-accent-border);
 }
 :global(.dark) .feature-story {
   background:
-    radial-gradient(52% 60% at 100% 0%, rgb(59 130 246 / .085), transparent 72%),
+    radial-gradient(52% 60% at 100% 0%, rgb(59 130 246 / .1), transparent 72%),
     var(--aw-color-surface-elevated);
-  box-shadow: 0 16px 38px -24px rgb(0 0 0 / .65), inset 0 1px 0 rgb(255 255 255 / .055);
 }
 .feature-chip {
   display: inline-flex;
@@ -326,9 +325,9 @@ const classifyRules = [
 }
 :global(.dark) .feature-demo {
   background:
-    radial-gradient(65% 75% at 50% 0%, rgb(59 130 246 / .13), transparent 72%),
-    radial-gradient(rgb(255 255 255 / .05) 1px, transparent 1px),
-    color-mix(in srgb, var(--aw-color-surface) 75%, #0c1018);
+    radial-gradient(65% 75% at 50% 0%, rgb(59 130 246 / .14), transparent 72%),
+    radial-gradient(rgb(203 213 225 / .06) 1px, transparent 1px),
+    color-mix(in srgb, var(--aw-color-surface) 78%, var(--aw-color-bg-page));
   background-size: auto, 18px 18px, auto;
 }
 .feature-wide .feature-demo {
@@ -389,12 +388,8 @@ const classifyRules = [
   color: var(--aw-color-text-muted);
 }
 .selected {
-  background: color-mix(in srgb, var(--aw-color-primary) 11%, transparent);
-  color: var(--aw-color-primary);
-}
-:global(.dark) .selected {
-  background: rgb(59 130 246 / .18);
-  color: #93c5fd;
+  background: var(--aw-color-accent-soft);
+  color: var(--aw-color-accent);
 }
 
 .demo-icons {
@@ -424,13 +419,10 @@ const classifyRules = [
 .demo-pill-badge {
   padding: 2px 8px;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--aw-color-primary) 10%, transparent);
-  color: var(--aw-color-primary);
+  background: var(--aw-color-accent-soft);
+  color: var(--aw-color-accent);
   font-size: 10px;
   font-weight: 600;
-}
-:global(.dark) .demo-pill-badge {
-  color: #93c5fd;
 }
 .demo-rule-head {
   display: grid;

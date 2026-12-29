@@ -1,9 +1,57 @@
-//! Resolve package checksums from the official, versioned GitHub release.
+//! Resolve package checksums from the official, GitHub release or its CNB mirror.
 use semver::Version;
 use serde::Deserialize;
 
 const REPOSITORY: &str = "Yuch3nE/luciddesk";
 const MAX_PACKAGE_SIZE: u64 = 512 * 1024 * 1024;
+pub(super) const ROUTE_ENV: &str = "LUCIDDESK_UPDATE_ROUTE";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Source {
+    #[default]
+    Cnb,
+    GitHub,
+}
+
+impl Source {
+    pub(super) fn host(self) -> &'static str {
+        match self { Self::Cnb => "cnb.cool", Self::GitHub => "github.com" }
+    }
+
+    pub(super) fn prefix(self) -> &'static str {
+        match self {
+            Self::Cnb => "/yuchen95/luciddesk/-/releases",
+            Self::GitHub => "/Yuch3nE/luciddesk/releases",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Route {
+    pub first: Source,
+    pub automatic: bool,
+}
+
+impl Route {
+    pub(super) fn new(key: &str, preferred: Source) -> Self {
+        match key {
+            "github" => Self { first: Source::GitHub, automatic: false },
+            "cnb" => Self { first: Source::Cnb, automatic: false },
+            _ => Self { first: preferred, automatic: true },
+        }
+    }
+
+    pub(super) fn alternate(self) -> Option<Source> {
+        self.automatic.then_some(match self.first {
+            Source::Cnb => Source::GitHub,
+            Source::GitHub => Source::Cnb,
+        })
+    }
+
+    pub(super) fn sources(self) -> impl Iterator<Item = Source> {
+        std::iter::once(self.first).chain(self.alternate())
+    }
+}
 
 #[derive(Deserialize)]
 struct Release {
@@ -69,11 +117,61 @@ fn checksum(bytes: &[u8], name: &str) -> Result<String, String> {
 }
 
 pub(super) fn find_asset(
+    route: Route,
     version: &str,
     kind: &str,
     cancel: &impl Fn() -> bool,
+) -> Result<Option<(Source, String, Asset)>, String> {
+    validate_version(version)?;
+    let mut result = Ok(None);
+    for source in route.sources() {
+        if cancel() { return Err("Update canceled".into()); }
+        let found = match source {
+            Source::Cnb => cnb_asset(version, kind,
+                |path| super::http::get(source.host(), path, cancel),
+                |path| super::http::head_size(source.host(), path, cancel)),
+            Source::GitHub => find_asset_with(version, kind, |host, path| super::http::get(host, path, cancel)),
+        };
+        match found {
+            Ok(Some((path, asset))) => return Ok(Some((source, path, asset))),
+            Ok(None) => {}
+            Err(error) => result = Err(error),
+        }
+    }
+    result
+}
+
+// Public CNB releases expose versioned files without requiring an API token.
+pub(super) fn cnb_asset(
+    version: &str,
+    kind: &str,
+    mut get: impl FnMut(&str) -> Result<Option<Vec<u8>>, String>,
+    mut head: impl FnMut(&str) -> Result<Option<u64>, String>,
 ) -> Result<Option<(String, Asset)>, String> {
-    find_asset_with(version, kind, |host, path| super::http::get(host, path, cancel))
+    let suffix = match kind {
+        "installed" => "setup.exe",
+        "portable" => "portable.zip",
+        "green" => "standard.zip",
+        _ => return Err("Unknown package type".into()),
+    };
+    let name = format!("LucidDesk-{version}-windows-x64-{suffix}");
+    for tag in [format!("v{version}"), version.to_owned()] {
+        let path = format!("{}/download/{tag}/{name}", Source::Cnb.prefix());
+        let Some(bytes) = get(&format!("{path}.sha256"))? else { continue };
+        let sha256 = checksum(&bytes, &name)?;
+        let size = head(&path)?.filter(|n| (1..=MAX_PACKAGE_SIZE).contains(n))
+            .ok_or("Missing release package or invalid size")?;
+        return Ok(Some((path, Asset { size, sha256 })));
+    }
+    Ok(None)
+}
+
+fn validate_version(version: &str) -> Result<(), String> {
+    let parsed = Version::parse(version).map_err(|_| "Invalid update version")?;
+    if !parsed.pre.is_empty() || !parsed.build.is_empty() {
+        return Err("Invalid update version".into());
+    }
+    Ok(())
 }
 
 pub(super) fn find_asset_with(
@@ -81,10 +179,7 @@ pub(super) fn find_asset_with(
     kind: &str,
     mut get: impl FnMut(&str, &str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<Option<(String, Asset)>, String> {
-    let parsed = Version::parse(version).map_err(|_| "Invalid update version")?;
-    if !parsed.pre.is_empty() || !parsed.build.is_empty() {
-        return Err("Invalid update version".into());
-    }
+    validate_version(version)?;
     let prefix = format!("LucidDesk-{version}-");
     for tag in [format!("v{version}"), version.to_owned()] {
         let Some(body) = get(
@@ -112,8 +207,8 @@ pub(super) fn find_asset_with(
             return Err("Missing release SHA-256 file".into());
         }
 
-        let path = format!("/{REPOSITORY}/releases/download/{tag}/{}", package.name);
-        let bytes = get("github.com", &format!("{path}.sha256"))?
+        let checksum_path = format!("/{REPOSITORY}/releases/download/{tag}/{checksum_name}");
+        let bytes = get("github.com", &checksum_path)?
             .ok_or("Missing release SHA-256 file")?;
         let asset = Asset {
             size: package.size,
@@ -129,7 +224,8 @@ pub(super) fn find_asset_with(
         {
             return Err("Release checksum disagrees with GitHub's asset digest".into());
         }
-        return Ok(Some((path, asset)));
+        let github_path = format!("/{REPOSITORY}/releases/download/{tag}/{}", package.name);
+        return Ok(Some((github_path, asset)));
     }
     Ok(None)
 }

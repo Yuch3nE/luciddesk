@@ -31,15 +31,12 @@ Click **…** in the panel header or right-click empty panel space to open the p
 | Fix the panel’s position, size, and name | Enable **Lock panel** (you can still organize icons, sort, or switch tabs) |
 | Keep a panel above other windows | Enable **Always on top** |
 
-Choose **… → Settings for this panel** to adjust the layout and view. Theme, material, border visibility, overall scale, panel text, text shadow and text contrast backing follow the global settings by default. Expand on hover, tab style and tab alignment also follow global settings and are shared by all tabs in the window. Each explicit choice stays fixed even when it matches the current global value. Select **Use global** to resume following that setting.
+### Per-panel settings, collapsing, and drag-and-drop
 
-Under **Panel layout → Overall scale**, drag the slider or select **Keep the current scale for this panel**. Corner radius, edge snapping, header divider and shadow style apply globally. **Reset this panel** asks for confirmation before clearing custom layout and appearance settings.
-
-Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel. Move the pointer away to collapse it again.
-
-With **Auto-collapse** enabled, the panel collapses about 600 ms after the pointer leaves and expands after about 120 ms over the title bar. If you collapse it manually with the pointer still on the title bar, move away and back to expand it. Turning off auto-collapse restores your last manual choice.
-
-You can drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert file paths). If you drag an icon over another window and return to a panel, it lands where you release it.
+- **Customize an individual panel:** Open **… → Settings for this panel** to adjust layout and view options. Theme, material, border visibility, overall scale, panel text, text shadow, and text contrast backing follow global settings by default; expand on hover, tab style, and tab alignment also follow global settings and are shared across tabs in the same window. Any explicit choice stays pinned even if it matches the global value. Choose **Use global** to resume syncing, or **Reset this panel** (with confirmation) to clear custom layout and appearance settings at once.
+- **Overall scale & global framing:** Under **Panel layout → Overall scale**, drag the slider or select **Keep the current scale for this panel**. Corner radius, edge snapping, header divider, and shadow style are configured globally.
+- **Expand on hover & auto-collapse:** Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel and collapse it again when the pointer leaves. With **Auto-collapse** enabled, the panel collapses ~600 ms after the pointer leaves and expands ~120 ms after hovering the title bar (if manually collapsed while hovering the title bar, move away and back once to trigger). Turning off auto-collapse restores your last manual choice.
+- **Drag to external apps:** Drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert paths). Dragging an icon across another window and back onto a panel places it where you release it.
 
 > **Safety note:** Collecting icons, removing them from a panel, or closing a panel does not delete files. Context-menu commands such as delete, rename, and cut affect real files, even when the panel is locked.
 
@@ -131,38 +128,34 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 
 ## Theme, materials and appearance
 
-Choose a theme, rendering mode and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
+Configure theme, rendering mode, and window material in **Settings → Theme & materials**, and fine-tune outer corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
-New workspaces follow Windows for both **Theme** and **Accent color** and use **Acrylic** as the window material. Choose **Custom** under **Accent color** to change the color of switches and selection indicators. To extend it to tab underlines, turn on **Use accent color for tab underlines** in **Panel layout**.
+New workspaces follow Windows for both **Theme** and **Accent color**, using **Acrylic** as the default material. Choose **Custom** under **Accent color** to tint switches and selection indicators; turn on **Use accent color for tab underlines** in **Panel layout** to apply it to tab underlines as well.
 
-Under **Theme**, choose **System default**, **Light** or **Dark** to use the same theme for panels, Settings, dialogs and standard menus. Choose **Follow wallpaper** to reveal **Wallpaper scope**.
+### Theme modes & wallpaper adaptation
 
-- **Panels only** adapts panels to the wallpaper. Settings, dialogs and standard menus follow Windows.
-- **Entire app** adapts panels, Settings, dialogs and standard menus to the wallpaper together.
+- **System default / Light / Dark:** Uses one shared theme for panels, Settings, dialogs, and standard menus.
+- **Follow wallpaper:** Reveals **Wallpaper scope**—choose **Panels only** (panels adapt to the wallpaper while Settings, dialogs, and standard menus follow Windows) or **Entire app** (everything adapts together).
+- **Custom:** Set **App theme** and **Panel theme** independently (for example, keep the app dark while panels follow the wallpaper). Upgrades preserve existing combinations; an individual panel’s theme always takes priority, and selecting **Use global** restores syncing.
 
-Choose **Custom** to set **App theme** and **Panel theme** separately. For example, keep the app dark while panels follow the wallpaper. Upgrades preserve existing combinations and show **Custom** when none of the presets match. An individual panel's theme takes priority. Select **Use global** on that panel to restore the panel default.
+With **Follow wallpaper** active, LucidDesk measures the visible primary-display wallpaper (light theme for bright wallpapers, dark for dim ones), dampens isolated highlights or shadows, and keeps the current theme on near-balanced scenes to avoid flicker during slideshows. It re-evaluates whenever the wallpaper changes, falls back to the system theme if unreadable, and uses the underlying Windows static wallpaper when third-party animated wallpapers are running.
 
-**Follow wallpaper** uses a light theme for bright wallpapers and a dark theme for dim ones. LucidDesk measures the visible wallpaper on the primary display and limits the influence of isolated highlights and shadows. When light and dark areas nearly balance, it keeps the last theme to avoid frequent switches during slideshows.
+### Materials, rendering mode & snapping
 
-LucidDesk checks each time the wallpaper changes. If it cannot read the image, it follows the system theme. With third-party animated wallpapers, it uses the underlying Windows wallpaper.
+- **Solid color:** Pick a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
+- **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are saved independently and default to on—live wallpaper takes priority, falling back to static wallpaper if capture cannot start, or keeping the translucent tint and edge highlights if neither is available. Live refraction supports Wallpaper Engine and selected Lively players (the captured layer may include desktop icons or a Windows capture border; turn off **Live wallpaper refraction** to refract static wallpaper only).
+- **Acrylic & Mica:** Adjust **Effect strength** (centered is default); Mica Alt uses a fixed effect. Effect strength applies to panels, the search box, and the material preview, while Settings and dialogs keep their own default strength (or the theme background in solid mode).
+- **Rendering mode:** **Custom rendering** (default) lets you adjust outer corner radius and border visibility (no system shadows). **System rendering** uses native Windows shadows with **Square corners**, **Small corners**, or **Standard corners**.
+- **Edge snapping & snap gap:** When snapping is enabled, configure the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for flush alignment).
 
-- **Solid color:** Choose a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
-- **Liquid Glass** uses effect strength to adjust refraction and edge highlights. **Static wallpaper refraction** and **Live wallpaper refraction** are independent and both default to on. Live wallpaper takes priority. If capture cannot start, LucidDesk uses the Windows wallpaper when static refraction is enabled. If neither source is available, the translucent tint and edge highlights remain.
-- Live refraction supports Wallpaper Engine and selected Lively players. The captured desktop layer may include desktop icons, and Windows may show a capture border. To use only the Windows wallpaper, turn off **Live wallpaper refraction**.
-- **Acrylic and Mica:** Adjust **Effect strength** (centered is the default). Mica Alt uses a fixed effect.
-- **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
-- **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
+### Context menu style
 
-Effect strength applies to panels, the search box, and the material preview. Settings and dialogs use their own default strength. In solid color mode they use the theme background.
+**Context menu style** controls Windows 11 file menus, panel backgrounds, tabs, the search box, and their submenus (classic file menus, **Show more options**, and native folder background menus always follow the app theme):
 
-**Context menu style** applies to Windows 11 file menus, panel backgrounds, tabs, the search box and their submenus. Classic file menus, **Show more options** and native folder background menus always follow the app theme.
+- **Standard** (default): Uses the app theme and the panel’s material type at default menu strength (or the app theme background in solid mode).
+- **Immersive:** Inherits the panel’s theme, material strength, custom solid color, opacity, text color, shadow, and contrast backing (readability may vary over high-contrast backgrounds). Text color is determined when the menu opens (using the click area for local adaptive text), and Liquid Glass blurs content behind the menu.
 
-- **Standard** (default) uses the app theme and the panel’s material type at the default menu strength. Solid menus use the app theme background.
-- **Immersive** uses the panel’s theme, material strength, custom solid color, opacity, text color, shadow and contrast settings. Text may be harder to read over mixed backgrounds.
-
-Immersive menus and their submenus share the text color chosen when the menu opens. Local adaptive text uses the area around the click. Liquid Glass blurs the content behind the menu.
-
-When upgrading or restoring a backup, the former Follow panel setting resets to the standard appearance. An explicit Immersive selection stays enabled.
+When upgrading or restoring a backup, the legacy Follow panel option resets to **Standard**, while an explicit **Immersive** choice is preserved.
 
 ### Panel text and shadows
 
@@ -236,15 +229,17 @@ Editing settings while a restore is being prepared cancels that restore; stop ed
 
 Choose **Open configuration folder** from the tray menu to open your active directory; backups live in its `backups` subfolder. Installed and standard ZIP builds default to `%LOCALAPPDATA%\LucidDesk`; portable builds default to `data` beside the app.
 
-Under **Settings → Backup & restore → Advanced options**, you can open the configuration folder, reload configuration from disk, or **Export configuration**. Automatic backups keep 10 snapshots by default (configurable to 10, 20, or 50); UI restores keep the last 5 pre-restore snapshots. Manage manual backups and exported copies yourself.
+Under **Settings → Backup & restore → Advanced options**, you can open the configuration folder, reload configuration from disk, or **Export configuration**. Automatic backups keep 10 snapshots by default (configurable to 10, 20, or 50); UI restores keep the current pre-restore snapshot plus up to 4 earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
+
+Backup files have no fixed size cap. When creating, exporting, or restoring large backups, keep sufficient free space on the drives holding your system temp folder, backup folder, and workspace. If space runs out or verification fails, LucidDesk reports an error and keeps any existing exported file; if a pre-restore snapshot cannot be created, the restore stops safely.
 
 </details>
 
 ### Update LucidDesk
 
-For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app. For sideloaded MSIX installations, get updates from the original installation source. Neither build checks GitHub for updates.
+For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks our website or GitHub for updates.
 
-Save or export a backup in **Backup & restore** before updating. When an update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When the SHA-256 check finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
+Save or export a backup in **Backup & restore** before updating. For EXE, standard ZIP, and portable ZIP builds, select **View update** in **Settings → About** to review the version and release notes, then choose **Download update** (downloads prefer our website mirror and fall back to GitHub automatically if needed). Progress updates live through download, verification, and extraction—you can cancel before installation or retry on failure. Once SHA-256 verification succeeds, choose **Install and restart** to upgrade in place. Automatic checks run shortly after startup and once an hour thereafter by default, and can be turned off anytime.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.
 

@@ -1,6 +1,11 @@
 {
   "name": "Yuch3nE/luciddesk",
-  "stars": 16,
-  "version": "v0.23.0",
-  "updatedAt": "2026-10-24T04:07:49.683Z"
+  "stars": 35,
+  "version": "v0.30.2",
+  "updatedAt": "2026-12-29T10:30:15.179Z",
+  "assets": {
+    "installed": "LucidDesk-0.30.2-windows-x64-setup.exe",
+    "portable": "LucidDesk-0.30.2-windows-x64-portable.zip",
+    "standard": "LucidDesk-0.30.2-windows-x64-standard.zip"
+  }
 }

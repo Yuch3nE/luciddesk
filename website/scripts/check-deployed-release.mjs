@@ -8,10 +8,15 @@ for (let attempt = 0; attempt < 5; attempt++) {
     const response = await fetch(`${origin}/release.json?verify=${Date.now()}`, {signal:AbortSignal.timeout(15000)});
     assert.ok(response.ok);
     assert.deepEqual(await response.json(), expected);
-    for (const path of ['/guide/', '/agent/', `/changelog/${expected.tag.replace(/^v/, '')}/`, '/_languages/en/guide/index.json']) {
+    const version = expected.tag.replace(/^v/, '');
+    for (const path of ['/guide/', '/agent/', `/changelog/${version}/`, '/_languages/en/guide/index.json']) {
       const page = await fetch(origin + path, {signal:AbortSignal.timeout(15000)});
       assert.ok(page.ok, `${path}: ${page.status}`);
     }
+    const checksumPath = `/dl/releases/${expected.tag}/LucidDesk-${version}-windows-x64-setup.exe.sha256`;
+    const checksum = await fetch(origin + checksumPath, {signal:AbortSignal.timeout(15000)});
+    assert.ok(checksum.ok, `${checksumPath}: ${checksum.status}`);
+    assert.match(await checksum.text(), /^[0-9a-f]{64}\s+\*?LucidDesk-/i);
     console.log(`Verified live ${expected.tag} and bilingual documentation.`);
     process.exit(0);
   } catch (error) { lastError = error; }

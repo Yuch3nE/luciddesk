@@ -10,7 +10,7 @@ const t = translator(lang);
 const pathname = Astro.url.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
 const links = [
   {href: '/#features', label: lang === 'en' ? 'Features' : '功能', page: '/features'},
-  {href: '/#screenshots', label: lang === 'en' ? 'Screenshots' : '截图'},
+  {href: '/gallery/', label: lang === 'en' ? 'Gallery' : '画廊', page: '/gallery'},
   {href: '/#agent', label: t('Agent 联动'), page: '/agent'},
   {href: '/#download', label: t('下载'), page: '/installation'},
   {href: '/guide/', label: t('使用指南'), page: '/guide'},

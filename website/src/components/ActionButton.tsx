@@ -7,7 +7,7 @@ export default function ActionButton({text, icon, href, target, className, varia
   const variantExtras = variant === 'primary'
     ? 'shadow-sm shadow-primary/20 hover:shadow-md hover:shadow-primary/25'
     : variant === 'secondary'
-      ? 'border-line bg-elevated text-heading hover:bg-surface'
+      ? 'border-line bg-elevated text-heading hover:bg-surface-hover hover:border-line-strong'
       : '';
   const content = <><span dangerouslySetInnerHTML={{__html:text}} />{icon && <SiteIcon name={icon} className="size-4.5" />}</>;
   const classes = `min-h-11 h-auto rounded-xl px-5 py-2.5 text-sm font-semibold ${variantExtras} ${className || ''}`;

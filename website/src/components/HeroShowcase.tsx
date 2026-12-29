@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDown, Moon, Sparkles, Sun } from 'lucide-react';
+import { ArrowRight, Moon, Sparkles, Sun } from 'lucide-react';
 import type { Locale } from '~/lib/i18n';
 
 export interface HeroShot {
@@ -160,9 +160,9 @@ export default function HeroShowcase({
             <span className="hidden sm:inline">{en ? (dark ? 'Dark' : 'Light') : (dark ? '深色' : '浅色')}</span>
           </button>
 
-          <a href="#screenshots" className="hero-dock-more">
-            <span>{en ? 'All 5 materials' : '全部 5 种材质'}</span>
-            <ArrowDown className="size-3.5" aria-hidden="true" />
+          <a href="/gallery/" className="hero-dock-more">
+            <span>{en ? 'Gallery' : '画廊'}</span>
+            <ArrowRight className="size-3.5" aria-hidden="true" />
           </a>
         </div>
       </div>

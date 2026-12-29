@@ -1,265 +1,276 @@
 <div align="center">
 
-<img src="docs/images/app-icon.png" width="128" height="128" alt="LucidDesk" />
+<img src="docs/images/app-icon.png" width="96" height="96" alt="LucidDesk" />
 
 # LucidDesk
 
+**A clear desktop. A clearer mind.** — Free, open-source native desktop organizer for Windows, solo or with an AI agent.
+
 [简体中文](README.md) · English
 
-**Turn your Windows desktop into an organized workspace—on your own or with an AI agent.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
+[![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
+[![Version: 0.32.0](https://img.shields.io/badge/Version-0.32.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
+[![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
-Desktop panels · Automatic classification · Folder panels · Everything search · Spacebar preview · Agent integration
+<p>
+  <a href="https://apps.microsoft.com/detail/9p8kdkpvhg9j?referrer=appbadge&amp;mode=full" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg" />
+      <img src="https://get.microsoft.com/images/en-us%20dark.svg" width="188" alt="Get LucidDesk from Microsoft Store" />
+    </picture>
+  </a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
-[![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.32.0](https://img.shields.io/badge/Version-0.32.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
-[![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
-[![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
+<p>
+  <a href="https://luciddesk.bbkingdom365.com/#download"><strong>Direct download</strong></a> ·
+  <a href="https://github.com/Yuch3nE/luciddesk/releases/latest">GitHub Releases</a> ·
+  <a href="https://luciddesk.bbkingdom365.com/">Website</a> ·
+  <a href="https://luciddesk.bbkingdom365.com/features/">Features</a> ·
+  <a href="https://luciddesk.bbkingdom365.com/gallery/">Gallery</a> ·
+  <a href="https://luciddesk.bbkingdom365.com/guide/">Guide</a> ·
+  <a href="CHANGELOG.en.md">Changelog</a>
+</p>
 
-<a href="https://apps.microsoft.com/detail/9p8kdkpvhg9j?referrer=appbadge&amp;mode=full" target="_blank" rel="noopener noreferrer">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://get.microsoft.com/images/en-us%20light.svg" />
-    <img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get LucidDesk from Microsoft Store" />
-  </picture>
-</a>
+<br />
 
-**Free on Microsoft Store (recommended)** · [Other downloads](https://github.com/Yuch3nE/luciddesk/releases/latest)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/liquid-glass.webp" />
+  <img src="screenshot/en/liquid-glass-light.webp" width="100%" alt="LucidDesk Liquid Glass desktop preview" />
+</picture>
 
-[🌐 Website](https://luciddesk.bbkingdom365.com/) · [✨ Explore](https://luciddesk.bbkingdom365.com/features/) · [📖 User guide](https://luciddesk.bbkingdom365.com/guide/) · [📋 Changelog](CHANGELOG.en.md)
+<sub>Liquid Glass live preview (adapts to your GitHub theme) · <a href="screenshot/en/liquid-glass-light.webp">Light</a> · <a href="screenshot/en/liquid-glass.webp">Dark</a> · <a href="https://luciddesk.bbkingdom365.com/gallery/">Compare all 5 materials in the Gallery →</a></sub>
 
 </div>
 
-LucidDesk is a free, open-source, native desktop organizer for Windows. Group desktop icons into clean panels, sort new items automatically with classification rules, browse your favorite folders right on the desktop, and search or preview files in place—or let an AI agent inspect and organize your workspace safely through the built-in CLI.
+<br />
 
-![LucidDesk feature illustration: panel tabs, folder browsing, search and Agent integration](docs/images/overview.en.svg)
+**LucidDesk** is built natively with **Rust, Win32, and Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to inspect and preview layout changes before applying them safely.
 
-<sub>Feature illustration. See screenshots below for the actual interface.</sub>
+> [!NOTE]
+> **Original files stay untouched on disk.** Desktop panels and automatic classification only store icon references—drag icons back to the desktop anytime, and closing a panel never deletes files. Only explicit file-menu actions (Delete, Rename, Cut) or dropping/pasting into a folder panel act on real files.
 
-[Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
+<a id="whats-new-in-0320"></a>
 
 ## What’s new in 0.32.0
 
-- **New Windows 11 file context menus** keep Cut, Copy and other everyday actions near the pointer in desktop panels, folder panels and search results. When the menu opens upward, the action row moves to the bottom. Apps such as OneDrive can group commands in their own submenus.
-- **Arrange panels like browser tabs.** Press and hold a tab until it lifts, then reorder it, move it to another group or drop it on the desktop as a separate panel. Preview the contents as you drag and press `Esc` before releasing to cancel.
-- **Per-panel settings** let you give a work folder a solid background or enlarge your favorite app icons while other settings stay in sync. Turn on **Expand on hover** to peek inside a collapsed panel.
-- **New Liquid Glass material.** As you drag a panel, the glass edges bend and separate the colors of a still or live wallpaper. With local text colors enabled, even a single filename can appear black over a bright area and white over a dark one.
-- **Follow wallpaper** lets panels switch between light and dark while Settings and standard menus follow Windows. You can also apply it to the entire app and pick your own accent color.
-- **GPU acceleration is on by default.** Windows chooses the GPU automatically. On a multi-GPU system, you can select a specific GPU without restarting LucidDesk.
+- **Liquid Glass material:** Refracts static or live wallpapers along panel edges with subtle glass highlights; with local text colors enabled, even a single filename adapts between black and white across bright and dark patches.
+- **Browser-style tab dragging:** Press and hold a tab until it lifts to reorder it, merge it into another panel, or detach it onto the desktop—with live preview and `Esc` to cancel anytime.
+- **New Windows 11 file context menus:** Keeps Cut, Copy, and everyday actions right beside the pointer across desktop panels, folder panels, and search results, shifting the action bar to the bottom when opening upward and supporting app submenus like OneDrive.
+- **Per-panel settings & expand on hover:** Override material, theme, view, or scale per panel while keeping other options synced with global defaults; enable **Expand on hover** to peek inside collapsed panels.
+- **Follow wallpaper & custom accent color:** Adapt panels alone to your wallpaper’s brightness (while Settings and standard menus follow Windows), or switch the entire app together with your own accent color.
+- **GPU acceleration on by default:** Windows selects the optimal GPU automatically, and multi-GPU systems can switch GPUs or fall back to CPU rendering live without restarting.
 
-[See all changes in 0.32.0](CHANGELOG.en.md#0320--2026-12-29)
+Full release notes: [0.32.0 Changelog](CHANGELOG.en.md#0320--2026-12-29)
 
 <a id="getting-started"></a>
 
-## 🚀 Get started
+## Get started
 
-We recommend **[installing LucidDesk from Microsoft Store](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**. The Store handles installation and updates.
+We recommend **[installing LucidDesk from Microsoft Store](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** for automatic installation and updates.
 
-To choose an installation folder, run without installing, or take your settings with you, download one of these packages from [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest).
+To pick an install folder, run without installing, or carry settings with you, download a standalone build from our **[website direct mirror](https://luciddesk.bbkingdom365.com/#download)** or **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)**:
 
 | Package | Best for | Settings location |
-| --- | --- | --- |
-| Installer (`*-setup.exe`) | Guided setup with desktop and Start menu shortcuts plus an uninstall entry | `%LOCALAPPDATA%\LucidDesk` |
-| Standard ZIP (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
-| Portable ZIP (`*-portable.zip`) | Carrying settings inside the app folder for easy portability | The `data` folder beside the app |
+| :--- | :--- | :--- |
+| **Installer** (`*-setup.exe`) | Guided setup with Start menu shortcuts and an uninstall entry | `%LOCALAPPDATA%\LucidDesk` |
+| **Portable ZIP** (`*-portable.zip`) | Extract and run with settings carried alongside the app | `data` folder beside the app |
+| **Standard ZIP** (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
 
-**Upgrading from 0.29.3?** The old updater may fail to close the app. Exit from the system tray and manually update once using the matching package. No uninstall is needed. Keep `data` for portable copies.
+1. **Launch:** Open the Store edition from the Start menu, or run the installer / extract the entire ZIP and launch `luciddesk.exe`.
+2. **Create a panel:** Right-click the LucidDesk tray icon near the clock, choose **New panel** (or **New folder panel…**), and drag desktop icons in.
+3. **Customize:** Drag the header to move and edges to resize; click **…** in the header (or right-click empty space) for view, sorting, and per-panel appearance.
 
-1. Open the Store edition from the Start menu. For GitHub downloads, run the installer or extract the entire ZIP and launch `luciddesk.exe`.
-2. Right-click the LucidDesk icon in the Windows notification area, choose **New panel**, and drag desktop icons into it.
-3. Drag the header to move a panel and its edges to resize it. Click **…** in the header (or right-click empty panel space) to adjust view, sorting, and icon arrangement.
+> Closing Settings does not quit LucidDesk—use **Exit LucidDesk** in the tray menu. See the [user manual](docs/usage.en.md) and [online installation guide](https://luciddesk.bbkingdom365.com/installation/).
 
-To browse a folder directly on the desktop, choose **New folder panel…** from the tray menu. Closing Settings does not exit the app; choose **Exit LucidDesk** in the tray menu to quit.
+<details>
+<summary>Upgrading from 0.29.3? Expand for the one-time manual update note</summary>
 
-See the [user manual](docs/usage.en.md) for everyday workflows, and the [online installation guide](https://luciddesk.bbkingdom365.com/installation/) for package and migration details.
+The older updater may fail to close the app cleanly or miss the renamed standard ZIP. Choose **Exit LucidDesk** from the system tray first, then manually update once with the matching package format (no uninstall needed; keep `data` and the extensionless `portable` marker for portable copies).
+
+</details>
 
 <a id="features"></a>
 
-## ✨ Features
+## Features
 
-| Feature | What you can do |
-| --- | --- |
-| Desktop panels and tabs | Group icons by project, merge or detach panels, and choose **Tab** or **Button** styling with **Fill** or **Left aligned** placement |
-| Automatic classification | Sort new icons automatically by extension, keyword, regex, or icon type; includes built-in templates, a dedicated **Organize now** preview window, and **Undo last organization** |
-| Arrangement and sorting | Use **Auto arrange icons**, **Align to grid**, or free placement; sort by name, modified date, type, or size |
-| Per-panel settings | Open **… → Settings for this panel** to change the layout, choose a view (**Icons and names**, **Icons only**, or **List**), or override the theme and material independently. Set a custom icon size while keeping the arrangement in sync with global settings |
-| Folder panels | Browse folders and subfolders directly on the desktop, syncing File Explorer's hidden-item and extension settings, with optional **Colored folder icon** headers and automatic refresh |
-| Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
-| Liquid Glass and text | Toggle static and live wallpaper refraction separately. Under **Settings → Theme & materials → Panel text**, choose **Wallpaper (Panel)** for one text color or **Wallpaper (Local)** to adapt each file name to its background |
-| Context menu style | **Standard** uses the app theme at a fixed strength. Choose **Immersive** to match the panel’s background and text colors |
-| Appearance and focus | Customize the accent color, materials, corners, fonts, bold titles and edge snapping. Lock panels, keep them on top, auto-collapse them or expand them on hover |
-| GPU acceleration | On by default. In **Settings → General → Graphics**, let Windows choose the GPU, select one yourself, or turn acceleration off for CPU rendering |
-| File context menus | Open a file with another app, compress it, or copy its path from the Windows 11 menu. Choose **Show more options** or hold **Shift** and right-click for the classic menu |
-| Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
-| Start at sign-in | Manage startup in **Settings → General → Startup**. If Windows has disabled the entry, open Windows Startup Apps from there to re-enable it |
-| Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
-| Agents and CLI | Let an external AI agent inspect your workspace, preview organization or layout changes, and apply them safely—or automate panels and backups from scripts |
+### Desktop panels & auto-classification
+- **Panels & tabs:** Group icons by project, merge or detach tabs freely, and choose **Tab** or **Button** styles with **Fill** or **Left aligned** placement.
+- **Automatic classification & Organize now:** Classify new icons by extension, keyword, regex, or icon type; includes built-in templates, a live preview window, and **Undo last organization**.
+- **Flexible views & sorting:** Switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** views with auto-arrange, grid snap, free placement, and sorting.
 
-> [!NOTE]
-> **Desktop panels and automatic classification only group icon references—they never move your files on disk.** Drag icons back to the desktop to remove them, and closing a panel never deletes files. File-menu actions such as Delete, Rename, and Cut—as well as dropping or pasting files into a folder panel—act on the real files.
+### Folders, search & quick preview
+- **Folder panels:** Pin favorite directories onto the desktop to browse subfolders, syncing File Explorer’s hidden-item and extension settings with optional colored folder headers and auto-refresh.
+- **Everything search:** Connect to local Everything 1.5 / 1.4 with incremental background refresh, full query syntax, `Ctrl + Enter` folder jump, and path copy.
+- **Spacebar quick preview:** Press Space on any selected file to preview with **QuickLook** or **PowerToys Peek**.
 
-### Search and preview
+### Native materials & focus
+- **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom Solid colors—overridable per panel.
+- **Adaptive legibility:** Wallpaper-aware panel or per-item text colors, optional contrast backing, and **Standard** or **Immersive** context menu styles.
+- **Focus & Windows integration:** Double-click to hide desktop, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11 menus, GPU acceleration, and startup management.
 
-Both features are off by default and rely on separately installed tools:
+### Backups & lightweight design
+- **Automatic & manual backups:** Snapshot settings and layouts on change, export copies, restore from history, and **Undo this restore** anytime.
+- **Native & private:** Built with Rust, Win32, and Direct2D, with 7 UI languages and zero accounts, ads, or telemetry.
+
+<details>
+<summary>View feature overview diagram &amp; setup notes for search and preview</summary>
+
+<br />
+
+![LucidDesk feature illustration: panel tabs, folder browsing, search and Agent integration](docs/images/overview.en.svg)
+
+Everything search and Spacebar preview are off by default and rely on separately installed tools with their own OS requirements (for example, current [PowerToys](https://learn.microsoft.com/windows/powertoys/install) requires Windows 10 2004+):
 
 | Feature | Setup |
-| --- | --- |
-| File search | Install and run Everything (version 1.4 or newer with IPC enabled), then turn it on in **Settings → Everything search** |
-| Spacebar preview | Start QuickLook or enable Peek in PowerToys, then choose your app and enable preview under **Settings → File preview** |
+| :--- | :--- |
+| **Everything search** | Install and run Everything (1.4+ with IPC enabled), then enable under **Settings → Everything search** |
+| **Spacebar preview** | Start QuickLook or enable PowerToys Peek, then choose your app under **Settings → File preview** |
 
-These tools are not bundled with LucidDesk and may have higher Windows version requirements (for example, current [PowerToys](https://learn.microsoft.com/windows/powertoys/install) requires Windows 10 2004 or later, even though LucidDesk itself runs on 1809).
+</details>
 
-### Agents and the command line
+<a id="agents-and-the-command-line"></a>
 
-Connect an external AI agent in two steps:
+## Agents and the command line
 
-1. Open **Settings → General → Automation** and make sure **Allow CLI and Agent control** is on (enabled by default).
-2. Click **Copy prompt** under **Set up Agent skills** and paste it into your agent to install or update the skill. The app verifies the bundled files before copying. Copying the prompt leaves the desktop unchanged.
+No built-in LLM or API keys required—connect your external AI agent to inspect, preview, and organize your desktop safely:
 
-After updating the app, repeat this step to update the agent's separate copy. You can also [copy the entire skill directory manually](skills/luciddesk-control/references/installation.md) or preview installation with the matching CLI using `skill install --dest <skills-parent> --dry-run --json`. Compare and back up any unversioned or locally modified copy first.
+1. Open **Settings → General → Automation** and confirm **Allow CLI and Agent control** is enabled (on by default).
+2. Click **Copy prompt** under **Set up Agent skills** and send it to your agent to install or update the `luciddesk-control` skill (files are verified before copying; copying changes nothing on your desktop).
 
-From the application folder, you can run read-only checks directly:
+You can also run the bundled CLI directly for read-only checks or `--dry-run` previews:
 
 ```powershell
+# Inspect connection status and existing panels (read-only)
 .\luciddesk-cli.exe status --json
 .\luciddesk-cli.exe pane list --json
-```
 
-Preview changes before applying them. For example, this previews creating a new panel without saving:
-
-```powershell
+# Preview creating a panel without modifying your desktop
 .\luciddesk-cli.exe pane create --title "Work" --dry-run --json
 ```
 
-- **Preview before applying:** Passing `--dry-run` returns a change summary and diff without touching your desktop; omitting `--dry-run` previews and applies right away.
-- **Ready out of the box:** Includes structured JSON output and optional diagnostic logs, with no built-in LLM or API keys required in LucidDesk.
-- **Safety and privacy:** See the [CLI quick start](docs/cli.md#english-quick-start) for full commands and recovery guidance, or the [bundled skill](skills/luciddesk-control/SKILL.md) for agent integration. External agents may send filenames and paths to their providers; see the [privacy policy](PRIVACY.en.md).
+- **Preview before applying:** `--dry-run` returns structured diffs without modifying your desktop; omitting it previews and applies right away. Backups and restores are also supported via CLI.
+- **Updating & manual setup:** Repeat **Copy prompt** after upgrading, [copy the skill directory manually](skills/luciddesk-control/references/installation.md), or preview with `skill install --dest <skills-parent> --dry-run --json` (compare and back up any locally modified copy first).
+- **Docs & privacy:** See the [CLI quick start](docs/cli.md#english-quick-start) and [bundled skill](skills/luciddesk-control/SKILL.md). External agents may send queried filenames and paths to their provider; see the [privacy policy](PRIVACY.en.md).
 
 <a id="screenshots"></a>
 
-## 📸 Screenshots
+## Gallery
 
-Select **Light** or **Dark** to open the full-size screenshot (1920 × 1080).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/pane.webp" />
-  <img src="screenshot/en/pane-light.webp" width="100%" alt="Desktop panels with tools, quick access, local search and project files" />
-</picture>
-
-<p align="center"><strong>Desktop overview</strong> · <a href="screenshot/en/pane-light.webp">Light</a> · <a href="screenshot/en/pane.webp">Dark</a></p>
+All screenshots automatically adapt to your GitHub light/dark theme. Click **Light** or **Dark** for full **1920 × 1080** resolution, or open the **[online Gallery](https://luciddesk.bbkingdom365.com/gallery/)** to compare all 5 materials across 5 scenes live.
 
 <table>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder.webp" />
-        <img src="screenshot/en/folder-light.webp" width="100%" alt="Project folders in icon and list views" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/pane.webp" />
+        <img src="screenshot/en/pane-light.webp" width="100%" alt="Desktop overview with Acrylic material" />
       </picture><br />
-      <strong>Folder panels</strong> · <a href="screenshot/en/folder-light.webp">Light</a> · <a href="screenshot/en/folder.webp">Dark</a>
+      <strong>Desktop overview (Acrylic)</strong> · <a href="screenshot/en/pane-light.webp">Light</a> · <a href="screenshot/en/pane.webp">Dark</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/search.webp" />
-        <img src="screenshot/en/search-light.webp" width="100%" alt="Local file search results for Design" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder.webp" />
+        <img src="screenshot/en/folder-light.webp" width="100%" alt="Folder panels in icon and list views" />
       </picture><br />
-      <strong>Everything search</strong> · <a href="screenshot/en/search-light.webp">Light</a> · <a href="screenshot/en/search.webp">Dark</a>
+      <strong>Folder panels</strong> · <a href="screenshot/en/folder-light.webp">Light</a> · <a href="screenshot/en/folder.webp">Dark</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.webp" />
-        <img src="screenshot/en/setting-light.webp" width="100%" alt="Theme settings with all five materials, the Liquid Glass preview and effect strength slider" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/search.webp" />
+        <img src="screenshot/en/search-light.webp" width="100%" alt="Everything search panel" />
       </picture><br />
-      <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.webp">Light</a> · <a href="screenshot/en/setting.webp">Dark</a>
+      <strong>Everything search</strong> · <a href="screenshot/en/search-light.webp">Light</a> · <a href="screenshot/en/search.webp">Dark</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder-settings.webp" />
-        <img src="screenshot/en/folder-settings-light.webp" width="100%" alt="Folder navigation, views and list columns" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.webp" />
+        <img src="screenshot/en/setting-light.webp" width="100%" alt="Theme and materials settings" />
       </picture><br />
-      <strong>Folder panel settings</strong> · <a href="screenshot/en/folder-settings-light.webp">Light</a> · <a href="screenshot/en/folder-settings.webp">Dark</a>
+      <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.webp">Light</a> · <a href="screenshot/en/setting.webp">Dark</a>
     </td>
   </tr>
 </table>
 
-### Compare panel materials
+<details>
+<summary>More materials &amp; settings screenshots (Mica · Mica Alt · Solid · Folder settings)</summary>
 
-The desktop overview uses Acrylic, the default. The four examples below keep the layout and wallpaper the same. You can also [switch materials on the website](https://luciddesk.bbkingdom365.com/#screenshots) to compare desktop, folder and search panels.
+<br />
 
 <table>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/liquid-glass.webp" />
-        <img src="screenshot/en/liquid-glass-light.webp" width="100%" alt="Liquid Glass panels refract the blue wallpaper along their edges" />
-      </picture><br />
-      <strong>Liquid Glass</strong> · <a href="screenshot/en/liquid-glass-light.webp">Light</a> · <a href="screenshot/en/liquid-glass.webp">Dark</a>
-    </td>
-    <td width="50%" align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/solid.webp" />
-        <img src="screenshot/en/solid-light.webp" width="100%" alt="Solid panels at the default 85% opacity" />
-      </picture><br />
-      <strong>Solid</strong> · <a href="screenshot/en/solid-light.webp">Light</a> · <a href="screenshot/en/solid.webp">Dark</a>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <picture>
         <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/mica.webp" />
-        <img src="screenshot/en/mica-light.webp" width="100%" alt="Mica panels with a subtle tint from the wallpaper" />
+        <img src="screenshot/en/mica-light.webp" width="100%" alt="Mica panel material" />
       </picture><br />
       <strong>Mica</strong> · <a href="screenshot/en/mica-light.webp">Light</a> · <a href="screenshot/en/mica.webp">Dark</a>
     </td>
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/mica-alt.webp" />
-        <img src="screenshot/en/mica-alt-light.webp" width="100%" alt="Mica Alt panels with a deeper wallpaper tint" />
+        <img src="screenshot/en/mica-alt-light.webp" width="100%" alt="Mica Alt panel material" />
       </picture><br />
       <strong>Mica Alt</strong> · <a href="screenshot/en/mica-alt-light.webp">Light</a> · <a href="screenshot/en/mica-alt.webp">Dark</a>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/solid.webp" />
+        <img src="screenshot/en/solid-light.webp" width="100%" alt="Solid panel material" />
+      </picture><br />
+      <strong>Solid</strong> · <a href="screenshot/en/solid-light.webp">Light</a> · <a href="screenshot/en/solid.webp">Dark</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder-settings.webp" />
+        <img src="screenshot/en/folder-settings-light.webp" width="100%" alt="Folder panel settings" />
+      </picture><br />
+      <strong>Folder panel settings</strong> · <a href="screenshot/en/folder-settings-light.webp">Light</a> · <a href="screenshot/en/folder-settings.webp">Dark</a>
+    </td>
+  </tr>
 </table>
 
-<sub>Mica and Mica Alt require Windows 11. These examples simulate wallpaper blur. The effect varies with your wallpaper and system settings.</sub>
+<sub>Mica and Mica Alt require Windows 11; actual appearance varies with your wallpaper and system settings.</sub>
+
+</details>
 
 <a id="upgrading-and-backups"></a>
 
-## 🔄 Upgrading and backups
+## Upgrading and backups
 
-Before upgrading, save a backup in **Settings → Backup & restore**.
+> [!TIP]
+> Save or export a backup in **Settings → Backup & restore** before upgrading. Backups include settings and layouts only—**never your original files**. Transfer referenced files separately when moving PCs; see [backup and restore](docs/usage.en.md#backup-and-restore).
 
-**Microsoft Store** manages updates for the Store edition. Select **Settings → About → View in Microsoft Store** to open the listing.
-
-**GitHub editions** support manual and automatic update checks in **Settings → About**. Select **View update** to read the release notes, then choose **Download update**. Once LucidDesk verifies the package, choose **Install and restart**. To upgrade manually, follow the steps for your package below.
-
-- **Installer:** Exit the app and run the new installer using the same install scope and folder.
-- **Standard ZIP:** Exit the app and replace all program files; your settings directory stays intact.
-- **Portable:** Exit the app and replace program files while keeping the `data` folder and extensionless `portable` marker.
-
-**Backups contain settings and panel layouts, not your original files.** When moving to another PC, transfer the referenced files separately. See [backup and restore](docs/usage.en.md#backup-and-restore).
+- **Microsoft Store edition:** Managed automatically by the Store. Open **Settings → About → View in Microsoft Store** to open the listing.
+- **Standalone editions:** Support automatic and manual checks under **Settings → About**. Select **View update → Download update** (prefers our website mirror and falls back to GitHub automatically), then click **Install and restart** once local SHA-256 verification completes.
+- **Manual upgrades:** Exit the app first, then update using the matching format—run the new installer for installed copies, replace program files for standard ZIP (settings stay intact), or replace program files while keeping `data` and the extensionless `portable` marker for portable copies.
 
 <a id="languages"></a>
 <a id="compatibility"></a>
 
-## 🖥️ System and languages
+## System requirements and languages
 
 | Environment | Support |
-| --- | --- |
-| Windows 11 x64 | All five materials, including Mica and Mica Alt |
-| Windows 10 1809+ x64 | Supported (community-verified) with Solid, Acrylic, and Liquid Glass |
-| ARM64 / Remote Desktop | Not fully validated |
+| :--- | :--- |
+| **Windows 11 x64** | Full support (all five materials: Liquid Glass, Acrylic, Mica, Mica Alt, Solid) |
+| **Windows 10 1809+ x64** | Supported (community-verified) with Liquid Glass, Acrylic, and Solid |
+| **ARM64 / Remote Desktop** | Not fully validated |
 
-Includes 7 interface languages: 简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, and Русский. Follows your Windows display language by default (falling back to English) and switches immediately under **Settings → General → Language**.
+Includes **7 built-in UI languages** (简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, Русский), following your Windows display language by default and switching live in **Settings → General → Language**.
 
 <a id="troubleshooting"></a>
 
-## 💬 FAQ
+## FAQ
 
 <details>
 <summary>Panels take a long time to appear after sign-in</summary>
 
-LucidDesk waits for the Windows desktop to finish loading and connects automatically, reconnecting if Explorer restarts. Connection warnings are held back for the first 30 seconds after startup or a disconnect. If the app is running without panels, check **Desktop connection** and copy diagnostics in **Settings → About**. If the tray icon is also missing, check Task Manager—Windows may delay startup apps on its own.
+LucidDesk waits for the Windows desktop to finish loading and connects automatically (reconnecting if Explorer restarts), deferring warnings for the first 30 seconds. If the app is running without panels, check **Desktop connection** and copy diagnostics in **Settings → About**. If the tray icon is also missing, check Task Manager—Windows may delay startup apps on its own.
 
 </details>
 
@@ -280,42 +291,35 @@ Click the tray icon to show all panels. If **Double-click to hide desktop** is e
 <details>
 <summary>Desktop panels cannot connect</summary>
 
-Check **Desktop connection** in **Settings → About** and click **Reconnect**, and make sure no other desktop organizer is running. LucidDesk retries automatically if Explorer restarts; if it stays disconnected, click **Copy diagnostics** to include with your report.
+Check **Desktop connection** in **Settings → About** and click **Reconnect**, and make sure no other desktop organizer is running. If it stays disconnected, click **Copy diagnostics** to include with your report.
 
 </details>
 
 <details>
 <summary>How do I report a problem?</summary>
 
-Open an [issue](https://github.com/Yuch3nE/luciddesk/issues) with steps to reproduce, expected vs. actual behavior, and diagnostics from **Settings → About → Copy diagnostics**. Include a screenshot and display scaling for UI issues, and remove personal paths or sensitive filenames before sharing.
+Open an [issue](https://github.com/Yuch3nE/luciddesk/issues) with steps to reproduce, expected vs. actual behavior, and diagnostics from **Settings → About → Copy diagnostics** (include a screenshot and display scaling for UI issues, and remove personal paths or sensitive filenames before sharing).
 
 </details>
 
 <a id="documentation"></a>
-
-## 📚 More help
-
-[User manual](docs/usage.en.md) · [CLI quick start](docs/cli.md#english-quick-start) · [Changelog](CHANGELOG.en.md) · [Privacy policy](PRIVACY.en.md) · [Documentation index](docs/README.md) (Chinese)
-
 <a id="build-from-source"></a>
 <a id="contributing"></a>
 
-## 🤝 Development and contributions
+## Documentation and contributing
 
-Bug reports, feature suggestions, translation improvements, and pull requests are welcome. Read the [contribution guide](CONTRIBUTING.en.md) before getting started.
+- **User docs:** [User manual](docs/usage.en.md) · [CLI quick start](docs/cli.md#english-quick-start) · [Changelog](CHANGELOG.en.md) · [Privacy policy](PRIVACY.en.md) · [Installation guide](https://luciddesk.bbkingdom365.com/installation/) · [Docs index](docs/README.md) (zh)
+- **Development:** [Contribution guide](CONTRIBUTING.en.md) · [Build guide](docs/development/build.md) (zh) · [Architecture & dev docs](docs/development/README.md) (zh) · [Website maintenance](website/README.md) (zh)
 
-LucidDesk is built with Rust, Win32, and Direct2D. See the [build guide](docs/development/build.md) for compilation and packaging, [development documentation](docs/development/README.md) for architecture and validation, and [website documentation](website/README.md) for site maintenance (technical guides are in Chinese).
-
-Author: **Yuchen95**.
+Issues, feature suggestions, translation improvements, and pull requests are welcome. Author: **Yuchen95**.
 
 <a id="friends"></a>
-
-## 🔗 Friends
-
-[Linux DO](https://linux.do/)
-
 <a id="license"></a>
 
-## 📄 License
+---
 
-LucidDesk is licensed under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses.
+<div align="center">
+
+Friends: [Linux DO](https://linux.do/) · Licensed under the [MIT License](LICENSE)
+
+</div>

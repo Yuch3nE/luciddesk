@@ -171,7 +171,7 @@ export default function ScreenshotGallery({ lang, panels, settings, hideHeading 
       })}
     </div>
   );
-  const control = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-default hover:bg-surface hover:text-heading';
+  const control = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-default hover:bg-surface-hover hover:text-heading';
   return (
     <>
       <div className={`mb-5 flex flex-wrap items-center gap-3 ${hideHeading ? 'justify-between' : 'justify-between'}`}>
@@ -202,7 +202,7 @@ export default function ScreenshotGallery({ lang, panels, settings, hideHeading 
             className="pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 translate-x-[calc(var(--index)*(100%+0.25rem))] rounded-xl border border-blue-500/25 bg-blue-500/10 transition-transform duration-300 ease-out lg:translate-x-0 lg:translate-y-[calc(var(--index)*(100%+0.5rem))]"/>
           {items.map(({ Icon, title, detail, short }, i) => (
             <button key={title} type="button" aria-label={title} aria-pressed={i === index} onClick={() => select(i)}
-              className="group relative flex min-w-0 flex-col items-center gap-2 rounded-xl border border-transparent py-3 font-medium text-muted transition-colors duration-200 hover:aria-[pressed=false]:bg-surface aria-pressed:text-primary lg:flex-row lg:gap-3 lg:px-4 lg:text-left dark:aria-pressed:text-blue-300">
+              className="group relative flex min-w-0 flex-col items-center gap-2 rounded-xl border border-transparent py-3 font-medium text-muted transition-colors duration-200 hover:aria-[pressed=false]:bg-surface-hover aria-pressed:text-accent-text lg:flex-row lg:gap-3 lg:px-4 lg:text-left">
               <Icon size={21} className="shrink-0 transition-transform duration-200 group-aria-pressed:scale-110" aria-hidden="true"/>
               <span className="text-[11px] sm:text-sm lg:hidden">{short}</span>
               <span className="hidden lg:block">

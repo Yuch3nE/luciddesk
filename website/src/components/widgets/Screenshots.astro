@@ -64,8 +64,8 @@ const settings = { theme: await pair('setting'), views: await pair('folder-setti
           )}
         </p>
       </div>
-      <a href="/features/#focus" class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary transition-colors hover:opacity-80 dark:text-blue-300">
-        <span>{pick('了解外观与专注', 'Explore appearance & focus')}</span>
+      <a href="/gallery/" class="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-text transition-opacity hover:opacity-80">
+        <span>{pick('查看完整画廊', 'Open gallery')}</span>
         <ArrowRight size={15} aria-hidden="true"/>
       </a>
     </div>
@@ -74,7 +74,7 @@ const settings = { theme: await pair('setting'), views: await pair('folder-setti
 
     <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line/80 pt-4 text-xs text-muted">
       <span class="inline-flex items-center gap-2">
-        <MousePointer2 size={14} className="shrink-0 text-primary dark:text-blue-300" aria-hidden="true"/>
+        <MousePointer2 size={14} className="shrink-0 text-accent-text" aria-hidden="true"/>
         <span>{pick('双击桌面空白处即可隐藏全部图标与面板，再次双击恢复原状。', 'Double-click empty desktop space to hide all icons and panels. Double-click again to restore.')}</span>
       </span>
       <span>{pick('Mica / Mica Alt 需 Windows 11，实际观感随壁纸变化。', 'Mica & Mica Alt require Windows 11; appearance adapts to your wallpaper.')}</span>

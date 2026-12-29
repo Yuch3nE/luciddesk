@@ -26,7 +26,15 @@ test('manual corrections require matching bilingual release versions and content
 const fixture = () => ({tag_name:'v0.23.0', draft:false, prerelease:false, published_at:'2026-10-24',
   assets:['LucidDesk-0.23.0-windows-x64-setup.exe','LucidDesk-0.23.0-windows-x64-portable.zip','LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip']
     .flatMap(name => [name, name+'.sha256']).map(name => ({name, size:123, state:'uploaded'}))});
-test('accept complete latest stable release', () => assert.equal(validateRelease(repo, fixture(), 'v0.23.0').version, 'v0.23.0'));
+test('accept complete latest stable release', () => {
+  const metadata = validateRelease(repo, fixture(), 'v0.23.0');
+  assert.equal(metadata.version, 'v0.23.0');
+  assert.deepEqual(metadata.assets, {
+    installed: 'LucidDesk-0.23.0-windows-x64-setup.exe',
+    portable: 'LucidDesk-0.23.0-windows-x64-portable.zip',
+    standard: 'LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip',
+  });
+});
 test('accept a standard ZIP with its checksum and reject ambiguous ZIPs', () => {
   const release = fixture();
   const legacy = release.assets.splice(-2);

@@ -1,0 +1,179 @@
+---
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+import { Layers, MousePointer2, Sparkles, SunMoon } from 'lucide-react';
+import { localeOf, localizedPath } from '~/lib/i18n';
+import { materials } from '~/lib/materials';
+import Layout from '~/layouts/PageLayout.astro';
+import Button from '~/components/ui/Button.astro';
+import ScreenshotGallery from '~/components/ScreenshotGallery';
+
+const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
+const pick = (zh: string, english: string) => (en ? english : zh);
+
+// Desktop and settings have PNG originals. Extra folder and search views use full-size WebP.
+const images = import.meta.glob<ImageMetadata>(
+  [
+    '../../../../screenshot/{zh,en}/{pane,folder,search,setting,liquid-glass,mica,solid}*.png',
+    '../../../../screenshot/{zh,en}/*-{folder,search}*.webp',
+  ],
+  { import: 'default', eager: true },
+);
+
+async function optimize(src: ImageMetadata) {
+  const widths = [480, 800, 1152, 1536];
+  const options = { src, width: 800, widths: [...widths, 1920] };
+  const [avif, webp] = await Promise.all([
+    getImage({ ...options, format: 'avif', quality: 78 }),
+    getImage({ ...options, widths: src.format === 'webp' ? widths : options.widths, format: 'webp', quality: 88 }),
+  ]);
+  const webpSet = webp.srcSet.attribute + (src.format === 'webp' ? `, ${src.src} ${src.width}w` : '');
+  return { original: src.src, avif: avif.srcSet.attribute, webp: webpSet, fallback: webp.src };
+}
+
+async function pair(name: string, ext = 'png') {
+  const path = `../../../../screenshot/${lang}/${name}`;
+  const dark = images[`${path}.${ext}`];
+  const light = images[`${path}-light.${ext}`];
+  if (!dark || !light) throw new Error(`Missing screenshot pair: ${path}`);
+  return { dark: await optimize(dark), light: await optimize(light) };
+}
+
+const panels = await Promise.all(
+  materials.map(async material => {
+    const { id } = material;
+    const view = (name: string) => (id === 'acrylic' ? pair(name) : pair(`${id}-${name}`, 'webp'));
+    return {
+      label: material[lang],
+      desktop: await pair(id === 'acrylic' ? 'pane' : id),
+      folder: await view('folder'),
+      search: await view('search'),
+    };
+  }),
+);
+const settings = { theme: await pair('setting'), views: await pair('folder-settings') };
+
+const materialNotes = [
+  {
+    name: pick('亚克力', 'Acrylic'),
+    badge: pick('默认', 'Default'),
+    detail: pick('柔和磨砂模糊，支持自由调节效果强度，兼顾层次与可读性。', 'Soft frosted blur with adjustable strength for balanced depth and legibility.'),
+  },
+  {
+    name: pick('液态玻璃', 'Liquid Glass'),
+    badge: pick('折射壁纸', 'Refraction'),
+    detail: pick('实时折射静态与动态壁纸并带有边缘高光，随背景呈现通透玻璃质感。', 'Refracts static or live wallpapers with subtle edge highlights for a luminous glass look.'),
+  },
+  {
+    name: 'Mica / Mica Alt',
+    badge: 'Windows 11',
+    detail: pick('融入 Windows 11 原生桌面色调，克制沉静，适合长时间专注办公。', 'Blends native Windows 11 desktop tinting into a calm, distraction-free surface.'),
+  },
+  {
+    name: pick('纯色', 'Solid'),
+    badge: pick('自定义配色', 'Custom color'),
+    detail: pick('支持预设色板或自定义 RGB / HEX 与不透明度，高对比且低干扰。', 'Pick presets or tune exact RGB/HEX color and opacity for crisp, high-contrast panels.'),
+  },
+];
+
+const tips = [
+  {
+    Icon: SunMoon,
+    title: pick('自适应壁纸与字色', 'Adaptive theme & text'),
+    text: pick('支持跟随系统或壁纸自动切换深浅模式，按背景明暗动态保障文字清晰可读。', 'Follow Windows or your wallpaper automatically, with adaptive text contrast over bright or dark areas.'),
+  },
+  {
+    Icon: Layers,
+    title: pick('单面板独立定制', 'Per-panel overrides'),
+    text: pick('每个面板可独立指定材质、主题与缩放比例，也可随时恢复跟随全局。', 'Override material, theme, and scale for individual panels, or return to global defaults anytime.'),
+  },
+  {
+    Icon: MousePointer2,
+    title: pick('双击隐藏桌面', 'Double-click to hide'),
+    text: pick('双击桌面空白处即可隐藏全部图标与面板，再次双击或点击托盘图标即刻恢复。', 'Double-click empty desktop space to hide all icons and panels—double-click again to bring them back.'),
+  },
+];
+
+const pageTitle = `${pick('画廊', 'Gallery')} · LucidDesk`;
+const pageDescription = pick(
+  '在 LucidDesk 画廊中浏览五种面板材质（液态玻璃、亚克力、Mica、Mica Alt、纯色）在浅色与深色主题下的桌面、文件夹、搜索与设置实机效果。',
+  'Explore the LucidDesk Gallery in light and dark themes across all five materials—Liquid Glass, Acrylic, Mica, Mica Alt, and Solid—covering desktop, folder, search, and settings views.',
+);
+---
+<Layout title={pageTitle} description={pageDescription}>
+  <div id="screenshots-page" class="page-hero-backdrop">
+    <div class="mx-auto max-w-6xl px-5 py-12 sm:px-8 lg:py-16">
+      <header class="mx-auto max-w-3xl text-center">
+        <p class="section-eyebrow mb-4">{pick('画廊', 'GALLERY')}</p>
+        <h1 class="text-balance font-heading text-3xl font-bold leading-snug tracking-tight text-heading sm:text-5xl">
+          {pick('你的桌面，随你定义。', 'Make yourself at home.')}
+        </h1>
+        <p class="mx-auto mt-4 max-w-2xl text-base leading-8 text-muted">
+          {pick(
+            '实时切换五种面板材质、浅色与深色主题及五大使用场景；点击任意大图即可全屏查看原始细节。',
+            'Switch live between all five panel materials, light and dark themes, and five workspace views. Click any preview to zoom in at full resolution.',
+          )}
+        </p>
+      </header>
+
+      <section class="mt-10 rounded-3xl border border-line bg-elevated p-4 shadow-sm sm:p-6 lg:p-8" aria-label={pick('实机截图浏览', 'Interactive screenshot gallery')}>
+        <ScreenshotGallery client:load lang={lang} panels={panels} settings={settings} hideHeading/>
+      </section>
+
+      <section class="mt-10" aria-label={pick('面板材质说明', 'Panel materials')}>
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="flex items-center gap-2 font-heading text-lg font-bold text-heading sm:text-xl">
+            <Sparkles size={18} className="text-accent-text" aria-hidden="true"/>
+            <span>{pick('五种窗口材质一览', 'Five window materials at a glance')}</span>
+          </h2>
+          <p class="text-xs text-muted">
+            {pick('Mica / Mica Alt 需 Windows 11，实际观感随壁纸变化。', 'Mica & Mica Alt require Windows 11; appearance adapts to your wallpaper.')}
+          </p>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {materialNotes.map(item => (
+            <div class="rounded-2xl border border-line bg-elevated p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-semibold text-heading">{item.name}</h3>
+                <span class="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-medium text-muted">{item.badge}</span>
+              </div>
+              <p class="mt-2.5 text-xs leading-6 text-muted">{item.detail}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="mt-8 grid gap-4 md:grid-cols-3" aria-label={pick('视觉与专注特性', 'Visual & focus highlights')}>
+        {tips.map(({ Icon, title, text }) => (
+          <div class="flex items-start gap-3.5 rounded-2xl border border-line bg-surface/65 p-5">
+            <span class="hero-trust-icon mt-0.5">
+              <Icon size={16} aria-hidden="true"/>
+            </span>
+            <div class="min-w-0">
+              <h3 class="text-sm font-semibold text-heading">{title}</h3>
+              <p class="mt-1 text-xs leading-6 text-muted">{text}</p>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <div class="site-cta-card mt-10">
+        <div>
+          <h2 class="font-heading text-xl font-bold text-heading sm:text-2xl">{pick('喜欢这套质感？马上试试。', 'Like how it looks? Try it on your desktop.')}</h2>
+          <p class="mt-2 text-sm text-muted">
+            {pick('免费开源、原生轻量，支持 Microsoft Store 与官网直链加速下载。', 'Free, open source, and native—available from Microsoft Store or direct download.')}
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <Button href={localizedPath('/#download', lang)} variant="primary" icon="download" class="rounded-xl" text={pick('立即下载', 'Download now')}/>
+          <Button href={localizedPath('/features/', lang)} variant="secondary" icon="chevron-right" class="rounded-xl" text={pick('探索全部功能', 'Explore features')}/>
+        </div>
+      </div>
+    </div>
+  </div>
+</Layout>
+
+<style>
+  :global(html:has(#screenshots-page dialog[open])) { overflow: hidden; }
+</style>
