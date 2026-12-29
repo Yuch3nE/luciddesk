@@ -89,12 +89,13 @@ fn sample_settings_frames(hwnd: windows_sys::Win32::Foundation::HWND) -> Vec<[u3
 #[test]
 #[ignore = "Samples the first visible frames of the settings window on an interactive desktop"]
 fn glass_settings_cold_open() {
+    const BACKGROUND: u8 = 0xd0;
     let _sta = crate::pane::test_support::apartment();
     for pass in 0..2 {
         // Drop the graphics caches between the two openings, not just the HWND.
         let _graphics = crate::pane::native_graphics::GraphicsLifetime;
         let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-        let _background = settings_background(0xd0d0d0);
+        let _background = settings_background(u32::from(BACKGROUND) * 0x01_01_01);
         state
             .borrow_mut()
             .workspace
@@ -108,13 +109,16 @@ fn glass_settings_cold_open() {
         }
         windows_window::pump();
         assert!(state.borrow().settings.is_none());
-        // The title has no page fill. If its glass source is missing,
-        // it stays at 208 while the page has already started darkening.
+        // The title has no page fill. Compare it with the dark glass veil
+        // composited over the test background, allowing for DWM rounding.
+        let veil = luciddesk_window::composition::materials::window_glass_veil(true);
+        let alpha = u16::from(veil.A);
+        let expected = ((u16::from(veil.R) * alpha + u16::from(BACKGROUND) * (255 - alpha) + 127) / 255) as u8;
         let frames: Vec<_> = frames.iter().map(|&[t, p]| [t as u8, p as u8]).collect();
         let [title, page] = *frames.last().unwrap();
         assert!(
-            (125..=175).contains(&title) && page < 185,
-            "pass {pass}: {frames:?}"
+            title.abs_diff(expected) <= 8 && page < 185,
+            "pass {pass}, expected title near {expected}: {frames:?}"
         );
         for [t, p] in frames.iter().copied() {
             assert!(!(p < 200 && t >= 206), "content before glass: {frames:?}");
@@ -696,36 +700,18 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
                 if message != WM_TIMER || observed.get() {
                     return None;
                 }
-                unsafe extern "system" fn visit(
-                    window: windows_sys::Win32::Foundation::HWND,
-                    data: isize,
-                ) -> i32 {
-                    unsafe {
-                        let pair = &mut *(data as *mut (
-                            windows_sys::Win32::Foundation::HWND,
-                            windows_sys::Win32::Foundation::HWND,
-                        ));
-                        if GetWindow(window, GW_OWNER) == pair.0 && IsWindowVisible(window) != 0 {
-                            pair.1 = window;
-                        }
-                    }
-                    1
-                }
-                let mut pair = (hwnd, std::ptr::null_mut::<std::ffi::c_void>());
                 unsafe {
-                    EnumThreadWindows(
-                        windows_sys::Win32::System::Threading::GetCurrentThreadId(),
-                        Some(visit),
-                        (&raw mut pair) as isize,
-                    );
-                    if !pair.1.is_null() {
+                    // The previous popup can still be visible while its close animation runs.
+                    // Send keys only to the foreground dropdown owned by this settings window.
+                    let popup = GetForegroundWindow();
+                    if !popup.is_null() && GetWindow(popup, GW_OWNER) == hwnd && IsWindowVisible(popup) != 0 {
                         if !cancel {
                             for _ in 0..2 {
-                                PostMessageW(pair.1, WM_KEYDOWN, VK_DOWN as usize, 0);
+                                PostMessageW(popup, WM_KEYDOWN, VK_DOWN as usize, 0);
                             }
                         }
                         PostMessageW(
-                            pair.1,
+                            popup,
                             WM_KEYDOWN,
                             if cancel { VK_ESCAPE } else { VK_RETURN } as usize,
                             0,

@@ -54012,9 +54012,29 @@ pub mod Windows {
                     unsafe { CloseClipboard().ok() }
                 }
                 #[inline]
+                pub unsafe fn CountClipboardFormats() -> i32 {
+                    windows_core::link!("user32.dll" "system" fn CountClipboardFormats() -> i32);
+                    unsafe { CountClipboardFormats() }
+                }
+                #[inline]
                 pub unsafe fn EmptyClipboard() -> windows_core::Result<()> {
                     windows_core::link!("user32.dll" "system" fn EmptyClipboard() -> windows_core::BOOL);
                     unsafe { EmptyClipboard().ok() }
+                }
+                #[inline]
+                pub unsafe fn EnumClipboardFormats(format: u32) -> u32 {
+                    windows_core::link!("user32.dll" "system" fn EnumClipboardFormats(format : u32) -> u32);
+                    unsafe { EnumClipboardFormats(format) }
+                }
+                #[inline]
+                pub unsafe fn GetClipboardData(
+                    uformat: u32,
+                ) -> windows_core::Result<super::super::Foundation::HANDLE> {
+                    windows_core::link!("user32.dll" "system" fn GetClipboardData(uformat : u32) -> super::super::Foundation::HANDLE);
+                    let result__ = unsafe { GetClipboardData(uformat) };
+                    (!result__.is_invalid())
+                        .then_some(result__)
+                        .ok_or_else(windows_core::Error::from_thread)
                 }
                 #[inline]
                 pub unsafe fn OpenClipboard(
@@ -54189,6 +54209,15 @@ pub mod Windows {
                 }
             }
             pub mod Ole {
+                #[inline]
+                pub unsafe fn OleDuplicateData(
+                    hsrc: super::super::Foundation::HANDLE,
+                    cfformat: CLIPBOARD_FORMAT,
+                    uiflags: super::Memory::GLOBAL_ALLOC_FLAGS,
+                ) -> super::super::Foundation::HANDLE {
+                    windows_core::link!("ole32.dll" "system" fn OleDuplicateData(hsrc : super::super::Foundation::HANDLE, cfformat : CLIPBOARD_FORMAT, uiflags : super::Memory::GLOBAL_ALLOC_FLAGS) -> super::super::Foundation::HANDLE);
+                    unsafe { OleDuplicateData(hsrc, cfformat, uiflags) }
+                }
                 #[inline]
                 pub unsafe fn OleFlushClipboard() -> windows_core::Result<()> {
                     windows_core::link!("ole32.dll" "system" fn OleFlushClipboard() -> windows_core::HRESULT);

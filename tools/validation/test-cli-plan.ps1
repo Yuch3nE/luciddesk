@@ -67,12 +67,15 @@ function Invoke-Plan([object[]]$Operations) {
 }
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class CliTestShutdown { [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid); [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint thread, uint message, UIntPtr w, IntPtr l); }'
 $app = $null
+$previousEncoding = [Console]::OutputEncoding
 try {
+    # Both the CLI and desktop_snapshot emit UTF-8 JSON, including localized strings.
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $app = Start-Process -FilePath (Join-Path $build 'luciddesk.exe') -Environment @{ LUCIDDESK_DATA_DIR=$root } -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root "stderr.log") -RedirectStandardOutput (Join-Path $root "stdout.log")
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     do {
         if ($app.HasExited) { throw "App exited: $($app.ExitCode); $([IO.File]::ReadAllText((Join-Path $root 'stderr.log')))" }
-        try { $status=Invoke-Cli @('status'); break } catch {
+        try { $null=Invoke-Cli @('status'); break } catch {
             if ([DateTime]::UtcNow -gt $deadline) { throw }
             Start-Sleep -Milliseconds 250
         }
@@ -249,7 +252,9 @@ try {
     $searchId = [string]($searchWorkspace.data.panes | Where-Object kind -eq 'search' | Select-Object -First 1).id
     $savedBefore = (Get-SharedHash $dbPath)
     $configBefore = (Get-SharedHash (Join-Path $root 'config.toml'))
-    $searched = Invoke-Plan @(@{op='search.query';pane_id=$searchId;query='exe'})
+    # Use a stable multi-page source tree, excluding build output and unrelated user files.
+    $searchDirectory = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../app/src')).Path
+    $searched = Invoke-Plan @(@{op='search.query';pane_id=$searchId;query=('path:"' + $searchDirectory + '"')})
     if ($searched.data.commit_status -ne 'not_persisted' -or $searched.data.presentation_status -ne 'applied') { throw 'Search query execution failed' }
     $generation = $searched.data.runtime_result.generation
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -348,8 +353,11 @@ try {
     }
     & (Join-Path $PSScriptRoot 'support/cli-backup.ps1')
     if ($IdleSeconds -gt 0) { & (Join-Path $PSScriptRoot 'support/cli-idle.ps1') }
+    # Startup can precede desktop attachment, and recovery replaces the process.
+    $status = Invoke-Cli @('status')
     @{result='passed';data_dir=$root;instance=$status.context.instance_id;created_and_removed_id=$id;desktop_connected=$status.data.desktop_connected} | ConvertTo-Json
 } finally {
+    [Console]::OutputEncoding = $previousEncoding
     if ($app -and -not $app.HasExited) {
         $app.Refresh()
         $thread = [CliTestShutdown]::GetWindowThreadProcessId($app.MainWindowHandle,[IntPtr]::Zero)

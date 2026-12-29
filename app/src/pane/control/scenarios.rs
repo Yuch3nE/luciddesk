@@ -291,10 +291,9 @@ fn skill_folder_defaults_navigation_and_removal_workflow() {
 fn skill_search_real_backend_query_page_and_clear() {
     scenario_with_search(
         |client, _| {
-            // Read-only query restricted to this repository, not the user's whole index.
-            let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap();
+            // Changes under target/ invalidate pagination and correctly trigger a reload.
+            // Use the source tree for a stable, multi-page result set during builds.
+            let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
             let query = format!("path:\"{}\"", directory.display());
             let applied = client.change(json!([{"op":"search.query","pane_id":"2","query":query}]));
             let generation = applied.data.unwrap()["runtime_result"]["generation"].clone();

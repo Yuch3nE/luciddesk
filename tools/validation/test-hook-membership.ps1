@@ -3,12 +3,15 @@ param(
  [ValidateRange(1, 100)][int]$Count=20,
  [ValidateRange(1, 20)][int]$Rounds=5,
  [string]$CliPath="$env:LOCALAPPDATA/Programs/LucidDesk/luciddesk-cli.exe",
- [string]$ProbePath="$PSScriptRoot/../../target/debug/examples/desktop_snapshot.exe"
+ [string]$ProbePath="$PSScriptRoot/../../target/debug/examples/desktop_snapshot.exe",
+ [string]$DataDirectory
 )
 $ErrorActionPreference='Stop'
 $cli=$CliPath
 $probe=$ProbePath
+$invokeCli=Join-Path $PSScriptRoot 'support/invoke-cli.ps1'
 $tag='LucidDesk-hook-check-'+[guid]::NewGuid().ToString('N')
+$planPath=Join-Path "$PSScriptRoot/../../target" "$tag-plan.json"
 $desktop=[Environment]::GetFolderPath('DesktopDirectory')
 Add-Type @"
 using System;using System.Runtime.InteropServices;
@@ -18,9 +21,10 @@ public static class HookFixtureNotify {
 "@
 $owned=@();$pane=$null;$ids=@()
 function Invoke-HookCli([string[]]$Command) {
- $raw=& $cli @Command --json
- $value=$raw|ConvertFrom-Json
- if($LASTEXITCODE -ne 0 -or -not $value.ok){throw ($raw -join "`n")}
+ if($DataDirectory){$Command+=@('--data-dir',$DataDirectory)}
+ $response=& $invokeCli -Executable $cli -CliArgs ($Command + @('--json'))
+ $value=$response.Stdout|ConvertFrom-Json
+ if($response.ExitCode -ne 0 -or -not $value.ok){throw $response.Stdout}
  return $value
 }
 function Wait-Check([scriptblock]$Check,[string]$Failure) {
@@ -31,9 +35,8 @@ function Wait-Check([scriptblock]$Check,[string]$Failure) {
 }
 function Plan([object[]]$Ops) {
  $context=(Invoke-HookCli @('workspace','get')).context
- $path=Join-Path "$PSScriptRoot/../../target" "$tag-plan.json"
- @{protocol_version=1;base=$context;operations=$Ops}|ConvertTo-Json -Depth 15|Set-Content $path -Encoding utf8
- $preview=Invoke-HookCli @('plan','preview','--input',$path)
+ @{protocol_version=1;base=$context;operations=$Ops}|ConvertTo-Json -Depth 15|Set-Content -LiteralPath $planPath -Encoding utf8
+ $preview=Invoke-HookCli @('plan','preview','--input',$planPath)
  $rid=[guid]::NewGuid().ToString()
  $watch=[Diagnostics.Stopwatch]::StartNew()
  $result=Invoke-HookCli @('plan','apply','--token',$preview.data.plan_token,'--request-id',$rid)
@@ -45,9 +48,9 @@ function Plan([object[]]$Ops) {
  return $result
 }
 function Snapshot {
- $raw=& $probe
- if($LASTEXITCODE -ne 0){throw 'Native snapshot failed'}
- return ($raw|ConvertFrom-Json)
+ $response=& $invokeCli -Executable $probe -CliArgs @()
+ if($response.ExitCode -ne 0){throw 'Native snapshot failed'}
+ return ($response.Stdout|ConvertFrom-Json)
 }
 function Count-Owned {
  $s=Snapshot
@@ -76,10 +79,17 @@ try {
  }
  Write-Output "Verified $Rounds hide/restore cycles with $Count fixtures."
 } finally {
- if($pane){$null=Plan @(@{op='pane.remove';pane_id=$pane;release_items=$true})}
- foreach($path in $owned){
-  Remove-Item -LiteralPath $path -ErrorAction Continue
-  if(-not (Test-Path -LiteralPath $path)){[HookFixtureNotify]::SHChangeNotify(4,0x1005,$path,[IntPtr]::Zero)}
+ try {
+  if($pane){$null=Plan @(@{op='pane.remove';pane_id=$pane;release_items=$true})}
+ } finally {
+  if(Test-Path -LiteralPath $planPath){Remove-Item -LiteralPath $planPath -ErrorAction Continue}
+  foreach($path in $owned){
+   $item=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+   if($item -is [IO.FileInfo] -and $item.Length -eq 0){
+    Remove-Item -LiteralPath $path -ErrorAction Continue
+    if(-not (Test-Path -LiteralPath $path)){[HookFixtureNotify]::SHChangeNotify(4,0x1005,$path,[IntPtr]::Zero)}
+   }
+  }
  }
 }
 Wait-Check {(Snapshot).items.Count -eq $nativeBefore.items.Count} 'Native count changed after cleanup'

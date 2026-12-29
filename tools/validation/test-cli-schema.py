@@ -1,12 +1,13 @@
 """Validate public JSON Schema with Draft 2020-12 and shared Rust fixtures.
-Install test-only dependencies in target/cli-validation-deps; never a runtime dependency.
+Use the active Python environment, or install test-only dependencies in target/cli-validation-deps.
 """
 import copy
 import json
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'target/cli-validation-deps'))
+# A local cache can contain native extensions built for another Python version.
+sys.path.append(str(ROOT / 'target/cli-validation-deps'))
 from jsonschema import Draft202012Validator
 schema = json.loads((ROOT / 'crates/luciddesk-api/protocol.schema.json').read_text(encoding='utf-8'))
 Draft202012Validator.check_schema(schema)

@@ -465,28 +465,80 @@ mod tests {
         std::fs::remove_dir(root).unwrap();
     }
 
+    fn with_saved_clipboard(test: impl FnOnce() + std::panic::UnwindSafe) {
+        use windows::{
+            Win32::{
+                Foundation::{HANDLE, HGLOBAL},
+                System::{
+                    DataExchange::{
+                        CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
+                        GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+                    },
+                    Memory::{GMEM_MOVEABLE, GlobalSize},
+                    Ole::{CLIPBOARD_FORMAT, OleDuplicateData},
+                },
+            },
+            core::Owned,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+
+        // A live OleGetClipboard proxy can recursively request its own formats
+        // during OleFlushClipboard. Save independent copies before any mutation.
+        let owner = unsafe {
+            CreateWindowExW(0, windows_sys::w!("STATIC"), std::ptr::null(), WS_POPUP, 0, 0, 0, 0,
+                std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null())
+        };
+        assert!(!owner.is_null());
+        let _owner = std::mem::DropGuard::new(owner, |hwnd| unsafe { DestroyWindow(hwnd); });
+        let open = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while unsafe { OpenClipboard(Some(HWND(owner))) }.is_err() {
+                assert!(std::time::Instant::now() < deadline, "clipboard is busy");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            std::mem::DropGuard::new((), |()| unsafe { let _ = CloseClipboard(); })
+        };
+        let mut saved = Vec::new();
+        unsafe {
+            let _open = open();
+            // OLE's object identity and marshaling table belong to the previous owner.
+            let private = [
+                RegisterClipboardFormatW(windows::core::w!("DataObject")),
+                RegisterClipboardFormatW(windows::core::w!("Ole Private Data")),
+            ];
+            let mut id = 0;
+            let count = CountClipboardFormats();
+            for _ in 0..count {
+                id = EnumClipboardFormats(id);
+                assert_ne!(id, 0);
+                if private.contains(&id) { continue; }
+                let data = GetClipboardData(id).unwrap();
+                assert!(GlobalSize(HGLOBAL(data.0)) > 0, "cannot preserve this clipboard format");
+                let format = CLIPBOARD_FORMAT(u16::try_from(id).unwrap());
+                let copy = OleDuplicateData(data, format, GMEM_MOVEABLE);
+                assert!(!copy.is_invalid());
+                saved.push((id, Owned::new(HGLOBAL(copy.0))));
+            }
+            assert!(count == 0 || !saved.is_empty(), "no transferable clipboard formats");
+        }
+        let result = std::panic::catch_unwind(test);
+        unsafe {
+            let _open = open();
+            EmptyClipboard().unwrap();
+            for (id, memory) in saved {
+                SetClipboardData(id, Some(HANDLE(memory.0))).unwrap();
+                let _ = Owned::into_raw(memory);
+            }
+        }
+        if let Err(error) = result {
+            std::panic::resume_unwind(error);
+        }
+    }
+
     #[test]
     #[ignore = "Uses the interactive Shell clipboard; restores its previous contents"]
     fn shell_copy_and_cut_paste_preserve_file_contents() {
-        use windows::Win32::{
-            Foundation::CLIPBRD_E_CANT_OPEN,
-            System::{
-                Com::IDataObject,
-                Ole::{OleFlushClipboard, OleGetClipboard, OleSetClipboard},
-            },
-        };
         let _apartment = crate::ShellApartment::initialize_sta().unwrap();
-        struct Clipboard(Option<IDataObject>);
-        impl Drop for Clipboard {
-            fn drop(&mut self) {
-                unsafe {
-                    if OleSetClipboard(self.0.as_ref()).is_ok() && self.0.is_some() {
-                        let _ = OleFlushClipboard();
-                    }
-                }
-            }
-        }
-        let _clipboard = Clipboard(unsafe { OleGetClipboard().ok() });
         let root = std::env::temp_dir().join(format!(
             "luciddesk-clipboard-{}-{}",
             std::process::id(),
@@ -495,6 +547,13 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
+        std::fs::create_dir(&root).unwrap();
+        let _cleanup = std::mem::DropGuard::new(&root, |path| { let _ = std::fs::remove_dir_all(path); });
+        with_saved_clipboard(|| exercise_shell_paste(&root));
+    }
+
+    fn exercise_shell_paste(root: &std::path::Path) {
+        use windows::Win32::Foundation::CLIPBRD_E_CANT_OPEN;
         let copied = root.join("copied");
         let moved = root.join("moved");
         std::fs::create_dir_all(&copied).unwrap();
@@ -581,7 +640,5 @@ mod tests {
                 assert_eq!(path.exists(), command == FileCommand::Copy);
             }
         }
-        drop(_clipboard);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

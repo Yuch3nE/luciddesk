@@ -111,6 +111,10 @@ def snapshot(path):
 def extract(archive, destination):
     destination.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as package:
+        roots = {Path(name).parts[0] for name in package.namelist()}
+        assert len(roots) == 1, "Expected one top-level package directory"
+        files = {Path(name).name for name in package.namelist() if len(Path(name).parts) == 2}
+        assert {"portable", "build.json", "luciddesk.exe"} <= files and "installed" not in files, archive
         # Packaging has one top-level directory; extraction cannot escape the test directory.
         for info in package.infolist():
             parts = Path(info.filename).parts
@@ -121,7 +125,9 @@ def extract(archive, destination):
             target = destination / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(package.read(info))
-    verify_payload(destination)
+    build = verify_payload(destination)
+    assert build["portable"] is True and (destination / "portable").is_file(), archive
+    return build["version"]
 
 
 def verify_payload(directory):
@@ -141,7 +147,6 @@ def tray(process):
 
 def launch(directory, data=None, title=None):
     environment = os.environ.copy()
-    environment.pop("LUCIDDESK_DATA_DIR", None)
     environment.pop("LUCIDDESK_DATA_DIR", None)
     if data is not None:
         environment["LUCIDDESK_DATA_DIR"] = str(data)
@@ -184,7 +189,7 @@ def seed(data):
 
 def portable(args, root, checks):
     directory = root / "portable-app"
-    extract(args.old_zip, directory)
+    old_version = extract(args.old_zip, directory)
     data = directory / "data"
     title = "Portable upgrade preserved " + root.name
     process = None
@@ -195,18 +200,19 @@ def portable(args, root, checks):
         close(process)
         verify_unloaded(directory, explorer_pid)
         config_hash = seed(data)
-        extract(args.portable_zip, directory)
+        version = extract(args.portable_zip, directory)
+        assert tuple(map(int, version.split("."))) > tuple(map(int, old_version.split("."))), "Expected a newer ZIP"
         verify_data(data, title, config_hash)
-        checks.append("0.13.0 test build upgrades to 0.14.0 by direct ZIP overwrite, with DLL unloaded and data preserved")
+        checks.append(f"{old_version} upgrades to {version} by direct ZIP overwrite, with DLL unloaded and data preserved")
         process = launch(directory)
         explorer_pid, modules = explorer_modules()
         assert str((directory / "luciddesk_explorer.dll").resolve()).lower() in modules
-        package = root / "LucidDesk-0.14.0-windows-x64-portable.zip"
+        package = root / args.portable_zip.name
         shutil.copy2(args.portable_zip, package)
         close(process)
         verify_unloaded(directory, explorer_pid)
-        extract(package, directory)
-        assert verify_payload(directory)["version"] == "0.14.0"
+        replaced_version = extract(package, directory)
+        assert replaced_version == version
         assert (directory / "portable").exists() and not (directory / "installed").exists()
         verify_data(data, title, config_hash)
         process = launch(directory)
@@ -225,15 +231,19 @@ def main():
     parser.add_argument("--probe", type=Path)
     parser.add_argument("--portable-zip", type=Path)
     args = parser.parse_args()
+    if args.mode == "portable" and not (args.old_zip and args.portable_zip):
+        parser.error("portable requires --old-zip and --portable-zip")
+    if args.mode == "unload" and not args.source:
+        parser.error("unload requires --source")
     assert not user.FindWindowW(None, "LucidDesk Tray"), "Exit existing LucidDesk before testing"
     root = ROOT / "target/package-lifecycle" / (args.mode + "-" + str(uuid.uuid4()))
     root.mkdir(parents=True)
-    protected = [Path(os.environ["LOCALAPPDATA"]) / "LucidDesk", Path(os.environ["LOCALAPPDATA"]) / "LucidDesk"]
-    before = [snapshot(p) for p in protected]
+    protected = Path(os.environ["LOCALAPPDATA"]) / "LucidDesk"
+    before = snapshot(protected)
     checks = []
     try:
         {"portable": portable, "unload": unload_test}[args.mode](args, root, checks)
-        assert before == [snapshot(p) for p in protected], "Original user data changed"
+        assert before == snapshot(protected), "Original user data changed"
         checks.append("Original LocalAppData user data remains byte-for-byte unchanged")
         report = {"mode": args.mode, "passed": True, "checks": checks,
                   "artifacts": {name: str(getattr(args, name)) for name in ["old_zip", "portable_zip", "source"] if getattr(args, name)}}

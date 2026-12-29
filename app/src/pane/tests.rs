@@ -9,6 +9,12 @@ fn native_other_windows_memory_lifecycle() {
     use crate::pane::test_support::{ProcessResources, assert_memory_stable};
     use windows_sys::Win32::UI::{Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::*};
     let _sta = crate::pane::test_support::apartment();
+    // The tray keeps a hidden top-level window on the UI thread throughout a
+    // session. Destroying the last window each cycle also restarts IME services.
+    let _tray_host = crate::window_visibility::HiddenWindow::create(
+        "LucidDesk test host", (1, 1), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        std::ptr::null_mut(), |_, _, _, _| None,
+    ).unwrap();
     let kind = std::env::var("LUCIDDESK_WINDOW_PROBE").unwrap_or_else(|_| "pane".into());
     assert!(["pane", "folder", "search", "rename", "tooltip", "drag"].contains(&kind.as_str()));
     let state = Rc::new(RefCell::new(test_state()));

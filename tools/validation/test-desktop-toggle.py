@@ -181,7 +181,11 @@ def main():
 
     def ready():
         try:
-            return runtime()["desktop_double_click_hide"]
+            # The CLI can expose the preference while initial desktop discovery
+            # is still changing the workspace and installing the gesture hook.
+            status = cli("status")
+            return (status["desktop_connected"] and status["desktop_sync_status"] == "applied"
+                    and not status["workspace_save_pending"] and runtime()["desktop_double_click_hide"])
         except AssertionError as error:
             if "APP_NOT_RUNNING" in str(error) or '"code":"BUSY"' in str(error):
                 return False

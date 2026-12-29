@@ -667,7 +667,10 @@ Windows.Win32.System.Com.STGMEDIUM
 Windows.Win32.System.Com.TYMED_HGLOBAL
 Windows.Win32.System.DataExchange.COPYDATASTRUCT
 Windows.Win32.System.DataExchange.CloseClipboard
+Windows.Win32.System.DataExchange.CountClipboardFormats
 Windows.Win32.System.DataExchange.EmptyClipboard
+Windows.Win32.System.DataExchange.EnumClipboardFormats
+Windows.Win32.System.DataExchange.GetClipboardData
 Windows.Win32.System.DataExchange.OpenClipboard
 Windows.Win32.System.DataExchange.RegisterClipboardFormatW
 Windows.Win32.System.DataExchange.SetClipboardData
@@ -690,6 +693,7 @@ Windows.Win32.System.Ole.IDropSource
 Windows.Win32.System.Ole.IDropTarget
 Windows.Win32.System.Ole.IObjectWithSite
 Windows.Win32.System.Ole.IOleWindow
+Windows.Win32.System.Ole.OleDuplicateData
 Windows.Win32.System.Ole.OleFlushClipboard
 Windows.Win32.System.Ole.OleGetClipboard
 Windows.Win32.System.Ole.OleInitialize

@@ -5,6 +5,7 @@ if ((Split-Path $build -Leaf) -ne 'debug') { throw 'Only Debug builds allowed' }
 if (Get-Process luciddesk -ErrorAction SilentlyContinue) { throw 'Stop the authorized LucidDesk instance first' }
 $cli = Join-Path $build 'luciddesk-cli.exe'
 $probe = Join-Path $build 'examples/desktop_snapshot.exe'
+$invokeCli = Join-Path $PSScriptRoot 'support/invoke-cli.ps1'
 $reportRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../../target/filter-recovery-$([guid]::NewGuid().ToString('N'))"))
 [IO.Directory]::CreateDirectory($reportRoot) | Out-Null
 $desktop = [IO.Path]::GetFullPath([Environment]::GetFolderPath('DesktopDirectory'))
@@ -39,16 +40,16 @@ function Wait-Check([scriptblock]$Check, [string]$Failure) {
     } while ($true)
 }
 function Native-Snapshot {
-    $raw = & $probe
-    if ($LASTEXITCODE -ne 0) { throw 'Native snapshot failed' }
-    $snapshot = $raw | ConvertFrom-Json
+    $response = & $invokeCli -Executable $probe -CliArgs @()
+    if ($response.ExitCode -ne 0) { throw 'Native snapshot failed' }
+    $snapshot = $response.Stdout | ConvertFrom-Json
     if ($null -eq $snapshot.icons_hidden -or $snapshot.icons_hidden) { throw 'Native desktop must remain visible' }
     return $snapshot
 }
 function Invoke-FilterCli([string[]]$Command) {
-    $raw = & $cli @Command --data-dir $root --json
-    $value = $raw | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or -not $value.ok) { throw ($raw -join "`n") }
+    $response = & $invokeCli -Executable $cli -CliArgs ($Command + @('--data-dir',$root,'--json'))
+    $value = $response.Stdout | ConvertFrom-Json
+    if ($response.ExitCode -ne 0 -or -not $value.ok) { throw $response.Stdout }
     if (-not $value.context.instance_id.StartsWith("$($app.Id)-")) { throw 'Wrong app instance' }
     return $value
 }
