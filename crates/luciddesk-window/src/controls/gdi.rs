@@ -172,7 +172,7 @@ impl GdiCanvas<'_> {
                     let old_mode = SetBkMode(self.dc, TRANSPARENT as i32);
                     let old_align = SetTextAlign(self.dc, TA_LEFT | TA_BASELINE);
                     for ((slot, _, rgb), glyph) in icons.into_iter().zip(glyphs) {
-                        self.center_glyph(slot, glyph, rgb);
+                        self.center_glyph(slot, glyph, rgb, family == style::MDL2_ICON_FONT);
                     }
                     SetTextAlign(self.dc, old_align);
                     SetBkMode(self.dc, old_mode);
@@ -186,7 +186,41 @@ impl GdiCanvas<'_> {
         }
     }
 
-    fn center_glyph(&self, bounds: RECT, glyph: u16, rgb: u32) {
+    // MDL2's hinted black box can include a blank row on either edge.
+    // Measure the visible ink at this DPI, keeping the original GDI baseline.
+    fn mdl2_ink(&self, glyph: u16, transform: &MAT2) -> Option<GLYPHMETRICS> {
+        const MASK_BYTES: u32 = 64 * 64;
+        let mut metrics = GLYPHMETRICS::default();
+        let mut mask = [0u8; MASK_BYTES as usize];
+        let size = unsafe {
+            GetGlyphOutlineW(self.dc, u32::from(glyph), GGO_GLYPH_INDEX | GGO_GRAY8_BITMAP,
+                &raw mut metrics, MASK_BYTES, mask.as_mut_ptr().cast(), transform)
+        } as usize;
+        if size == 0 || size > mask.len() || metrics.gmBlackBoxX == 0 {
+            return None;
+        }
+        let width = metrics.gmBlackBoxX as usize;
+        let stride = width.next_multiple_of(4);
+        let (mut left, mut top, mut right, mut bottom) = (width, metrics.gmBlackBoxY as usize, 0, 0);
+        for (y, row) in mask[..size].chunks_exact(stride).enumerate() {
+            for (x, &coverage) in row[..width].iter().enumerate() {
+                // GGO_GRAY8_BITMAP represents full coverage as 64.
+                if coverage <= 4 { continue; }
+                left = left.min(x);
+                right = right.max(x + 1);
+                top = top.min(y);
+                bottom = y + 1;
+            }
+        }
+        if bottom == 0 { return None; }
+        metrics.gmptGlyphOrigin.x += i32::try_from(left).ok()?;
+        metrics.gmptGlyphOrigin.y -= i32::try_from(top).ok()?;
+        metrics.gmBlackBoxX = u32::try_from(right - left).ok()?;
+        metrics.gmBlackBoxY = u32::try_from(bottom - top).ok()?;
+        Some(metrics)
+    }
+
+    fn center_glyph(&self, bounds: RECT, glyph: u16, rgb: u32, mdl2: bool) {
         let mut metrics = GLYPHMETRICS::default();
         let one = FIXED { fract: 0, value: 1 };
         let transform = MAT2 {
@@ -195,7 +229,9 @@ impl GdiCanvas<'_> {
             ..Default::default()
         };
         unsafe {
-            if GetGlyphOutlineW(
+            if let Some(ink) = mdl2.then(|| self.mdl2_ink(glyph, &transform)).flatten() {
+                metrics = ink;
+            } else if GetGlyphOutlineW(
                 self.dc,
                 u32::from(glyph),
                 GGO_GLYPH_INDEX | GGO_METRICS,

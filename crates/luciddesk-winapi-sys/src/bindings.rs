@@ -359,6 +359,7 @@ pub mod Windows {
                 pub type GET_STOCK_OBJECT_FLAGS = i32;
                 pub const GGI_MARK_NONEXISTING_GLYPHS: u32 = 1;
                 pub const GGO_GLYPH_INDEX: GET_GLYPH_OUTLINE_FORMAT = 128;
+                pub const GGO_GRAY8_BITMAP: GET_GLYPH_OUTLINE_FORMAT = 6;
                 pub const GGO_METRICS: GET_GLYPH_OUTLINE_FORMAT = 0;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
@@ -2919,6 +2920,7 @@ pub mod Windows {
                 pub const HTTRANSPARENT: i32 = -1;
                 pub const HWND_BOTTOM: super::super::Foundation::HWND = 1 as _;
                 pub const HWND_BROADCAST: super::super::Foundation::HWND = 65535 as _;
+                pub const HWND_MESSAGE: super::super::Foundation::HWND = -3 as _;
                 pub const HWND_NOTOPMOST: super::super::Foundation::HWND = -2 as _;
                 pub const HWND_TOP: super::super::Foundation::HWND = 0 as _;
                 pub const HWND_TOPMOST: super::super::Foundation::HWND = -1 as _;

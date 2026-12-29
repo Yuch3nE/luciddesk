@@ -79,6 +79,34 @@ impl Drop for OtherThreadPane {
 }
 
 #[test]
+fn explicit_reveal_crosses_a_foreign_input_queue_without_activation() {
+    let foreign = OtherThreadPane::new();
+    let pane = Window::new("Explicit reveal regression").size(80, 80)
+        .style(WS_POPUP).ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        .create().unwrap();
+    let hwnd = pane.hwnd().cast();
+    attach_desktop(hwnd);
+    let above = || {
+        let order = window_order().unwrap();
+        order.rank(hwnd).unwrap() < order.rank(foreign.hwnd).unwrap()
+    };
+    unsafe {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        assert!(set_layer(hwnd, false));
+        // Put the other queue first in the normal band, as after Win+D.
+        for after in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            assert_ne!(SetWindowPos(foreign.hwnd, after, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION), 0);
+        }
+        assert!(!above() && !native_topmost(foreign.hwnd));
+        let foreground = GetForegroundWindow();
+        raise_once(hwnd);
+        assert!(above(), "a successful SetWindowPos need not have crossed the foreground app");
+        assert!(layer_matches(hwnd, false) && desktop_owner::is_revealed(hwnd));
+        assert_eq!(GetForegroundWindow(), foreground);
+    }
+}
+
+#[test]
 fn foreign_ui_thread_panes_are_not_peers_and_remain_application_boundaries() {
     let foreign = OtherThreadPane::new();
     let make = || {

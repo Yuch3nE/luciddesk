@@ -1473,6 +1473,7 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     let (_directory, state) = test_state();
     show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
     let rule = load(&state.borrow()).unwrap().rules[0].clone();
     let mut inputs = Inputs::new(hwnd, &rule).unwrap();
     let mut body = scene(800.0, 560.0, 16, false, (PanelTheme::Light, Backdrop::Mica), Default::default());

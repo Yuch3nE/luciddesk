@@ -41,7 +41,7 @@ mod desktop_diagnostics;
 #[cfg(test)]
 mod error_tests;
 pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
-pub(super) use desktop_owner::{DesktopPane, attach as attach_desktop, start as start_desktop, window_order};
+pub(super) use desktop_owner::{attach as attach_desktop, following_desktop, start as start_desktop, window_order};
 pub(super) use scheduling::{post_action, defer_action};
 pub(super) use shape::WindowShape;
 pub(super) use input::Viewport;
@@ -219,8 +219,9 @@ pub(super) fn raise_once(hwnd: HWND) {
         let was_visible = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let positioned = if is_pinned(hwnd) {
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION)
-        } else if !desktop.is_null() && desktop_owner::shell_owned(hwnd) {
-            desktop_owner::raise_owned(hwnd)
+        } else if !desktop.is_null() && (desktop_owner::shell_owned(hwnd)
+            || luciddesk_window::composition::windows_before_11()) {
+            desktop_owner::raise_above_apps(hwnd)
         } else if !desktop.is_null() && native_topmost(hwnd) {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION)
         } else {
@@ -245,6 +246,7 @@ pub fn set_layer(hwnd: HWND, always_on_top: bool) -> bool {
     // Settings refreshes (including the monitor renderer) can repeat the
     // current preference. Leave a one-shot reveal and peer order intact.
     if layer_matches(hwnd, always_on_top) { return true; }
+    if always_on_top { desktop_owner::release_shortcut_owner(hwnd); }
     unsafe {
         // Suspend both policies while SetWindowPos dispatches synchronous messages.
         RemovePropW(hwnd, DESKTOP_LAYER);
@@ -370,7 +372,8 @@ pub(super) unsafe extern "system" fn borderless_proc(
         {
             raise_among_peers(hwnd);
         }
-        if message == WM_WINDOWPOSCHANGING && !GetPropW(hwnd, DESKTOP_LAYER).is_null() {
+        if message == WM_WINDOWPOSCHANGING && !GetPropW(hwnd, DESKTOP_LAYER).is_null()
+            && !following_desktop(hwnd, (*(lparam as *const WINDOWPOS)).flags) {
             let position = &mut *(lparam as *mut WINDOWPOS);
             // Activating/destroying an owned popup can reposition every sibling
             // pane in the shared owner group. Those passive moves must not be
@@ -1859,7 +1862,7 @@ where
     let s = scale(hwnd);
     unsafe {
         if !inspect {
-            attach_desktop(hwnd, DesktopPane::Regular);
+            attach_desktop(hwnd);
             SetWindowPos(
                 hwnd,
                 HWND_BOTTOM,

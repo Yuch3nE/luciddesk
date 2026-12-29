@@ -323,6 +323,7 @@ mod tests {
                 {
                     let value = windows_sys::wide(label);
                     SetWindowTextW(edit, value.as_ptr());
+                    let mut color_ink = Vec::new();
                     for selected in [false, true] {
                         SendMessageW(edit, EM_SETSEL, 0, if selected { -1 } else { 0 });
                         let mut before = (0u32, 0u32);
@@ -350,21 +351,27 @@ mod tests {
                         let highlight = GetSysColor(COLOR_HIGHLIGHT);
                         let highlight_rgb =
                             ((highlight & 255) << 16) | (highlight & 0xff00) | (highlight >> 16);
-                        let colors = pixels
-                            .iter()
-                            .filter(|pixel| {
-                                let p = **pixel & 0x00ff_ffff;
-                                let r = (p >> 16) & 255;
-                                let g = (p >> 8) & 255;
-                                let b = p & 255;
-                                p != highlight_rgb && r.max(g).max(b) - r.min(g).min(b) > 40
-                            })
-                            .count();
+                        let colored = |pixel: u32| {
+                            let p = pixel & 0x00ff_ffff;
+                            let r = (p >> 16) & 255;
+                            let g = (p >> 8) & 255;
+                            let b = p & 255;
+                            p != highlight_rgb && r.max(g).max(b) - r.min(g).min(b) > 40
+                        };
+                        // Antialiasing over a blue selection can color even a
+                        // monochrome glyph. Check the same ink in both states.
+                        if !selected {
+                            color_ink = pixels.iter().enumerate()
+                                .filter_map(|(i, &p)| colored(p).then_some(i)).collect();
+                        }
+                        let colors = color_ink.iter().filter(|&&i| colored(pixels[i])).count();
                         // Windows' system emoji font displays country flags as
                         // regional letters. Preserve that system fallback too.
                         if !label.starts_with('🇨') {
+                            // Scale coverage with the em square. At 16 px the
+                            // Windows 10 gamepad has just five colored pixels.
                             assert!(
-                                colors > 5,
+                                colors * 64 > (size * size) as usize,
                                 "color glyph missing: {label}, size={size}, selected={selected}: {colors}"
                             );
                         }

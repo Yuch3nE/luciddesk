@@ -145,8 +145,8 @@ cargo test -p luciddesk --bin luciddesk updates::tests --locked --offline
 .\tools\validation\test-installer.ps1 -SourcePath <普通ZIP解压目录>
 # 在管理员 PowerShell 中验证 Program Files 安装、升级和卸载
 .\tools\validation\test-installer.ps1 -AllUsers -SourcePath <普通ZIP解压目录>
-# 可选：检查实际 GitHub Release 元数据
-cargo test -p luciddesk --bin luciddesk updates::tests::live_release_check --locked --offline -- --ignored --exact
+# 可选。测试进程通过 WinHTTP 访问 GitHub 和 CNB，Cargo 仍使用离线依赖。
+cargo test -p luciddesk --bin luciddesk --locked --offline -- updates::tests::live_route_latency --ignored --exact --nocapture
 ```
 
 ### 日志系统
@@ -186,11 +186,11 @@ cargo test -p luciddesk --test canvas_compat --locked --offline
 
 UI 测试按单线程执行，降低原生窗口与 COM 消息的相互干扰。部分 Shell 测试需要实际桌面权限；受限会话中的失败应与代码回归区分，并记录具体错误。
 
-搜索层级测试会激活真实窗口，需单独运行。退出回归测试会启动三个测试子进程，检查图形资源释放后整个进程能否正常退出：
+搜索层级测试会激活真实窗口，需单独运行。图形退出测试启动三个独立子进程，检查图形资源释放和进程退出。在 Windows 10 上，每个子进程还会用 WARP 模拟面板重绘后打开临时窗口。预热 12 轮后再创建和释放 48 个交换链，检查事件句柄是否持续增加。
 
 ```powershell
-cargo test -p luciddesk editor_click_raises_search_among_panes_but_hotkey_stays_on_desktop --offline -- --ignored --test-threads=1
-cargo test -p luciddesk graphics_caches_release_before_apartment_and_process_exit --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::search::tests::editor_click_raises_search_among_panes_but_tray_activation_stays_on_desktop --ignored --exact --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::native_graphics::shutdown_tests::graphics_caches_release_before_apartment_and_process_exit --exact --test-threads=1
 ```
 
 设置页渲染测试默认不写图片。需要视觉检查时，设置环境变量 `LUCIDDESK_TEST_EXPORT_SNAPSHOTS=1` 后运行 `settings_layout_and_rendering_at_multiple_scales`，图片输出至 `target/settings-*.bmp`；检查后移除该环境变量即可恢复无图片写入的常规测试。

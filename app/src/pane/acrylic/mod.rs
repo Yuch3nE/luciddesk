@@ -15,6 +15,7 @@ use luciddesk_window::composition::host;
 mod runtime;
 mod menu_shadow;
 mod material;
+mod power;
 pub(super) use material::MaterialChange;
 use runtime::Runtime;
 
@@ -39,15 +40,6 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-struct PowerNotification(windows_sys::Win32::System::Power::HPOWERNOTIFY);
-impl Drop for PowerNotification {
-    fn drop(&mut self) {
-        if self.0 != 0 {
-            unsafe { windows_sys::Win32::System::Power::UnregisterPowerSettingNotification(self.0); }
-        }
-    }
-}
-
 pub(super) fn clear_thread_cache() {
     refraction::invalidate_wallpaper();
     menu_shadow::clear_thread_cache();
@@ -65,7 +57,7 @@ pub struct Acrylic {
     #[cfg(test)]
     pub(super) fail_material_once: std::cell::Cell<bool>,
     hwnd: HWND,
-    _power_notification: PowerNotification,
+    _power_notification: power::Subscription,
     ui_settings: Option<windows::UI::ViewManagement::UISettings>,
     effects_notification: Option<i64>,
     effects_cache: std::cell::Cell<Option<bool>>,
@@ -189,13 +181,7 @@ impl Acrylic {
         });
         Ok(Self {
             hwnd,
-            _power_notification: PowerNotification(unsafe {
-                windows_sys::Win32::System::Power::RegisterPowerSettingNotification(
-                    hwnd.0,
-                    &windows_sys::Win32::System::SystemServices::GUID_POWER_SAVING_STATUS,
-                    windows_sys::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE,
-                )
-            }),
+            _power_notification: power::Subscription::new(runtime.power.as_ref(), hwnd.0),
             ui_settings,
             effects_notification,
             effects_cache: std::cell::Cell::new(None),

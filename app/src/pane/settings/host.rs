@@ -239,7 +239,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut reveal_motions = motions::RevealMotions::default();
-    let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
+    let mut glass_warmup = None;
     let mut scroll_hover = None;
     let prepared = Rc::clone(&host.prepared);
     let window = crate::window_visibility::HiddenWindow::create(

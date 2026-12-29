@@ -141,6 +141,7 @@ Windows.Win32.Graphics.Gdi.FillRect
 Windows.Win32.Graphics.Gdi.GDI_ERROR
 Windows.Win32.Graphics.Gdi.GGI_MARK_NONEXISTING_GLYPHS
 Windows.Win32.Graphics.Gdi.GGO_GLYPH_INDEX
+Windows.Win32.Graphics.Gdi.GGO_GRAY8_BITMAP
 Windows.Win32.Graphics.Gdi.GGO_METRICS
 Windows.Win32.Graphics.Gdi.GLYPHMETRICS
 Windows.Win32.Graphics.Gdi.GdiFlush
@@ -928,6 +929,7 @@ Windows.Win32.UI.WindowsAndMessaging.HTTOPRIGHT
 Windows.Win32.UI.WindowsAndMessaging.HTTRANSPARENT
 Windows.Win32.UI.WindowsAndMessaging.HWND_BOTTOM
 Windows.Win32.UI.WindowsAndMessaging.HWND_BROADCAST
+Windows.Win32.UI.WindowsAndMessaging.HWND_MESSAGE
 Windows.Win32.UI.WindowsAndMessaging.HWND_NOTOPMOST
 Windows.Win32.UI.WindowsAndMessaging.HWND_TOP
 Windows.Win32.UI.WindowsAndMessaging.HWND_TOPMOST

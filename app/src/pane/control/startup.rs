@@ -139,6 +139,7 @@ mod tests {
         snapshot.startup.operation_id = Some("write".into());
         pane::settings::show_home(&state, None).unwrap();
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        crate::pane::test_support::wait_until_revealed(hwnd);
         unsafe {
             ValidateRect(hwnd, std::ptr::null());
             assert_eq!(GetUpdateRect(hwnd, std::ptr::null_mut(), 0), 0);

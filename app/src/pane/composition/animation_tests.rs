@@ -397,11 +397,10 @@ fn pane_shadow_switches_system_corners_and_restores_custom_clipping() {
                     let material = material.with_strength(strength);
                     surface.material(hwnd, material).unwrap();
                     assert!(surface.native);
-                    surface
-                        .acrylic
-                        .as_ref()
-                        .unwrap()
-                        .assert_material_colors(material, dark);
+                    let expected = crate::pane::test_support::expected_material(material);
+                    assert_eq!(surface.material, Some(material));
+                    assert_eq!(surface.ink_material(), Some(expected));
+                    surface.acrylic.as_ref().unwrap().assert_material_colors(expected, dark);
                 }
             }
             for opacity in [0.0, 0.5, 1.0] {

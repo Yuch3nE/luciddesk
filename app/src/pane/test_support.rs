@@ -2,6 +2,18 @@
 use luciddesk_shell::ShellApartment;
 use std::sync::OnceLock;
 use super::native_graphics::GraphicsLifetime;
+use luciddesk_core::Backdrop;
+
+/// The material the desktop pane and its settings preview should display.
+pub(super) fn expected_material(requested: Backdrop) -> Backdrop {
+    if luciddesk_window::composition::windows_before_11()
+        && matches!(requested.base(), Backdrop::Mica | Backdrop::MicaAlt)
+    {
+        Backdrop::Acrylic.with_strength(requested.strength().unwrap_or(50))
+    } else {
+        requested
+    }
+}
 
 /// Center of the visible ink in a region of a transparent BGRA readback.
 #[track_caller]
@@ -103,22 +115,30 @@ pub(super) fn assert_editor_stable(edit: windows_sys::Win32::Foundation::HWND, u
 
 pub(super) fn wait_until_revealed(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    pump_until(|| unsafe {
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(windows::Win32::Foundation::HWND(hwnd), DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(), size_of::<u32>() as u32).unwrap();
+        IsWindowVisible(hwnd) != 0 && cloaked == 0
+    }, "window did not reveal its first frame");
+}
+
+pub(super) fn pump_until(ready: impl Fn() -> bool, failure: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    loop {
-        let mut cloaked = 0u32;
+    while !ready() {
+        assert!(std::time::Instant::now() < deadline, "{failure}");
         unsafe {
-            DwmGetWindowAttribute(windows::Win32::Foundation::HWND(hwnd), DWMWA_CLOAKED,
-                (&raw mut cloaked).cast(), size_of::<u32>() as u32).unwrap();
-            if IsWindowVisible(hwnd) != 0 && cloaked == 0 { return; }
-            assert!(std::time::Instant::now() < deadline, "window did not reveal its first frame");
+            // Check after each dispatch so notifications posted by the
+            // first visible frame remain available to the caller.
             let mut message = MSG::default();
-            while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            if PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
+                continue;
             }
         }
-        // Dispatch compositor and window messages while waiting for a visible frame.
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }

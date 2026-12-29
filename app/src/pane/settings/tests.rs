@@ -109,13 +109,19 @@ fn glass_settings_cold_open() {
         }
         windows_window::pump();
         assert!(state.borrow().settings.is_none());
-        // The title has no page fill. Compare it with the dark glass veil
-        // composited over the test background, allowing for DWM rounding.
-        let veil = luciddesk_window::composition::materials::window_glass_veil(true);
-        let alpha = u16::from(veil.A);
-        let expected = ((u16::from(veil.R) * alpha + u16::from(BACKGROUND) * (255 - alpha) + 127) / 255) as u8;
+        // Only the live glass veil should pick up the background color.
+        let expected = if windows_before_11() {
+            44
+        } else {
+            let veil = luciddesk_window::composition::materials::window_glass_veil(true);
+            let alpha = u16::from(veil.A);
+            ((u16::from(veil.R) * alpha + u16::from(BACKGROUND) * (255 - alpha) + 127) / 255) as u8
+        };
         let frames: Vec<_> = frames.iter().map(|&[t, p]| [t as u8, p as u8]).collect();
         let [title, page] = *frames.last().unwrap();
+        if windows_before_11() {
+            assert!(title.abs_diff(expected) <= 2 && page.abs_diff(expected) <= 3, "{frames:?}");
+        }
         assert!(
             title.abs_diff(expected) <= 8 && page < 185,
             "pass {pass}, expected title near {expected}: {frames:?}"
@@ -173,14 +179,27 @@ fn settings_reopen_over_changed_background() {
                 assert_eq!(previous, hwnd);
             }
             let frames = sample_settings_frames(hwnd);
-            assert!(
-                frames.iter().flatten().all(|pixel| {
-                    let red = *pixel as u8;
-                    let blue = (*pixel >> 16) as u8;
-                    if color == RED { red > blue } else { blue > red }
-                }),
-                "{material:?} pass {pass}: {frames:06x?}"
-            );
+            if windows_before_11() {
+                // A hidden frame can still show the test background. The
+                // revealed window must settle on the opaque dark fallback.
+                for &pixel in frames.iter().flatten() {
+                    let [r, g, b, _] = pixel.to_le_bytes();
+                    assert!(pixel == color || (r == g && g == b),
+                        "{material:?} pass {pass}: {frames:06x?}");
+                }
+                for &pixel in frames.last().unwrap() {
+                    assert!((pixel as u8).abs_diff(44) <= 3, "{material:?} pass {pass}: {frames:06x?}");
+                }
+            } else {
+                assert!(
+                    frames.iter().flatten().all(|pixel| {
+                        let red = *pixel as u8;
+                        let blue = (*pixel >> 16) as u8;
+                        if color == RED { red > blue } else { blue > red }
+                    }),
+                    "{material:?} pass {pass}: {frames:06x?}"
+                );
+            }
             assert_ne!(
                 *frames.last().unwrap(),
                 [color; 2],
@@ -302,8 +321,9 @@ fn settings_program_probes_resume_after_activation_hide_and_minimize() {
         let mut message = MSG::default();
         PeekMessageW(&raw mut message, hwnd, wake::READY, wake::READY, PM_REMOVE) != 0
     };
-    // SW_SHOWNOACTIVATE may be followed by a nested activation we never see.
-    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+    // Windows 10 posts PREPARE_REVEAL before showing the window. Stop at
+    // visibility so the first probe notification is still queued.
+    crate::pane::test_support::pump_until(|| unsafe { IsWindowVisible(hwnd) != 0 }, "settings remained hidden");
     assert!(take_wake(), "visible preview must start before activation");
     send(WM_ACTIVATE, WA_ACTIVE as usize);
     for (pause, resume) in [(SW_HIDE, SW_SHOWNOACTIVATE), (SW_MINIMIZE, SW_RESTORE)] {
@@ -364,7 +384,7 @@ fn visible_settings_collects_results_and_refreshes_without_activation() {
         }
         DispatchMessageW(&raw const message);
     };
-    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+    crate::pane::test_support::pump_until(|| unsafe { IsWindowVisible(hwnd) != 0 }, "settings remained hidden");
     dispatch_ready();
     unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE as usize, 0); }
     dispatch_ready();
@@ -2379,7 +2399,8 @@ fn material_choices_reach_the_preview_with_their_strength() {
                     940.0,
                     false,
                 );
-                assert_eq!(s.previews[0].1, material);
+                let expected = crate::pane::test_support::expected_material(material);
+                assert_eq!(s.previews[0].1, expected);
                 s.scroll_to(940.0, 620.0, &mut 0.0);
                 if strength != 50 {
                     continue;
@@ -2611,6 +2632,11 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     let point =
         |page, predicate, fraction| control_position(&state, hwnd, page, predicate, fraction);
+    let alternate: fn(&Action) -> bool = if windows_before_11() {
+        |a| matches!(a, Action::Change(Event::Material(Backdrop::LiquidGlass)))
+    } else {
+        |a| matches!(a, Action::Change(Event::Material(Backdrop::Mica)))
+    };
     let click = |p| unsafe {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 1, p);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, p);
@@ -2647,11 +2673,9 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
             .1,
         adjusted
     );
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Mica))),
-        0.5,
-    ));
+    click(point(0, alternate, 0.5));
+    assert_eq!(state.borrow().workspace.appearance().unwrap().1.base(),
+        if windows_before_11() { Backdrop::LiquidGlass } else { Backdrop::Mica });
     assert_eq!(
         state.borrow().workspace.appearance().unwrap().1.strength(),
         Some(50)
@@ -2736,11 +2760,7 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
             .1,
         solid
     );
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Mica))),
-        0.5,
-    ));
+    click(point(0, alternate, 0.5));
     click(point(
         0,
         |a| matches!(a, Action::Change(Event::Material(Backdrop::Solid { .. }))),
@@ -3919,22 +3939,29 @@ fn rendering_mode_shows_matching_corner_controls_without_losing_saved_radius() {
         let options = luciddesk_core::PaneOptions { corner_radius: 24.0, ..Default::default() };
         let page = scene(800.0, 560.0, 1, false, (PanelTheme::Dark, Backdrop::Mica), options);
         let appearance = scene(800.0, 600.0, 0, false, (PanelTheme::Dark, Backdrop::Mica), options);
-        let first = appearance.controls.iter().find(|control| control.bounds.left >= Tokens::content_x()).unwrap();
-        assert!(matches!(first.action, Action::Change(Event::SetSystemRendering(_))));
         let mode: Vec<_> = appearance.controls.iter().filter(|control|
             matches!(control.action, Action::Change(Event::SetSystemRendering(_)))).collect();
-        assert_eq!(mode.len(), 2);
-        assert_eq!(mode.iter().filter(|control| control.selected).count(), 1);
-        for control in mode {
-            let Action::Change(Event::SetSystemRendering(system)) = control.action else { unreachable!() };
-            assert_eq!(control.selected, system == enabled);
+        if windows_before_11() {
+            assert!(mode.is_empty());
+        } else {
+            let first = appearance.controls.iter().find(|control| control.bounds.left >= Tokens::content_x()).unwrap();
+            assert!(matches!(first.action, Action::Change(Event::SetSystemRendering(_))));
+            assert_eq!(mode.len(), 2);
+            assert_eq!(mode.iter().filter(|control| control.selected).count(), 1);
+            for control in mode {
+                let Action::Change(Event::SetSystemRendering(system)) = control.action else { unreachable!() };
+                assert_eq!(control.selected, system == enabled);
+            }
         }
+        let system = enabled && !windows_before_11();
+        assert_eq!(interface_flags::PANEL_SHADOW.get(), enabled);
+        assert_eq!(interface_flags::effective_panel_shadow(), system);
         let radius = page.controls.iter().find(|control| matches!(control.action, Action::Radius(_)));
         let styles = page.controls.iter().find_map(|control| match &control.action {
             Action::Dropdown(choices) if choices.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetSystemCorners(_)))) => Some(choices),
             _ => None,
         });
-        if enabled {
+        if system {
             assert!(radius.is_none());
             let styles = styles.unwrap();
             assert_eq!(styles.len(), 3);
@@ -3945,7 +3972,7 @@ fn rendering_mode_shows_matching_corner_controls_without_losing_saved_radius() {
             assert!(radius.enabled);
             assert!(matches!(radius.action, Action::Radius(24.0)));
         }
-        assert_eq!(interface_flags::pane_corner_radius(24.0), if enabled { 0.0 } else { 24.0 });
+        assert_eq!(interface_flags::pane_corner_radius(24.0), if system { 0.0 } else { 24.0 });
     }
 }
 

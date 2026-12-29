@@ -1,6 +1,7 @@
 //! Keep top-level panes above the icon desktop and below ordinary applications.
 use super::*;
 use luciddesk_window::composition::windows_before_11;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Accessibility::*;
@@ -13,6 +14,7 @@ const REVEALED: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Revealed"
 // No original foreground window, or focus has since moved away from it.
 const REVEAL_ACTIVE: HWND = 1usize as HWND;
 const SHELL_OWNED: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.ShellOwnedPane");
+const SHORTCUT_OWNER: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.ShortcutOwner");
 #[derive(Default)]
 struct Watch {
     panes: Vec<usize>,
@@ -20,6 +22,7 @@ struct Watch {
     pending: Option<(usize, usize)>,
     hooks: Vec<HWINEVENTHOOK>,
     retries: u8,
+    shortcut: Option<(usize, Instant)>,
     desktop: [usize; 4],
     restored: Vec<usize>,
 }
@@ -56,7 +59,6 @@ fn register_hooks(flags: u32) -> Vec<HWINEVENTHOOK> {
         (EVENT_OBJECT_PARENTCHANGE, EVENT_OBJECT_PARENTCHANGE),
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
         (EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND)] {
-        if first == EVENT_SYSTEM_MINIMIZEEND && windows_before_11() { continue; }
         // Ordinary windows in our own process can also end Show Desktop.
         let hook_flags = if first < EVENT_OBJECT_CREATE {
             flags & !WINEVENT_SKIPOWNPROCESS
@@ -102,7 +104,7 @@ unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
     if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
         let pending = WATCH.with_borrow_mut(|watch| {
             if !watch.panes.iter().any(|&pane| unsafe {
-                shell_owned(pane as HWND) && !GetPropW(pane as HWND, RETURN_TO_HOST).is_null()
+                !GetPropW(pane as HWND, RETURN_TO_HOST).is_null()
             }) { return false; }
             if !watch.restored.contains(&(hwnd as usize)) {
                 watch.restored.push(hwnd as usize);
@@ -179,14 +181,79 @@ fn queue_sync(retry: bool) {
 }
 
 fn schedule(delay: u32) {
-    WATCH.with_borrow_mut(|watch| {
-        if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return; }
+    let failed = WATCH.with_borrow_mut(|watch| {
+        if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return false; }
         watch.timer = unsafe { SetTimer(std::ptr::null_mut(), 0, delay, Some(dispatch)) };
-        if watch.timer == 0 {
-            luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
-                "pane.desktop_owner", "could not schedule desktop host synchronization");
-        }
+        watch.timer == 0
     });
+    if failed {
+        WATCH.with_borrow_mut(|watch| watch.shortcut = None);
+        update_shortcut_owners(std::ptr::null_mut());
+        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
+            "pane.desktop_owner", "could not schedule desktop host synchronization");
+    }
+}
+
+// Windows 10 can raise WorkerW on a later Win+D without delivering another
+// foreground/reorder event. Observe only this handoff, using the existing
+// coalesced timer. Do not scan the Z order on each tick or poll while idle.
+fn follow_shortcut(foreground: HWND) {
+    WATCH.with_borrow_mut(|watch| {
+        watch.shortcut = Some((foreground as usize, Instant::now() + Duration::from_millis(1_250)));
+    });
+    request_sync();
+}
+
+fn awaiting_handoff(watch: &mut Watch, foreground: HWND, now: Instant) -> bool {
+    let Some((previous, deadline)) = watch.shortcut else { return false; };
+    if now < deadline && (foreground.is_null() || foreground as usize == previous) {
+        return true;
+    }
+    watch.shortcut = None;
+    false
+}
+
+// On Windows 10 WorkerW can move in front of all unowned windows a frame
+// before the foreground event arrives. Join only the move into Show Desktop.
+// Never replace an existing owner, including the search pane's own EDIT.
+fn update_shortcut_owners(owner: HWND) {
+    let panes = WATCH.with_borrow(|watch| watch.panes.clone());
+    for pane in panes {
+        let hwnd = pane as HWND;
+        if !managed_pane(hwnd) { continue; }
+        unsafe {
+            // WS_VISIBLE also includes windows on other virtual desktops.
+            if owner.is_null() || owner == hwnd || !is_visible_unpinned(hwnd) || cloaked(hwnd) {
+                release_shortcut_owner(hwnd);
+                continue;
+            }
+            let previous = GetPropW(hwnd, SHORTCUT_OWNER);
+            if !previous.is_null() && previous != owner { release_shortcut_owner(hwnd); }
+            if GetWindow(hwnd, GW_OWNER).is_null() && SetPropW(hwnd, SHORTCUT_OWNER, owner) != 0 {
+                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
+                if GetWindow(hwnd, GW_OWNER) != owner { RemovePropW(hwnd, SHORTCUT_OWNER); }
+            }
+        }
+    }
+}
+
+pub(super) fn release_shortcut_owner(hwnd: HWND) {
+    unsafe {
+        let owner = RemovePropW(hwnd, SHORTCUT_OWNER);
+        if !owner.is_null() && GetWindow(hwnd, GW_OWNER) == owner {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+        }
+    }
+}
+
+// Let the system move the entire owner group atomically. Rewriting the
+// passive move of even one popup can hold the rest of the group back.
+pub(in crate::pane) fn following_desktop(hwnd: HWND, flags: u32) -> bool {
+    if flags & (SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER) != SWP_NOACTIVATE { return false; }
+    unsafe {
+        let owner = GetPropW(hwnd, SHORTCUT_OWNER);
+        !owner.is_null() && GetWindow(hwnd, GW_OWNER) == owner
+    }
 }
 
 unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
@@ -197,6 +264,14 @@ unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
     });
     if !active { return; }
     unsafe { KillTimer(std::ptr::null_mut(), timer); }
+    let foreground = unsafe { GetForegroundWindow() };
+    if WATCH.with_borrow(|watch| watch.shortcut.is_some()) {
+        if WATCH.with_borrow_mut(|watch| awaiting_handoff(watch, foreground, Instant::now())) {
+            schedule(USER_TIMER_MINIMUM);
+            return;
+        }
+        update_shortcut_owners(std::ptr::null_mut());
+    }
     run_sync();
 }
 
@@ -206,10 +281,18 @@ fn run_sync() {
         let desktop = unsafe { [view, GetParent(view), host(view, std::ptr::null_mut()), GetShellWindow()] };
         WATCH.with_borrow_mut(|watch| watch.desktop = desktop.map(|hwnd| hwnd as usize));
     }
+    if let Some((previous, deadline)) = WATCH.with_borrow(|watch| watch.shortcut) {
+        let owner = host(view, std::ptr::null_mut());
+        let foreground = unsafe { GetForegroundWindow() };
+        let entering = previous != owner as usize && Instant::now() < deadline
+            && (foreground.is_null() || foreground as usize == previous);
+        update_shortcut_owners(if entering { owner } else { std::ptr::null_mut() });
+    }
     synchronize(view);
     ensure_hooks();
     let next = WATCH.with_borrow_mut(|watch| {
         if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return None; }
+        if watch.shortcut.is_some() { return Some(USER_TIMER_MINIMUM); }
         if watch.hooks.is_empty() { return Some(5_000); }
         if watch.retries == 0 { return None; }
         watch.retries -= 1;
@@ -237,6 +320,7 @@ fn run_sync() {
 }
 
 pub(super) fn detach(hwnd: HWND) {
+    release_shortcut_owner(hwnd);
     let (stopped, repost) = WATCH.with_borrow_mut(|watch| {
         watch.panes.retain(|&pane| pane != hwnd as usize);
         let repost = watch.pending.take_if(|(pane, _)| *pane == hwnd as usize).is_some();
@@ -328,7 +412,8 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         order = updated;
     }
     if owner.is_null() { return; }
-    // The Shell can keep focus after handing back the minimized applications.
+    // When applications are restored, focus can stay on the Shell or on
+    // the search EDIT. Neither is itself an application boundary.
     let restored = WATCH.with_borrow(|watch| {
         watch.restored.iter().any(|&hwnd| application_boundary(hwnd as HWND))
     });
@@ -339,6 +424,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     let boundary = desktop_boundary(&order, host_rank, &panes);
     // Start closest to the host. Lowering after a fixed app reverses
     // insertion order, while raising just above the host preserves it.
+    let mut return_before = owner;
     panes.sort_by_cached_key(|&pane| order.rank(pane as HWND).map(|r| r.abs_diff(host_rank)));
     for pane in panes {
         let hwnd = pane as HWND;
@@ -348,7 +434,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         }
         let changed = update_host(hwnd, view, owner);
         let owned_by_shell = shell_owned(hwnd);
-        let restore_band = (returning || (restored && owned_by_shell))
+        let restore_band = (returning || restored)
             && unsafe { !GetPropW(hwnd, RETURN_TO_HOST).is_null() };
         let Some(rank) = order.rank(hwnd) else { continue; };
         let revealed = keep_reveal(hwnd, foreground, interrupted, restore_band || changed);
@@ -356,10 +442,16 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         if rank > host_rank {
             repair_in_order(hwnd, owner, &order, desktop_is_exposed);
         } else if !owned_by_shell && (restore_band || (changed && !desktop_is_exposed)) {
-            // Win10 follows the host itself when Show Desktop ends.
-            let previous = unsafe { GetWindow(owner, GW_HWNDPREV) };
-            if !previous.is_null() && previous != hwnd {
-                place_after(hwnd, owner, desktop_anchor(previous));
+            // Restore back to front. Re-inserting every pane immediately
+            // above the host reverses the group on each settle retry.
+            let previous = unsafe { GetWindow(return_before, GW_HWNDPREV) };
+            if previous == hwnd || (!previous.is_null() && place_after(hwnd, owner, desktop_anchor(previous))) {
+                return_before = hwnd;
+                // Keep an owned search editor immediately above its pane.
+                let popup = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
+                if !popup.is_null() && unsafe { GetWindow(popup, GW_OWNER) == hwnd } {
+                    return_before = popup;
+                }
             }
         } else if !revealed && is_desktop_layer(hwnd) && (!desktop_is_exposed || (changed && owned_by_shell))
             && let Some(app) = boundary.filter(|&app| rank < app)
@@ -384,16 +476,9 @@ pub(super) fn shell_owned(hwnd: HWND) -> bool {
     unsafe { !GetPropW(hwnd, SHELL_OWNED).is_null() }
 }
 
-pub(in crate::pane) enum DesktopPane {
-    Regular,
-    Search,
-}
-
-pub(in crate::pane) fn attach(hwnd: HWND, pane: DesktopPane) {
-    // Win10 search keeps its own window ordering.
-    if matches!(pane, DesktopPane::Search) && windows_before_11() {
-        return;
-    }
+pub(in crate::pane) fn attach(hwnd: HWND) {
+    // Win10 panes have no permanent native owner. The search editor stays
+    // owned by its pane, including during an Explorer desktop transition.
     let shell = unsafe { GetShellWindow() };
     if !windows_before_11() && !shell.is_null() {
         // A Win32 owner gives Explorer its original Show Desktop behavior
@@ -412,7 +497,8 @@ pub(in crate::pane) fn attach(hwnd: HWND, pane: DesktopPane) {
 }
 
 pub(in crate::pane) fn start(hwnd: HWND) {
-    if shell_owned(hwnd) {
+    if !managed_pane(hwnd) { return; }
+    if shell_owned(hwnd) || windows_before_11() {
         SHORTCUT.with(|slot| {
             if slot.get().is_null() {
                 let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(shortcut),
@@ -420,14 +506,12 @@ pub(in crate::pane) fn start(hwnd: HWND) {
                 slot.set(hook);
                 if hook.is_null() {
                     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn, "pane.desktop_owner",
-                        "could not register Win+D focus handoff");
+                        "could not register Win+D notification");
                 }
             }
         });
     }
-    if unsafe { !GetPropW(hwnd, MANAGED).is_null() } {
-        watch(hwnd);
-    }
+    watch(hwnd);
 }
 
 unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
@@ -437,6 +521,12 @@ unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
             && (GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0)
             && [VK_CONTROL, VK_SHIFT, VK_MENU].iter().all(|&key| GetAsyncKeyState(key as i32) >= 0) {
             let foreground = GetForegroundWindow();
+            if windows_before_11() {
+                // All desktop discovery and ownership changes run later,
+                // outside the low-level input callback.
+                follow_shortcut(foreground);
+                return CallNextHookEx(std::ptr::null_mut(), code, wp, lp);
+            }
             let pane = if shell_owned(foreground) { foreground } else { GetWindow(foreground, GW_OWNER) };
             let shell = GetShellWindow();
             if !shell.is_null() && shell_owned(pane) && GetWindow(pane, GW_OWNER) == shell
@@ -450,10 +540,11 @@ unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
     }
 }
 
-pub(super) unsafe fn raise_owned(hwnd: HWND) -> i32 {
+pub(super) unsafe fn raise_above_apps(hwnd: HWND) -> i32 {
     unsafe {
-        // HWND_TOP alone can leave an Explorer-owned popup behind the
-        // foreground app. Reset its stacking position synchronously.
+        // HWND_TOP can succeed but leave a Shell-owned popup, or an unowned
+        // Win10 pane on another input queue, behind the foreground app.
+        // Only an explicit reveal resets the normal stacking position this way.
         if SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION) == 0 {
             return 0;
         }
@@ -614,12 +705,18 @@ pub(super) fn application_boundary(hwnd: HWND) -> bool {
             }
             owner = GetWindow(owner, GW_OWNER);
         }
-        let mut cloak = 0u32;
-        let result = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
-            windows::Win32::Foundation::HWND(hwnd), windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
-            (&raw mut cloak).cast(), 4);
         // A failed query must not allow crossing a potentially visible app.
-        result.is_err() || cloak == 0
+        !cloaked(hwnd)
+    }
+}
+
+fn cloaked(hwnd: HWND) -> bool {
+    let mut cloak = 0u32;
+    unsafe {
+        windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+            windows::Win32::Foundation::HWND(hwnd), windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            (&raw mut cloak).cast(), size_of::<u32>() as u32,
+        ).is_ok() && cloak != 0
     }
 }
 
@@ -1039,6 +1136,69 @@ mod tests {
     }
 
     #[test]
+    fn desktop_return_keeps_peer_order_across_settle_retries() {
+        let host = fixture();
+        let app = fixture();
+        let (host, app) = (host.hwnd().cast(), app.hwnd().cast());
+        let (a, first_moves) = managed(host);
+        let (b, second_moves) = managed(host);
+        let (a, b) = (a.hwnd().cast(), b.hwnd().cast());
+        unsafe {
+            for hwnd in [host, app, a, b] { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+            for (front, back) in [(a, b), (b, a)] {
+                for pane in [front, back] {
+                    RemovePropW(pane, DESKTOP_LAYER);
+                    SetPropW(pane, RETURN_TO_HOST, 1usize as _);
+                }
+                position(front, HWND_TOP);
+                position(back, front);
+                position(app, back);
+                position(host, app);
+                for pane in [front, back] { SetPropW(pane, DESKTOP_LAYER, 1usize as _); }
+                synchronize_with_foreground(host, app);
+                assert!(above(app, front) && above(front, back) && above(back, host));
+                first_moves.set(0);
+                second_moves.set(0);
+                synchronize_with_foreground(host, app);
+                assert_eq!((first_moves.get(), second_moves.get()), (0, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn restored_app_covers_revealed_pane_even_when_editor_keeps_focus() {
+        let host = fixture();
+        let app = fixture();
+        let (host, app) = (host.hwnd().cast(), app.hwnd().cast());
+        let (pane, _) = managed(host);
+        let hwnd = pane.hwnd().cast();
+        let editor = fixture();
+        let edit = editor.hwnd().cast();
+        unsafe {
+            SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
+            for w in [host, app, hwnd, edit] { ShowWindow(w, SW_SHOWNOACTIVATE); }
+            position(hwnd, HWND_TOP);
+            position(app, hwnd);
+            position(host, app);
+            SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+            mark_revealed(hwnd);
+            assert!(above(hwnd, app) && !application_boundary(edit));
+            let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
+            let restore = || changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
+            restore();
+            assert!(WATCH.with_borrow(|w| w.restored.is_empty()), "ordinary reveal stays active");
+            SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
+            restore();
+            restore();
+            WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
+            synchronize_with_foreground(host, edit);
+            assert!(above(app, hwnd) && above(hwnd, host));
+            assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
+            assert!(!is_revealed(hwnd));
+        }
+    }
+
+    #[test]
     fn returning_host_lowers_pane_below_restored_apps_without_changing_focus() {
         let shown_desktop = fixture();
         let normal_desktop = fixture();
@@ -1169,6 +1329,78 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_only_groups_visible_unpinned_panes_without_an_owner() {
+        let host = fixture();
+        let other = fixture();
+        let desktop = host.hwnd().cast();
+        let (pane, _) = managed(desktop);
+        let (hidden, _) = managed(desktop);
+        let (pinned, _) = managed(desktop);
+        let (owned, _) = managed(desktop);
+        let hwnd = pane.hwnd().cast();
+        unsafe {
+            for w in [&host, &pane, &pinned, &owned] {
+                ShowWindow(w.hwnd().cast(), SW_SHOWNOACTIVATE);
+            }
+            ShowWindow(hidden.hwnd().cast(), SW_HIDE);
+            assert!(set_layer(hwnd, false));
+            assert!(set_layer(pinned.hwnd().cast(), true));
+            SetWindowLongPtrW(owned.hwnd().cast(), GWLP_HWNDPARENT, other.hwnd() as isize);
+            let foreground = GetForegroundWindow();
+            update_shortcut_owners(desktop);
+            assert_eq!(GetWindow(hwnd, GW_OWNER), desktop);
+            assert!(following_desktop(hwnd, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
+            assert!(!following_desktop(hwnd, REORDER_WITHOUT_ACTIVATION));
+            assert!(!following_desktop(hwnd, SWP_NOMOVE | SWP_NOSIZE));
+            assert!(GetWindow(hidden.hwnd().cast(), GW_OWNER).is_null());
+            assert!(GetWindow(pinned.hwnd().cast(), GW_OWNER).is_null());
+            assert_eq!(GetWindow(owned.hwnd().cast(), GW_OWNER), other.hwnd().cast());
+            assert_eq!(GetForegroundWindow(), foreground);
+            update_shortcut_owners(std::ptr::null_mut());
+            assert!(GetWindow(hwnd, GW_OWNER).is_null());
+            assert!(GetPropW(hwnd, SHORTCUT_OWNER).is_null());
+            assert!(layer_matches(hwnd, false));
+            assert!(layer_matches(pinned.hwnd().cast(), true));
+            assert_eq!(IsWindowVisible(hidden.hwnd().cast()), 0);
+            assert_eq!(GetWindow(owned.hwnd().cast(), GW_OWNER), other.hwnd().cast());
+            update_shortcut_owners(desktop);
+            assert!(set_layer(hwnd, true));
+            assert!(GetWindow(hwnd, GW_OWNER).is_null());
+            assert!(layer_matches(hwnd, true));
+        }
+    }
+
+    #[test]
+    fn shortcut_handoff_ends_on_foreground_change_timeout_or_close() {
+        let original = fixture();
+        let (pane, _) = managed(original.hwnd().cast());
+        let previous = original.hwnd().cast();
+        let next = pane.hwnd().cast();
+        follow_shortcut(previous);
+        WATCH.with_borrow_mut(|watch| {
+            let now = Instant::now();
+            assert!(watch.pending.is_some());
+            assert!(awaiting_handoff(watch, previous, now));
+            assert!(awaiting_handoff(watch, std::ptr::null_mut(), now));
+            assert!(!awaiting_handoff(watch, next, now));
+            assert!(watch.shortcut.is_none());
+        });
+        follow_shortcut(previous);
+        WATCH.with_borrow_mut(|watch| {
+            let deadline = watch.shortcut.unwrap().1;
+            assert!(!awaiting_handoff(watch, previous, deadline));
+            assert!(watch.shortcut.is_none());
+        });
+        follow_shortcut(previous);
+        drop(pane);
+        WATCH.with_borrow(|watch| {
+            assert!(watch.shortcut.is_none() && watch.pending.is_none());
+            assert_eq!(watch.timer, 0);
+        });
+        assert!(SHORTCUT.with(|hook| hook.get().is_null()));
+    }
+
+    #[test]
     fn winevent_delivery_coalesces_work_and_stops_after_settling() {
         let owner = fixture();
         let event_window = fixture();
@@ -1178,7 +1410,7 @@ mod tests {
         let old = WATCH.with(|watch| std::mem::take(&mut watch.borrow_mut().hooks));
         for hook in old { unsafe { UnhookWinEvent(hook); } }
         let hooks = register_hooks(WINEVENT_OUTOFCONTEXT);
-        assert_eq!(hooks.len(), if windows_before_11() { 3 } else { 4 });
+        assert_eq!(hooks.len(), 4);
         WATCH.with(|watch| watch.borrow_mut().hooks = hooks);
         fn pump_until(done: impl Fn() -> bool) {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1284,6 +1516,57 @@ mod tests {
     }
 
     #[test]
+    fn search_tracks_the_desktop_host_with_its_owned_editor() {
+        let _apartment = crate::pane::test_support::apartment();
+        let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+        let model = Rc::new(RefCell::new(crate::pane::tests::test_model("Search host regression")));
+        let search = crate::pane::search::create(RectDip::new(50.0, 350.0, 240.0, 56.0), model, |_| false).unwrap();
+        let hwnd = search.hwnd().cast();
+        let watched = || WATCH.with_borrow(|watch| watch.panes.contains(&(hwnd as usize)));
+        assert!(managed_pane(hwnd) && watched());
+        unsafe {
+            let editor = GetPropW(hwnd, windows_sys::w!("LucidDesk.SearchInput"));
+            assert_eq!(GetWindow(editor, GW_OWNER), hwnd);
+            if windows_before_11() {
+                let host = fixture();
+                let desktop = host.hwnd().cast();
+                set_layer(hwnd, false);
+                ShowWindow(desktop, SW_SHOWNOACTIVATE);
+                position(desktop, HWND_TOP);
+                assert!(place_after(hwnd, desktop, desktop));
+                assert!(above(desktop, hwnd));
+                synchronize_with_foreground(desktop, desktop);
+                assert!(above(hwnd, desktop));
+                assert!(GetWindow(hwnd, GW_OWNER).is_null());
+                assert!(!native_topmost(hwnd));
+                assert!(above(editor, hwnd));
+                assert_eq!(GetWindow(editor, GW_OWNER), hwnd);
+
+                // A real owner move must carry the pane and EDIT together,
+                // before any WinEvent or timer can repair a missing frame.
+                let blocker = fixture();
+                let other = blocker.hwnd().cast();
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                ShowWindow(other, SW_SHOWNOACTIVATE);
+                position(other, HWND_TOP);
+                assert!(above(other, desktop));
+                update_shortcut_owners(desktop);
+                assert_eq!(GetWindow(hwnd, GW_OWNER), desktop);
+                assert_ne!(SetWindowPos(desktop, HWND_TOP, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), 0);
+                assert!(above(desktop, other) && above(hwnd, desktop) && above(editor, hwnd));
+                update_shortcut_owners(std::ptr::null_mut());
+                assert!(GetWindow(hwnd, GW_OWNER).is_null());
+                assert_eq!(GetWindow(editor, GW_OWNER), hwnd);
+                assert!(layer_matches(hwnd, false));
+            }
+            drop(search);
+            assert_eq!(IsWindow(editor), 0);
+            assert!(!watched());
+        }
+    }
+
+    #[test]
     #[ignore = "Toggles the real Shell desktop; run alone in an interactive session"]
     fn real_shell_show_desktop_preserves_pane_pixels() {
         use windows_sys::Win32::Graphics::Gdi::*;
@@ -1327,6 +1610,73 @@ mod tests {
                 assert_eq!(GetForegroundWindow(), GetAncestor(hwnd, GA_ROOT), "test must actually obtain foreground");
             }
         }
+        fn desktop_id(manager: &windows::Win32::UI::Shell::IVirtualDesktopManager, marker: &Window) -> windows::core::GUID {
+            let id = std::cell::Cell::new(windows::core::GUID::zeroed());
+            // Explorer on Windows 10 can initially report GUID_NULL for a
+            // newly shown window. Never send keys on an unidentified desktop.
+            crate::pane::test_support::pump_until(|| {
+                let hwnd = windows::Win32::Foundation::HWND(marker.hwnd());
+                let Ok(current) = (unsafe { manager.GetWindowDesktopId(hwnd) }) else { return false; };
+                id.set(current);
+                current != windows::core::GUID::zeroed()
+            }, "require a known virtual desktop");
+            id.get()
+        }
+        const TRANSITION: Duration = Duration::from_millis(1600);
+        fn pump() {
+            unsafe {
+                let mut msg = MSG::default();
+                while PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&raw const msg); }
+            }
+        }
+        fn settle() {
+            let until = Instant::now() + TRANSITION;
+            while Instant::now() < until {
+                pump();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        // Two GetPixel calls on a remote desktop can block for several
+        // frames. The observer must not stall the UI thread that receives
+        // Explorer events. Deliver every sample, including the first one.
+        fn observe<const N: usize>(points: [POINT; N], mut check: impl FnMut([u32; N])) {
+            use std::sync::mpsc::{channel, TryRecvError};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT,
+            };
+            std::thread::scope(|scope| {
+                let (send, receive) = channel();
+                scope.spawn(move || unsafe {
+                    let dc = GetDC(std::ptr::null_mut());
+                    assert!(!dc.is_null());
+                    let until = Instant::now() + TRANSITION;
+                    while Instant::now() < until {
+                        let pixels = points.map(|point| GetPixel(dc, point.x, point.y));
+                        if send.send(pixels).is_err() { break; }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    ReleaseDC(std::ptr::null_mut(), dc);
+                });
+                let mut sampled = false;
+                loop {
+                    pump();
+                    match receive.try_recv() {
+                        Ok(pixels) => { sampled = true; check(pixels); }
+                        Err(TryRecvError::Empty) => unsafe {
+                            // Explorer sends synchronous position changes to each
+                            // owned popup. A channel timeout stalls every send,
+                            // unlike the normal Win32 message loop.
+                            let status = MsgWaitForMultipleObjectsEx(
+                                0, std::ptr::null(), 5, QS_ALLINPUT, MWMO_INPUTAVAILABLE,
+                            );
+                            assert_ne!(status, u32::MAX, "waiting for desktop messages failed");
+                        },
+                        Err(TryRecvError::Disconnected) => break,
+                    }
+                }
+                assert!(sampled, "no desktop pixels sampled");
+            });
+        }
         let _apartment = crate::pane::test_support::apartment();
         struct TestDesktop { marker: Window, manager: windows::Win32::UI::Shell::IVirtualDesktopManager }
         fn desktop_key(key: u16) {
@@ -1352,16 +1702,14 @@ mod tests {
                     .on_message(|_, msg, _, _| (msg == WM_DESTROY).then_some(0)).create().unwrap();
                 ShowWindow(previous_marker.hwnd().cast(), SW_SHOWNOACTIVATE);
                 SetWindowPos(previous_marker.hwnd().cast(), HWND_BOTTOM, -32000, -32000, 1, 1, SWP_NOACTIVATE);
-                let previous = manager.GetWindowDesktopId(windows::Win32::Foundation::HWND(previous_marker.hwnd())).unwrap();
-                assert_ne!(previous, windows::core::GUID::zeroed(), "require a known original desktop");
+                let previous = desktop_id(&manager, &previous_marker);
                 desktop_key(0x44);
                 std::thread::sleep(std::time::Duration::from_millis(1000));
                 let marker = Window::new("Desktop test marker").size(1, 1).style(WS_OVERLAPPEDWINDOW)
                     .on_message(|_, msg, _, _| (msg == WM_DESTROY).then_some(0)).create().unwrap();
                 ShowWindow(marker.hwnd().cast(), SW_SHOWNOACTIVATE);
                 SetWindowPos(marker.hwnd().cast(), HWND_BOTTOM, -32000, -32000, 1, 1, SWP_NOACTIVATE);
-                let created = manager.GetWindowDesktopId(windows::Win32::Foundation::HWND(marker.hwnd())).unwrap();
-                assert_ne!(created, windows::core::GUID::zeroed(), "require a known test desktop");
+                let created = desktop_id(&manager, &marker);
                 assert_ne!(previous, created, "must create an isolated desktop before testing");
                 Some(TestDesktop { marker, manager })
             }
@@ -1419,18 +1767,7 @@ mod tests {
             SetWindowPos(app.hwnd().cast(), HWND_TOP, 450, 200, 200, 160, SWP_NOACTIVATE);
             ShowWindow(app.hwnd().cast(), SW_SHOW);
             focus(app.hwnd().cast());
-            fn settle(mut observe: impl FnMut()) {
-                let until = std::time::Instant::now() + std::time::Duration::from_millis(1600);
-                while std::time::Instant::now() < until {
-                    unsafe {
-                        let mut msg = MSG::default();
-                        while PeekMessageW(&raw mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&msg); }
-                    }
-                    observe();
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-            }
-            settle(|| {});
+            settle();
             let mut bounds = RECT::default();
             GetWindowRect(hwnd, &raw mut bounds);
             let scale = GetDpiForWindow(hwnd) as f32 / 96.0;
@@ -1446,6 +1783,10 @@ mod tests {
             let mut search_rect = RECT::default();
             GetWindowRect(search_hwnd, &raw mut search_rect);
             let search_point = POINT { x: search_rect.left + (16.0 * scale) as i32, y: search_rect.top + (16.0 * scale) as i32 };
+            let dc = GetDC(std::ptr::null_mut());
+            let search_pixel = GetPixel(dc, search_point.x, search_point.y);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            assert!(marker_visible(search_pixel), "missing search marker before Win+D: {search_pixel:#x}");
             let search_editor = GetPropW(search_hwnd, windows_sys::w!("LucidDesk.SearchInput"));
             assert!(!search_editor.is_null());
             assert_eq!(GetWindow(search_editor, GW_OWNER), search_hwnd);
@@ -1478,14 +1819,14 @@ mod tests {
                 started.recv().unwrap();
                 for _ in 0..3 { super::super::raise_once(search_hwnd); }
                 assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);
-                settle(|| {});
+                settle();
                 assert!(observer.join().unwrap().is_empty(), "already-visible reveal must not flicker");
             }
             for (reveal, focus_pane, drag) in [(false, false, false), (true, false, false), (false, true, false), (true, true, false), (false, true, true), (true, true, true)] {
                 focus(app.hwnd().cast());
                 // Let Explorer consume the preceding foreground change before
                 // moving focus back to a pane for the next scenario.
-                settle(|| {});
+                settle();
                 if reveal {
                     let px = point.x; let py = point.y;
                     let (ready, started) = std::sync::mpsc::channel();
@@ -1504,10 +1845,14 @@ mod tests {
                     });
                     started.recv().unwrap();
                     super::super::raise_once(hwnd);
-                    settle(|| {});
+                    settle();
                     let missing = observer.join().unwrap();
                     assert!(missing.is_empty(), "explicit reveal flickered: {missing:?}");
-                    assert!(above(hwnd, app.hwnd().cast()), "explicit reveal must actually cover the application");
+                    assert!(above(hwnd, app.hwnd().cast()),
+                        "explicit reveal must cover the application: pane={} app={} revealed={}",
+                        super::super::desktop_diagnostics::facts(hwnd),
+                        super::super::desktop_diagnostics::facts(app.hwnd()), is_revealed(hwnd));
+                    assert!(layer_matches(hwnd, false), "explicit reveal must end in the normal band");
                 }
                 if focus_pane {
                     focus(hwnd);
@@ -1535,7 +1880,7 @@ mod tests {
                         }
                         send(MOUSEEVENTF_LEFTUP);
                     });
-                    settle(|| {});
+                    settle();
                     mouse.join().unwrap();
                     GetWindowRect(hwnd, &raw mut bounds);
                     assert_ne!((bounds.left, bounds.top), (before.left, before.top), "long drag must really move the pane");
@@ -1548,19 +1893,26 @@ mod tests {
                 let mut restore = Restore(true);
                 let started = std::time::Instant::now();
                 let mut missing = Vec::new();
+                let mut search_missing = Vec::new();
                 let mut samples = 0;
-                settle(|| {
-                    let dc = GetDC(std::ptr::null_mut());
-                    let pixel = GetPixel(dc, point.x, point.y);
-                    let search_pixel = GetPixel(dc, search_point.x, search_point.y);
-                    assert!(marker_visible(search_pixel), "search pane vanished: {search_pixel:#x}");
+                observe([point, search_point], |[pixel, search_pixel]| {
+                    if !marker_visible(search_pixel) {
+                        if search_missing.is_empty() {
+                            eprintln!("missing search pane={} hit={} foreground={} revealed={} returning={}",
+                                super::super::desktop_diagnostics::facts(search_hwnd),
+                                super::super::desktop_diagnostics::facts(WindowFromPoint(search_point)),
+                                super::super::desktop_diagnostics::facts(GetForegroundWindow()),
+                                is_revealed(search_hwnd), !GetPropW(search_hwnd, RETURN_TO_HOST).is_null());
+                        }
+                        search_missing.push((started.elapsed().as_millis(), search_pixel));
+                    }
                     assert_eq!(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0, "Win+D must not use temporary topmost protection");
-                    ReleaseDC(std::ptr::null_mut(), dc);
                     samples += 1;
                     if !marker_visible(pixel) { missing.push((started.elapsed().as_millis(), pixel)); }
                 });
                 eprintln!("transition reveal={reveal} focus_pane={focus_pane} drag={drag} samples={samples} missing={} first={:?} last={:?}", missing.len(), missing.first(), missing.last());
                 eprintln!("after toggle parent={:?} facts={} foreground={}", GetParent(hwnd), super::super::desktop_diagnostics::facts(hwnd), super::super::desktop_diagnostics::facts(GetForegroundWindow()));
+                assert!(search_missing.is_empty(), "search pane disappeared during Win+D: {search_missing:x?}");
                 assert!(missing.is_empty(), "pane disappeared during Win+D: {missing:?}");
                 let view = luciddesk_explorer::desktop_view().unwrap_or_default() as HWND;
                 let host = host(view, GetShellWindow());
@@ -1575,15 +1927,15 @@ mod tests {
                 toggle();
                 restore.0 = false;
                 let mut return_missing = Vec::new();
-                settle(|| {
-                    let dc = GetDC(std::ptr::null_mut());
-                    let pixel = GetPixel(dc, point.x, point.y);
-                    let search_pixel = GetPixel(dc, search_point.x, search_point.y);
-                    assert!(marker_visible(search_pixel), "search pane vanished: {search_pixel:#x}");
+                let started = std::time::Instant::now();
+                observe([point, search_point], |[pixel, search_pixel]| {
+                    if !marker_visible(search_pixel) {
+                        search_missing.push((started.elapsed().as_millis(), search_pixel));
+                    }
                     assert_eq!(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0, "Win+D must not use temporary topmost protection");
-                    ReleaseDC(std::ptr::null_mut(), dc);
                     if !marker_visible(pixel) { return_missing.push(pixel); }
                 });
+                assert!(search_missing.is_empty(), "search pane disappeared on desktop return: {search_missing:x?}");
                 assert!(return_missing.is_empty(), "pane disappeared on desktop return: {return_missing:?}");
                 assert_eq!(IsIconic(app.hwnd().cast()), 0, "second Win+D must restore the application");
                 let order = window_order().unwrap();
@@ -1594,6 +1946,8 @@ mod tests {
                     application_boundary(GetForegroundWindow()), WATCH.with(|w| (w.borrow().timer, w.borrow().pending)));
                 assert!(above(app.hwnd().cast(), hwnd), "restored application must cover the pane without a click");
                 assert_eq!(GetWindow(hwnd, GW_OWNER), expected_owner);
+                assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);
+                assert_eq!(GetWindow(search_editor, GW_OWNER), search_hwnd);
                 assert_eq!(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
                 if shell_owned { assert_backdrops(); }
             }
@@ -1603,7 +1957,7 @@ mod tests {
                 focus(app.hwnd().cast());
                 // Let Explorer consume the preceding foreground change before
                 // moving focus back to a pane for the next scenario.
-                settle(|| {});
+                settle();
                 if reveal { super::super::raise_once(search_hwnd); }
                 focus(search_hwnd);
                 SetFocus(search_editor);
@@ -1617,10 +1971,7 @@ mod tests {
                     let before = std::time::Instant::now();
                     toggle();
                     let mut missing = Vec::new();
-                    settle(|| {
-                        let dc = GetDC(std::ptr::null_mut());
-                        let pixel = GetPixel(dc, search_point.x, search_point.y);
-                        ReleaseDC(std::ptr::null_mut(), dc);
+                    observe([search_point], |[pixel]| {
                         if !marker_visible(pixel) {
                             if missing.is_empty() {
                                 eprintln!("missing search reveal={reveal} minimized={minimized} elapsed={:?} pixel={pixel:#x} pane={} hit={} opacity={} app={} foreground={}",
@@ -1636,6 +1987,7 @@ mod tests {
                     });
                     assert!(missing.is_empty(), "focused search vanished during Win+D: {missing:x?}");
                     assert_eq!(IsIconic(app.hwnd()) != 0, minimized, "focused search must preserve Win+D restore");
+                    assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);
                     assert_eq!(GetWindow(search_editor, GW_OWNER), search_hwnd);
                     if shell_owned { assert_backdrops(); }
                 }

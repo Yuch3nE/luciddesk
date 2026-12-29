@@ -554,6 +554,7 @@ fn glass_fades_hold_the_rim_until_completion_or_cancellation() {
 
 #[test]
 fn material_background_transitions_preserve_content() {
+    use crate::pane::test_support::expected_material;
     use windows::UI::Composition::CompositionEffectBrush;
     use windows::core::HSTRING;
     let _sta = crate::pane::test_support::apartment();
@@ -574,15 +575,26 @@ fn material_background_transitions_preserve_content() {
     acrylic.set_material(preview, false, MaterialChange::Preview).unwrap();
     acrylic.assert_material_colors(preview, false);
     assert!(acrylic.transition.borrow().is_none());
+    let mut previous = preview.base();
     for material in [Backdrop::Mica, Backdrop::Acrylic, Backdrop::MicaAlt,
         Backdrop::Solid { color: 0x123456, opacity: 0.4 }, Backdrop::Acrylic, Backdrop::Mica] {
         let before = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
+        let displayed = acrylic.backdrop.Brush().unwrap();
         acrylic.material(material, true).unwrap();
-        assert!(acrylic.transition.borrow().is_some());
-        let fade: CompositionEffectBrush = acrylic.backdrop.Brush().unwrap().cast().unwrap();
-        assert_eq!(fade.GetSourceParameter(&HSTRING::from("From")).unwrap(), before);
+        let effective = expected_material(material);
+        assert_eq!(acrylic.ink_material(material, true), effective);
         let target = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
-        assert_eq!(fade.GetSourceParameter(&HSTRING::from("To")).unwrap(), target);
+        if effective.base() == previous {
+            // On Windows 10 Mica reuses Acrylic, even during an existing fade.
+            assert_eq!(target, before);
+            assert_eq!(acrylic.backdrop.Brush().unwrap(), displayed);
+        } else {
+            assert!(acrylic.transition.borrow().is_some());
+            let fade: CompositionEffectBrush = acrylic.backdrop.Brush().unwrap().cast().unwrap();
+            assert_eq!(fade.GetSourceParameter(&HSTRING::from("From")).unwrap(), before);
+            assert_eq!(fade.GetSourceParameter(&HSTRING::from("To")).unwrap(), target);
+        }
+        previous = effective.base();
         assert_eq!(acrylic.content.as_ref().unwrap().Opacity().unwrap(), 1.0);
         assert_eq!(acrylic.root.Opacity().unwrap(), 1.0);
     }
@@ -596,11 +608,12 @@ fn material_background_transitions_preserve_content() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(acrylic.backdrop.Brush().unwrap(), target);
-    assert!(!acrylic.has_host_backdrop(), "Mica alone does not sample the host");
+    let mica = expected_material(Backdrop::Mica);
+    assert_eq!(acrylic.has_host_backdrop(), mica == Backdrop::Acrylic);
     acrylic.animations_override.set(Some(false));
     acrylic.material(Backdrop::Mica, false).unwrap();
     assert!(acrylic.transition.borrow().is_none());
-    acrylic.assert_material_colors(Backdrop::Mica, false);
+    acrylic.assert_material_colors(mica, false);
     acrylic.animations_override.set(Some(true));
     acrylic.material(Backdrop::Acrylic, true).unwrap();
     acrylic.set_effects_enabled_for_test(false);

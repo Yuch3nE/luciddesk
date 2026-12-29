@@ -88,7 +88,7 @@ fn worker_exit_after_delivering_page_preserves_successful_results() {
 fn editor_click_raises_search_among_panes_but_tray_activation_stays_on_desktop() {
     use super::*;
     use super::super::window::{
-        DesktopPane, attach_desktop, start_desktop, start_desktop_diagnostics,
+        attach_desktop, start_desktop, start_desktop_diagnostics,
     };
     let _sta = crate::pane::test_support::apartment();
     let _available = everything_settings::everything_available_for_test();
@@ -119,7 +119,7 @@ fn editor_click_raises_search_among_panes_but_tray_activation_stays_on_desktop()
         assert!(above(app_hwnd, hwnd), "tray activation must retain the desktop layer");
         ShowWindow(peer_hwnd, SW_SHOWNOACTIVATE);
         SetWindowSubclass(peer_hwnd, Some(super::super::window::borderless_proc), 1, 0);
-        attach_desktop(peer_hwnd, DesktopPane::Search);
+        attach_desktop(peer_hwnd);
         start_desktop(peer_hwnd);
         start_desktop_diagnostics(peer_hwnd);
         super::super::window::set_layer(peer_hwnd, false);

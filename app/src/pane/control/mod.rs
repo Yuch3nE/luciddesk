@@ -590,6 +590,7 @@ mod tests {
         create_view(&state, id).unwrap();
         crate::pane::settings::show_panel(&state, id).unwrap();
         let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        crate::pane::test_support::wait_until_revealed(hwnd);
         let before = state.borrow().workspace.clone();
         state.borrow_mut().workspace.panel_mut(id).unwrap().set_locked(true);
         unsafe { ValidateRect(hwnd, std::ptr::null()); }

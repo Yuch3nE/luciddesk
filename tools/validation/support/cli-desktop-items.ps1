@@ -26,9 +26,8 @@ function Same-Path($Left, $Right) {
     if (-not $Left -or -not $Right) { return $false }
     return ([IO.Path]::GetFullPath($Left) -replace '^\\\\\?\\','') -eq ([IO.Path]::GetFullPath($Right) -replace '^\\\\\?\\','')
 }
-function Fixture-Items {
-    $all = (Invoke-Cli @('item','list')).data.items
-    return @($all | Where-Object { $item = $_; @($fixtures.Keys | Where-Object { Same-Path $item.path $_ }).Count -gt 0 })
+function Fixture-Items($Items) {
+    return @($Items | Where-Object { $item = $_; @($fixtures.Keys | Where-Object { Same-Path $item.path $_ }).Count -gt 0 })
 }
 function Expect-Failure([string[]]$Command, [string]$Code) {
     $raw = & $cli @Command --data-dir $root --json
@@ -49,7 +48,7 @@ try {
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
-        $items = @(Fixture-Items | Sort-Object path)
+        $items = @(Fixture-Items (Invoke-Cli @('item','list')).data.items | Sort-Object path)
         if ($items.Count -eq 2) { break }
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Desktop fixtures not discovered' }
         Start-Sleep -Milliseconds 150
@@ -113,7 +112,6 @@ try {
     foreach ($path in $fixtures.Keys) {
         if ([IO.File]::ReadAllText($path) -cne $fixtures[$path]) { throw 'Release changed file contents' }
     }
-    @{result='passed';fixtures=2;native_visibility_verified=$true;positions_restored=$true;conflict_preserved=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'desktop-items-result.json')
 } finally {
     if ($layoutPane) {
         try { $null = Invoke-Plan @(@{op='pane.remove';pane_id=$layoutPane}) }
@@ -138,3 +136,22 @@ try {
         }
     }
 }
+
+# Explorer and the GUI consume deletion notifications asynchronously. A pending
+# inventory update can invalidate the next plan between preview and apply.
+$deadline = [DateTime]::UtcNow.AddSeconds(20)
+$previous = $null
+do {
+    $list = Invoke-Cli @('item','list')
+    $version = $list.context.inventory_version
+    if (-not $version) { throw 'Missing desktop inventory version' }
+    if (@(Fixture-Items $list.data.items).Count -eq 0 -and @(Fixture-Items (Native-Items)).Count -eq 0) {
+        if ($previous -eq $version) { break }
+        $previous = $version
+    } else {
+        $previous = $null
+    }
+    if ([DateTime]::UtcNow -gt $deadline) { throw 'Desktop fixtures still present or inventory did not settle after cleanup' }
+    Start-Sleep -Milliseconds 150
+} while ($true)
+@{result='passed';fixtures=2;native_visibility_verified=$true;positions_restored=$true;conflict_preserved=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'desktop-items-result.json')

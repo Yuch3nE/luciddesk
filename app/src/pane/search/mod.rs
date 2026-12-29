@@ -836,6 +836,7 @@ unsafe extern "system" fn input_proc(
         let position = unsafe { &mut *(lp as *mut WINDOWPOS) };
         if position.flags & SWP_NOZORDER == 0
             && super::window::is_desktop_layer(owner)
+            && !super::window::following_desktop(owner, position.flags)
         {
             // Focusing the popup EDIT must not lift it out of the pane's band.
             // Keep it immediately above the owner instead of above applications.
@@ -1664,7 +1665,7 @@ pub(super) fn create(
     super::wake::protect_dispatch(hwnd as isize)?;
     unsafe {
         crate::window_visibility::prepare_canvas(hwnd);
-        super::window::attach_desktop(hwnd, super::window::DesktopPane::Search);
+        super::window::attach_desktop(hwnd);
         SetWindowSubclass(hwnd, Some(super::window::borderless_proc), 1, 0);
     }
     let mut native = Editor::new(hwnd)?;

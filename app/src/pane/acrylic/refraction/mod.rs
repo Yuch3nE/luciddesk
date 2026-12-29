@@ -3,7 +3,7 @@
 use crate::pane::{render_trace, window::common};
 use shader::{Output, Pipeline};
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     rc::{Rc, Weak},
     sync::{Arc, Mutex},
 };
@@ -29,6 +29,7 @@ pub(in crate::pane) use wallpaper::primary_is_dark;
 thread_local! {
     static CLEAR: RefCell<Weak<Scene>> = const {RefCell::new(Weak::new())};
     static CURRENT: RefCell<Weak<Scene>> = const {RefCell::new(Weak::new())};
+    static THEME: RefCell<Weak<GlassWarmup>> = const {RefCell::new(Weak::new())};
 }
 
 pub(in crate::pane) fn invalidate_wallpaper() {
@@ -44,20 +45,29 @@ pub(in crate::pane) fn desktop_changed() {
     CLEAR.with_borrow_mut(|cache| *cache = Weak::new());
 }
 
-/// Holds the decoded wallpaper scene warm while the Settings Theme page is open
-/// so switching between materials and Liquid Glass never re-decodes or stalls
-/// the UI thread, and releases immediately on leaving the Theme page.
+/// Keep a scene across material switches until the last Theme page closes.
+#[derive(Default)]
 pub(in crate::pane) struct GlassWarmup {
-    _scene: Option<Rc<Scene>>,
+    scene: Cell<Option<Rc<Scene>>>,
 }
 
-pub(in crate::pane) fn warm_for_theme_page() -> GlassWarmup {
-    if crate::pane::interface_flags::WALLPAPER_REFRACTION.get() {
-        return GlassWarmup {
-            _scene: Some(Scene::current(true)),
-        };
+pub(in crate::pane) fn warm_for_theme_page() -> Rc<GlassWarmup> {
+    if !crate::pane::interface_flags::WALLPAPER_REFRACTION.get() {
+        return Rc::default();
     }
-    GlassWarmup { _scene: None }
+    if luciddesk_window::composition::windows_before_11() {
+        // A speculative IDesktopWallpaper query starts long-lived COM work
+        // on Win10. The sample image in Settings is self-contained, so keep
+        // only a scene requested by a real pane.
+        if let Some(shared) = THEME.with_borrow(Weak::upgrade) {
+            return shared;
+        }
+        let warmup = Rc::new(GlassWarmup { scene: Cell::new(CURRENT.with_borrow(Weak::upgrade)) });
+        THEME.with_borrow_mut(|slot| *slot = Rc::downgrade(&warmup));
+        warmup
+    } else {
+        Rc::new(GlassWarmup { scene: Cell::new(Some(Scene::current(true))) })
+    }
 }
 
 #[derive(Default)]
@@ -142,6 +152,11 @@ impl Scene {
             }
             let scene = Rc::new(Scene::default());
             *cache = Rc::downgrade(&scene);
+            if refract && let Some(warmup) = THEME.with_borrow(Weak::upgrade) {
+                // A wallpaper change invalidates CURRENT even with Theme open.
+                // Replace its old scene when a pane requests the new one.
+                warmup.scene.set(Some(scene.clone()));
+            }
             let weak = Arc::downgrade(&scene.loading);
             *scene.loading.lock().unwrap() = Loading::Pending(Vec::new());
             let job = std::thread::Builder::new()
@@ -510,6 +525,29 @@ fn live_switch_to_glass_defers_foreground_without_hiding_pane_until_lens_arrives
     finish();
     assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
     assert!(!surface.awaiting_glass_switch());
+}
+
+#[test]
+fn theme_page_on_windows_10_holds_only_requested_scenes() {
+    if !luciddesk_window::composition::windows_before_11() { return; }
+    let _restore = static_wallpaper_only();
+    let _sta = crate::pane::test_support::apartment();
+    let main = warm_for_theme_page();
+    let panel = warm_for_theme_page();
+    assert!(CURRENT.with_borrow(Weak::upgrade).is_none(), "a sample alone must not start a decoder");
+    let scene = Scene::current(true);
+    let weak = Rc::downgrade(&scene);
+    drop(scene);
+    drop(main);
+    assert!(weak.upgrade().is_some(), "the second Theme page still holds the scene");
+    desktop_changed();
+    let replacement = Scene::current(true);
+    assert!(weak.upgrade().is_none(), "the old wallpaper should be released after replacement");
+    let weak = Rc::downgrade(&replacement);
+    drop(replacement);
+    assert!(weak.upgrade().is_some(), "keep the newly requested scene warm");
+    drop(panel);
+    assert!(weak.upgrade().is_none(), "closing the last page must release it");
 }
 
 #[test]

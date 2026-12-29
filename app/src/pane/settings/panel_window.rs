@@ -66,7 +66,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut reveal_motions = motions::RevealMotions::default();
     let mut timer = motions::FrameTimer::default();
-    let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
+    let mut glass_warmup = None;
     let mut native_title = title.clone();
     let (action_sender, action_receiver) = std::sync::mpsc::channel();
 
@@ -1610,7 +1610,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Samples a visible confirmation on an interactive desktop with animations enabled"]
+    #[ignore = "Samples a visible confirmation on an interactive desktop"]
     fn reset_confirmation_fades_on_its_own_centered_window() {
         use std::{cell::Cell, ptr::null_mut};
         use windows_sys::Win32::Foundation::RECT;
@@ -1696,8 +1696,13 @@ mod tests {
             let button = frames.last().unwrap().button;
             let distance = |pixel: u32| pixel.to_le_bytes().into_iter().zip(button.to_le_bytes())
                 .map(|(a, b)| u32::from(a.abs_diff(b))).sum::<u32>();
-            assert!(frames.iter().any(|f| (180..255).contains(&f.alpha) && distance(f.button) < 90),
-                "button did not fade in at the center: {material:?} {frames:?}");
+            if animations_enabled() {
+                assert!(frames.iter().any(|f| (180..255).contains(&f.alpha) && distance(f.button) < 90),
+                    "button did not fade in at the center: {material:?} {frames:?}");
+            } else {
+                assert!(frames.iter().all(|f| f.alpha == 255),
+                    "animations disabled, expected opaque confirmation: {material:?} {frames:?}");
+            }
             assert!(frames.iter().all(|f| distance(f.displaced) > 60), "{material:?} {frames:?}");
         }
         unsafe { SendMessageW(owner, WM_CLOSE, 0, 0); }

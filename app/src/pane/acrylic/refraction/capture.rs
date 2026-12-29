@@ -461,10 +461,11 @@ fn last_subscriber_hands_off_once_then_capture_stops() {
     }
 
     let _sta = crate::pane::test_support::apartment();
+    // Windows 10 rejects tool and no-activate windows as capture targets.
+    // SW_SHOWNOACTIVATE still keeps the fixture from taking focus.
     let window = windows_window::Window::new("Capture lifetime test")
         .size(96, 64)
         .style(WS_POPUP)
-        .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .create()
         .unwrap();
     let host = window.hwnd() as usize;

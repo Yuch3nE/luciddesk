@@ -2103,6 +2103,7 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
 
 #[test]
 fn win11_shortcuts_left_align_in_shared_column_without_truncation() {
+    use windows_text::{FontCollection, FontStyle, FontWeight};
     let _sta = apartment();
     let renderer = FlyoutRenderer::new().unwrap();
     let rows = [
@@ -2209,6 +2210,7 @@ fn win11_shortcuts_left_align_in_shared_column_without_truncation() {
         max_x - min_x <= 3,
         "shortcuts are not left-aligned in a shared column: first_xs={first_xs:?}"
     );
-    // Win11 native font check
-    assert_eq!(fonts::win11_menu_family(), "Segoe UI Variable Text");
+    // A Windows 10 installation may also have the variable family installed.
+    let available = FontCollection::system().find("Segoe UI Variable Text", FontWeight::NORMAL, FontStyle::Normal).is_ok();
+    assert_eq!(fonts::win11_menu_family(), if available { "Segoe UI Variable Text" } else { "Segoe UI" });
 }

@@ -6,6 +6,7 @@ use windows::{
 };
 
 pub(super) struct Runtime {
+    pub(super) power: Option<super::power::Monitor>,
     // Release effects before their compositor and dispatcher queue.
     pub(super) glass: super::glass::Cache,
     pub(super) material_factory:
@@ -39,6 +40,7 @@ impl Runtime {
             }
             let runtime = Rc::new(Runtime {
                 compositor: luciddesk_window::composition::compositor()?,
+                power: super::power::Monitor::for_windows_10(),
                 glass: super::glass::Cache::default(),
                 material_factory: RefCell::new(None),
                 masked_material_factory: RefCell::new(None),

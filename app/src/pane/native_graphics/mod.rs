@@ -106,12 +106,44 @@ pub(super) fn create_layer(
 mod shutdown_tests {
     use super::*;
 
+    // Run in the isolated graphics process below. Handle counts include all
+    // threads, so concurrently running unit tests would mask this regression.
+    fn check_warp_swap_chain_retirement() {
+        use crate::pane::{canvas::SwapTarget, test_support::ProcessResources};
+        use windows::Win32::Graphics::Dxgi::DXGI_PRESENT;
+
+        let device = GpuDevice::new_warp().unwrap();
+        let pane = SwapTarget::new(&device, 120, 96).unwrap();
+        let cycle = || unsafe {
+            pane.drawing.BeginDraw();
+            pane.drawing.Clear(None);
+            pane.drawing.EndDraw(None, None).unwrap();
+            pane.swap.Present(0, DXGI_PRESENT::default()).ok().unwrap();
+            // Opening a transient window after a pane repaint used to leave
+            // one WARP event behind, even with no HWND or compositor involved.
+            let transient = device.create_swap_chain(96, 64).unwrap();
+            transient.Present(0, DXGI_PRESENT::default()).ok().unwrap();
+        };
+        for _ in 0..12 {
+            cycle();
+        }
+        let warm = ProcessResources::current().handles;
+        for _ in 0..48 {
+            cycle();
+        }
+        let closed = ProcessResources::current().handles;
+        assert!(closed <= warm + 8, "WARP handles grew from {warm} to {closed}");
+    }
+
     #[test]
     fn graphics_caches_release_before_apartment_and_process_exit() {
         const CHILD: &str = "LUCIDDESK_GRAPHICS_SHUTDOWN_TEST";
         if std::env::var_os(CHILD).is_some() {
             let _apartment = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
             let graphics = GraphicsLifetime;
+            if luciddesk_window::composition::windows_before_11() {
+                check_warp_swap_chain_retirement();
+            }
             for shared in [false, true] {
                 use windows_sys::Win32::UI::WindowsAndMessaging::*;
                 let window = windows_window::Window::new("Graphics shutdown regression")

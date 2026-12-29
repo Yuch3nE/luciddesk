@@ -84,7 +84,7 @@ Rust panic 会记录异常位置、原始载荷和堆栈，并继续执行原有
 
 ## 验证
 
-桌面层级修复单独跟踪图标宿主 HWND。Win10 普通面板的 `native_owner=0x0` 是预期结果，Win11 普通面板和搜索面板使用 Shell owner。判断遮挡应比较 pane 与 icon_host 的排名。`repair blocked` 表示宿主位于面板上方，且中间有普通应用。
+桌面层级修复单独跟踪图标宿主 HWND。Win10 普通面板和搜索面板平时的 `native_owner=0x0` 是预期结果，按 Win+D 进入桌面期间可能短暂指向图标宿主。Win11 两种面板使用 Shell owner。判断遮挡应比较 pane 与 icon_host 的排名。`repair blocked` 表示宿主位于面板上方，且中间有普通应用。
 
 INFO 级别的 `pane.desktop_content` 补充记录面板内容透明度：`surface_opacity` 是合成 Surface 缓存的已提交值，`transition_opacity` 是显示动画状态，不是对屏幕最终像素的测量。状态变化及 `WM_SHOWWINDOW`、`WM_WINDOWPOSCHANGED` 时记录；`pane.desktop_state` 的 `content` 附带最近记录值。它用于区分 HWND 可见但内容透明与合成画面未恢复，不能仅凭值为 1 证明画面已正确显示。
 
@@ -94,4 +94,4 @@ INFO 级别的 `pane.desktop_content` 补充记录面板内容透明度：`surfa
 
 桌面排序恢复日志的 `showing_desktop` 区分当前图标宿主是否处于前台。新版同步和只读采样沿实际 Z 顺序遍历，而不依赖 EnumWindows 回调顺序，并以重复句柄检测避免窗口变动引起的循环。
 
-Win11 注册 Win+D 焦点交接 hook 失败时记录 `pane.desktop_owner` 警告。
+Win+D 钩子注册失败时记录 `pane.desktop_owner` 警告。Win10 用它触发短时层级检查，Win11 用它在面板持有焦点时将焦点交给 Shell。两者都会继续传递快捷键。

@@ -212,6 +212,12 @@ impl GpuDevice {
             ..Default::default()
         };
         unsafe {
+            // Win10 WARP can retain an event per transient swap chain when a
+            // live pane has just presented. Submit its pending work before
+            // creating the next chain, without waiting on the UI thread.
+            if self.inner.software && super::windows_before_11() {
+                self.inner.d3d.GetImmediateContext()?.Flush();
+            }
             self.inner
                 .factory
                 .CreateSwapChainForComposition(&self.inner.d3d, &raw const desc, None)
