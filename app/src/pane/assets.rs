@@ -17,6 +17,14 @@ pub struct Pixels {
     pub data: Vec<u8>,
 }
 
+impl Pixels {
+    pub(super) fn icon_dimensions(&self, extent: f32) -> (u32, u32) {
+        let ratio = extent / self.width.max(self.height).max(1) as f32;
+        let scaled = |side: u32| (side as f32 * ratio).round().max(1.0) as u32;
+        (scaled(self.width), scaled(self.height))
+    }
+}
+
 /// Windows Shell parsing name for the virtual Recycle Bin, not a filesystem path.
 /// Its CLSID is fixed across Windows versions, display languages, and architectures.
 pub(super) const RECYCLE_BIN_PARSING_NAME: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";

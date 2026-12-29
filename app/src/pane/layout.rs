@@ -102,6 +102,15 @@ pub fn header_button(width: f32, x: f32, y: f32) -> Option<usize> {
 }
 
 impl Grid {
+    /// Center the fitted image inside its icon slot, relative to the cell.
+    pub(super) fn icon_origin(self, list: bool, width: f32, height: f32) -> (f32, f32) {
+        if list {
+            (LIST_ICON_INSET + (self.icon_size - width) * 0.5, (self.cell_height - height) * 0.5)
+        } else {
+            ((self.cell_width - width) * 0.5, self.icon_top() + (self.icon_size - height) * 0.5)
+        }
+    }
+
     /// Use the same selection rectangle for a measured label and its hit test.
     pub(super) fn label_bounds(self, x: f32, y: f32, text_height: f32) -> luciddesk_core::RectDip {
         luciddesk_core::RectDip {

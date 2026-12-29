@@ -231,6 +231,40 @@ fn folder_list_highlight_leaves_space_before_the_icon_without_moving_it() {
 }
 
 #[test]
+fn portrait_thumbnails_center_in_list_rows_and_drag_previews() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.folder = Some(r"C:\Documents".into());
+    model.list_view = true;
+    model.options.text_protection = false;
+    let icon = Arc::new(Pixels { width: 10, height: 20, data: vec![255; 800] });
+    model.items[0].image = Some(icon.clone());
+    let grid = model.grid(480., 240.);
+    let (x, y) = model.cell(grid, 0);
+    let column = model.list_columns(grid.cell_width)[0];
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let check = |pixels: &[u8], width: u32, x: f32, y: f32| {
+            let px = |v: f32| (v * scale).round() as u32;
+            let (cx, cy) = (x + column * 0.5, y + grid.cell_height * 0.5);
+            // Exclude the column divider, neighboring text and their shadows.
+            let radius = grid.icon_size * 0.5 + 1.;
+            let span = |c: f32| px(c - radius)..px(c + radius);
+            let (ix, iy) = crate::pane::test_support::ink_center(pixels, width, span(cx), span(cy));
+            assert!((ix - cx * scale).abs() <= 0.5 && (iy - cy * scale).abs() <= 0.5,
+                "{scale}x center ({cx}, {cy}) DIP rendered at ({ix}, {iy}) px");
+        };
+        let width = (480. * scale) as u32;
+        let pixels = renderer.pixels(width, (240. * scale) as u32, scale, &model).unwrap();
+        check(&pixels, width, x, y);
+        let preview = super::super::drag_drop::image::list_item_pixels(
+            &icon, "Test", grid, scale, column, model.options.text_shadow_style,
+        ).unwrap();
+        check(&preview.data, preview.width, 0., 0.);
+    }
+}
+
+#[test]
 fn folder_list_scroll_end_fills_the_viewport_and_clips_the_partial_row_below_the_header() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();

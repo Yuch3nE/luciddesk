@@ -4,7 +4,7 @@ use super::{
     viewport::{ImageBitmap, Viewport},
 };
 use crate::pane::canvas::{inside_edge, snap_rect};
-use crate::pane::{Item, layout};
+use crate::pane::Item;
 use std::{collections::hash_map::Entry, sync::Arc};
 
 impl Frame<'_, '_> {
@@ -22,11 +22,7 @@ impl Frame<'_, '_> {
             }
             _ => {}
         }
-        let ratio = extent / image.width.max(image.height) as f32;
-        let size = (
-            (image.width as f32 * ratio).round().max(1.0) as u32,
-            (image.height as f32 * ratio).round().max(1.0) as u32,
-        );
+        let size = image.icon_dimensions(extent);
         match slot {
             Entry::Occupied(entry) if entry.get().size == size => {
                 let hit = entry.into_mut();
@@ -63,14 +59,11 @@ impl Frame<'_, '_> {
     pub(super) fn icon(&mut self, view: &mut Viewport, item: &Item, x: f32, y: f32) -> Result<()> {
         let grid = self.layout.grid;
         let list = self.model.is_list();
-        let (left, top) = if list {
-            (x + layout::LIST_ICON_INSET, y + (grid.cell_height - grid.icon_size) * 0.5)
-        } else {
-            (
-                x + (grid.cell_width - grid.icon_size) * 0.5,
-                y + grid.icon_top(),
-            )
+        let origin = |width, height| {
+            let (dx, dy) = grid.icon_origin(list, width, height);
+            (x + dx, y + dy)
         };
+        let (left, top) = origin(grid.icon_size, grid.icon_size);
         // Include rounding at the edges. Label-only changes need no lookup.
         if !self.intersects(Rect::from_xywh(
             left - 1.0,
@@ -87,16 +80,7 @@ impl Frame<'_, '_> {
             && let Some((bitmap, (width, height))) = self.bitmap(view, image)?
         {
             let (iw, ih) = (width as f32 / scale, height as f32 / scale);
-            let left = if list {
-                left
-            } else {
-                x + (grid.cell_width - iw) * 0.5
-            };
-            let top = if list {
-                y + (grid.cell_height - ih) * 0.5
-            } else {
-                top + (grid.icon_size - ih) * 0.5
-            };
+            let (left, top) = origin(iw, ih);
             self.target.draw_bitmap(
                 bitmap,
                 &Rect::from_xywh(snap(left), snap(top), iw, ih),

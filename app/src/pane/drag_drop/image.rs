@@ -42,12 +42,12 @@ pub fn list_item_pixels(
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         if image.width > 0 && image.height > 0 {
-            let ratio = grid.icon_size / image.width.max(image.height) as f32;
-            let iw = image.width as f32 * ratio;
-            let ih = image.height as f32 * ratio;
+            let (iw, ih) = image.icon_dimensions(grid.icon_size * scale);
+            let (iw, ih) = (iw as f32 / scale, ih as f32 / scale);
+            let (left, top) = grid.icon_origin(true, iw, ih);
+            let snap = |v: f32| (v * scale).round() / scale;
             let icon = frame.create_bitmap(&image.data, image.width, image.height)?;
-            let left = crate::pane::layout::LIST_ICON_INSET;
-            frame.draw_bitmap(&icon, &Rect::from_xywh(left, (grid.cell_height - ih) / 2.0, iw, ih), 1.0);
+            frame.draw_bitmap(&icon, &Rect::from_xywh(snap(left), snap(top), iw, ih), 1.0);
         }
         frame.set_text_shadow(true, 0.6, shadow_style);
         let ink = frame.create_solid_brush(ColorF::WHITE)?;
@@ -89,9 +89,7 @@ pub fn item_pixels(
         |label| label_y + label.pixels.height,
     );
     let mut data = vec![0; (width * height * 4) as usize];
-    let ratio = grid.icon_size * scale / image.width.max(image.height) as f32;
-    let iw = (image.width as f32 * ratio).round().max(1.0) as u32;
-    let ih = (image.height as f32 * ratio).round().max(1.0) as u32;
+    let (iw, ih) = image.icon_dimensions(grid.icon_size * scale);
     let left = (width - iw) / 2;
     let top = (grid.icon_top() * scale + (grid.icon_size * scale - ih as f32) / 2.0).round() as u32;
     let icon = resize(image, iw, ih);
