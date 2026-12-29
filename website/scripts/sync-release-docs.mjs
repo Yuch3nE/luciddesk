@@ -92,5 +92,6 @@ export async function syncReleaseDocs(source, targetRoot, tag, expectedCommit = 
   console.log(`Imported documentation from ${tag} (${sha}) without modifying the release source.`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await syncReleaseDocs(resolve('../release-source'), resolve('..'), process.env.RELEASE_TAG, process.env.SOURCE_SHA, resolve('..'));
+  const correctionsRoot = process.env.TAGGED_DOCS_ONLY === 'true' ? '' : resolve('..');
+  await syncReleaseDocs(resolve('../release-source'), resolve('..'), process.env.RELEASE_TAG, process.env.SOURCE_SHA, correctionsRoot);
 }

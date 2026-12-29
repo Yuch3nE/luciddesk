@@ -10,6 +10,10 @@ on:
         description: 'Latest stable release tag (empty = discover latest)'
         required: false
         type: string
+      tagged_docs_only:
+        description: 'Use the release tag for all documentation, without corrections from main'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,6 +80,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          TAGGED_DOCS_ONLY: ${{ inputs.tagged_docs_only }}
         run: node scripts/sync-release-docs.mjs
       - name: Install, test and build
         if: steps.gate.outputs.publish == 'true'
