@@ -1,0 +1,109 @@
+# 用户更新日志编写与自动渲染规范
+
+本规范面向维护者与接手本仓库的 AI 助手，用于编写根目录的 [CHANGELOG.md](../../CHANGELOG.md) 与 [CHANGELOG.en.md](../../CHANGELOG.en.md)。
+
+LucidDesk 的 **GitHub Release 正文**、**官网更新日志页（`/changelog/` 与 `/changelog/<version>/`）** 和 **桌面客户端更新弹窗** 共用这两份纯 Markdown 文件作为唯一内容真源。遵循本规范后，只需更新两份 Changelog 并打 Tag，无需改动任何前端或客户端代码，即可由 CI 自动生成带时间线、变更占比条、语义主题卡片、分类标签和升级提示横幅的更新页。
+
+> 内部架构、接口、构建和测试变更请另行记录在 [开发更新日志](changelog.md)，不要混入面向用户的 `CHANGELOG*.md`。
+
+---
+
+## 1. 硬性结构约束（违反会导致构建或发布失败）
+
+1. **双语版本列表必须完全一致**：`CHANGELOG.md` 与 `CHANGELOG.en.md` 中每一个 `## X.Y.Z · YYYY-MM-DD` 的版本号顺序、数量必须严格一致，否则官网构建（`website/src/content/changelog.ts`）与 `tools/release/release-notes.py` 会直接报错。
+2. **版本标题格式固定**：
+   ```markdown
+   ## 0.33.0 · 2026-01-15
+   ```
+   - 必须以 `## ` 开头，版本号不带 `v` 前缀，使用 ` · `（中间点）分隔版本号与 ISO 日期 `YYYY-MM-DD`。
+   - 同时更新两份文件顶部的「当前版本为 **X.Y.Z**」/「Current version: **X.Y.Z**」说明。
+3. **只记录正式版本**：尚未单独发布的中间开发版本应合并到目标正式版本章节，不要在发布前残留多个未发布小节。
+4. **不要在正文中使用原始 HTML 标签**：官网会转义所有原始 HTML，独立成行的 HTML 注释 `<!-- ... -->` 会被官网和客户端静默忽略。
+
+---
+
+## 2. 内容组织方式（主题卡片 + 时间线）
+
+官网更新页与版本详情页会把每个 `### 主题` 自动渲染为带语义图标与条目计数的独立卡片；桌面客户端更新弹窗也会按主题分节并展示顶部变更统计。
+
+1. **可选版本导语（1 段）**：紧跟在 `## X.Y.Z · YYYY-MM-DD` 下方、第一个 `### ` 之前，用于简明概括大版本核心变化（非必填）。
+2. **按用户场景划分 `### 主题`**：
+   - 大版本建议拆分为 **3~6 个主题**（如 `### 全新的 Windows 11 文件右键菜单`、`### 文件夹面板`），小维护版本可拆为 **1~3 个主题**。
+   - 单个主题下建议保持 **2~6 条 `- ` 列表项**（官网列表页单卡超过 5 条会自动折叠收起）。
+   - 避免照搬 Git commit hash、内部模块名或重构术语；用用户可感知的界面名称与操作结果描述。
+3. **升级注意事项单独成节**：涉及破坏性改动、迁移变化或需要手动升级时，必须单独写在 `### 升级提示`（英文 `### Upgrading` / `### Upgrade notes`）或 `### 从 X.Y.Z 升级到 A.B.C`（英文 `### Upgrading from X.Y.Z to A.B.C`）下。
+
+---
+
+## 3. 自动变更分类规则（官网徽章、占比条与客户端标签共用）
+
+官网（`website/src/lib/change-types.ts`）与桌面端更新弹窗（`app/src/updates/dialog.rs`）按以下优先级自动为每条 `- ` 分配类型与颜色：
+
+1. **显式移除优先**：条目以 `移除`、`删除`、`Remove ` 开头 → **移除 / Removed**（玫瑰红）。
+2. **标准分类小节名**（若按类型分节而非按主题分节）：
+   - `新增功能` / `新功能` / `New features` → **新增 / Added**（翠绿）
+   - `问题修复` / `修复` / `Fixes` → **修复 / Fixed**（琥珀）
+   - `性能优化` / `性能` / `Performance` → **性能 / Performance**（紫罗兰）
+   - `使用说明` / `Documentation` → **文档 / Docs**（青色）
+   - `安装与发布` / `发布流程` / `Packaging` / `Release process` → **发布 / Packaging**（靛蓝）
+   - `质量保障` / `维护更新` / `Quality checks` / `Maintenance` → **维护 / Maintenance**（灰蓝）
+3. **主题式小节按条目前缀自动推断**：
+   - 以 `新增`、`增加`、`Add `、`Introduce ` 开头 → **新增 / Added**
+   - 以 `修复`、`解决`、`Fix `、`Resolve ` 开头 → **修复 / Fixed**
+   - 含 `减少…开销/内存占用`、`降低…开销/内存占用`、`GPU 加速`、`Reduce…overhead/memory usage`、`GPU acceleration` → **性能 / Performance**
+   - 其余条目默认归类为 → **优化 / Improved**（蓝色）
+
+> **写作提示**：主题式写作时，尽量用明确的动词起句（如「新增 …」「修复 …」「移除 …」「降低 … 内存占用」），官网占比条与客户端彩色标签都会一次识别准确。
+
+---
+
+## 4. 富文本与 Callout 渲染约定
+
+| Markdown 写法 | 官网更新页效果 | 桌面客户端更新弹窗效果 |
+| --- | --- | --- |
+| `**关键特性名**` | 加粗高亮（建议只标短名词/模式名，不要整句加粗） | RichEdit 加粗 + 标题色高亮 |
+| `` `Esc` `` / `` `F5` `` / `` `Win + Shift + S` `` | 自动识别为按键，渲染为立体 `<kbd>` 键帽 | 主题强调色高亮 |
+| `` `data` `` / `` `-standard.zip` `` / CLI 命令 | 渲染为等宽 `<code>` 标签 | 主题强调色高亮 |
+| `[说明文案](docs/cli.md)` | 保留纯文本说明（避免站内断链） | 保留纯文本说明（GitHub Release 中由 `release-notes.py` 自动转为指向当前 Tag 的绝对链接） |
+| `### 升级提示` / `### 从 … 升级` / `### Upgrading` / `### Upgrade notes` | 自动渲染为**琥珀色 Callout 横幅** | 自动**置顶**并以琥珀色竖条标题高亮 |
+
+---
+
+## 5. 标准模板示例
+
+```markdown
+## 0.33.0 · 2026-01-20
+
+本次更新重点强化文件夹面板的快捷操作与搜索响应速度，并修复若干多显示器细节问题。
+
+### 文件夹面板
+
+- 新增 **快捷路径栏**，单击任意父级目录即可跳转，按 `Alt + Up` 返回上级。
+- 降低大目录初次展开时的内存占用，滚动缩略图更加平滑。
+- 修复深色主题下隐藏项目标签对比度偏低的问题。
+
+### 升级提示
+
+- 升级便携版前请先退出程序，并保留原有 `data` 文件夹。
+```
+
+英文版（`CHANGELOG.en.md`）保持相同的版本标题、主题拆分与一一对应的条目。
+
+---
+
+## 6. 发版前 AI 自检清单
+
+更新完 `CHANGELOG.md` 和 `CHANGELOG.en.md` 后，按顺序执行以下检查：
+
+1. 核对两份文件的版本号、日期和顶部「当前版本」声明完全一致。
+2. 核对没有泄露内部代码路径、未发布中间版本号或裸 HTML 标签。
+3. 运行本地验证命令：
+   ```powershell
+   python -m unittest discover -s tools/validation -p test_release_notes.py
+   cargo test -p luciddesk-window notes::tests
+   cargo test -p luciddesk updates::dialog::tests
+   cd website
+   node --test scripts/*.test.mjs
+   npm run check
+   npm run build
+   ```

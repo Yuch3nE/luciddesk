@@ -16,6 +16,7 @@
 | 要处理的任务 | 建议阅读顺序 |
 | --- | --- |
 | 构建、打包或发布 | [构建与验证](build.md) → [包验收与兼容边界](validation.md)；MSIX 另见[打包与运行](../msix.md) |
+| 编写用户更新日志（Changelog） | [用户更新日志编写规范](changelog-authoring.md) → [官网自动发布](website-deployment.md) |
 | 官网自动部署与 Cloudflare Secrets | [官网自动发布](website-deployment.md) |
 | 双击隐藏、恢复闪烁或过滤异常 | [Hook 验证](hook-validation.md)、[过滤回归](hybrid-desktop.md#过滤回归)、[绘图与绑定](rendering.md) |
 | 通知丢失、长期加载或工作线程退出 | [后台调度](event-driven-runtime.md) → [验证入口](validation.md#异步通知与线程退出回归) → [验证历史](validation-history.md) |
@@ -37,6 +38,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [开发更新日志](changelog.md) | 各版本的内部实现、接口、构建与测试变更 |
+| [用户更新日志编写规范](changelog-authoring.md) | `CHANGELOG*.md` 结构、自动分类、视觉模块匹配与客户端弹窗渲染规则 |
 | [构建与验证](build.md) | 环境准备、构建命令、工具链、打包、CI、发布与版本编号 |
 | [架构说明](architecture.md) | 模块和进程职责、启动流程、通信及退出恢复 |
 | [Pane 模块边界](pane-structure.md) | 面板子模块、状态所有权、重入与布局边界 |
