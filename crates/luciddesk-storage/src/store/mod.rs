@@ -36,7 +36,7 @@ pub struct WorkspaceStore {
     committed_changes: std::cell::Cell<u64>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum SchemaCheck {
     Version,
     Full,
@@ -249,6 +249,9 @@ impl WorkspaceStore {
     /// # Errors
     /// Returns an error for invalid persisted data or a database failure.
     pub fn load_workspace(&self) -> Result<Workspace, StoreError> {
+        // Compare against one snapshot and commit all inferred overrides together.
+        // A failed load must leave the original values available for a retry.
+        let tx = self.connection.unchecked_transaction()?;
         let global_options = self.load_pane_options()?;
         let folder_defaults = FolderDefaults::load(self)?;
         let default_layout = self.preference("desktop_panel_layout")?;
@@ -257,67 +260,8 @@ impl WorkspaceStore {
             size: self.preference("pane_icon_size")?.as_deref()
                 .and_then(luciddesk_core::IconSize::parse).unwrap_or(luciddesk_core::IconSize::Large),
         };
-        let mut statement = self.connection.prepare(
-            "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
-                    CASE WHEN glass.value='1' AND p.backdrop_kind IN ('acrylic','acrylic_tuned')
-                         THEN replace(p.backdrop_kind,'acrylic','liquid_glass')
-                         ELSE p.backdrop_kind END, p.opacity, p.color,
-                    CASE WHEN wallpaper.value='1' AND p.theme='system' THEN 'wallpaper' ELSE p.theme END,
-                    p.always_on_top, p.auto_hide,
-                    p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
-                    grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
-                    divider.value, showbg.value, hover.value, inheritance.value
-             FROM panels p
-             LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
-             LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
-             LEFT JOIN metadata grid ON p.kind='desktop' AND grid.key='panel_fixed_grid:' || p.id
-             LEFT JOIN metadata free ON p.kind='desktop' AND free.key='panel_free_layout:' || p.id
-             LEFT JOIN metadata list ON p.kind='desktop' AND list.key='panel_desktop_list:' || p.id
-             LEFT JOIN metadata opts ON opts.key='panel_options:' || p.id
-             LEFT JOIN metadata tabstyle ON tabstyle.key='panel_tab_style:' || p.id
-             LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
-             LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
-             LEFT JOIN metadata glass ON glass.key='panel_liquid_glass:' || p.id
-             LEFT JOIN metadata wallpaper ON wallpaper.key='panel_wallpaper_theme:' || p.id
-             LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
-             LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
-             LEFT JOIN metadata inheritance ON inheritance.key='panel_view_inheritance:' || p.id
-             ORDER BY p.id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let raw_id: i64 = row.get(0)?;
-            let backdrop_kind: String = row.get(8)?;
-            let opacity: Option<f32> = row.get(9)?;
-            Ok(PersistedPanel {
-                id: raw_id,
-                title: row.get(1)?,
-                rect: RectDip::from_bounds(row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?),
-                collapsed: row.get(6)?,
-                locked: row.get(7)?,
-                backdrop_kind,
-                opacity,
-                color: row.get(10)?,
-                theme: row.get(11)?,
-                always_on_top: row.get(12)?,
-                auto_hide: row.get(13)?,
-                kind: row.get(14)?,
-                inherit_theme: row.get(15)?,
-                inherit_backdrop: row.get(16)?,
-                folder_path: row.get(17)?,
-                folder_view: row.get(18)?,
-                icon_display: row.get(19)?,
-                fixed_grid: row.get(20)?,
-                free_layout: row.get(21)?,
-                list_view: row.get(22)?,
-                pane_options: row.get(23)?,
-                tab_style: row.get(24)?,
-                tab_left_aligned: row.get(25)?,
-                header_divider: row.get(26)?,
-                show_background: row.get(27)?,
-                auto_hide_hover: row.get(28)?,
-                view_inheritance: row.get(29)?,
-            })
-        })?;
+        let mut statement = tx.prepare(PersistedPanel::SELECT)?;
+        let rows = statement.query_map([], PersistedPanel::from_row)?;
 
         let mut panels = Vec::new();
         let mut legacy_views = Vec::new();
@@ -356,28 +300,10 @@ impl WorkspaceStore {
             panels.push(panel);
         }
         drop(statement);
-        // Infer only once. A later explicit choice can equal the global value
-        // and must still stay pinned, including a matching folder column mask.
-        if !legacy_views.is_empty() {
-            let migration = self.connection.unchecked_transaction()?;
-            {
-                let mut insert = migration.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES (?1,?2)")?;
-                let mut inherit_columns = migration.prepare(
-                    "UPDATE panel_folder_view SET visible_columns=NULL WHERE panel_id=?1 AND visible_columns=?2",
-                )?;
-                for (id, [(icon_key, icons), (view_key, flags)]) in legacy_views {
-                    insert.execute([icon_key, icons])?;
-                    if insert.execute([view_key, flags])? == 1 {
-                        inherit_columns.execute(params![id.get(), folder_defaults.columns])?;
-                    }
-                }
-            }
-            migration.commit()?;
-        }
         let mut workspace = Workspace::from_panels(panels)
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         workspace.set_icon_defaults(icon_defaults);
-        workspace.reconcile_desktop_items(load_desktop_items(&self.connection)?);
+        workspace.reconcile_desktop_items(load_desktop_items(&tx)?);
         let appearance = self.preference("appearance")?;
         if let Some(value) = appearance {
             let parts: Vec<_> = value.split('|').collect();
@@ -399,24 +325,33 @@ impl WorkspaceStore {
             workspace.set_appearance_and_panel_theme(theme, backdrop, panel_theme);
         }
         workspace.set_pane_options(global_options);
-        tabs::load(&self.connection, &mut workspace)?;
-        // Migrate once, before a later global-only edit can change the comparison.
-        // Leave any concurrently updated row alone.
-        if !legacy_options.is_empty() {
-            let tx = self.connection.unchecked_transaction()?;
-            for (id, original, options) in legacy_options {
-                let key = format!("panel_options:{id}");
-                if options.is_empty() {
-                    tx.execute("DELETE FROM metadata WHERE key=?1 AND value=?2", params![key, original])?;
-                } else {
-                    tx.execute(
-                        "UPDATE metadata SET value=?3 WHERE key=?1 AND value=?2",
-                        params![key, original, encode_panel_options(options)?],
-                    )?;
+        tabs::load(&tx, &mut workspace)?;
+        // Infer only once. A later explicit choice can equal the global value
+        // and must still stay pinned, including a matching folder column mask.
+        if !legacy_views.is_empty() {
+            let mut insert = tx.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES (?1,?2)")?;
+            let mut inherit_columns = tx.prepare(
+                "UPDATE panel_folder_view SET visible_columns=NULL WHERE panel_id=?1 AND visible_columns=?2",
+            )?;
+            for (id, [(icon_key, icons), (view_key, flags)]) in legacy_views {
+                insert.execute([icon_key, icons])?;
+                if insert.execute([view_key, flags])? == 1 {
+                    inherit_columns.execute(params![id.get(), folder_defaults.columns])?;
                 }
             }
-            tx.commit()?;
         }
+        for (id, original, options) in legacy_options {
+            let key = format!("panel_options:{id}");
+            if options.is_empty() {
+                tx.execute("DELETE FROM metadata WHERE key=?1 AND value=?2", params![key, original])?;
+            } else {
+                tx.execute(
+                    "UPDATE metadata SET value=?3 WHERE key=?1 AND value=?2",
+                    params![key, original, encode_panel_options(options)?],
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok(workspace)
     }
 
@@ -776,18 +711,32 @@ fn insert_panel(
     Ok(())
 }
 
+struct PanelVisibility {
+    collapsed: bool,
+    always_on_top: bool,
+    auto_hide: bool,
+    auto_hide_hover: Option<bool>,
+}
+
+impl PanelVisibility {
+    fn apply(self, panel: &mut Panel) {
+        panel.set_collapsed(self.collapsed);
+        panel.set_always_on_top(self.always_on_top);
+        panel.set_auto_hide(self.auto_hide);
+        panel.set_auto_hide_hover(self.auto_hide_hover);
+    }
+}
+
 struct PersistedPanel {
     id: i64,
     title: String,
     rect: RectDip,
-    collapsed: bool,
+    visibility: PanelVisibility,
     locked: bool,
     backdrop_kind: String,
     opacity: Option<f32>,
     color: Option<u32>,
     theme: String,
-    always_on_top: bool,
-    auto_hide: bool,
     kind: String,
     inherit_theme: bool,
     inherit_backdrop: bool,
@@ -802,11 +751,70 @@ struct PersistedPanel {
     tab_left_aligned: Option<String>,
     header_divider: Option<String>,
     show_background: Option<String>,
-    auto_hide_hover: Option<String>,
     view_inheritance: Option<String>,
 }
 
 impl PersistedPanel {
+    const SELECT: &'static str = "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
+                CASE WHEN glass.value='1' AND p.backdrop_kind IN ('acrylic','acrylic_tuned')
+                     THEN replace(p.backdrop_kind,'acrylic','liquid_glass')
+                     ELSE p.backdrop_kind END, p.opacity, p.color,
+                CASE WHEN wallpaper.value='1' AND p.theme='system' THEN 'wallpaper' ELSE p.theme END,
+                p.always_on_top, p.auto_hide,
+                p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
+                grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
+                divider.value, showbg.value, hover.value, inheritance.value
+         FROM panels p
+         LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
+         LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
+         LEFT JOIN metadata grid ON p.kind='desktop' AND grid.key='panel_fixed_grid:' || p.id
+         LEFT JOIN metadata free ON p.kind='desktop' AND free.key='panel_free_layout:' || p.id
+         LEFT JOIN metadata list ON p.kind='desktop' AND list.key='panel_desktop_list:' || p.id
+         LEFT JOIN metadata opts ON opts.key='panel_options:' || p.id
+         LEFT JOIN metadata tabstyle ON tabstyle.key='panel_tab_style:' || p.id
+         LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
+         LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
+         LEFT JOIN metadata glass ON glass.key='panel_liquid_glass:' || p.id
+         LEFT JOIN metadata wallpaper ON wallpaper.key='panel_wallpaper_theme:' || p.id
+         LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
+         LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
+         LEFT JOIN metadata inheritance ON inheritance.key='panel_view_inheritance:' || p.id
+         ORDER BY p.id";
+
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            rect: RectDip::from_bounds(row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?),
+            visibility: PanelVisibility {
+                collapsed: row.get(6)?,
+                always_on_top: row.get(12)?,
+                auto_hide: row.get(13)?,
+                auto_hide_hover: row.get::<_, Option<String>>(28)?.map(|v| v == "1"),
+            },
+            locked: row.get(7)?,
+            backdrop_kind: row.get(8)?,
+            opacity: row.get(9)?,
+            color: row.get(10)?,
+            theme: row.get(11)?,
+            kind: row.get(14)?,
+            inherit_theme: row.get(15)?,
+            inherit_backdrop: row.get(16)?,
+            folder_path: row.get(17)?,
+            folder_view: row.get(18)?,
+            icon_display: row.get(19)?,
+            fixed_grid: row.get(20)?,
+            free_layout: row.get(21)?,
+            list_view: row.get(22)?,
+            pane_options: row.get(23)?,
+            tab_style: row.get(24)?,
+            tab_left_aligned: row.get(25)?,
+            header_divider: row.get(26)?,
+            show_background: row.get(27)?,
+            view_inheritance: row.get(29)?,
+        })
+    }
+
     fn into_panel(
         self, icon_defaults: luciddesk_core::IconDisplay, folder_defaults: FolderDefaults,
         default_layout: &str,
@@ -825,7 +833,7 @@ impl PersistedPanel {
 
         let mut panel = Panel::new(PanelId::new(id), self.title, self.rect);
         panel.set_rect(self.rect);
-        panel.set_collapsed(self.collapsed);
+        self.visibility.apply(&mut panel);
         panel.set_locked(self.locked);
         if self.inherit_backdrop {
             panel.inherit_backdrop(backdrop);
@@ -851,8 +859,6 @@ impl PersistedPanel {
         } else {
             panel.set_theme(theme);
         }
-        panel.set_always_on_top(self.always_on_top);
-        panel.set_auto_hide(self.auto_hide);
         if let Some(value) = self.tab_style {
             let style = luciddesk_core::PanelTabStyle::parse(&value)
                 .ok_or_else(|| StoreError::InvalidData("invalid panel tab style".into()))?;
@@ -861,7 +867,6 @@ impl PersistedPanel {
         panel.set_tab_left_aligned(self.tab_left_aligned.as_deref().map(|v| v == "1"));
         panel.set_header_divider(self.header_divider.as_deref().map(|v| v == "1"));
         panel.set_show_background(self.show_background.as_deref() != Some("0"));
-        panel.set_auto_hide_hover(self.auto_hide_hover.as_deref().map(|v| v == "1"));
         match self.kind.as_str() {
             "search" => panel.set_search(true),
             "desktop" => {

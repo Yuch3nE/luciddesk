@@ -54,7 +54,7 @@ pub(super) fn workspace_preferences(
             format!(
                 "{theme}|{kind}|{}|{}",
                 opacity.unwrap_or(1.0),
-                color.map(|v| v.to_string()).unwrap_or_default()
+                color.map_or_else(String::new, |v| v.to_string())
             ),
         ));
     }
@@ -81,6 +81,8 @@ pub(super) fn encode_backdrop(backdrop: Backdrop) -> (&'static str, Option<f32>,
     }
 }
 
+const MAX_RGB: u32 = 0x00ff_ffff;
+
 fn validate_backdrop(backdrop: Backdrop) -> Result<(), StoreError> {
     match backdrop {
         Backdrop::Translucent { opacity } if !(0.0..=1.0).contains(&opacity) => {
@@ -89,11 +91,21 @@ fn validate_backdrop(backdrop: Backdrop) -> Result<(), StoreError> {
         Backdrop::Solid { opacity, .. } if !(0.0..=1.0).contains(&opacity) => {
             Err(StoreError::InvalidData("invalid backdrop opacity".into()))
         }
-        Backdrop::Solid { color, .. } if color > 0xffffff => {
+        Backdrop::Solid { color, .. } if color > MAX_RGB => {
             Err(StoreError::InvalidData("invalid solid color".into()))
         }
         _ => Ok(()),
     }
+}
+
+/// The database stores a fraction, while the workspace and TOML use whole percentages.
+pub(super) fn rounded_strength(percent: f64) -> Result<u8, StoreError> {
+    if !(0.0..=100.0).contains(&percent) {
+        return Err(StoreError::InvalidData("invalid material strength".into()));
+    }
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "rounded value is in 0..=100")]
+    let strength = percent.round() as u8;
+    Ok(strength)
 }
 
 pub(super) fn decode_backdrop(
@@ -105,18 +117,21 @@ pub(super) fn decode_backdrop(
     if !(0.0..=1.0).contains(&opacity) {
         return Err(StoreError::InvalidData("invalid backdrop opacity".into()));
     }
+    let tuned = |material: Backdrop| {
+        rounded_strength(f64::from(opacity * 100.0)).map(|strength| material.with_strength(strength))
+    };
     Ok(match kind {
-        "liquid_glass_tuned" => Backdrop::LiquidGlass.with_strength((opacity * 100.0).round() as u8),
+        "liquid_glass_tuned" => tuned(Backdrop::LiquidGlass)?,
         "liquid_glass" => Backdrop::LiquidGlass,
-        "acrylic_tuned" => Backdrop::Acrylic.with_strength((opacity * 100.0).round() as u8),
-        "mica_tuned" => Backdrop::Mica.with_strength((opacity * 100.0).round() as u8),
+        "acrylic_tuned" => tuned(Backdrop::Acrylic)?,
+        "mica_tuned" => tuned(Backdrop::Mica)?,
         "mica" => Backdrop::Mica,
         "mica_alt" => Backdrop::MicaAlt,
         "acrylic" => Backdrop::Acrylic,
         "translucent" => Backdrop::Translucent { opacity },
         "solid" => {
             let color = color
-                .filter(|v| *v <= 0xffffff)
+                .filter(|v| *v <= MAX_RGB)
                 .ok_or_else(|| StoreError::InvalidData("invalid solid color".into()))?;
             Backdrop::Solid { color, opacity }
         }

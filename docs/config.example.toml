@@ -1,4 +1,4 @@
-# LucidDesk 全局配置示例：以下字段和值与程序内置默认配置一致。
+# LucidDesk 新建工作区的默认配置。已有工作区升级时保留原配置。
 # 实际 config.toml 位于当前数据目录，可从托盘“打开配置目录”定位。
 # 修改后在“设置 → 备份与恢复”重新加载配置，或重启程序；不会自动监听文件。
 # 编辑已有配置时只修改所需字段，不必用整个示例覆盖，以免重置其他设置。
@@ -12,9 +12,25 @@ config_version = 1
 # system 跟随 Windows 显示语言，不支持的语言回退英语。
 language = "system"
 
-# 双击桌面空白处隐藏所有图标和面板；再次双击恢复。
+[cli]
+enabled = true
+
+[updates]
+auto_check = true
+
 [desktop]
+# 双击桌面空白处隐藏所有图标和面板；再次双击恢复。
 double_click_hide = false
+# 桌面分类规则由设置页管理，保存为 JSON 字符串。
+classification = '{"enabled":false,"rules":[]}'
+
+[diagnostics]
+level = "error"
+
+[graphics]
+# auto / hardware / software。adapter 可填显卡标识。
+mode = "auto"
+adapter = "auto"
 
 [appearance]
 # 应用主题可选 system、wallpaper、light 或 dark。
@@ -26,6 +42,7 @@ accent = "system"
 # acrylic / liquid_glass / mica / mica_alt / solid / translucent。
 # mica_alt 使用固定预设；translucent 为解析器支持的半透明配置值。
 # 系统能力或透明效果策略可能使实际显示回退，保存的材质选择仍保留。
+# 旧配置和备份缺少 material 时沿用 mica，已有数据库补建配置时也使用 mica。
 material = "acrylic"
 
 [appearance.acrylic]
@@ -45,7 +62,7 @@ strength = 50
 opacity = 0.86
 
 [appearance.solid]
-# 首次在界面选择纯色时按当前主题取色：深色 #202020，浅色 #F3F3F3。
+# 首次在界面选择纯色时按当前主题取色：深色 #202020，浅色 #E9EDF2。
 # 新配置不写入 color；显式设置后会记住该颜色，不随主题自动替换。
 # 自定义时取消下一行注释，使用带 # 的六位颜色字符串，不含 Alpha。
 # color = "#202020"
@@ -63,9 +80,13 @@ border = true
 snap = true
 # auto / light / dark：自动选择 / 浅色文字 / 深色文字。
 text = "auto"
+# 自动文字颜色可按整个面板（panel）或逐项（local）适应壁纸，off 关闭自适应。
+adaptive_text = "panel"
 # 是否启用文字明暗底色保护；默认关闭以保留通透效果。
 text_protection = false
 text_shadow = "auto"
+# windows / soft
+text_shadow_style = "windows"
 
 # 快捷键写法：用 + 连接 Ctrl、Shift、Alt 和一个主键。
 # 主键支持 Space、字母、数字、F1–F24（功能键使用大写 F）。不支持 Win 修饰键。

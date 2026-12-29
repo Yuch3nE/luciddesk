@@ -1,8 +1,11 @@
 //! Geometry-only saves avoid walking icons, folder preferences and TOML.
-use super::*;
+use super::{PanelId, RectDip, StoreError, WorkspaceStore, monitor_layout, params};
+
 impl WorkspaceStore {
     /// Atomically saves panel rectangles and optional monitor layout, without other state.
-    /// Returns an error for invalid geometry or missing panels; no partial writes survive.
+    ///
+    /// # Errors
+    /// Returns an error for duplicate or missing panels, invalid geometry, or database failures.
     pub fn save_panel_geometry(
         &self,
         rectangles: &[(PanelId, RectDip)],

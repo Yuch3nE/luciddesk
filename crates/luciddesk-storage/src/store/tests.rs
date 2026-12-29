@@ -549,7 +549,7 @@ fn rejects_incompatible_structure_without_modifying_data() {
 
 #[test]
 fn size_sort_upgrades_existing_databases_and_survives_reopen() {
-    for (legacy, has_folder_view) in [(true, false), (false, false), (false, true)] {
+    for (legacy, has_folder_view) in [(true, false), (false, false), (false, true), (true, true)] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workspace.db");
         let connection = Connection::open(&path).unwrap();
@@ -571,10 +571,16 @@ fn size_sort_upgrades_existing_databases_and_survives_reopen() {
         let workspace = Workspace::from_panels(vec![panel]).unwrap();
         old.save_workspace(&workspace).unwrap();
         old.save_preference("panel_folder_sort:2", "2:desc").unwrap();
+        if has_folder_view {
+            old.save_preference("panel_folder_visible_columns:2", "5").unwrap();
+        }
         old.connection.execute("INSERT INTO metadata VALUES (?1,?2)", ["panel_folder_columns:2", "0.4,0.2,0.3,0.1"]).unwrap();
         drop(old);
         let mut store = WorkspaceStore::open_database(&path).unwrap();
         assert_eq!(store.load_workspace().unwrap(), workspace);
+        if has_folder_view {
+            assert_eq!(store.preference("panel_folder_visible_columns:2").unwrap().as_deref(), Some("5"));
+        }
         assert_eq!(
             store.folder_preferences(PanelId::new(2)).unwrap().column_widths,
             Some([0.4, 0.2, 0.3, 0.1]),
@@ -1089,6 +1095,43 @@ fn measured_small_panel_bounds_survive_database_roundtrip() {
     let count = store.change_count();
     store.save_workspace(&store.load_workspace().unwrap()).unwrap();
     assert_eq!(store.change_count(), count);
+}
+
+#[test]
+fn failed_workspace_load_rolls_back_inheritance_and_folder_column_migration() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let id = PanelId::new(1);
+    let mut panel = Panel::new(id, "Files", RectDip::default());
+    panel.set_folder(Some("C:/Files".into()));
+    store.save_workspace(&Workspace::from_panels(vec![panel]).unwrap()).unwrap();
+    store.save_preference("panel_folder_visible_columns:1", "15").unwrap();
+    store.connection.execute_batch(
+        "DELETE FROM metadata WHERE key IN ('panel_view_inheritance:1','panel_icon_display:1');
+         INSERT INTO metadata VALUES ('pane_tabs_v1','invalid');"
+    ).unwrap();
+    let check_rollback = || {
+        assert!(store.load_workspace().is_err());
+        assert_eq!(store.preference("panel_view_inheritance:1").unwrap(), None);
+        assert_eq!(store.preference("panel_icon_display:1").unwrap(), None);
+        assert_eq!(store.preference("panel_folder_visible_columns:1").unwrap().as_deref(), Some("15"));
+    };
+    check_rollback();
+
+    store.save_preference("pane_tabs_v1", "").unwrap();
+    // Fail the final migration after the view and column updates have run.
+    store.save_preference("panel_options:1", r#"{"border":false}"#).unwrap();
+    store.connection.execute_batch(
+        "CREATE TRIGGER fail_options BEFORE UPDATE ON metadata
+         WHEN OLD.key='panel_options:1' BEGIN SELECT RAISE(ABORT,'injected failure'); END;"
+    ).unwrap();
+    check_rollback();
+    store.connection.execute_batch("DROP TRIGGER fail_options;").unwrap();
+    store.load_workspace().unwrap();
+    assert!(store.preference("panel_view_inheritance:1").unwrap().is_some());
+    assert_eq!(store.preference("panel_folder_visible_columns:1").unwrap(), None);
+    let changes = store.raw_change_count();
+    store.load_workspace().unwrap();
+    assert_eq!(store.raw_change_count(), changes);
 }
 
 #[test]

@@ -73,9 +73,21 @@ pub(super) fn validate_and_upgrade(connection: &Connection) -> Result<(), StoreE
         transaction.execute_batch(&create)?;
         transaction.execute_batch(
             "INSERT INTO panel_folder_settings (panel_id,path,view,sort_column,sort_direction)
-             SELECT panel_id,path,view,sort_column,sort_direction FROM panel_folder_settings_before_size;
-             DROP TABLE panel_folder_settings_before_size;"
+             SELECT panel_id,path,view,sort_column,sort_direction FROM panel_folder_settings_before_size;"
         )?;
+        // SQLite retargets existing foreign keys on RENAME. Rebuild the child
+        // before dropping the old parent, otherwise ON DELETE CASCADE loses it.
+        if folder_view.is_none() {
+            transaction.execute_batch(
+                "ALTER TABLE panel_folder_view RENAME TO panel_folder_view_before_size;"
+            )?;
+            transaction.execute_batch(super::folder_view::SCHEMA)?;
+            transaction.execute_batch(
+                "INSERT INTO panel_folder_view SELECT * FROM panel_folder_view_before_size;
+                 DROP TABLE panel_folder_view_before_size;"
+            )?;
+        }
+        transaction.execute_batch("DROP TABLE panel_folder_settings_before_size;")?;
     }
     if let Some(create) = layout_index {
         transaction.execute_batch(&create)?;

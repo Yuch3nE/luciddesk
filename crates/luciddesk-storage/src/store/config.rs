@@ -140,6 +140,12 @@ fn boolean(doc: &DocumentMut, defaults: &DocumentMut, path: &[&str]) -> Result<b
         .as_bool()
         .ok_or_else(|| error(format!("{} must be true or false", path.join("."))))
 }
+// All numeric settings are bounded well within i32, which converts to f64 exactly.
+fn numeric_value(item: &Item) -> Option<f64> {
+    item.as_float()
+        .or_else(|| i32::try_from(item.as_integer()?).ok().map(f64::from))
+}
+
 fn number(
     doc: &DocumentMut,
     defaults: &DocumentMut,
@@ -147,10 +153,8 @@ fn number(
     max: f64,
 ) -> Result<f64, StoreError> {
     let item = field(doc, defaults, path);
-    let n = item
-        .as_float()
-        .or_else(|| item.as_integer().map(|n| n as f64));
-    n.filter(|n| (0.0..=max).contains(n))
+    numeric_value(item)
+        .filter(|n| (0.0..=max).contains(n))
         .ok_or_else(|| error(format!("{} must be between 0 and {max}", path.join("."))))
 }
 fn shortcut(raw: &str, search: bool) -> Result<(u16, u8), StoreError> {
@@ -217,8 +221,7 @@ fn classification(doc: &DocumentMut) -> Result<(String, luciddesk_core::Classifi
     Ok((raw, rules))
 }
 
-pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, StoreError> {
-    let defaults = &*DEFAULT_DOCUMENT;
+fn validate_sections(doc: &DocumentMut) -> Result<(), StoreError> {
     if get(doc, &["config_version"]).and_then(Item::as_integer) != Some(1) {
         return Err(error("unsupported config_version (expected 1)"));
     }
@@ -244,8 +247,15 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
             return Err(error(format!("{} must be a table", path.join("."))));
         }
     }
+    Ok(())
+}
+
+fn decode_appearance(
+    doc: &DocumentMut,
+    map: &mut BTreeMap<String, String>,
+) -> Result<(), StoreError> {
+    let defaults = &*DEFAULT_DOCUMENT;
     let s = |p: &[&str]| string(doc, defaults, p);
-    let b = |p: &[&str]| boolean(doc, defaults, p);
     let n = |p: &[&str], max| number(doc, defaults, p, max);
     let theme = s(&["appearance", "theme"])?;
     if luciddesk_core::PanelTheme::parse(&theme).is_none() {
@@ -259,6 +269,61 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let accent = luciddesk_core::AccentColor::parse(&accent)
         .ok_or_else(|| error("invalid appearance.accent"))?
         .encode();
+    map.insert("panel_theme".into(), panel_theme);
+    for material in ["acrylic", "liquid_glass", "mica"] {
+        let strength = n(&["appearance", material, "strength"], 100.0)?;
+        if strength.fract() != 0.0 {
+            return Err(error("material strength must be an integer"));
+        }
+        map.insert(
+            format!("material_strength_{material}"),
+            strength.to_string(),
+        );
+    }
+    let explicit_color = get(doc, &["appearance", "solid", "color"]).is_some();
+    let raw_color = s(&["appearance", "solid", "color"])?;
+    let mut color = raw_color
+        .strip_prefix('#')
+        .filter(|v| v.len() == 6)
+        .and_then(|v| u32::from_str_radix(v, 16).ok())
+        .ok_or_else(|| error("appearance.solid.color must be #RRGGBB"))?;
+    let opacity = workspace_number(n(&["appearance", "solid", "opacity"], 1.0)?);
+    if !explicit_color
+        && let luciddesk_core::Backdrop::Solid { color: default, .. } =
+            luciddesk_core::Backdrop::solid_default(theme != "light")
+    {
+        color = default;
+    }
+    let translucent = workspace_number(n(&["appearance", "translucent", "opacity"], 1.0)?);
+    let material = s(&["appearance", "material"])?;
+    // Unselected defaults must not override the live system theme on first selection.
+    if explicit_color || material == "solid" {
+        map.insert("solid_style".into(), format!("{color}|{opacity}"));
+    }
+    let appearance = match material.as_str() {
+        "acrylic" | "liquid_glass" | "mica" => {
+            let strength = &map[&format!("material_strength_{material}")];
+            // with_strength(50) resolves to the base material on workspace load.
+            if strength == "50" {
+                format!("{theme}|{material}|1|")
+            } else {
+                format!("{theme}|{material}_tuned|{}|", strength.parse::<f32>().map_err(io)? / 100.0)
+            }
+        }
+        "mica_alt" => format!("{theme}|mica_alt|1|"),
+        "solid" => format!("{theme}|solid|{opacity}|{color}"),
+        "translucent" => format!("{theme}|translucent|{translucent}|"),
+        _ => return Err(error("invalid appearance.material")),
+    };
+    map.insert("appearance".into(), appearance);
+    map.insert("accent_color".into(), accent);
+    Ok(())
+}
+
+fn decode_panel_options(doc: &DocumentMut) -> Result<String, StoreError> {
+    let defaults = &*DEFAULT_DOCUMENT;
+    let s = |p: &[&str]| string(doc, defaults, p);
+    let b = |p: &[&str]| boolean(doc, defaults, p);
     let text = s(&["panel_defaults", "text"])?;
     let adaptive = s(&["panel_defaults", "adaptive_text"])?;
     let shadow = s(&["panel_defaults", "text_shadow"])?;
@@ -275,8 +340,26 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     if !["auto", "light", "dark"].contains(&text.as_str()) {
         return Err(error("invalid panel_defaults.text"));
     }
+    let radius = number(doc, defaults, &["panel_defaults", "corner_radius"], 24.0)?;
+    let scale = grid_dimension(doc, defaults, "grid_scale", luciddesk_core::PaneOptions::GRID_SCALE_RANGE)?;
+    Ok(format!(
+        "{}|{}|{}|{text}|{}|{}|{shadow}|{adaptive}|{shadow_style}",
+        workspace_number(radius),
+        b(&["panel_defaults", "border"])?,
+        b(&["panel_defaults", "snap"])?,
+        b(&["panel_defaults", "text_protection"])?,
+        workspace_number(scale),
+    ))
+}
+
+pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, StoreError> {
+    validate_sections(doc)?;
+    let defaults = &*DEFAULT_DOCUMENT;
+    let s = |p: &[&str]| string(doc, defaults, p);
+    let b = |p: &[&str]| boolean(doc, defaults, p);
     let mut map = BTreeMap::new();
-    map.insert("panel_theme".into(), panel_theme);
+    decode_appearance(doc, &mut map)?;
+    map.insert("pane_options".into(), decode_panel_options(doc)?);
     let (_, rules) = classification(doc)?;
     rules.validate().map_err(error)?;
     let language = s(&["language"])?;
@@ -295,63 +378,6 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert("graphics_adapter".into(), adapter);
     map.insert("cli_enabled".into(), b(&["cli", "enabled"])?.to_string());
     map.insert("auto_check_updates".into(), b(&["updates", "auto_check"])?.to_string());
-    for material in ["acrylic", "liquid_glass", "mica"] {
-        let strength = n(&["appearance", material, "strength"], 100.0)?;
-        if strength.fract() != 0.0 {
-            return Err(error("material strength must be an integer"));
-        }
-        map.insert(
-            format!("material_strength_{material}"),
-            strength.to_string(),
-        );
-    }
-    let explicit_color = get(doc, &["appearance", "solid", "color"]).is_some();
-    let raw_color = s(&["appearance", "solid", "color"])?;
-    let mut color = raw_color
-        .strip_prefix('#')
-        .filter(|v| v.len() == 6)
-        .and_then(|v| u32::from_str_radix(v, 16).ok())
-        .ok_or_else(|| error("appearance.solid.color must be #RRGGBB"))?;
-    let opacity = n(&["appearance", "solid", "opacity"], 1.0)?;
-    if !explicit_color {
-        if let luciddesk_core::Backdrop::Solid { color: default, .. } =
-            luciddesk_core::Backdrop::solid_default(theme != "light")
-        {
-            color = default;
-        }
-    }
-    let translucent = n(&["appearance", "translucent", "opacity"], 1.0)?;
-    let material = s(&["appearance", "material"])?;
-    // Unselected defaults must not override the live system theme on first selection.
-    if explicit_color || material == "solid" {
-        map.insert("solid_style".into(), format!("{color}|{opacity}"));
-    }
-    let appearance = match material.as_str() {
-        "acrylic" | "liquid_glass" | "mica" => format!(
-            "{theme}|{material}_tuned|{}|",
-            map[&format!("material_strength_{material}")]
-                .parse::<f64>()
-                .unwrap()
-                / 100.0
-        ),
-        "mica_alt" => format!("{theme}|mica_alt|1|"),
-        "solid" => format!("{theme}|solid|{opacity}|{color}"),
-        "translucent" => format!("{theme}|translucent|{translucent}|"),
-        _ => return Err(error("invalid appearance.material")),
-    };
-    map.insert("appearance".into(), appearance);
-    map.insert("accent_color".into(), accent);
-    map.insert(
-        "pane_options".into(),
-        format!(
-            "{}|{}|{}|{text}|{}|{}|{shadow}|{adaptive}|{shadow_style}",
-            n(&["panel_defaults", "corner_radius"], 24.0)?,
-            b(&["panel_defaults", "border"])?,
-            b(&["panel_defaults", "snap"])?,
-            b(&["panel_defaults", "text_protection"])?,
-            grid_dimension(doc, defaults, "grid_scale", luciddesk_core::PaneOptions::GRID_SCALE_RANGE)?
-        ),
-    );
     map.insert(
         "search_enabled".into(),
         if b(&["search", "enabled"])? { "1" } else { "0" }.into(),
@@ -376,6 +402,13 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     Ok(map)
 }
 
+// Only the comparison keys use workspace precision. Validate the original
+// numbers before converting and preserve their full precision in the TOML.
+#[expect(clippy::cast_possible_truncation, reason = "matches PaneOptions and Backdrop")]
+fn workspace_number(value: f64) -> f32 {
+    value as f32
+}
+
 fn grid_dimension(doc: &DocumentMut, defaults: &DocumentMut, name: &str, range: (f32, f32)) -> Result<f64, StoreError> {
     let value = number(doc, defaults, &["panel_defaults", name], f64::from(range.1))?;
     if value < f64::from(range.0) { return Err(error(format!("panel_defaults.{name} is too small"))); }
@@ -396,10 +429,71 @@ fn validate_language(value: &str) -> Result<(), StoreError> {
     else { Err(error("unsupported language")) }
 }
 
+fn decimal(raw: &str) -> Result<f64, StoreError> {
+    raw.parse().map_err(io)
+}
+
+fn flag(raw: &str) -> Result<bool, StoreError> {
+    raw.parse().map_err(io)
+}
+
+fn update_panel_options(doc: &mut DocumentMut, parts: &[&str]) -> Result<(), StoreError> {
+    let radius = match parts[0] {
+        "true" => 7.0,
+        "false" => 0.0,
+        v => decimal(v)?,
+    };
+    for (name, v) in [
+        ("corner_radius", value(radius)),
+        ("grid_scale", value(parts.get(5).copied().map(decimal).transpose()?.unwrap_or(100.0))),
+        ("border", value(flag(parts[1])?)),
+        ("snap", value(flag(parts[2])?)),
+        ("text", value(*parts.get(3).unwrap_or(&"auto"))),
+        ("adaptive_text", value(*parts.get(7).unwrap_or(&"panel"))),
+        ("text_shadow", value(*parts.get(6).unwrap_or(&"auto"))),
+        ("text_shadow_style", value(*parts.get(8).unwrap_or(&"windows"))),
+        (
+            "text_protection",
+            value(parts.get(4).copied().map(flag).transpose()?.unwrap_or(false)),
+        ),
+    ] {
+        set(doc, &["panel_defaults", name], v);
+    }
+    Ok(())
+}
+
+fn update_appearance(doc: &mut DocumentMut, parts: &[&str]) -> Result<(), StoreError> {
+    set(doc, &["appearance", "theme"], value(parts[0]));
+    let material = parts[1].trim_end_matches("_tuned");
+    set(doc, &["appearance", "material"], value(material));
+    if parts[1].ends_with("_tuned") && material != "mica_alt" {
+        let strength = super::codec::rounded_strength(decimal(parts[2])? * 100.0)?;
+        set(doc, &["appearance", material, "strength"], value(i64::from(strength)));
+    }
+    if ["solid", "translucent"].contains(&material) {
+        set(
+            doc,
+            &["appearance", material, "opacity"],
+            value(decimal(parts[2])?),
+        );
+    }
+    if material == "solid" {
+        let color: u32 = parts
+            .get(3)
+            .ok_or_else(|| error("missing solid color"))?
+            .parse()
+            .map_err(io)?;
+        set(
+            doc,
+            &["appearance", "solid", "color"],
+            value(format!("#{color:06X}")),
+        );
+    }
+    Ok(())
+}
+
 fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError> {
     let parts: Vec<_> = raw.split('|').collect();
-    let f = |s: &str| s.parse::<f64>().map_err(io);
-    let flag = |s: &str| s.parse::<bool>().map_err(io);
     match key {
         "graphics_mode" => set(doc, &["graphics", "mode"], value(raw)),
         "graphics_adapter" => set(doc, &["graphics", "adapter"], value(if raw.is_empty() { "auto" } else { raw })),
@@ -407,61 +501,9 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
         "language" => { validate_language(raw)?; set(doc, &["language"], value(raw)); }
-        "pane_options" if (3..=9).contains(&parts.len()) => {
-            let radius = match parts[0] {
-                "true" => 7.0,
-                "false" => 0.0,
-                v => f(v)?,
-            };
-            for (name, v) in [
-                ("corner_radius", value(radius)),
-                ("grid_scale", value(parts.get(5).map(|v| f(v)).transpose()?.unwrap_or(100.0))),
-                ("border", value(flag(parts[1])?)),
-                ("snap", value(flag(parts[2])?)),
-                ("text", value(*parts.get(3).unwrap_or(&"auto"))),
-                ("adaptive_text", value(*parts.get(7).unwrap_or(&"panel"))),
-                ("text_shadow", value(*parts.get(6).unwrap_or(&"auto"))),
-                ("text_shadow_style", value(*parts.get(8).unwrap_or(&"windows"))),
-                (
-                    "text_protection",
-                    value(parts.get(4).map(|v| flag(v)).transpose()?.unwrap_or(false)),
-                ),
-            ] {
-                set(doc, &["panel_defaults", name], v);
-            }
-        }
+        "pane_options" if (3..=9).contains(&parts.len()) => update_panel_options(doc, &parts)?,
         "panel_theme" => set(doc, &["appearance", "panel_theme"], value(parts[0])),
-        "appearance" if (3..=4).contains(&parts.len()) => {
-            set(doc, &["appearance", "theme"], value(parts[0]));
-            let material = parts[1].trim_end_matches("_tuned");
-            set(doc, &["appearance", "material"], value(material));
-            if parts[1].ends_with("_tuned") && material != "mica_alt" {
-                set(
-                    doc,
-                    &["appearance", material, "strength"],
-                    value((f(parts[2])? * 100.0).round() as i64),
-                );
-            }
-            if ["solid", "translucent"].contains(&material) {
-                set(
-                    doc,
-                    &["appearance", material, "opacity"],
-                    value(f(parts[2])?),
-                );
-            }
-            if material == "solid" {
-                let color: u32 = parts
-                    .get(3)
-                    .ok_or_else(|| error("missing solid color"))?
-                    .parse()
-                    .map_err(io)?;
-                set(
-                    doc,
-                    &["appearance", "solid", "color"],
-                    value(format!("#{color:06X}")),
-                );
-            }
-        }
+        "appearance" if (3..=4).contains(&parts.len()) => update_appearance(doc, &parts)?,
         "accent_color" => {
             let normalized = luciddesk_core::AccentColor::parse(raw)
                 .ok_or_else(|| error("invalid appearance.accent"))?
@@ -478,7 +520,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
             set(
                 doc,
                 &["appearance", "solid", "opacity"],
-                value(f(parts[1])?),
+                value(decimal(parts[1])?),
             );
         }
         "material_strength_acrylic" | "material_strength_liquid_glass" | "material_strength_mica" => set(
@@ -546,7 +588,7 @@ impl SettingValue {
     fn read(item: &Item) -> Option<Self> {
         if let Some(v) = item.as_bool() { Some(Self::Boolean(v)) }
         else if let Some(v) = item.as_str() { Some(Self::Text(v.to_owned())) }
-        else { item.as_float().or_else(|| item.as_integer().map(|v| v as f64)).map(Self::Number) }
+        else { numeric_value(item).map(Self::Number) }
     }
     fn item(&self) -> Item {
         match self {
@@ -558,7 +600,7 @@ impl SettingValue {
 }
 fn settings(doc: &DocumentMut) -> BTreeMap<String, SettingValue> {
     fn visit(doc: &DocumentMut, table: &toml_edit::Table, prefix: &str, out: &mut BTreeMap<String, SettingValue>) {
-        for (key, item) in table.iter() {
+        for (key, item) in table {
             let path = if prefix.is_empty() { key.to_owned() } else { format!("{prefix}.{key}") };
             if path == "config_version" { continue; }
             if let Some(table) = item.as_table() { visit(doc, table, &path, out); }
@@ -642,7 +684,9 @@ impl ConfigFile {
         }
         let mut doc = self.doc.clone();
         for (key, raw) in updates {
-            update(&mut doc, key, raw)?;
+            if self.values.get(*key) != Some(raw) {
+                update(&mut doc, key, raw)?;
+            }
         }
         self.commit(doc)
     }

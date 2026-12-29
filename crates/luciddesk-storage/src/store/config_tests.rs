@@ -75,6 +75,21 @@ fn open() -> (tempfile::TempDir, WorkspaceStore) {
 }
 
 #[test]
+fn material_strength_validates_before_rounding_and_preserves_the_last_valid_setting() {
+    let (_dir, store) = open();
+    for (fraction, strength) in [("0", "0"), ("0.124", "12"), ("0.125", "13"), ("1", "100")] {
+        store.save_preference("appearance", &format!("system|mica_tuned|{fraction}|")).unwrap();
+        assert_eq!(store.preference("material_strength_mica").unwrap().as_deref(), Some(strength));
+    }
+    let before = store.change_count();
+    for invalid in ["-0.001", "1.001", "NaN", "inf"] {
+        assert!(store.save_preference("appearance", &format!("dark|mica_tuned|{invalid}|")).is_err());
+    }
+    assert_eq!(store.change_count(), before);
+    assert_eq!(store.preference("material_strength_mica").unwrap().as_deref(), Some("100"));
+}
+
+#[test]
 fn liquid_glass_strength_survives_reopening_config_and_panel_override() {
     let (dir, mut store) = open();
     let mut workspace = Workspace::new();
@@ -168,6 +183,23 @@ fn icon_grid_settings_round_trip_and_reject_invalid_dimensions() {
 }
 
 #[test]
+fn documented_config_matches_fresh_workspace() {
+    let (_dir, store) = open();
+    let source = include_str!("../../../../docs/config.example.toml");
+    let example: toml_edit::DocumentMut = source.parse().unwrap();
+    let defaults = store.settings().unwrap();
+    std::fs::write(store.config_path().unwrap(), source).unwrap();
+    store.reload_config().unwrap();
+    assert_eq!(store.settings().unwrap(), defaults);
+    // Decoding alone would silently fill in omitted fields.
+    for path in defaults.keys() {
+        let item = path.split('.').try_fold(example.as_item(), |item, key| item.get(key));
+        assert_eq!(item.is_some(), path != "appearance.solid.color", "{path}");
+    }
+    assert_eq!(store.load_workspace().unwrap().pane_options(), luciddesk_core::PaneOptions::DEFAULT);
+}
+
+#[test]
 fn new_workspace_uses_system_theme_and_accent_with_acrylic() {
     use luciddesk_core::PanelTheme;
     let (dir, mut store) = open();
@@ -210,6 +242,42 @@ fn existing_appearance_survives_database_creation_and_reopen() {
         assert_eq!(workspace.panel_defaults(), (PanelTheme::Wallpaper, Backdrop::Mica));
         assert_eq!(store.preference("accent_color").unwrap().as_deref(), Some("#E3008C"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    }
+}
+
+#[test]
+fn saving_panel_changes_keeps_legacy_config_and_omitted_defaults_intact() {
+    use luciddesk_core::{PaneOptions, PanelTheme};
+    for (section, material) in [
+        ("", Backdrop::Mica),
+        ("material='mica'\n", Backdrop::Mica),
+        ("material='acrylic'\n", Backdrop::Acrylic),
+        ("material='liquid_glass'\n", Backdrop::LiquidGlass),
+        ("material='translucent'\n[appearance.translucent]\nopacity=0.8123456789\n",
+         Backdrop::Translucent { opacity: 0.812_345_7 }),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("workspace.db");
+        let path = dir.path().join("config.toml");
+        let source = format!(
+            "config_version=1\n[appearance]\ntheme='light' # keep\n{section}[panel_defaults]\nborder=false\ncorner_radius=6.00000001\ncustom=123\n"
+        );
+        std::fs::write(&path, &source).unwrap();
+        let mut store = WorkspaceStore::open(&db).unwrap();
+        let mut workspace = store.load_workspace().unwrap();
+        assert_eq!(workspace.appearance_or_default(), (PanelTheme::Light, material));
+        assert_eq!(workspace.pane_options(), PaneOptions { border: false, ..PaneOptions::DEFAULT });
+        workspace.add_panel(Panel::new(PanelId::new(1), "Files", RectDip::default())).unwrap();
+        store.save_workspace(&workspace).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+        workspace.set_panel_theme_override(Some(PanelTheme::Dark));
+        store.save_workspace(&workspace).unwrap();
+        let edited = std::fs::read_to_string(&path).unwrap();
+        assert!(edited.contains("theme='light' # keep"));
+        assert!(edited.ends_with("[panel_defaults]\nborder=false\ncorner_radius=6.00000001\ncustom=123\n"));
+        drop(store);
+        let store = WorkspaceStore::open(&db).unwrap();
+        assert_eq!(store.load_workspace().unwrap(), workspace);
     }
 }
 
@@ -418,6 +486,7 @@ fn missing_fields_default_and_malformed_tables_do_not() {
         "config_version=1\nappearance=2",
         "config_version=1\n[appearance.solid]\ncolor='blue'",
         "config_version=1\n[appearance.mica]\nstrength=3.5",
+        "config_version=1\n[panel_defaults]\ngrid_scale=9223372036854775807",
     ] {
         assert!(config::decode(&invalid.parse().unwrap()).is_err());
     }

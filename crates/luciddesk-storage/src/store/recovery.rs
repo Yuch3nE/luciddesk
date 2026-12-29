@@ -1,5 +1,7 @@
-use super::*;
+use super::{Connection, Path, SchemaCheck, StoreError, Workspace, WorkspaceStore, config};
 use crate::check_backup_space;
+#[cfg(test)]
+use std::path::PathBuf;
 
 // A spill threshold for private copies only. Larger databases use a temporary
 // directory and SQLite's page cache instead of allocating the whole file.
@@ -115,6 +117,8 @@ pub(super) fn unique_backup_path(path: &Path, label: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{SettingValue, store::schema};
+    use luciddesk_core::{Backdrop, Panel, PanelId, RectDip};
     #[test]
     fn backup_comparison_is_order_independent_typed_and_binary_safe() {
         let store = WorkspaceStore::open_in_memory().unwrap();
@@ -144,14 +148,16 @@ mod tests {
     fn legacy_overrides_use_the_embedded_defaults_for_preview_export_and_restore() {
         use luciddesk_core::PaneOptions;
         let dir = tempfile::tempdir().unwrap();
+        let legacy = "config_version=1\n[panel_defaults]\ngrid_scale=150\n";
+        let config = dir.path().join("config.toml");
+        std::fs::write(&config, legacy).unwrap();
         let mut store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
-        let mut workspace = Workspace::new();
+        let mut workspace = store.load_workspace().unwrap();
         let custom = PanelId::new(1);
         let inherited = PanelId::new(2);
         for id in [custom, inherited] {
             workspace.add_panel(Panel::new(id, "Legacy", RectDip::default())).unwrap();
         }
-        workspace.set_pane_options(PaneOptions { grid_scale: 150.0, ..PaneOptions::DEFAULT });
         store.save_workspace(&workspace).unwrap();
         store.save_preference("panel_options:1", r#"{"grid_scale":100.0}"#).unwrap();
         store.save_preference("panel_options:2", r#"{"grid_scale":150.0}"#).unwrap();
@@ -159,7 +165,10 @@ mod tests {
         store.export_managed_backup(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         store.save_pane_options(PaneOptions::DEFAULT).unwrap();
+        store.save_preference("appearance", "dark|acrylic|1|").unwrap();
         let check = |workspace: &Workspace| {
+            assert_eq!(workspace.appearance_or_default(), (luciddesk_core::PanelTheme::System, Backdrop::Mica));
+            assert_eq!(workspace.panel_theme_override(), None);
             assert_eq!(workspace.pane_options().grid_scale, 150.0);
             assert_eq!(workspace.panel_options(custom).grid_scale, 100.0);
             assert_eq!(workspace.panel(inherited).unwrap().pane_options(), None);
@@ -171,6 +180,7 @@ mod tests {
         check(&WorkspaceStore::validate_backup(&copy).unwrap().1);
         store.restore_backup(&path).unwrap();
         check(&store.load_workspace().unwrap());
+        assert_eq!(std::fs::read_to_string(config).unwrap(), legacy);
         assert_eq!(store.preference("backup_manifest_history").unwrap(), None);
         assert_eq!(std::fs::read(path).unwrap(), bytes);
     }
@@ -472,6 +482,10 @@ impl WorkspaceStore {
         Ok(store)
     }
 
+    /// Opens an isolated copy of a backup and checks its database schema.
+    ///
+    /// # Errors
+    /// Returns an error if the database cannot be read, copied, or upgraded.
     pub fn read_backup(path: &Path) -> Result<Self, StoreError> {
         let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Self::isolated_copy(&source, SchemaCheck::Full)
@@ -596,13 +610,20 @@ impl WorkspaceStore {
         Ok(true)
     }
 
-    /// Validates a portable backup without modifying the live store.
+    /// Returns the panel count in a validated portable backup.
+    ///
+    /// # Errors
+    /// Returns any error from [`Self::validate_backup`].
     pub fn inspect_backup(path: &Path) -> Result<usize, StoreError> {
         let (_, workspace) = Self::validate_backup(path)?;
         Ok(workspace.panels().len())
     }
 
     /// Validates a portable backup and returns its isolated store and workspace for preview.
+    ///
+    /// # Errors
+    /// Returns an error if the database is unreadable, incomplete, or incompatible,
+    /// or if its workspace or embedded configuration cannot be loaded.
     pub fn validate_backup(path: &Path) -> Result<(Self, Workspace), StoreError> {
         let (validated, workspace, _) = Self::validated_snapshot(path)?;
         Ok((validated, workspace))

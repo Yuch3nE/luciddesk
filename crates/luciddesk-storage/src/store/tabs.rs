@@ -1,19 +1,19 @@
 //! Tab grouping is workspace metadata; existing panel/content IDs stay intact.
 use super::StoreError;
-use luciddesk_core::{PaneTabs, Panel, PanelId, Workspace};
+use luciddesk_core::{PaneTabs, Panel, PanelId, PanelTabStyle, Workspace};
 use rusqlite::{Connection, OptionalExtension};
 
 pub(super) fn shared_settings(panel: &Panel) -> [(&'static str, Option<&'static str>); 3] {
     let flag = |enabled| if enabled { "1" } else { "0" };
     [
-        ("panel_tab_style", panel.tab_style().map(|style| style.name())),
+        ("panel_tab_style", panel.tab_style().map(PanelTabStyle::name)),
         ("panel_tab_aligned", panel.tab_left_aligned().map(flag)),
         ("panel_auto_hide_hover", panel.auto_hide_hover().map(flag)),
     ]
 }
 
-pub(super) fn load(connection: &Connection, workspace: &mut Workspace) -> Result<(), StoreError> {
-    let raw: Option<String> = connection
+pub(super) fn load(tx: &rusqlite::Transaction<'_>, workspace: &mut Workspace) -> Result<(), StoreError> {
+    let raw: Option<String> = tx
         .query_row(
             "SELECT value FROM metadata WHERE key='pane_tabs_v1'",
             [],
@@ -53,12 +53,7 @@ pub(super) fn load(connection: &Connection, workspace: &mut Workspace) -> Result
             let member = shared_settings(workspace.panel(id).ok_or_else(invalid)?);
             for ((prefix, value), (_, old)) in source.into_iter().zip(member) {
                 if value != old {
-                    changes.push((
-                        format!("{prefix}:{}", group.active),
-                        format!("{prefix}:{id}"),
-                        old,
-                        value,
-                    ));
+                    changes.push((format!("{prefix}:{id}"), value));
                 }
             }
         }
@@ -66,23 +61,8 @@ pub(super) fn load(connection: &Connection, workspace: &mut Workspace) -> Result
     workspace
         .set_tab_groups(groups)
         .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-    if changes.is_empty() {
-        return Ok(());
-    }
-
-    // Only migrate a validated group, without overwriting a concurrent edit.
-    let tx = connection.unchecked_transaction()?;
-    let read = |key: &str| -> rusqlite::Result<Option<String>> {
-        tx.query_row("SELECT value FROM metadata WHERE key=?1", [key], |row| row.get(0))
-            .optional()
-    };
-    if read("pane_tabs_v1")?.as_deref() != Some(raw.as_str()) {
-        return Ok(());
-    }
-    for (source, key, old, value) in changes {
-        if read(&source)?.as_deref() != value || read(&key)?.as_deref() != old {
-            continue;
-        }
+    // The groups and their members were read in this same transaction.
+    for (key, value) in changes {
         if let Some(value) = value {
             tx.execute(
                 "INSERT INTO metadata(key,value) VALUES (?1,?2)
@@ -93,7 +73,6 @@ pub(super) fn load(connection: &Connection, workspace: &mut Workspace) -> Result
             tx.execute("DELETE FROM metadata WHERE key=?1", [key])?;
         }
     }
-    tx.commit()?;
     Ok(())
 }
 
