@@ -168,7 +168,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/setting.webp" />
-        <img src="screenshot/zh/setting-light.webp" width="100%" alt="应用主题、窗口材质和模糊强度设置" />
+        <img src="screenshot/zh/setting-light.webp" width="100%" alt="主题与材质设置中的五种材质、液态玻璃预览和效果强度滑块" />
       </picture><br />
       <strong>主题与材质</strong> · <a href="screenshot/zh/setting-light.webp">浅色</a> · <a href="screenshot/zh/setting.webp">深色</a>
     </td>
@@ -182,7 +182,46 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
   </tr>
 </table>
 
-<sub>实际效果随壁纸和系统设置变化，Mica 与 Mica Alt 需 Windows 11。</sub>
+### 面板材质对比
+
+桌面全景使用默认的亚克力材质。下图用相同的布局和壁纸展示另外四种材质。你也可以在[官网截图区](https://luciddesk.bbkingdom365.com/#screenshots)切换材质，对比桌面、文件夹和搜索面板。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/liquid-glass.webp" />
+        <img src="screenshot/zh/liquid-glass-light.webp" width="100%" alt="液态玻璃面板边缘折射蓝色壁纸" />
+      </picture><br />
+      <strong>液态玻璃</strong> · <a href="screenshot/zh/liquid-glass-light.webp">浅色</a> · <a href="screenshot/zh/liquid-glass.webp">深色</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/solid.webp" />
+        <img src="screenshot/zh/solid-light.webp" width="100%" alt="纯色面板使用默认的 85% 不透明度" />
+      </picture><br />
+      <strong>纯色</strong> · <a href="screenshot/zh/solid-light.webp">浅色</a> · <a href="screenshot/zh/solid.webp">深色</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/mica.webp" />
+        <img src="screenshot/zh/mica-light.webp" width="100%" alt="Mica 面板带有淡淡的壁纸色调" />
+      </picture><br />
+      <strong>Mica</strong> · <a href="screenshot/zh/mica-light.webp">浅色</a> · <a href="screenshot/zh/mica.webp">深色</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/mica-alt.webp" />
+        <img src="screenshot/zh/mica-alt-light.webp" width="100%" alt="Mica Alt 面板呈现更深的壁纸色调" />
+      </picture><br />
+      <strong>Mica Alt</strong> · <a href="screenshot/zh/mica-alt-light.webp">浅色</a> · <a href="screenshot/zh/mica-alt.webp">深色</a>
+    </td>
+  </tr>
+</table>
+
+<sub>Mica 和 Mica Alt 需要 Windows 11。示例模拟了壁纸模糊效果，实际显示会随壁纸和系统设置变化。</sub>
 
 <a id="升级与备份"></a>
 
@@ -207,8 +246,8 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 | 系统环境 | 支持情况 |
 | --- | --- |
-| Windows 11 x64 | 完整支持，可使用纯色、亚克力、Mica 与 Mica Alt 材质 |
-| Windows 10 1809+ x64 | 支持（已由用户实机验证），可使用纯色与亚克力材质 |
+| Windows 11 x64 | 支持全部五种材质，包括 Mica 和 Mica Alt |
+| Windows 10 1809+ x64 | 支持（已由用户实机验证），可使用纯色、亚克力和液态玻璃 |
 | ARM64 / 远程桌面 | 尚未完整验证 |
 
 内置简体中文、繁體中文、English、日本語、한국어、Deutsch 和 Русский 共 7 种界面语言。默认跟随 Windows 显示语言（未覆盖的语言自动回退到英文），可在 **设置 → 通用 → 语言** 随时切换并立即生效。

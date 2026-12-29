@@ -168,7 +168,7 @@ Select **Light** or **Dark** to open the full-size screenshot (1920 × 1080).
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.webp" />
-        <img src="screenshot/en/setting-light.webp" width="100%" alt="Theme, window material and blur strength settings" />
+        <img src="screenshot/en/setting-light.webp" width="100%" alt="Theme settings with all five materials, the Liquid Glass preview and effect strength slider" />
       </picture><br />
       <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.webp">Light</a> · <a href="screenshot/en/setting.webp">Dark</a>
     </td>
@@ -182,7 +182,46 @@ Select **Light** or **Dark** to open the full-size screenshot (1920 × 1080).
   </tr>
 </table>
 
-<sub>Appearance varies with your wallpaper and Windows settings. Mica and Mica Alt require Windows 11.</sub>
+### Compare panel materials
+
+The desktop overview uses Acrylic, the default. The four examples below keep the layout and wallpaper the same. You can also [switch materials on the website](https://luciddesk.bbkingdom365.com/#screenshots) to compare desktop, folder and search panels.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/liquid-glass.webp" />
+        <img src="screenshot/en/liquid-glass-light.webp" width="100%" alt="Liquid Glass panels refract the blue wallpaper along their edges" />
+      </picture><br />
+      <strong>Liquid Glass</strong> · <a href="screenshot/en/liquid-glass-light.webp">Light</a> · <a href="screenshot/en/liquid-glass.webp">Dark</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/solid.webp" />
+        <img src="screenshot/en/solid-light.webp" width="100%" alt="Solid panels at the default 85% opacity" />
+      </picture><br />
+      <strong>Solid</strong> · <a href="screenshot/en/solid-light.webp">Light</a> · <a href="screenshot/en/solid.webp">Dark</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/mica.webp" />
+        <img src="screenshot/en/mica-light.webp" width="100%" alt="Mica panels with a subtle tint from the wallpaper" />
+      </picture><br />
+      <strong>Mica</strong> · <a href="screenshot/en/mica-light.webp">Light</a> · <a href="screenshot/en/mica.webp">Dark</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/mica-alt.webp" />
+        <img src="screenshot/en/mica-alt-light.webp" width="100%" alt="Mica Alt panels with a deeper wallpaper tint" />
+      </picture><br />
+      <strong>Mica Alt</strong> · <a href="screenshot/en/mica-alt-light.webp">Light</a> · <a href="screenshot/en/mica-alt.webp">Dark</a>
+    </td>
+  </tr>
+</table>
+
+<sub>Mica and Mica Alt require Windows 11. These examples simulate wallpaper blur. The effect varies with your wallpaper and system settings.</sub>
 
 <a id="upgrading-and-backups"></a>
 
@@ -207,8 +246,8 @@ Before upgrading, save a backup in **Settings → Backup & restore**.
 
 | Environment | Support |
 | --- | --- |
-| Windows 11 x64 | Full support (Solid color, Acrylic, Mica, and Mica Alt) |
-| Windows 10 1809+ x64 | Supported (community-verified); Solid color and Acrylic |
+| Windows 11 x64 | All five materials, including Mica and Mica Alt |
+| Windows 10 1809+ x64 | Supported (community-verified) with Solid, Acrylic, and Liquid Glass |
 | ARM64 / Remote Desktop | Not fully validated |
 
 Includes 7 interface languages: 简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, and Русский. Follows your Windows display language by default (falling back to English) and switches immediately under **Settings → General → Language**.
