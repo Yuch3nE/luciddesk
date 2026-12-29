@@ -70,7 +70,7 @@ Full release notes: [0.32.0 Changelog](CHANGELOG.en.md#0320--2026-12-29)
 
 We recommend **[installing LucidDesk from Microsoft Store](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** for automatic installation and updates.
 
-To pick an install folder, run without installing, or carry settings with you, download a standalone build from our **[website direct mirror](https://luciddesk.bbkingdom365.com/#download)** or **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)**:
+To pick an install folder, run without installing, or carry settings with you, download a standalone build from our **[website (CNB or GitHub)](https://luciddesk.bbkingdom365.com/#download)** or **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)**:
 
 | Package | Best for | Settings location |
 | :--- | :--- | :--- |
@@ -247,7 +247,7 @@ All screenshots automatically adapt to your GitHub light/dark theme. Click **Lig
 > Save or export a backup in **Settings → Backup & restore** before upgrading. Backups include settings and layouts only—**never your original files**. Transfer referenced files separately when moving PCs; see [backup and restore](docs/usage.en.md#backup-and-restore).
 
 - **Microsoft Store edition:** Managed automatically by the Store. Open **Settings → About → View in Microsoft Store** to open the listing.
-- **Standalone editions:** Support automatic and manual checks under **Settings → About**. Select **View update → Download update** (prefers our website mirror and falls back to GitHub automatically), then click **Install and restart** once local SHA-256 verification completes.
+- **Standalone editions:** Support automatic and manual checks under **Settings → About**. Select **View update → Download update** with **Auto**, **CNB** or **GitHub** as the update source, then click **Install and restart** once local SHA-256 verification completes.
 - **Manual upgrades:** Exit the app first, then update using the matching format—run the new installer for installed copies, replace program files for standard ZIP (settings stay intact), or replace program files while keeping `data` and the extensionless `portable` marker for portable copies.
 
 <a id="languages"></a>

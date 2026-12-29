@@ -24,7 +24,7 @@
 </p>
 
 <p>
-  <a href="https://luciddesk.bbkingdom365.com/#download"><strong>官网高速下载</strong></a> ·
+  <a href="https://luciddesk.bbkingdom365.com/#download"><strong>官网下载（CNB / GitHub）</strong></a> ·
   <a href="https://github.com/Yuch3nE/luciddesk/releases/latest">GitHub Releases</a> ·
   <a href="https://luciddesk.bbkingdom365.com/">官网</a> ·
   <a href="https://luciddesk.bbkingdom365.com/features/">功能</a> ·
@@ -70,7 +70,7 @@
 
 推荐直接从 **[Microsoft Store 免费安装](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**，由商店自动处理安装与后续更新。
 
-如需自选安装目录、免安装运行或随身携带配置，可在 **[官网高速下载](https://luciddesk.bbkingdom365.com/#download)** 或 **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)** 选择独立发行包：
+如需自选安装目录、免安装运行或随身携带配置，可在 **[官网下载（CNB / GitHub）](https://luciddesk.bbkingdom365.com/#download)** 或 **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)** 选择独立发行包：
 
 | 发行包 | 适用场景 | 配置保存位置 |
 | :--- | :--- | :--- |
@@ -247,7 +247,7 @@ Everything 搜索与空格预览默认关闭，需单独安装对应工具并满
 > 升级前建议先在 **设置 → 备份与恢复** 创建或导出备份。备份仅保存设置与布局，**不包含原始文件**；换电脑时请单独迁移面板引用的文件，详见 [数据与备份](docs/usage.md#数据与备份)。
 
 - **Microsoft Store 版**：由商店自动更新，在 **设置 → 关于 → 在 Microsoft Store 中查看** 可直达商店页。
-- **独立发行版**：在 **设置 → 关于** 支持自动与手动检查更新，点击 **查看更新 → 下载更新**（优先通过官网加速线路，不可用时自动回退至 GitHub），本地 SHA-256 校验通过后点击 **安装并重启** 即可原位升级。
+- **独立发行版**：在 **设置 → 关于** 支持自动与手动检查更新，点击 **查看更新 → 下载更新**（默认自动测速，也可指定 CNB 或 GitHub），本地 SHA-256 校验通过后点击 **安装并重启** 即可原位升级。
 - **手动升级**：先退出程序，再按发行包类型覆盖更新——安装版直接运行新版安装包；普通 ZIP 替换程序文件（配置自动保留）；便携版替换程序文件时务必保留 `data` 文件夹与无扩展名的 `portable` 标记文件。
 
 <a id="界面语言"></a>

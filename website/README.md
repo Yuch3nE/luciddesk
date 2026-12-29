@@ -32,7 +32,7 @@ Astro 7 + Tailwind CSS 4 + shadcn/ui + Lucide 的静态官网。React 通过 Ast
 - `src/styles.css`：站点配色、shadcn/ui 语义变量和动效。
 - `public/theme.js`：浅色、深色和系统模式，沿用 `luciddesk-theme` 偏好存储并同步标签页。
 
-页面使用真实产品说明和响应式界面示意，不以实际截图作为首屏。下载入口前往 GitHub Releases，按包名选择安装版或便携版。没有复制模板的演示博客、定价、客户背书和第三方统计。
+页面使用真实产品说明和响应式界面示意，不以实际截图作为首屏。安装版、便携版和普通 ZIP 分别提供 CNB 与 GitHub 直链及对应的 SHA-256 校验文件。没有复制模板的演示博客、定价、客户背书和第三方统计。
 
 ## 组件来源
 

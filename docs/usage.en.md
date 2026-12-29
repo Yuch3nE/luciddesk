@@ -237,9 +237,11 @@ Backup files have no fixed size cap. When creating, exporting, or restoring larg
 
 ### Update LucidDesk
 
-For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks our website or GitHub for updates.
+For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks CNB or GitHub for updates.
 
-Save or export a backup in **Backup & restore** before updating. For EXE, standard ZIP, and portable ZIP builds, select **View update** in **Settings → About** to review the version and release notes, then choose **Download update** (downloads prefer our website mirror and fall back to GitHub automatically if needed). Progress updates live through download, verification, and extraction—you can cancel before installation or retry on failure. Once SHA-256 verification succeeds, choose **Install and restart** to upgrade in place. Automatic checks run shortly after startup and once an hour thereafter by default, and can be turned off anytime.
+For standalone builds, choose **Auto** (default), **CNB**, or **GitHub** under **Settings → About → Update source**. Auto checks both sources in parallel and prefers the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source. A manual selection applies to version checks, release notes and downloads.
+
+Save or export a backup in **Backup & restore** before updating. For EXE, standard ZIP, and portable ZIP builds, select **View update** in **Settings → About** to review the version and release notes, then choose **Download update**. Progress updates live through download, verification, and extraction—you can cancel before installation or retry on failure. Once SHA-256 verification succeeds, choose **Install and restart** to upgrade in place. Automatic checks run shortly after startup and once an hour thereafter by default, and can be turned off anytime.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.
 
