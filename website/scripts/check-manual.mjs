@@ -3,12 +3,17 @@ import { readFile, access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const { version, assets } = JSON.parse(await readFile('src/data/repository.json', 'utf8'));
+const release = JSON.parse(await readFile('dist/release.json', 'utf8'));
+assert.equal(release.tag, version);
+assert.deepEqual(release.assets, assets);
 const sources = ['https://cnb.cool/yuchen95/luciddesk/-', 'https://github.com/Yuch3nE/luciddesk'];
 const legacy = ['first-panel', 'panels', 'organize', 'search', 'preview', 'shortcuts', 'backup', 'troubleshooting'];
 for (const [language, source] of [['zh', '../docs/usage.md'], ['en', '../docs/usage.en.md']]) {
   const home = JSON.parse(await readFile(`dist/_languages/${language}/index.json`, 'utf8')).body;
-  for (const host of sources) {
-    for (const name of [assets.installed, assets.portable, assets.standard]) {
+  for (const { name, sha256 } of [assets.installed, assets.portable, assets.standard]) {
+    assert.match(sha256, /^[0-9a-f]{64}$/);
+    assert.ok(home.includes(`data-sha256="${sha256}"`), `${language}: missing hash for ${name}`);
+    for (const host of sources) {
       const url = `${host}/releases/download/${version}/${name}`;
       assert.ok(home.includes(`href="${url}"`), `${language}: missing ${url}`);
       assert.ok(home.includes(`href="${url}.sha256"`), `${language}: missing checksum for ${url}`);

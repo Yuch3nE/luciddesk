@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 const repo = {full_name:'Yuch3nE/luciddesk', stargazers_count:10};
 test('other public document corrections reject wrong versions and incomplete content', () => {
   const valid = '<!-- release-doc-version: 0.23.0 -->\n# CLI\n## Usage\nInstructions';
@@ -25,15 +26,27 @@ test('manual corrections require matching bilingual release versions and content
 });
 const fixture = () => ({tag_name:'v0.23.0', draft:false, prerelease:false, published_at:'2026-10-24',
   assets:['LucidDesk-0.23.0-windows-x64-setup.exe','LucidDesk-0.23.0-windows-x64-portable.zip','LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip']
-    .flatMap(name => [name, name+'.sha256']).map(name => ({name, size:123, state:'uploaded'}))});
+    .flatMap(name => [name, name+'.sha256']).map((name, i) =>
+      ({name, size:123, state:'uploaded', digest:'sha256:' + (i + 10).toString(16).repeat(64)}))});
 test('accept complete latest stable release', () => {
   const metadata = validateRelease(repo, fixture(), 'v0.23.0');
   assert.equal(metadata.version, 'v0.23.0');
   assert.deepEqual(metadata.assets, {
-    installed: 'LucidDesk-0.23.0-windows-x64-setup.exe',
-    portable: 'LucidDesk-0.23.0-windows-x64-portable.zip',
-    standard: 'LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip',
+    installed: {name:'LucidDesk-0.23.0-windows-x64-setup.exe', size:123, sha256:'a'.repeat(64)},
+    portable: {name:'LucidDesk-0.23.0-windows-x64-portable.zip', size:123, sha256:'c'.repeat(64)},
+    standard: {name:'LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip', size:123, sha256:'e'.repeat(64)},
   });
+});
+test('reject missing or malformed GitHub digests, invalid sizes and duplicate assets', () => {
+  for (const patch of [{digest:null}, {digest:'sha256:bad'}, {digest:'sha1:'+'a'.repeat(64)},
+      {digest:'sha256:'+'z'.repeat(64)}, {size:1.5}, {size:512*1024*1024+1}]) {
+    const release = fixture();
+    Object.assign(release.assets[2], patch);
+    assert.throws(() => validateRelease(repo, release));
+  }
+  const release = fixture();
+  release.assets.push(release.assets[0]);
+  assert.throws(() => validateRelease(repo, release), /Duplicate/);
 });
 test('accept a standard ZIP with its checksum and reject ambiguous ZIPs', () => {
   const release = fixture();
@@ -92,6 +105,20 @@ test('import exact release documents and reject mismatched version or commit', a
     const manifest = JSON.parse(await readFile(join(target, 'website/public/release.json'), 'utf8'));
     assert.equal(manifest.tag, 'v0.23.0');
     assert.equal(Object.keys(manifest.documents).length, documents.length);
+    const site = join(target, 'website');
+    await mkdir(join(site, 'dist'));
+    await mkdir(join(site, 'src/data'), {recursive:true});
+    await writeFile(join(site, 'public/_headers'), '');
+    const metadata = validateRelease(repo, fixture());
+    const snapshot = join(site, 'src/data/repository.json');
+    await writeFile(snapshot, JSON.stringify(metadata));
+    const finalize = () => execFileSync(process.execPath, [fileURLToPath(new URL('./finalize-build.mjs', import.meta.url))],
+      {cwd:site, env:{...process.env, RELEASE_DEPLOY:'1'}, stdio:'pipe'});
+    finalize();
+    const published = JSON.parse(await readFile(join(site, 'dist/release.json'), 'utf8'));
+    assert.deepEqual(published, {...manifest, assets:metadata.assets});
+    await writeFile(snapshot, JSON.stringify({...metadata, version:'v0.24.0'}));
+    assert.throws(finalize, /Documentation and release assets must match/);
     for (const file of documents) assert.deepEqual(await readFile(join(source, file)), await readFile(join(target, file)));
     await assert.rejects(syncReleaseDocs(source, target, 'v0.24.0'), /version differ/);
     await assert.rejects(syncReleaseDocs(source, target, 'v0.23.0', '0'.repeat(40)), /stale deployment/);

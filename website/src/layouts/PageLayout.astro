@@ -20,6 +20,9 @@ const canonical = new URL(basePath, Astro.site);
   <head>
     <meta charset="UTF-8" />
     <ClientRouter fallback="swap" />
+    <script>
+      import '../lib/copyChecksum';
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f4f7fb" />
     <title>{title}</title>

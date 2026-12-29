@@ -8,13 +8,12 @@ const en = lang === 'en';
 const t = translator(lang);
 
 import { Badge } from "~/components/ui/badge";
-import { Check, Download, Package, FolderArchive, HardDrive } from "lucide-react";
+import { Check, ChevronDown, Copy, Download, Package, FolderArchive, HardDrive } from "lucide-react";
 import Button from '~/components/ui/Button.astro';
 import Section from '~/components/ui/Section.astro';
 
 const releaseTag = repository.version;
-const releaseVersion = releaseTag.replace(/^v/, '');
-const releaseAssets = (repository as { assets?: Partial<Record<'installed' | 'portable' | 'standard', string>> }).assets;
+const releaseAssets = repository.assets;
 
 const sources = [
   { name: 'CNB', url: cnbAssetUrl },
@@ -25,7 +24,7 @@ const editions = [
     Icon: Package,
     title: t('安装版'),
     filename: '*-setup.exe',
-    assetName: releaseAssets?.installed ?? `LucidDesk-${releaseVersion}-windows-x64-setup.exe`,
+    asset: releaseAssets.installed,
     configPath: '%LOCALAPPDATA%\\LucidDesk',
     description: t('可自选安装目录，自动创建开始菜单快捷方式和卸载入口。'),
   },
@@ -33,7 +32,7 @@ const editions = [
     Icon: HardDrive,
     title: t('便携版'),
     filename: '*-portable.zip',
-    assetName: releaseAssets?.portable ?? `LucidDesk-${releaseVersion}-windows-x64-portable.zip`,
+    asset: releaseAssets.portable,
     configPath: en ? 'App folder / data' : '程序目录 / data',
     description: t('解压即可运行，配置保存在程序目录的 data 文件夹。适合希望配置随程序携带的场景。'),
   },
@@ -41,7 +40,7 @@ const editions = [
     Icon: FolderArchive,
     title: en ? 'Standard ZIP' : '普通 ZIP',
     filename: '*-standard.zip',
-    assetName: releaseAssets?.standard ?? null,
+    asset: releaseAssets.standard,
     configPath: '%LOCALAPPDATA%\\LucidDesk',
     description: en
       ? 'No installer required—extract and run while keeping settings in your Windows app data folder.'
@@ -109,7 +108,7 @@ const perks = en
           <Button variant="secondary" text={t("前往 GitHub 下载")} icon="download" href={releasesUrl}/>
         </div>
         <div class="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-page/75">
-          {editions.map(({ Icon, title, filename, assetName, configPath, description }) => (
+          {editions.map(({ Icon, title, filename, asset: { name: assetName, sha256 }, configPath, description }) => (
             <div class="p-4 transition-colors hover:bg-surface-hover/55 sm:px-5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h4 class="flex items-center gap-2.5 text-sm font-semibold text-heading sm:text-base">
@@ -120,7 +119,7 @@ const perks = en
                 </h4>
                 <div class="flex flex-wrap items-center gap-2">
                   <code class="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs font-medium text-heading">{filename}</code>
-                  {assetName && sources.map(({ name, url }) => (
+                  {sources.map(({ name, url }) => (
                     <a
                       href={url(releaseTag, assetName)}
                       aria-label={en ? `Download ${title} from ${name}` : `通过 ${name} 下载${title}`}
@@ -137,9 +136,17 @@ const perks = en
                 <p>
                   {en ? 'Config location:' : '配置路径：'} <code class="font-mono text-default">{configPath}</code>
                 </p>
-                {assetName && (
-                  <span class="inline-flex items-center gap-2 font-mono">
-                    SHA-256
+              </div>
+              <div class="relative mt-2 border-t border-line pt-2 text-xs text-muted">
+                <details class="group">
+                  <summary class="flex min-h-8 cursor-pointer list-none flex-wrap items-center gap-x-2 pr-24 hover:text-heading">
+                    <span class="font-medium">SHA-256</span>
+                    <code class="font-mono text-default">{sha256.slice(0, 8)}…{sha256.slice(-8)}</code>
+                    <ChevronDown size={14} className="transition-transform group-open:rotate-180" aria-hidden="true"/>
+                  </summary>
+                  <code class="my-2 block select-all break-all text-balance rounded-lg bg-surface p-2 font-mono leading-5 text-heading">{sha256}</code>
+                  <span class="inline-flex flex-wrap items-center gap-2">
+                    {en ? 'Checksum file' : '下载校验文件'}
                     {sources.map(({ name, url }) => (
                       <a
                         href={url(releaseTag, `${assetName}.sha256`)}
@@ -148,7 +155,14 @@ const perks = en
                       >{name}</a>
                     ))}
                   </span>
-                )}
+                </details>
+                <button type="button" data-sha256={sha256}
+                  aria-label={en ? `Copy SHA-256 for ${title}` : `复制${title} SHA-256`}
+                  data-copied={en ? 'Copied' : '已复制'} data-fallback={en ? 'Copy manually' : '请手动复制'}
+                  class="absolute right-0 top-2 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 font-medium text-accent-text hover:bg-surface-hover">
+                  <Copy size={13} aria-hidden="true"/>
+                  <span aria-live="polite">{en ? 'Copy' : '复制'}</span>
+                </button>
               </div>
             </div>
           ))}

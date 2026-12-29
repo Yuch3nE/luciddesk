@@ -102,7 +102,7 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN'; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID'; exit 1; }
-          node scripts/update-repository.mjs
+          node scripts/update-repository.mjs --verify-built
           npx --yes wrangler@4.177.0 deploy
       - name: Verify public version and documentation
         if: steps.gate.outputs.publish == 'true'
