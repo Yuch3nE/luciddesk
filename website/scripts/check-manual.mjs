@@ -2,8 +2,18 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+const { version, assets } = JSON.parse(await readFile('src/data/repository.json', 'utf8'));
+const sources = ['https://cnb.cool/yuchen95/luciddesk/-', 'https://github.com/Yuch3nE/luciddesk'];
 const legacy = ['first-panel', 'panels', 'organize', 'search', 'preview', 'shortcuts', 'backup', 'troubleshooting'];
 for (const [language, source] of [['zh', '../docs/usage.md'], ['en', '../docs/usage.en.md']]) {
+  const home = JSON.parse(await readFile(`dist/_languages/${language}/index.json`, 'utf8')).body;
+  for (const host of sources) {
+    for (const name of [assets.installed, assets.portable, assets.standard]) {
+      const url = `${host}/releases/download/${version}/${name}`;
+      assert.ok(home.includes(`href="${url}"`), `${language}: missing ${url}`);
+      assert.ok(home.includes(`href="${url}.sha256"`), `${language}: missing checksum for ${url}`);
+    }
+  }
   const markdown = await readFile(source, 'utf8');
   const payload = JSON.parse(await readFile(`dist/_languages/${language}/guide/index.json`, 'utf8'));
   const html = payload.body;

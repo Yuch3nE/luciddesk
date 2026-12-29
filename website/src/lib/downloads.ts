@@ -6,8 +6,8 @@ export const storeLabel = {
   en: 'Get it from Microsoft Store',
 };
 
-export function proxyAssetUrl(tag: string, filename: string): string {
-  return `/dl/releases/${tag}/${filename}`;
+export function cnbAssetUrl(tag: string, filename: string): string {
+  return `https://cnb.cool/yuchen95/luciddesk/-/releases/download/${tag}/${filename}`;
 }
 
 export function githubAssetUrl(tag: string, filename: string): string {
