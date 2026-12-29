@@ -421,7 +421,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 let owner = hwnd as isize;
                 let result = crate::updates::dialog::show(owner, &updates, appearance.1.kind()).and_then(|open_download| {
-                    if open_download { crate::updates::dialog::open_release_page(owner) } else { Ok(()) }
+                    if open_download { crate::updates::dialog::open_release_page(owner, updates.borrow().release_page()) } else { Ok(()) }
                 });
                 if unsafe { IsWindow(hwnd) } == 0 { return; }
                 if let Err(error) = result {
@@ -443,6 +443,19 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
             state.borrow().wake.notify();
             invalidate = true;
+        }
+        Action::UpdateRoute(key) => {
+            if !context.updates.borrow().installer_running() {
+                let result = state.borrow().store.save_preference("update_route", key);
+                match result {
+                    Ok(()) => {
+                        context.updates.borrow_mut().set_route(key);
+                        state.borrow().wake.notify();
+                    }
+                    Err(error) => window::error_for(hwnd, &error.to_string()),
+                }
+                invalidate = true;
+            }
         }
         Action::AutoCheckUpdates(enabled) => {
             let result = state.borrow().store.save_preference("auto_check_updates", &enabled.to_string());

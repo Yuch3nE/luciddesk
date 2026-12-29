@@ -259,6 +259,7 @@ Windows.Win32.Networking.WinHttp.WINHTTP_FLAG_SECURE
 Windows.Win32.Networking.WinHttp.WINHTTP_OPTION_AUTOLOGON_POLICY
 Windows.Win32.Networking.WinHttp.WINHTTP_OPTION_REDIRECT_POLICY
 Windows.Win32.Networking.WinHttp.WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP
+Windows.Win32.Networking.WinHttp.WINHTTP_QUERY_CONTENT_LENGTH
 Windows.Win32.Networking.WinHttp.WINHTTP_QUERY_FLAG_NUMBER
 Windows.Win32.Networking.WinHttp.WINHTTP_QUERY_STATUS_CODE
 Windows.Win32.Networking.WinHttp.WinHttpCloseHandle

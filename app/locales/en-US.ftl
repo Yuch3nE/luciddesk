@@ -1245,6 +1245,8 @@ update-checking = Checking for updates…
 update-current = You are up to date.
 update-available = Version { $version } is available
 update-failed = Update check failed. Try again.
+update-route = Update source
+update-route-auto = Auto
 update-auto-check = Automatically check for updates
 
 # Login startup

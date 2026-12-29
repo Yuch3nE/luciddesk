@@ -1245,6 +1245,8 @@ update-checking = 新しいバージョンを確認中…
 update-current = 最新バージョンです。
 update-available = バージョン { $version } が利用可能です
 update-failed = 確認に失敗しました。再試行してください。
+update-route = 更新元
+update-route-auto = 自動
 update-auto-check = 更新を自動的に確認
 
 # Login startup

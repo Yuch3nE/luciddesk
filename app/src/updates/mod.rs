@@ -195,10 +195,10 @@ fn latest(
         }).map_err(|e| e.to_string())?;
     }
     drop(send);
-    let mut best = None;
+    let mut candidates = Vec::with_capacity(2);
     let mut error = "Release check worker stopped".to_owned();
     for _ in 0..2 {
-        let response = if best.is_some() {
+        let response = if !candidates.is_empty() {
             // Allow a short window for a newer release while the mirror is syncing.
             receive.recv_timeout(delay).ok()
         } else {
@@ -209,15 +209,14 @@ fn latest(
         match result {
             Ok(version) => {
                 let rank = (version.as_deref().and_then(|v| Version::parse(v).ok()), std::cmp::Reverse(elapsed));
-                if best.as_ref().is_none_or(|(previous, ..)| rank > *previous) {
-                    best = Some((rank, source, version));
-                }
+                candidates.push((rank, source, version));
             }
             Err(reason) => error = reason,
         }
     }
     done.store(true, Ordering::Relaxed);
-    best.map(|(_, source, version)| (source, version)).ok_or(error)
+    candidates.into_iter().max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, source, version)| (source, version)).ok_or(error)
 }
 
 struct AvailableRelease {
@@ -929,6 +928,48 @@ mod tests {
         assert!(controller.can_install());
         assert!(!controller.check_needs_retry());
         assert_eq!(controller.automatic_deadline(true), Some(retry_at + CHECK_INTERVAL));
+    }
+
+    #[test]
+    #[ignore = "Compares live public release manifests via WinHTTP"]
+    fn live_route_latency() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = latest(Route::new("auto", Source::Cnb), &cancel, Duration::from_secs(30), |source, stop| {
+            let start = Instant::now();
+            let result = fetch_latest_version_with(source, "0.0.0", |host, path| http::get(host, path, &stop));
+            eprintln!("{source:?}: {:?} {result:?}", start.elapsed());
+            result
+        }).unwrap();
+        eprintln!("Selected {result:?}");
+        assert!(result.1.is_some());
+    }
+
+    #[test]
+    fn switching_route_discards_pending_work_and_stale_actions() {
+        let mut controller = Controller::with_available_version("99.0.1");
+        completed(&mut controller, Ok(None), true);
+        let cancel = controller.work.as_ref().unwrap().cancel.clone();
+        controller.set_route("github");
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!controller.busy() && !controller.can_install());
+        assert_eq!(controller.route().token(), "github");
+        assert!(controller.release_page().starts_with("https://github.com/"));
+        controller.set_route("cnb");
+        assert_eq!(controller.route().token(), "cnb");
+        assert!(controller.release_page().starts_with("https://cnb.cool/"));
+    }
+
+    #[test]
+    fn auto_uses_the_faster_valid_response_for_equal_versions() {
+        for fast in [Source::GitHub, Source::Cnb] {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (source, _) = latest(Route::new("auto", Source::Cnb), &cancel, Duration::from_secs(1),
+                move |source, _| {
+                    if source != fast { std::thread::sleep(Duration::from_millis(30)); }
+                    Ok(Some("1.0.0".into()))
+                }).unwrap();
+            assert_eq!(source, fast);
+        }
     }
 
     #[test]

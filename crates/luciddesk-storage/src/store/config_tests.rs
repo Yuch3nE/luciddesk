@@ -794,6 +794,9 @@ fn automatic_updates_default_on_and_persist_for_old_and_new_configs() {
     let store = WorkspaceStore::open(&path).unwrap();
     assert_eq!(store.preference("auto_check_updates").unwrap().as_deref(), Some("true"));
     assert_eq!(store.settings().unwrap()["updates.auto_check"], crate::SettingValue::Boolean(true));
+    assert_eq!(store.preference("update_route").unwrap().as_deref(), Some("auto"));
+    store.save_preference("update_route", "cnb").unwrap();
+    assert!(store.save_preference("update_route", "https://other.example").is_err());
     store.save_preference("auto_check_updates", "false").unwrap();
     let changes = store.change_count();
     store.save_preference("auto_check_updates", "false").unwrap();
@@ -801,6 +804,7 @@ fn automatic_updates_default_on_and_persist_for_old_and_new_configs() {
     assert_eq!(store.preference("cli_enabled").unwrap().as_deref(), Some("false"));
     assert!(store.save_preference("auto_check_updates", "yes").is_err());
     let reopened = WorkspaceStore::open(&path).unwrap();
+    assert_eq!(reopened.preference("update_route").unwrap().as_deref(), Some("cnb"));
     assert_eq!(reopened.preference("auto_check_updates").unwrap().as_deref(), Some("false"));
     reopened.save_settings(&[("updates.auto_check".into(), crate::SettingValue::Boolean(true))].into_iter().collect()).unwrap();
     assert_eq!(reopened.preference("auto_check_updates").unwrap().as_deref(), Some("true"));

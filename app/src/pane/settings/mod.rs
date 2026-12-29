@@ -93,6 +93,7 @@ enum Action {
     ViewUpdate,
     CancelUpdate,
     AutoCheckUpdates(bool),
+    UpdateRoute(&'static str),
     Window(u32),
     Page(usize),
     Language(&'static str),

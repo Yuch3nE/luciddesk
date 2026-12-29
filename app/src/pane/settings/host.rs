@@ -226,6 +226,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut skill_prompt_copied = false;
     let mut cli_enabled = control::enabled(&state.borrow().store);
     let updates = state.borrow().runtime.as_ref().map(|r| Rc::clone(&r.updates)).unwrap_or_default();
+    updates.borrow_mut().load_route(&state.borrow().store);
     let mut auto_check_updates = crate::updates::automatic_enabled(&state.borrow().store);
     let mut desktop_double_click = desktop_toggle::enabled(&state.borrow().store);
     let mut classification_summary = classification::summary(&state.borrow().store);
@@ -590,6 +591,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         show_panels_shortcut, classification_summary);
                     search_enabled = everything_settings::configured_enabled(&state.store).unwrap_or(search_enabled);
                     cli_enabled = control::enabled(&state.store);
+                    updates.borrow_mut().load_route(&state.store);
                     auto_check_updates = crate::updates::automatic_enabled(&state.store);
                     desktop_double_click = desktop_toggle::enabled(&state.store);
                     backup_policy = recovery::Policy::load(&state.store).unwrap_or(backup_policy);
@@ -666,7 +668,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 maximized,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
-                    (page == 5).then(|| updates.borrow().status()), startup_state, startup_busy,
+                    (page == 5).then(|| (updates.borrow().status(), updates.borrow().route_key(), updates.borrow().release_page())), startup_state, startup_busy,
                     classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
             );
             if scroll_page != page {

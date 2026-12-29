@@ -1245,6 +1245,8 @@ update-checking = Проверка новой версии…
 update-current = Установлена последняя версия.
 update-available = Доступна версия { $version }
 update-failed = Ошибка проверки. Повторите попытку.
+update-route = Источник обновлений
+update-route-auto = Авто
 update-auto-check = Автоматически проверять обновления
 
 # Login startup

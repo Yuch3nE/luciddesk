@@ -17,6 +17,8 @@ enabled = true
 
 [updates]
 auto_check = true
+# auto 同时比较两条线路，cnb 或 github 只使用指定线路。
+download_route = "auto"
 
 [desktop]
 # 双击桌面空白处隐藏所有图标和面板；再次双击恢复。

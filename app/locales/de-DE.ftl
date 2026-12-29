@@ -1245,6 +1245,8 @@ update-checking = Suche nach Updates…
 update-current = LucidDesk ist auf dem neuesten Stand.
 update-available = Version { $version } ist verfügbar
 update-failed = Suche fehlgeschlagen. Bitte erneut versuchen.
+update-route = Updatequelle
+update-route-auto = Auto
 update-auto-check = Automatisch nach Updates suchen
 
 # Login startup

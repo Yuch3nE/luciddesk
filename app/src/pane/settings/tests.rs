@@ -3675,6 +3675,9 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
                 let toggle = body.controls.iter().find(|c| matches!(c.action, Action::AutoCheckUpdates(_))).unwrap();
                 assert!(toggle.enabled);
                 assert!(matches!(toggle.action, Action::AutoCheckUpdates(value) if value != enabled));
+                let route = body.controls.iter().find(|c| matches!(&c.action, Action::Dropdown(options)
+                    if matches!(options[0].1, Action::UpdateRoute("auto")) && options[0].2 && options.len() == 3)).unwrap();
+                assert!(route.enabled && route.bounds.left >= toggle.bounds.right);
                 assert!(toggle.is_toggle());
                 assert_eq!(toggle.selected, enabled);
                 let card = body.cards.iter().find(|card|

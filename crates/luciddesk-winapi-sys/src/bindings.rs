@@ -837,6 +837,7 @@ pub mod Windows {
                 pub const WINHTTP_OPTION_AUTOLOGON_POLICY: u32 = 77;
                 pub const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
                 pub const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
+                pub const WINHTTP_QUERY_CONTENT_LENGTH: u32 = 5;
                 pub const WINHTTP_QUERY_FLAG_NUMBER: u32 = 536870912;
                 pub const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
             }

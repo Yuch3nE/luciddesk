@@ -1435,7 +1435,7 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
     let status = updates.status();
     let download = (
         crate::i18n::text("update-open-page"),
-        Action::ProjectLink(crate::updates::PAGE),
+        Action::ProjectLink(updates.release_page()),
     );
     let check = (crate::i18n::text("update-check"), Action::Update);
     let installing = updates.installer_running();
@@ -1469,6 +1469,14 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
     } else {
         (6, icon::SYNC_ICON, BadgeTone::Neutral)
     };
+    let routes = [
+        (crate::i18n::text("update-route-auto"), "auto"), ("CNB", "cnb"), ("GitHub", "github"),
+    ];
+    let selected = routes.iter().find(|(_, key)| *key == updates.route_key()).unwrap().0;
+    let route_label = format!("{} · {selected}", crate::i18n::text("update-route"));
+    let route = Action::Dropdown(routes.into_iter().map(|(label, key)| {
+        (label.to_owned(), Action::UpdateRoute(key), updates.route_key() == key)
+    }).collect());
     form.update_card(
         crate::i18n::text("update-title"),
         &status,
@@ -1478,6 +1486,7 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
         busy,
         actions,
         (crate::i18n::text("update-auto-check"), Action::AutoCheckUpdates(!auto_check), auto_check),
+        (&route_label, route, !installing),
         !installing,
         primary_enabled,
     );

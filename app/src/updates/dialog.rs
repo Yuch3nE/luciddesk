@@ -1,4 +1,4 @@
-use super::{Controller, PAGE, http};
+use super::{Controller, Route, Source, http};
 use crate::i18n;
 use luciddesk_window::{
     ProgressDialogEvent as Event, ProgressDialogNote as Note, ProgressDialogState, ProgressNoteTone,
@@ -45,7 +45,7 @@ pub(crate) fn show(
         subtitle.push(' ');
         subtitle.push_str(i18n::text("update-dialog-restart"));
     }
-    let mut notes = Notes::start(&version, i18n::language().starts_with("zh-"));
+    let mut notes = Notes::start(controller.borrow().route(), &version, i18n::language().starts_with("zh-"));
     let mut open_download = false;
     let mut action_failed = false;
     let view = |updates: &Controller, details: &Arc<[Note]>, action_failed| {
@@ -155,11 +155,11 @@ pub(crate) fn show(
     }
 }
 
-pub(crate) fn open_release_page(owner: isize) -> Result<(), String> {
+pub(crate) fn open_release_page(owner: isize, page: &str) -> Result<(), String> {
     luciddesk_shell::open_shell_identity(
         owner,
         &luciddesk_core::ShellIdentity::Namespace {
-            parsing_name: PAGE.into(),
+            parsing_name: page.into(),
         },
     )
     .map_err(|error| error.to_string())
@@ -172,7 +172,7 @@ struct Notes {
 }
 
 impl Notes {
-    fn start(version: &str, chinese: bool) -> Self {
+    fn start(route: Route, version: &str, chinese: bool) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let canceled = Arc::clone(&cancel);
         let version = version.to_owned();
@@ -180,8 +180,8 @@ impl Notes {
         let started = std::thread::Builder::new()
             .name("release-notes".into())
             .spawn(move || {
-                let _ = send.send(fetch_notes(&version, chinese, || {
-                    canceled.load(Ordering::Relaxed)
+                let _ = send.send(route.sources().find_map(|source| {
+                    fetch_notes(source, &version, chinese, || canceled.load(Ordering::Relaxed))
                 }));
             })
             .is_ok();
@@ -214,7 +214,7 @@ impl Drop for Notes {
     }
 }
 
-fn fetch_notes(version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Option<Vec<Note>> {
+fn fetch_notes(source: Source, version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Option<Vec<Note>> {
     let files: &[_] = if chinese {
         &["CHANGELOG.md", "CHANGELOG.en.md"]
     } else {
@@ -225,8 +225,11 @@ fn fetch_notes(version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Opt
             if canceled() {
                 return None;
             }
-            let path = format!("/Yuch3nE/luciddesk/refs/tags/{tag}/{file}");
-            let bytes = match http::get("raw.githubusercontent.com", &path, &canceled) {
+            let (host, path) = match source {
+                Source::GitHub => ("raw.githubusercontent.com", format!("/Yuch3nE/luciddesk/refs/tags/{tag}/{file}")),
+                Source::Cnb => (source.host(), format!("/yuchen95/luciddesk/-/git/raw/{tag}/{file}")),
+            };
+            let bytes = match http::get(host, &path, &canceled) {
                 Ok(Some(bytes)) => bytes,
                 Ok(None) => continue,
                 Err(_) => return None,

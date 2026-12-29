@@ -1,6 +1,6 @@
 use crate::{
     Result, handoff::Stage, http,
-    assets::{self, Asset},
+    assets::{self, Asset, Route, Source},
 };
 use ring::digest;
 use std::{
@@ -12,16 +12,43 @@ use std::{
 
 pub fn fetch(version: &str, kind: &str, destination: &Path, canceled: &impl Fn() -> bool,
     progress: impl FnMut(Stage)) -> Result<File> {
-    let (path, asset) = assets::find_asset(version, kind, canceled)?
+    let key = std::env::var(assets::ROUTE_ENV).unwrap_or_else(|_| "auto".into());
+    let preferred = if key == "auto-github" { Source::GitHub } else { Source::Cnb };
+    let mut route = Route::new(&key, preferred);
+    if route.token() != key { return Err("Invalid update route".into()); }
+    let (source, path, asset) = assets::find_asset(route, version, kind, canceled)?
         .ok_or("Missing official release. Use the release page to update manually.")?;
-    let mut sources: Vec<(&str, String)> = Vec::with_capacity(2);
-    if let Some(proxy_path) = assets::proxy_download_path(&path) {
-        sources.push((assets::PROXY_HOST, proxy_path));
-    }
-    sources.push(("github.com", path));
+    route.first = source;
+    // Pin the same versioned filename, length and digest across both attempts.
+    let relative = path.strip_prefix(source.prefix()).ok_or("Unexpected release path")?;
+    let sources: Vec<_> = route.sources()
+        .map(|s| (s.host(), format!("{}{relative}", s.prefix()))).collect();
     download_and_verify(&sources, destination, &asset, canceled, progress, |host, target, file, on_bytes| {
-        http::download(host, target, canceled, asset.size, file, on_bytes)
+        let slow = std::cell::Cell::new(false);
+        let mut alternate = sources.get(1).filter(|_| host == source.host());
+        let mut window = None;
+        http::download(host, target, &|| canceled() || slow.get(), asset.size, file, |bytes| {
+            on_bytes(bytes);
+            if alternate.is_some() {
+                let (started, previous) = *window.get_or_insert((std::time::Instant::now(), bytes));
+                let seconds = started.elapsed().as_secs();
+                if seconds >= 10 {
+                    // Keep the current transfer if the other mirror is missing or unreachable.
+                    if too_slow(bytes - previous, seconds, asset.size - bytes)
+                        && let Some((other, path)) = alternate.take()
+                    {
+                        slow.set(http::head_size(other, path, canceled) == Ok(Some(asset.size)));
+                    }
+                    window = None;
+                }
+            }
+        })
     })
+}
+
+fn too_slow(transferred: u64, seconds: u64, remaining: u64) -> bool {
+    let rate = transferred / seconds;
+    rate < 128 * 1024 && remaining > rate * 25
 }
 
 fn download_and_verify(
@@ -37,7 +64,6 @@ fn download_and_verify(
         if canceled() {
             return Err("Update canceled".into());
         }
-        let _ = std::fs::remove_file(destination);
         let download_result = {
             let mut file = File::create_new(destination)?;
             let mut percent = 0;
@@ -51,33 +77,23 @@ fn download_and_verify(
             };
             download(host, target, &mut file, &mut on_bytes)
         };
-        match download_result {
+        let result = match download_result {
             Ok(true) => {
                 progress(Stage::Verifying);
-                match verified_file(destination, asset, canceled) {
-                    Ok(file) => return Ok(file),
-                    Err(error) if canceled() => {
-                        let _ = std::fs::remove_file(destination);
-                        return Err(error);
-                    }
-                    Err(error) => {
-                        last_error = Some(error);
-                    }
-                }
+                verified_file(destination, asset, canceled)
             }
-            Ok(false) => {
-                last_error = Some("Missing release asset".into());
-            }
-            Err(error) if canceled() => {
-                let _ = std::fs::remove_file(destination);
-                return Err(error.into());
-            }
+            Ok(false) => Err("Missing release asset".into()),
+            Err(error) => Err(error.into()),
+        };
+        match result {
+            Ok(file) => return Ok(file),
             Err(error) => {
-                last_error = Some(error.into());
+                let _ = std::fs::remove_file(destination);
+                if canceled() { return Err("Update canceled".into()); }
+                last_error = Some(error);
             }
         }
     }
-    let _ = std::fs::remove_file(destination);
     Err(last_error.unwrap_or_else(|| "Missing release asset".into()))
 }
 
@@ -126,7 +142,7 @@ mod tests {
     use super::*;
     use assets::find_asset_with;
     #[test]
-    #[ignore = "Downloads and verifies production release assets; requires network access to GitHub Releases"]
+    #[ignore = "Downloads and verifies production release assets; requires access to the selected update source"]
     fn live_release_packages_verify() {
         let version = std::env::var("LUCIDDESK_TEST_RELEASE")
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
@@ -271,54 +287,67 @@ mod tests {
     }
 
     #[test]
-    fn find_asset_prefers_proxy_and_falls_back_to_github() {
-        let release = release_with_assets("v99.0.1");
-        let checksum = format!("{HASH}  {GREEN}");
-        let mut calls = Vec::new();
-        let (path, asset) = assets::find_asset_with_fallback(VERSION, "green", &|| false, |host, path| {
-            calls.push((host.to_owned(), path.to_owned()));
-            if host == assets::PROXY_HOST && path == "/dl/releases/tags/v99.0.1" {
-                Ok(Some(serde_json::to_vec(&release).unwrap()))
-            } else if host == assets::PROXY_HOST && path == format!("/dl/releases/v99.0.1/{GREEN}.sha256") {
-                Ok(Some(checksum.as_bytes().to_vec()))
-            } else {
-                panic!("Unexpected request {host}{path}")
-            }
-        })
-        .unwrap()
-        .unwrap();
-        assert_eq!(path, format!("/Yuch3nE/luciddesk/releases/download/v99.0.1/{GREEN}"));
-        assert_eq!(asset.sha256, HASH);
-        assert_eq!(calls.len(), 2);
-
-        let (fallback_path, fallback_asset) =
-            assets::find_asset_with_fallback(VERSION, "green", &|| false, |host, path| match host {
-                h if h == assets::PROXY_HOST => Err("proxy timeout".into()),
-                "api.github.com" if path.ends_with("/v99.0.1") => Ok(Some(serde_json::to_vec(&release).unwrap())),
-                "github.com" => Ok(Some(checksum.as_bytes().to_vec())),
-                _ => panic!("Unexpected request {host}{path}"),
-            })
-            .unwrap()
-            .unwrap();
-        assert_eq!(fallback_path, path);
-        assert_eq!(fallback_asset.sha256, HASH);
+    fn cnb_requires_matching_checksum_and_bounded_package_length() {
+        for (kind, name) in [("green", GREEN), ("portable", PORTABLE), ("installed", EXE)] {
+            let path = format!("/yuchen95/luciddesk/-/releases/download/v99.0.1/{name}");
+            let (actual, asset) = assets::cnb_asset(VERSION, kind, |target| {
+                assert_eq!(target, format!("{path}.sha256"));
+                Ok(Some(format!("{HASH}  {name}").into_bytes()))
+            }, |target| {
+                assert_eq!(target, path);
+                Ok(Some(3))
+            }).unwrap().unwrap();
+            assert_eq!(actual, path);
+            assert_eq!(asset.sha256, HASH);
+        }
+        assert!(assets::cnb_asset(VERSION, "green", |_| Ok(Some(format!("{HASH}  {EXE}").into_bytes())),
+            |_| panic!()).is_err());
+        for size in [None, Some(0), Some(u64::MAX)] {
+            assert!(assets::cnb_asset(VERSION, "green", |_| Ok(Some(format!("{HASH}  {GREEN}").into_bytes())),
+                |_| Ok(size)).is_err());
+        }
     }
 
     #[test]
-    fn download_falls_back_to_github_when_proxy_fails_or_corrupts_data() {
+    fn slow_download_switches_only_when_substantial_work_remains() {
+        assert!(too_slow(640_000, 10, 4_000_000));
+        assert!(!too_slow(640_000, 10, 200_000));
+        assert!(!too_slow(2_000_000, 10, 10_000_000));
+        assert_eq!(Route::new("auto", Source::GitHub).token(), "auto-github");
+    }
+
+    #[test]
+    fn canceled_download_does_not_retry_or_leave_partial_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let destination = dir.path().join("package.download");
+        let asset = Asset { size: 3, sha256: HASH.into() };
+        let sources = [("cnb.cool", GREEN.into()), ("github.com", GREEN.into())];
+        let canceled = std::cell::Cell::new(false);
+        let result = download_and_verify(&sources, &destination, &asset, &|| canceled.get(), |_| {},
+            |host, _, _, _| {
+                assert_eq!(host, "cnb.cool");
+                canceled.set(true);
+                Err("stopped".into())
+            });
+        assert!(result.is_err());
+        assert!(!destination.exists());
+    }
+
+    #[test]
+    fn download_falls_back_to_github_when_cnb_corrupts_data() {
         use std::io::Write as _;
         let dir = tempfile::tempdir().unwrap();
         let destination = dir.path().join("package.download");
         let asset = Asset { size: 3, sha256: HASH.to_owned() };
         let sources = vec![
-            (assets::PROXY_HOST, format!("/dl/releases/v99.0.1/{GREEN}")),
+            ("cnb.cool", format!("/yuchen95/luciddesk/-/releases/download/v99.0.1/{GREEN}")),
             ("github.com", format!("/Yuch3nE/luciddesk/releases/download/v99.0.1/{GREEN}")),
         ];
         let mut attempted = Vec::new();
         let mut file = download_and_verify(&sources, &destination, &asset, &|| false, |_| {}, |host, _, out, on_bytes| {
             attempted.push(host.to_owned());
-            if host == assets::PROXY_HOST {
-                // Simulate a corrupted response from the proxy; SHA-256 check must trigger GitHub fallback.
+            if host == "cnb.cool" {
+                // Simulate a corrupted response from CNB; SHA-256 check must trigger GitHub fallback.
                 out.write_all(&[9, 9, 9]).unwrap();
                 on_bytes(3);
                 Ok(true)
@@ -332,6 +361,6 @@ mod tests {
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
         assert_eq!(content, [1, 2, 3]);
-        assert_eq!(attempted, vec![assets::PROXY_HOST, "github.com"]);
+        assert_eq!(attempted, vec!["cnb.cool", "github.com"]);
     }
 }

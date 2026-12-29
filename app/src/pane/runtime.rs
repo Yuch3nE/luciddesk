@@ -457,6 +457,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     }
     let s = state.borrow();
     if let Some(runtime) = &s.runtime {
+        runtime.updates.borrow_mut().load_route(&s.store);
         runtime.updates.borrow_mut().set_automatic_enabled(
             crate::updates::automatic_enabled(&s.store), Instant::now(),
         );

@@ -1245,6 +1245,8 @@ update-checking = 새 버전 확인 중…
 update-current = 최신 버전입니다.
 update-available = 버전 { $version } 사용 가능
 update-failed = 확인에 실패했습니다. 다시 시도하세요.
+update-route = 업데이트 경로
+update-route-auto = 자동
 update-auto-check = 자동으로 업데이트 확인
 
 # Login startup

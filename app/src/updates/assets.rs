@@ -41,6 +41,15 @@ impl Route {
         }
     }
 
+    pub(super) fn token(self) -> &'static str {
+        match (self.automatic, self.first) {
+            (true, Source::GitHub) => "auto-github",
+            (true, Source::Cnb) => "auto",
+            (false, Source::GitHub) => "github",
+            (false, Source::Cnb) => "cnb",
+        }
+    }
+
     pub(super) fn alternate(self) -> Option<Source> {
         self.automatic.then_some(match self.first {
             Source::Cnb => Source::GitHub,

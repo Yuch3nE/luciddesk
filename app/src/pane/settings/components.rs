@@ -712,12 +712,16 @@ impl<'a> SettingsForm<'a> {
         busy: bool,
         actions: Vec<(&str, Action)>,
         toggle: (&str, Action, bool),
+        route: (&str, Action, bool),
         emphasize_first: bool,
         first_enabled: bool,
     ) {
         let top = self.y;
         let left = self.x + Tokens::INSET;
         let inner = self.width - 2.0 * Tokens::INSET;
+        let route_width = (text_width(route.0, style::TEXT).ceil() + style::COMBO_TEXT_INSET
+            + style::COMBO_CHEVRON_INSET + style::ICON_SIZE + style::ICON_GAP).clamp(144.0, inner.max(144.0));
+        let toggle_width = text_width(toggle.0, 14.0).ceil();
         let badge_size = 36.0;
         let badge_advance = badge_size + 12.0;
         let text_left = left + badge_advance;
@@ -831,7 +835,7 @@ impl<'a> SettingsForm<'a> {
             control.enabled = first_enabled;
         }
         let footer_top = top + top_height;
-        let label_width = self.width - 2.0 * Tokens::INSET - 46.0 - 16.0;
+        let label_width = (inner - 46.0 - 12.0 - 24.0 - route_width).max(1.0).min(toggle_width + 2.0);
         let label_height = text_height(toggle.0, 14.0, label_width).max(20.0);
         let footer_height = (label_height + 20.0).max(44.0);
         self.scene.cards.push(Rect::from_xywh(
@@ -858,7 +862,7 @@ impl<'a> SettingsForm<'a> {
         );
         self.scene.toggle(
             Rect::from_xywh(
-                self.x + self.width - Tokens::INSET - 46.0,
+                left + label_width + 12.0,
                 footer_top + (footer_height - 24.0) / 2.0,
                 46.0,
                 24.0,
@@ -867,6 +871,10 @@ impl<'a> SettingsForm<'a> {
             toggle.2,
             true,
         );
+        let combo = Rect::from_xywh(left + inner - route_width,
+            footer_top + (footer_height - Tokens::CONTROL_HEIGHT) / 2.0, route_width, Tokens::CONTROL_HEIGHT);
+        self.scene.control(ControlKind::Combo, combo, route.0, route.1, false);
+        self.scene.controls.last_mut().unwrap().enabled = route.2;
         self.y = footer_top + footer_height + self.row_gap();
     }
     pub fn actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {

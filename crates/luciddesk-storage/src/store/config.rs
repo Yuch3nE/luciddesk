@@ -15,6 +15,7 @@ pub(super) const KEYS: &[&str] = &[
     "graphics_adapter",
     "cli_enabled",
     "auto_check_updates",
+    "update_route",
     "appearance",
     "panel_theme",
     "accent_color",
@@ -40,6 +41,7 @@ enabled = true
 
 [updates]
 auto_check = true
+download_route = "auto"
 
 [desktop]
 double_click_hide = false
@@ -377,6 +379,11 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert("graphics_mode".into(), mode);
     map.insert("graphics_adapter".into(), adapter);
     map.insert("cli_enabled".into(), b(&["cli", "enabled"])?.to_string());
+    let route = s(&["updates", "download_route"])?;
+    if !matches!(route.as_str(), "auto" | "github" | "cnb") {
+        return Err(error("invalid updates.download_route"));
+    }
+    map.insert("update_route".into(), route);
     map.insert("auto_check_updates".into(), b(&["updates", "auto_check"])?.to_string());
     map.insert(
         "search_enabled".into(),
@@ -498,6 +505,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "graphics_mode" => set(doc, &["graphics", "mode"], value(raw)),
         "graphics_adapter" => set(doc, &["graphics", "adapter"], value(if raw.is_empty() { "auto" } else { raw })),
         "cli_enabled" => { set(doc, &["cli", "enabled"], value(flag(raw)?)); }
+        "update_route" => set(doc, &["updates", "download_route"], value(raw)),
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
         "language" => { validate_language(raw)?; set(doc, &["language"], value(raw)); }

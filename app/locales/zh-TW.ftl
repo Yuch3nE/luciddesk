@@ -1245,6 +1245,8 @@ update-checking = 正在檢查新版本…
 update-current = 目前已是最新版本。
 update-available = 發現新版本 { $version }
 update-failed = 檢查失敗，請重試
+update-route = 更新線路
+update-route-auto = 自動測速
 update-auto-check = 自動檢查更新
 
 # Login startup
