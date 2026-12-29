@@ -10,6 +10,10 @@ on:
         description: 'Published stable tag (empty = latest stable release)'
         required: false
         type: string
+      sync_all_tags:
+        description: 'Also mirror all public version tags, including tags without a release'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,5 +47,6 @@ jobs:
           CNB_REPO: ${{ vars.CNB_REPO }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
+          SYNC_ALL_TAGS: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_all_tags }}
           BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: node tools/release/cnb-release.mjs

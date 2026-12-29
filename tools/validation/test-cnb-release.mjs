@@ -33,6 +33,22 @@ test('accept only a published stable version with all seven verified assets', ()
   assert.throws(() => verifyFiles(files, tag), /digest mismatch/);
 });
 
+test('backfill original ZIP names without relaxing manifest checks for recent releases', () => {
+  const { release } = fixture();
+  release.assets = release.assets.filter(a => a.name !== 'version.json');
+  assert.throws(() => packages(release, tag), /version.json/);
+  const old = 'v0.25.3';
+  release.tag_name = old;
+  for (const a of release.assets) a.name = a.name.replace('0.30.2', '0.25.3');
+  const modern = release.assets.find(a => a.name.endsWith('standard.zip'));
+  const original = { ...modern };
+  for (const a of release.assets)
+    a.name = a.name.replace('windows-x64-standard.zip', '3601b0a-windows-x64-20261031-143144-774.zip');
+  assert.deepEqual(packages(release, old).map(a => a.name).sort(), release.assets.map(a => a.name).sort());
+  release.assets.push(original);
+  assert.throws(() => packages(release, old), /one standard ZIP/);
+});
+
 test('reject inconsistent checksums and version even if the file digest matches', () => {
   for (const name of ['version.json', 'LucidDesk-0.30.2-windows-x64-setup.exe.sha256']) {
     const { files } = fixture();
