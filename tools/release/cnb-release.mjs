@@ -82,7 +82,23 @@ async function request(method, path, data, optional = false) {
     body: JSON.stringify(data),
   });
   if (optional && response.status === 404) return null;
-  if (!response.ok) throw Error('CNB ' + method + ' failed: HTTP ' + response.status);
+  if (!response.ok) {
+    // Do not log request URLs, signed upload URLs, tokens or account data.
+    const error = await response.json().catch(() => null);
+    const code = Number.isInteger(error?.errcode) ? ' code ' + error.errcode : '';
+    const operation = url.pathname.endsWith('/releases') ? 'create release' : method;
+    let hint = '';
+    if (response.status === 403 && method !== 'GET') {
+      const identity = await request('GET', '/user/whoami').catch(() => null);
+      const scope = identity?.scopes?.find(s => /^repo-release:(r|rw)$/.test(s));
+      hint = '; requires repo-release:rw for CNB_REPO, current scope: ' + (scope || 'not reported');
+      if (url.pathname.endsWith('/releases') && typeof error?.errmsg === 'string') {
+        const safe = error.errmsg.replace(/https?:\S+|[\w.-]{20,}|[\r\n]/g, '[redacted]');
+        hint += '; ' + safe.slice(0, 180);
+      }
+    }
+    throw Error('CNB ' + operation + ' failed: HTTP ' + response.status + code + hint);
+  }
   const text = await response.text();
   return text ? JSON.parse(text) : null;
 }
