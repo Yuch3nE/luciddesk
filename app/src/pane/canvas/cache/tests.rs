@@ -44,6 +44,47 @@ fn frame(
 }
 
 #[test]
+fn large_high_dpi_shadows_stay_bounded_without_rebaking_hot_layouts() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let surface = canvas::Offscreen::new(&device, 640, 192).unwrap();
+    let format = c::TextFormat::new("Segoe UI", 60.0).unwrap();
+    let layouts: Vec<_> = (0..32)
+        .map(|i| {
+            c::TextLayout::new(&format!("Large text shadow {i:02}"), &format, 880.0, 120.0)
+                .unwrap()
+        })
+        .collect();
+    let cache = RefCell::new(FrameCache::default());
+    let paint = |pass: &mut canvas::DrawPass<'_>| {
+        pass.clear(c::ColorF::default());
+        pass.set_text_shadow(true, 0.6, luciddesk_core::TextShadowStyle::Windows);
+        for layout in &layouts {
+            pass.shadow_layout(layout, 4.0, 4.0);
+        }
+        Ok(())
+    };
+    canvas::draw_cached(&surface.target, 2.0, &cache, paint).unwrap();
+    let bakes = cache.borrow().shadow_bakes;
+    assert!(bakes > 0 && bakes < layouts.len());
+    assert!(cache.borrow().shadow_bytes <= SHADOW_BYTES);
+    assert_eq!(cache.borrow().shadows.len(), bakes);
+    let pixels = surface.pixels().unwrap();
+    canvas::draw_cached(&surface.target, 2.0, &cache, paint).unwrap();
+    assert_eq!(cache.borrow().shadow_bakes, bakes);
+    assert_eq!(pixels, surface.pixels().unwrap());
+    for _ in 0..=STALE_SHADOW_FRAMES {
+        canvas::draw_cached(&surface.target, 2.0, &cache, |_| Ok(())).unwrap();
+    }
+    assert!(cache.borrow().shadows.is_empty());
+    assert_eq!(cache.borrow().shadow_bytes, 0);
+    canvas::draw_cached(&surface.target, 2.0, &cache, paint).unwrap();
+    assert!(cache.borrow().shadow_bytes > 0);
+    cache.borrow_mut().clear_text();
+    assert_eq!(cache.borrow().shadow_bytes, 0);
+}
+
+#[test]
 fn cached_frames_match_pixels_and_reuse_objects_across_animation() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();

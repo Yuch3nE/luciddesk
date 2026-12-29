@@ -75,7 +75,7 @@ fn item_value(item: &Item) -> Value {
         "display_name": item.label,
         "path": item.identity.file_system_path(),
         "is_folder": item.details.folder,
-        "kind": item.details.kind,
+        "kind": item.details.kind.as_ref(),
         "size": item.details.size,
     })
 }

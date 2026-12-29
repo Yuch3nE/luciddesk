@@ -1450,6 +1450,23 @@ pub mod Windows {
                     pub PeakPagefileUsage: usize,
                     pub PrivateUsage: usize,
                 }
+                #[repr(C)]
+                #[derive(Clone, Copy, Default)]
+                pub struct PROCESS_MEMORY_COUNTERS_EX2 {
+                    pub cb: u32,
+                    pub PageFaultCount: u32,
+                    pub PeakWorkingSetSize: usize,
+                    pub WorkingSetSize: usize,
+                    pub QuotaPeakPagedPoolUsage: usize,
+                    pub QuotaPagedPoolUsage: usize,
+                    pub QuotaPeakNonPagedPoolUsage: usize,
+                    pub QuotaNonPagedPoolUsage: usize,
+                    pub PagefileUsage: usize,
+                    pub PeakPagefileUsage: usize,
+                    pub PrivateUsage: usize,
+                    pub PrivateWorkingSetSize: usize,
+                    pub SharedCommitUsage: u64,
+                }
             }
             pub mod Registry {
                 windows_link::link!("advapi32.dll" "system" fn RegNotifyChangeKeyValue(hkey : HKEY, bwatchsubtree : crate::core::BOOL, dwnotifyfilter : REG_NOTIFY_FILTER, hevent : super::super::Foundation::HANDLE, fasynchronous : crate::core::BOOL) -> super::super::Foundation::WIN32_ERROR);

@@ -126,6 +126,7 @@ fn winrt_factories_survive_sequential_sta_threads() {
 pub(super) struct ProcessResources {
     pub(super) private: usize,
     pub(super) working_set: usize,
+    pub(super) private_working_set: Option<usize>,
     pub(super) handles: u32,
     pub(super) gdi: u32,
     pub(super) user: u32,
@@ -137,18 +138,16 @@ impl ProcessResources {
     }
 
     pub(super) fn read(process: windows_sys::Win32::Foundation::HANDLE) -> Self {
-        use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
-        let mut memory = PROCESS_MEMORY_COUNTERS_EX {
-            cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
-            ..Default::default()
-        };
+        use windows_sys::Win32::System::Threading::*;
+        let memory = super::diagnostics::memory::counters(process).expect("read process memory");
         let mut handles = 0;
         unsafe {
-            assert_ne!(GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb), 0);
             assert_ne!(GetProcessHandleCount(process, &raw mut handles), 0);
             Self {
                 private: memory.PrivateUsage,
                 working_set: memory.WorkingSetSize,
+                private_working_set: (memory.PrivateWorkingSetSize != 0)
+                    .then_some(memory.PrivateWorkingSetSize),
                 handles,
                 gdi: GetGuiResources(process, GR_GDIOBJECTS),
                 user: GetGuiResources(process, GR_USEROBJECTS),

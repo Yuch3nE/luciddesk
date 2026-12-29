@@ -1,5 +1,6 @@
 //! Keep a small, short-lived reuse window for icons moved back to Explorer.
 use super::{Arc, HashMap, assets};
+use crate::pane::image_pool::Budget;
 use std::{
     collections::HashSet,
     time::{Duration, Instant},
@@ -29,36 +30,24 @@ impl ImageRetention {
         images: &mut HashMap<String, Arc<assets::Pixels>>,
         now: Instant,
     ) {
-        self.released
-            .retain(|key, _| !live.contains(key) && images.contains_key(key));
-        for key in images.keys().filter(|key| !live.contains(*key)) {
-            self.released.entry(key.clone()).or_insert(now);
+        self.released.retain(|key, _| !live.contains(key));
+        for key in images.keys() {
+            if !live.contains(key) && !self.released.contains_key(key) {
+                self.released.insert(key.clone(), now);
+            }
         }
         self.expire(images, now);
-        let mut bytes: usize = self
-            .released
-            .keys()
-            .filter_map(|key| images.get(key))
-            .map(|image| image.data.capacity())
-            .sum();
+        let bytes: usize = self.released.keys().map(|key| images[key].data.capacity()).sum();
         if bytes <= MAX_BYTES && self.released.len() <= MAX_ITEMS {
             return;
         }
-        let mut oldest: Vec<_> = self
-            .released
-            .iter()
-            .map(|(key, time)| (key.clone(), *time))
-            .collect();
-        oldest.sort_unstable_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        for (key, _) in oldest {
-            if bytes <= MAX_BYTES && self.released.len() <= MAX_ITEMS {
-                break;
-            }
-            self.released.remove(&key);
-            if let Some(image) = images.remove(&key) {
-                bytes -= image.data.capacity();
-            }
+        let mut budget = Budget { bytes: MAX_BYTES, slots: MAX_ITEMS };
+        let mut by_age: Vec<_> = self.released.iter().map(|(key, time)| (time, key)).collect();
+        by_age.sort_unstable();
+        for (_, key) in by_age.into_iter().rev() {
+            if !budget.keep(&images[key]) { images.remove(key); }
         }
+        self.released.retain(|key, _| images.contains_key(key));
     }
 
     pub(super) fn expire(

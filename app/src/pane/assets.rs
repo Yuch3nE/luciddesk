@@ -21,8 +21,17 @@ pub struct Pixels {
 /// Its CLSID is fixed across Windows versions, display languages, and architectures.
 pub(super) const RECYCLE_BIN_PARSING_NAME: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
-pub fn load(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixels> {
-    fit_pixels(load_shell(identity, size)?, size.max(1) as u32)
+/// Folder cache entries can be smaller than the nearest Shell thumbnail size.
+pub(super) fn load_folder(identity: &ShellIdentity, edge: i32) -> windows::core::Result<Pixels> {
+    let request = icon_resolution(edge as f32);
+    fit_pixels(load_shell(identity, request)?, edge.max(1) as u32)
+}
+
+/// Keep requesting detailed Shell artwork for small desktop cells. Scale the
+/// original once on the loader STA so the UI can upload the retained pixels directly.
+pub(super) fn load_desktop(identity: &ShellIdentity, edge: u32) -> windows::core::Result<Pixels> {
+    let request = icon_resolution(edge as f32).max(128);
+    fit_pixels(load_shell(identity, request)?, edge)
 }
 
 /// Limit the long edge after Shell's jumbo/padding checks, without upscaling.
@@ -257,6 +266,24 @@ mod padding_tests {
         }
         let address = source.data.as_ptr();
         assert_eq!(fit_pixels(source, 256).unwrap().data.as_ptr(), address);
+    }
+
+    #[test]
+    fn retained_pixels_upload_without_a_second_scaled_copy() {
+        use std::sync::Arc;
+        let _sta = crate::pane::test_support::apartment();
+        let mut scaler = crate::pane::scaled_icons::Scaler::default();
+        let original = Pixels { width: 256, height: 256, data: [10, 40, 80, 128].repeat(256 * 256) };
+        for edge in [30, 48, 72, 84, 144] {
+            let pixels = Arc::new(fit_pixels(original.clone(), edge).unwrap());
+            assert_eq!(pixels.data.len(), (edge * edge * 4) as usize);
+            assert!(Arc::ptr_eq(&pixels, &scaler.cached(&pixels, edge, edge).unwrap()));
+        }
+        let identity = ShellIdentity::FileSystem {
+            path: std::env::current_exe().unwrap(), volume_id: None, file_id: None,
+        };
+        let icon = load_folder(&identity, 30).unwrap();
+        assert!(!icon.data.is_empty() && icon.width.max(icon.height) <= 30);
     }
 
     #[test]

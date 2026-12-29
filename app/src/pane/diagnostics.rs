@@ -2,6 +2,7 @@
 use super::*;
 use std::{fmt::Write, path::PathBuf};
 mod logs;
+pub(super) mod memory;
 mod render;
 pub(crate) use render::render_trace;
 mod stages;
@@ -23,6 +24,7 @@ impl Snapshot {
             },
             hybrid::membership_status(s)
         );
+        memory::append(&mut state, s);
         writeln!(state, "{}", folder::cache_report(s)).unwrap();
         let log = if let Some(runtime) = &s.runtime {
             writeln!(state, "Reconnecting: {}\nConsecutive reconnect failures: {}\nLast connection attempt elapsed (ms): {}\n\nCurrent desktop connection error:\n{}",

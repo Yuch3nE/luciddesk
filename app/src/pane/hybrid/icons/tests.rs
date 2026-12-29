@@ -2,6 +2,73 @@ use super::*;
 use crate::pane::assets::RECYCLE_BIN_PARSING_NAME;
 use luciddesk_core::{DesktopItem, GridPosition, PanelId};
 
+mod resident;
+
+#[test]
+fn desktop_sources_cover_grid_overrides_and_icon_only_modes() {
+    use luciddesk_core::{IconDisplay, IconSize, PaneOptionsOverride};
+    let mut app = crate::pane::tests::test_state();
+    assert_eq!(icon_source_size(&app, 96), 48);
+    assert_eq!(icon_source_size(&app, 144), 72);
+    let id = PanelId::new(2);
+    app.workspace.panel_mut(id).unwrap().set_pane_options(Some(PaneOptionsOverride {
+        grid_scale: Some(200.0),
+        ..Default::default()
+    }));
+    assert_eq!(icon_source_size(&app, 144), 144);
+    assert_eq!(icon_source_size(&app, 384), 256);
+    app.workspace.panel_mut(id).unwrap().set_icon_display(IconDisplay {
+        icon_only: true,
+        size: IconSize::Large,
+    });
+    assert_eq!(icon_source_size(&app, 144), 96);
+    app.workspace.panel_mut(id).unwrap().set_folder(Some("C:/test".into()));
+    assert_eq!(icon_source_size(&app, 144), 72);
+}
+
+#[test]
+fn startup_and_refresh_cover_the_highest_monitor_dpi() {
+    use crate::pane::{display_layout, runtime};
+    use luciddesk_window::{MonitorDescriptor, PixelRect};
+    let mut app = crate::pane::tests::test_state();
+    app.runtime = Some(runtime::State::new("unused.db".into()));
+    let monitor = |x, dpi| {
+        let bounds = PixelRect { x, y: 0, width: 1920, height: 1080 };
+        MonitorDescriptor {
+            id: luciddesk_core::MonitorId::new(format!("screen-{x}")),
+            primary: x == 0,
+            bounds,
+            work_area: bounds,
+            dpi,
+        }
+    };
+    display_layout::initialize(&mut app, vec![monitor(0, 96), monitor(1920, 168)]).unwrap();
+    assert_eq!(icon_source_size(&app, 96), 84);
+    assert_eq!(icon_source_size(&app, 192), 96);
+}
+
+#[test]
+fn grid_preview_coalesces_resizes_and_cancels_when_reverted() {
+    let mut size = SourceSize::default();
+    let start = Instant::now();
+    assert!(!size.update(72, start));
+    assert!(!size.update(84, start));
+    let first = size.deadline().unwrap();
+    assert!(!size.update(96, first));
+    let settled = size.deadline().unwrap();
+    assert!(settled > first);
+    assert_eq!(size.current, 72);
+    assert!(size.update(96, settled));
+    assert_eq!(size.current, 96);
+    assert_eq!(size.deadline(), None);
+    assert!(!size.update(64, settled));
+    assert!(!size.update(96, settled));
+    assert_eq!(size.deadline(), None);
+    assert!(!size.update(72, settled));
+    assert!(size.update(72, size.deadline().unwrap()));
+    assert_eq!(size.current, 72);
+}
+
 #[test]
 fn prewarm_handoff_uses_ready_icons_and_stops_after_the_in_flight_load() {
     let (sender, results) = mpsc::channel();
@@ -209,19 +276,24 @@ fn initial_batch_publishes_each_requested_namespace_icon() {
         .map(ShellIdentity::persistent_key)
         .collect();
     let (sender, receiver) = mpsc::channel();
-    let count = load_icon_batch(identities.to_vec(), 128, |identity, image| {
-        sender.send((identity, image)).is_ok()
+    let batch_thread = std::thread::current().id();
+    let count = load_icon_batch(identities.to_vec(), 72, |identity, image| {
+        sender.send((identity, image, std::thread::current().id())).is_ok()
     });
     assert_eq!(count, 2);
     let images: Vec<_> = receiver.try_iter().collect();
+    assert!(images.iter().any(|(_, _, worker)| *worker == batch_thread));
+    assert!(images.iter().any(|(_, _, worker)| *worker != batch_thread));
     assert_eq!(
         images
             .iter()
-            .map(|(identity, _)| identity.persistent_key())
+            .map(|(identity, _, _)| identity.persistent_key())
             .collect::<std::collections::HashSet<_>>(),
         expected
     );
-    assert!(images.iter().all(|(_, image)| !image.data.is_empty()));
+    assert!(images.iter().all(|(_, image, _)| {
+        !image.data.is_empty() && image.width.max(image.height) <= 72
+    }));
 }
 
 fn pixels() -> assets::Pixels {

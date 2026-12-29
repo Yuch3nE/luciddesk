@@ -7,14 +7,13 @@ use crate::pane::{
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
-    sync::OnceLock,
 };
 use windows::{
     UI::Composition::{CompositionBrush, Compositor},
     Win32::{
         Foundation::{E_FAIL, E_INVALIDARG, HWND},
         Graphics::{
-            Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile, ID3DBlob},
+            Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             Direct3D11::*,
             Dxgi::{
                 Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN},
@@ -24,65 +23,8 @@ use windows::{
         },
         System::WinRT::Composition::ICompositorInterop,
     },
-    core::{Error, Interface, PCSTR, Result, s},
+    core::{Interface, Result},
 };
-
-// D3DCOMPILE_OPTIMIZATION_LEVEL3 = (1 << 15): emit tighter GPU instructions.
-const D3DCOMPILE_OPT_LEVEL3: u32 = 1 << 15;
-
-fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
-    let src = include_bytes!("glass.hlsl");
-    let (mut code, mut diagnostics) = (None, None);
-    let status = unsafe {
-        D3DCompile(
-            src.as_ptr().cast(),
-            src.len(),
-            PCSTR::null(),
-            None,
-            None,
-            entry,
-            profile,
-            D3DCOMPILE_OPT_LEVEL3,
-            0,
-            &raw mut code,
-            Some(&raw mut diagnostics),
-        )
-    };
-    if let Some(text) = diagnostics {
-        crate::pane::render_trace(format_args!(
-            "glass shader: {}",
-            String::from_utf8_lossy(bytes(&text))
-        ));
-    }
-    status?;
-    let blob = code.ok_or_else(|| Error::from(E_FAIL))?;
-    Ok(bytes(&blob).to_vec())
-}
-
-// Compile the embedded HLSL once per process instead of repeating D3DCompile on
-// every wallpaper reload or live-capture stream restart.
-fn cached_bytecode() -> Result<&'static (Vec<u8>, Vec<u8>)> {
-    static BYTECODE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
-    if let Some(cached) = BYTECODE.get() {
-        return Ok(cached);
-    }
-    let compiled = (
-        compile(s!("vertex"), s!("vs_4_0"))?,
-        compile(s!("pixel"), s!("ps_4_0"))?,
-    );
-    Ok(BYTECODE.get_or_init(|| compiled))
-}
-
-/// Pre-compile the embedded glass HLSL on a worker thread so the first switch
-/// into Liquid Glass never stalls the UI thread.
-pub(super) fn warm_bytecode() {
-    let _ = cached_bytecode();
-}
-
-fn bytes(blob: &ID3DBlob) -> &[u8] {
-    // The compiler owns this buffer for the lifetime of the blob.
-    unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()) }
-}
 
 pub(super) struct Pipeline {
     pub(super) device: ID3D11Device,
@@ -187,7 +129,8 @@ impl Pipeline {
     }
 
     fn new_for(device: ID3D11Device) -> Result<Self> {
-        let (vertex, pixel) = cached_bytecode()?;
+        let vertex = include_bytes!(concat!(env!("OUT_DIR"), "/glass.vertex.cso"));
+        let pixel = include_bytes!(concat!(env!("OUT_DIR"), "/glass.pixel.cso"));
         let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
         unsafe {
             device.CreateDeferredContext(0, Some(&raw mut deferred))?;

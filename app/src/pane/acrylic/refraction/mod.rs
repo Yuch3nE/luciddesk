@@ -57,11 +57,6 @@ pub(in crate::pane) fn warm_for_theme_page() -> GlassWarmup {
             _scene: Some(Scene::current(true)),
         };
     }
-    if crate::pane::interface_flags::LIVE_REFRACTION.get() {
-        let _ = std::thread::Builder::new()
-            .name("glass-shader".into())
-            .spawn(shader::warm_bytecode);
-    }
     GlassWarmup { _scene: None }
 }
 
@@ -152,9 +147,6 @@ impl Scene {
             let job = std::thread::Builder::new()
                 .name("glass-wallpaper".into())
                 .spawn(move || {
-                    if refract {
-                        shader::warm_bytecode();
-                    }
                     let desktop = wallpaper::load();
                     let Some(state) = weak.upgrade() else { return };
                     let next = match desktop {

@@ -9,7 +9,7 @@ use std::sync::Mutex;
 mod display_name;
 pub(super) mod entry_mode;
 mod images;
-pub(super) use images::{cache_report, release_unused};
+pub(super) use images::{cache_report, release_unused, trim_images};
 mod preferences;
 mod visibility;
 pub(super) use entry_mode::EntryMode;
@@ -33,30 +33,52 @@ struct Scan {
 fn scan_folder(
     root: &Path,
     visibility: visibility::Visibility,
+    stopped: impl Fn() -> bool,
 ) -> Result<Vec<Item>, luciddesk_shell::ShellError> {
+    use std::ops::ControlFlow;
     let mut extensions = display_name::Extensions::default();
-    Ok(luciddesk_shell::enumerate_folder(root)?
-        .into_iter()
-        .filter(|entry| visibility.includes(entry.attributes))
-        .map(|mut entry| {
-            if !entry.attributes.folder && let Some(path) = entry.identity.file_system_path() {
-                extensions.apply(path, &mut entry.display_name);
+    let mut last_minute: Option<(u64, Arc<str>)> = None;
+    let mut items = Vec::new();
+    luciddesk_shell::visit_folder(root, |mut entry| {
+        if stopped() { return ControlFlow::Break(()); }
+        if !visibility.includes(entry.attributes) { return ControlFlow::Continue(()); }
+        if !entry.attributes.folder && let Some(path) = entry.identity.file_system_path() {
+            extensions.apply(path, &mut entry.display_name);
+        }
+        // Files copied together often show the same minute. Reuse just the
+        // previous label, keeping exact timestamps for sorting and validation.
+        let minute = entry.modified
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|elapsed| elapsed.as_secs() / 60);
+        let modified = match (minute, &last_minute) {
+            (Some(value), Some((last, label))) if value == *last => Arc::clone(label),
+            _ => {
+                let text: Arc<str> = modified_text(entry.modified).into();
+                last_minute = minute.map(|value| (value, Arc::clone(&text)));
+                text
             }
-            Item {
-                details: ItemDetails {
-                    modified: modified_text(entry.modified),
-                    folder: entry.attributes.folder,
-                    hidden: entry.attributes.hidden,
-                    modified_time: entry.modified,
-                    size: entry.size,
-                    ..Default::default()
-                },
-                identity: entry.identity,
-                label: entry.display_name,
-                image: None,
-            }
-        })
-        .collect())
+        };
+        items.push(Item {
+            details: ItemDetails {
+                modified,
+                folder: entry.attributes.folder,
+                hidden: entry.attributes.hidden,
+                modified_time: entry.modified,
+                size: entry.size,
+                ..Default::default()
+            },
+            identity: entry.identity,
+            label: entry.display_name,
+            image: None,
+        });
+        ControlFlow::Continue(())
+    })?;
+    // Snapshots are replaced, never appended to. Avoid retaining the slack
+    // of the last capacity doubling for a large, long-lived directory.
+    if items.capacity() > 1024 && items.len() < items.capacity() * 3 / 4 {
+        items.shrink_to_fit();
+    }
+    Ok(items)
 }
 
 pub(super) struct Source {
@@ -68,7 +90,7 @@ pub(super) struct Source {
     cache: images::SharedCache,
     updates: mpsc::Receiver<Result<Scan, String>>,
     images: mpsc::Receiver<Patch>,
-    viewport: Option<(i32, HashSet<ShellIdentity>)>,
+    viewport: Option<ImageViewport>,
     loaded_resolutions: HashMap<ShellIdentity, i32>,
     pub items: Vec<Item>,
     pub content_revision: u64,
@@ -83,6 +105,17 @@ pub(super) struct Source {
 
 pub(super) type ImageCache = images::SharedCache;
 
+// Positions are hints only. A sort may move a row while a thumbnail is in flight.
+type ImageViewport = (i32, HashMap<ShellIdentity, usize>);
+
+fn row_index(items: &[Item], identity: &ShellIdentity, hint: usize) -> Option<usize> {
+    if items.get(hint).is_some_and(|item| item.identity == *identity) {
+        Some(hint)
+    } else {
+        items.iter().position(|item| item.identity == *identity)
+    }
+}
+
 struct ImageRequest {
     generation: u64,
     size: i32,
@@ -91,7 +124,7 @@ struct ImageRequest {
 
 enum Patch {
     Images(u64, Vec<Item>),
-    Types(u64, Vec<Item>),
+    Types(u64, Vec<(TypeKey, Arc<str>)>),
 }
 
 impl Source {
@@ -118,17 +151,7 @@ impl Source {
         if self.types_requested.replace(true) {
             return;
         }
-        jobs.items.extend(self.items.iter().filter(|item| !item.details.folder && item.details.kind.is_empty())
-            .map(|item| Item {
-                identity: item.identity.clone(),
-                label: String::new(),
-                image: None,
-                details: ItemDetails {
-                    modified_time: item.details.modified_time,
-                    size: item.details.size,
-                    ..Default::default()
-                },
-            }));
+        jobs.enqueue(&self.items);
         if !jobs.items.is_empty() {
             self.request.signal();
         }
@@ -145,23 +168,51 @@ impl Source {
         self.request.replace_images(0, Vec::new());
     }
 
-    fn set_viewport(&mut self, viewport: Option<(i32, HashSet<ShellIdentity>)>) -> bool {
-        if self.viewport == viewport { return false; }
+    fn set_viewport(&mut self, viewport: Option<ImageViewport>) -> Vec<usize> {
+        if self.viewport == viewport { return Vec::new(); }
+        // Only the previous viewport can hold pixels, and only the new one
+        // can request them. Preserve scan order without indexing the directory.
+        let mut rows = Vec::new();
+        for (identity, &index) in self.viewport.iter().chain(&viewport).flat_map(|(_, rows)| rows) {
+            if self.items.get(index).is_none_or(|item| item.identity != *identity) {
+                // One linear pass is cheaper than searching for every moved row.
+                rows.clear();
+                rows.extend(self.items.iter().enumerate().filter_map(|(i, item)| {
+                    (item.image.is_some() || viewport.as_ref()
+                        .is_some_and(|(_, wanted)| wanted.contains_key(&item.identity))).then_some(i)
+                }));
+                break;
+            }
+            rows.push(index);
+        }
+        rows.sort_unstable();
+        rows.dedup();
         let mut jobs = Vec::new();
-        let mut changed = false;
+        let mut changed = Vec::new();
         let mut used = Vec::new();
-        for item in &mut self.items {
-            if let Some((size, _)) = viewport.as_ref().filter(|(_, wanted)| wanted.contains(&item.identity)) {
+        for index in rows {
+            let item = &mut self.items[index];
+            if let Some((size, _)) = viewport.as_ref().filter(|(_, wanted)| wanted.contains_key(&item.identity)) {
                 if item.image.is_some() && self.loaded_resolutions.get(&item.identity) == Some(size) {
                     used.push(item.identity.persistent_key());
                 } else if self.cache.lock().unwrap().restore(item, *size) {
                     self.loaded_resolutions.insert(item.identity.clone(), *size);
-                    changed = true;
+                    changed.push(index);
                 } else {
-                    jobs.push(Item { image: None, ..item.clone() });
+                    jobs.push(Item {
+                        identity: item.identity.clone(),
+                        label: String::new(),
+                        image: None,
+                        details: ItemDetails {
+                            folder: item.details.folder,
+                            modified_time: item.details.modified_time,
+                            size: item.details.size,
+                            ..Default::default()
+                        },
+                    });
                 }
             } else {
-                if item.image.take().is_some() { changed = true; }
+                if item.image.take().is_some() { changed.push(index); }
                 self.loaded_resolutions.remove(&item.identity);
             }
         }
@@ -254,10 +305,40 @@ fn decode_sort(bits: u8) -> (u8, bool) {
     ((bits & 3).min(3), bits & 4 != 0)
 }
 
+// SHGFI_USEFILEATTRIBUTES returns a type name for the extension. Send one
+// representative path per key, even when thousands of rows share that key.
+#[derive(Eq, Hash, PartialEq)]
+enum TypeKey {
+    File(Option<std::ffi::OsString>),
+    Namespace,
+}
+
+impl TypeKey {
+    fn of(identity: &ShellIdentity) -> Self {
+        match identity.file_system_path() {
+            Some(path) => Self::File(super::sorting::type_extension(path)),
+            None => Self::Namespace,
+        }
+    }
+}
+
 #[derive(Default)]
 struct TypeJobs {
     scan_generation: u64,
-    items: VecDeque<Item>,
+    items: VecDeque<ShellIdentity>,
+}
+
+impl TypeJobs {
+    fn enqueue(&mut self, items: &[Item]) {
+        let mut seen = HashSet::new();
+        for item in items {
+            if !item.details.folder && item.details.kind.is_empty()
+                && seen.insert(TypeKey::of(&item.identity))
+            {
+                self.items.push_back(item.identity.clone());
+            }
+        }
+    }
 }
 
 const TYPE_CHUNK_SIZE: usize = 256;
@@ -316,36 +397,38 @@ impl Commands {
     }
     fn read_type_chunk(
         &self,
-        completed: &mut Vec<Item>,
+        completed: &mut Vec<(TypeKey, Arc<str>)>,
         mut read_kind: impl FnMut(&ShellIdentity) -> String,
     ) -> TypeProgress {
         use std::sync::atomic::Ordering::Acquire;
         let active = || !self.stop.load(Acquire) && self.active.load(Acquire);
         if !active() {
-            completed.clear();
+            *completed = Vec::new();
             return TypeProgress::Idle;
         }
-        let (scan, mut batch, more) = {
+        let (scan, batch, more) = {
             let mut jobs = self.type_jobs.lock().unwrap();
             let count = jobs.items.len().min(TYPE_CHUNK_SIZE);
             let batch: Vec<_> = jobs.items.drain(..count).collect();
+            if jobs.items.is_empty() && jobs.items.capacity() > TYPE_CHUNK_SIZE {
+                jobs.items = VecDeque::new();
+            }
             (jobs.scan_generation, batch, !jobs.items.is_empty())
         };
         if batch.is_empty() {
             return TypeProgress::Idle;
         }
-        for item in &mut batch {
+        for identity in batch {
             if !active() {
-                completed.clear();
+                *completed = Vec::new();
                 return TypeProgress::Continue;
             }
-            item.details.kind = read_kind(&item.identity);
+            completed.push((TypeKey::of(&identity), read_kind(&identity).into()));
         }
         if !active() {
-            completed.clear();
+            *completed = Vec::new();
             return TypeProgress::Continue;
         }
-        completed.extend(batch);
         // Let the worker service image demand between chunks. A type-sorted
         // view gets one complete patch so it only reorders once.
         if more && self.current_sort().0 == columns::index(FolderColumn::Type) {
@@ -457,7 +540,7 @@ impl Source {
         }
         self.request.active.store(active, Ordering::Release);
         if !active {
-            self.request.type_jobs.lock().unwrap().items.clear();
+            self.request.type_jobs.lock().unwrap().items = VecDeque::new();
             self.types_requested.set(false);
         }
         self.request.signal();
@@ -498,7 +581,6 @@ impl Source {
                 let mut settings_watch = visibility::Watch::new();
                 let mut visibility = visibility::Visibility::default();
                 let cache = worker_cache;
-                let mut types = super::sorting::TypeCache::default();
                 let mut completed_types = Vec::new();
                 let mut scan_failed = false;
                 loop {
@@ -508,15 +590,11 @@ impl Source {
                             let applied_sort = commands.current_sort();
                             visibility = settings_watch.as_ref()
                                 .map_or_else(visibility::Visibility::current, visibility::Watch::read);
-                            types = super::sorting::TypeCache::default();
-                            let result = scan_folder(&root, visibility)
+                            let result = scan_folder(&root, visibility, || commands.stop.load(Ordering::Acquire));
+                            if commands.stop.load(Ordering::Acquire) { break; }
+                            let result = result
                                 .map(|mut items| {
-                                    let live = items.iter().map(|item| (item.identity.persistent_key(), item)).collect();
-                                    let mut cache = cache.lock().unwrap();
-                                    if !commands.stop.load(Ordering::Acquire) {
-                                        cache.retain_folder(&root, &live);
-                                    }
-                                    drop(cache);
+                                    images::reconcile_folder(&cache, &root, &items, &commands);
                                     sort_items(&mut items, applied_sort);
                                     Scan { items, sort: applied_sort }
                                 })
@@ -525,10 +603,10 @@ impl Source {
                                 });
                             scan_failed = result.is_err();
                             if !scan_failed {
-                                completed_types.clear();
+                                completed_types = Vec::new();
                                 let mut jobs = commands.type_jobs.lock().unwrap();
                                 jobs.scan_generation = jobs.scan_generation.wrapping_add(1);
-                                jobs.items.clear();
+                                jobs.items = VecDeque::new();
                             }
                             if sender.send(result).is_err() { break; }
                             wake.notify();
@@ -541,7 +619,7 @@ impl Source {
                             wake.notify();
                             continue;
                         }
-                        match commands.read_type_chunk(&mut completed_types, |identity| file_type_cached(identity, &mut types)) {
+                        match commands.read_type_chunk(&mut completed_types, file_type) {
                             TypeProgress::Idle => {}
                             TypeProgress::Continue => continue,
                             TypeProgress::Ready(patch) => {
@@ -551,7 +629,7 @@ impl Source {
                             }
                         }
                     } else {
-                        completed_types.clear();
+                        completed_types = Vec::new();
                     }
                     use windows_sys::Win32::System::Threading::*;
                     let mut handles = [commands.event.as_raw_handle(), std::ptr::null_mut(), std::ptr::null_mut()];
@@ -612,15 +690,25 @@ impl Source {
                 }
             })
             .map_err(|error| error.to_string())?;
-        Ok(Self {
+        Ok(Self::with_receivers(path, request, cache, updates, image_updates))
+    }
+
+    fn with_receivers(
+        path: PathBuf,
+        request: Arc<Commands>,
+        cache: images::SharedCache,
+        updates: mpsc::Receiver<Result<Scan, String>>,
+        images: mpsc::Receiver<Patch>,
+    ) -> Self {
+        Self {
             root: path.clone(),
             history: Vec::new(),
-            sort,
+            sort: request.current_sort(),
             path,
             request,
             cache,
             updates,
-            images: image_updates,
+            images,
             viewport: None,
             loaded_resolutions: HashMap::new(),
             items: Vec::new(),
@@ -632,7 +720,7 @@ impl Source {
             loading: true,
             worker_stopped: false,
             pending_rename: None,
-        })
+        }
     }
     pub fn refresh(&self) {
         self.request.rescan.store(true, std::sync::atomic::Ordering::Release);
@@ -671,15 +759,65 @@ pub(super) fn ensure(state: &mut PaneApp, id: PanelId) -> Result<(), String> {
 }
 
 #[derive(Default)]
-struct ItemPatch {
-    kind: Option<String>,
-    image: Option<Arc<assets::Pixels>>,
+struct ViewPatch {
+    types: HashMap<TypeKey, Arc<str>>,
+    images: Vec<(usize, ShellIdentity, Arc<assets::Pixels>)>,
+}
+
+fn apply_type(item: &mut Item, types: &HashMap<TypeKey, Arc<str>>) -> bool {
+    if types.is_empty() || item.details.folder { return false; }
+    let Some(kind) = types.get(&TypeKey::of(&item.identity)) else { return false; };
+    if item.details.kind == *kind { return false; }
+    item.details.kind.clone_from(kind);
+    true
+}
+
+impl Source {
+    fn poll_patches(&mut self) -> (ViewPatch, bool) {
+        let generation = self.request.image_generation.load(std::sync::atomic::Ordering::Acquire);
+        let mut patch = ViewPatch::default();
+        while let Ok(batch) = self.images.try_recv() {
+            match batch {
+                Patch::Images(request, batch) if request == generation => {
+                    let Some((size, wanted)) = &self.viewport else { continue; };
+                    for update in batch {
+                        let Some(&hint) = wanted.get(&update.identity) else { continue; };
+                        let Some(index) = row_index(&self.items, &update.identity, hint) else { continue; };
+                        let item = &mut self.items[index];
+                        if !same_revision(item, &update) { continue; }
+                        let Some(image) = update.image else { continue; };
+                        self.loaded_resolutions.insert(update.identity.clone(), *size);
+                        if replace_image(item, image) && let Some(image) = &item.image {
+                            patch.images.push((index, update.identity, Arc::clone(image)));
+                        }
+                    }
+                }
+                Patch::Types(scan, batch) if scan == self.scan_generation => patch.types.extend(batch),
+                Patch::Images(..) | Patch::Types(..) => {}
+            }
+        }
+        let mut reordered = false;
+        if !patch.types.is_empty() {
+            let mut changed = false;
+            for item in &mut self.items {
+                changed |= apply_type(item, &patch.types);
+            }
+            if changed {
+                self.content_revision = next_content_revision();
+                if self.sort.0 == columns::index(FolderColumn::Type) {
+                    reordered = sort_items(&mut self.items, self.sort);
+                }
+            } else {
+                patch.types.clear();
+            }
+        }
+        (patch, reordered)
+    }
 }
 
 pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
-    images::maintain(state);
     let mut refresh = HashMap::new();
-    let mut repaint = HashMap::<PanelId, HashMap<ShellIdentity, ItemPatch>>::new();
+    let mut repaint = HashMap::<PanelId, ViewPatch>::new();
     for (&id, source) in &mut state.folders {
         // Each update is a complete snapshot. Sort and publish only the newest
         // one when the UI was busy while several scans completed.
@@ -690,56 +828,11 @@ pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
         {
             source.request_types();
         }
-        let generation = source.request.image_generation.load(std::sync::atomic::Ordering::Acquire);
-        let mut image_updates = HashMap::new();
-        let mut type_updates = HashMap::new();
-        while let Ok(batch) = source.images.try_recv() {
-            match batch {
-                Patch::Images(request, batch) if request == generation => {
-                    image_updates.extend(batch.into_iter().map(|item| (item.identity.clone(), item)));
-                }
-                Patch::Types(scan, batch) if scan == source.scan_generation => {
-                    type_updates.extend(batch.into_iter().map(|item| (item.identity.clone(), item)));
-                }
-                Patch::Images(..) | Patch::Types(..) => {}
-            }
-        }
-        let mut reordered = false;
-        if !image_updates.is_empty() || !type_updates.is_empty() {
-            let mut kind_changed = false;
-            for item in &mut source.items {
-                if let Some(update) = type_updates.remove(&item.identity)
-                    && same_revision(item, &update) && item.details.kind != update.details.kind
-                {
-                    item.details.kind = update.details.kind;
-                    if !scanned {
-                        repaint.entry(id).or_default().entry(item.identity.clone()).or_default()
-                            .kind = Some(item.details.kind.clone());
-                    }
-                    kind_changed = true;
-                }
-                if let Some(update) = image_updates.remove(&item.identity)
-                    && let Some((size, _)) = source.viewport.as_ref().filter(|(_, wanted)| wanted.contains(&item.identity))
-                    && same_revision(item, &update)
-                    && let Some(image) = update.image
-                {
-                    source.loaded_resolutions.insert(item.identity.clone(), *size);
-                    if replace_image(item, image) && !scanned {
-                        repaint.entry(id).or_default().entry(item.identity.clone()).or_default()
-                            .image = item.image.clone();
-                    }
-                }
-                if image_updates.is_empty() && type_updates.is_empty() { break; }
-            }
-            if kind_changed {
-                source.content_revision = next_content_revision();
-                if source.sort.0 == columns::index(FolderColumn::Type) {
-                    reordered = sort_items(&mut source.items, source.sort);
-                }
-            }
-        }
+        let (patch, reordered) = source.poll_patches();
         if scanned || reordered {
             refresh.insert(id, reordered && !scanned);
+        } else if !patch.types.is_empty() || !patch.images.is_empty() {
+            repaint.insert(id, patch);
         }
     }
     for view in &state.views {
@@ -751,18 +844,19 @@ pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
             }
             continue;
         }
-        let Some(mut patches) = repaint.remove(&view.id) else { continue; };
+        let Some(patch) = repaint.remove(&view.id) else { continue; };
         let mut model = view.model.borrow_mut();
-        let mut images_changed = false;
-        for item in &mut model.items {
-            if let Some(patch) = patches.remove(&item.identity) {
-                if let Some(kind) = patch.kind { item.details.kind = kind; }
-                if let Some(image) = patch.image {
-                    item.image = Some(image);
-                    images_changed = true;
-                }
+        if !patch.types.is_empty() {
+            for item in &mut model.items {
+                apply_type(item, &patch.types);
             }
-            if patches.is_empty() { break; }
+        }
+        let mut images_changed = false;
+        for (hint, identity, image) in patch.images {
+            if let Some(index) = row_index(&model.items, &identity, hint) {
+                model.items[index].image = Some(image);
+                images_changed = true;
+            }
         }
         if images_changed { model.image_revision = model.image_revision.wrapping_add(1); }
         drop(model);
@@ -856,6 +950,21 @@ impl ViewportKey {
     }
 }
 
+fn folder_icon_edge(model: &GroupModel, grid: layout::Grid, scale: f32) -> i32 {
+    let physical = grid.icon_size * scale;
+    if model.is_list() || grid.icon_only {
+        return physical.round().clamp(1.0, 256.0) as i32;
+    }
+    // Add a bucket at the normal grid size. Keep arbitrary slider previews
+    // quantized so dragging the slider cannot trigger one Shell job per pixel.
+    let bucket = assets::icon_resolution(physical);
+    if grid.icon_size <= model.icon_size {
+        bucket.min((model.icon_size * scale).round().max(1.0) as i32)
+    } else {
+        bucket
+    }
+}
+
 fn sync_viewport(source: &mut Source, view: &super::View) {
     let hwnd = view.window.hwnd().cast();
     let mut model = view.model.borrow_mut();
@@ -873,19 +982,19 @@ fn sync_viewport(source: &mut Source, view: &super::View) {
                 x + grid.cell_width > 6.0 && x < width - 6.0
                     && y + grid.cell_height * 2.0 > grid.content_top
             })
-            .map(|index| model.items[index].identity.clone())
-            .collect::<HashSet<_>>();
-        (!wanted.is_empty()).then_some((assets::icon_resolution(grid.icon_size * scale), wanted))
+            .map(|index| (model.items[index].identity.clone(), index))
+            .collect::<HashMap<_, _>>();
+        (!wanted.is_empty()).then(|| (folder_icon_edge(&model, grid, scale), wanted))
     });
-    if source.set_viewport(demand) {
-        let images: HashMap<_, _> = source.items.iter().filter_map(|item| {
-            item.image.as_ref().map(|image| (&item.identity, image))
-        }).collect();
+    let changed = source.set_viewport(demand);
+    if !changed.is_empty() {
         let mut images_changed = false;
-        for item in &mut model.items {
-            let image = images.get(&item.identity).copied();
-            if item.image.as_ref().map(Arc::as_ptr) != image.map(Arc::as_ptr) {
-                item.image = image.cloned();
+        for index in changed {
+            let updated = &source.items[index];
+            let Some(row) = row_index(&model.items, &updated.identity, index) else { continue; };
+            let item = &mut model.items[row];
+            if item.image.as_ref().map(Arc::as_ptr) != updated.image.as_ref().map(Arc::as_ptr) {
+                item.image.clone_from(&updated.image);
                 images_changed = true;
             }
         }
@@ -923,43 +1032,59 @@ fn replace_image(item: &mut Item, image: Arc<assets::Pixels>) -> bool {
     true
 }
 
-pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
+pub(super) fn sort_items(items: &mut [Item], sort: (u8, bool)) -> bool {
+    struct Key {
+        source: usize,
+        name: std::ops::Range<usize>,
+    }
+    if items.len() < 2 { return false; }
+
+    // Keep the item allocation and its pixel references in place. All names
+    // and optional type strings share one UTF-16 buffer for StrCmpLogicalW.
     let column = columns::ORDER.get(usize::from(sort.0)).copied();
-    let mut sorted: Vec<_> = std::mem::take(items)
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            // Reuse the worker's directory snapshot; sorting must not touch disk
-            // on the UI thread (especially for network folders).
-            let folder = item.details.folder;
-            let modified = item.details.modified_time;
-            let name = windows_sys::wide(&item.label);
-            let kind = if column == Some(FolderColumn::Type) {
-                windows_sys::wide(&item.details.kind)
-            } else { Vec::new() };
-            (folder, name, kind, modified, item, index)
-        })
-        .collect();
+    let by_type = column == Some(FolderColumn::Type);
+    let mut text = Vec::new();
+    let mut sorted = Vec::with_capacity(items.len());
+    for (source, item) in items.iter().enumerate() {
+        let start = text.len();
+        text.extend(item.label.encode_utf16().chain([0]));
+        let name = start..text.len();
+        if by_type {
+            text.extend(item.details.kind.encode_utf16().chain([0]));
+        }
+        sorted.push(Key { source, name });
+    }
     let text_order = |a: &[u16], b: &[u16]| unsafe {
         windows_sys::Win32::UI::Shell::StrCmpLogicalW(a.as_ptr(), b.as_ptr()).cmp(&0)
     };
     let direction = |order: std::cmp::Ordering| if sort.1 { order.reverse() } else { order };
     // The identity tie-breaker gives deterministic order without stable-sort scratch storage.
-    sorted.sort_unstable_by(|(af, an, ak, at, a, _), (bf, bn, bk, bt, b, _)| {
+    sorted.sort_unstable_by(|left, right| {
+        let (a, b) = (&items[left.source], &items[right.source]);
+        let (af, bf) = (&a.details.folder, &b.details.folder);
+        let (an, bn) = (&text[left.name.clone()], &text[right.name.clone()]);
         let name = || text_order(an, bn).then_with(|| an.cmp(bn)).then_with(|| a.identity.persistent_key().cmp(&b.identity.persistent_key()));
         match column {
             // Explorer reverses the complete name order, including folder grouping.
             Some(FolderColumn::Name) => direction(bf.cmp(af).then_with(name)),
             // Type keeps folders first and names ascending in either direction.
             Some(FolderColumn::Type) => bf.cmp(af).then_with(|| {
-                if *af { name() } else {
+                // Identical extension groups share the same display string.
+                if *af || Arc::ptr_eq(&a.details.kind, &b.details.kind) {
+                    name()
+                } else {
+                    // Each type starts immediately after the terminated name.
+                    let (ak, bk) = (&text[left.name.end..], &text[right.name.end..]);
                     let unknown = |kind: &str| kind.trim().is_empty() || kind == "—";
-                    unknown(&a.details.kind).cmp(&unknown(&b.details.kind))
-                        .then_with(|| if unknown(&a.details.kind) { std::cmp::Ordering::Equal } else { direction(text_order(ak, bk)) }).then_with(name)
+                    let missing = unknown(&a.details.kind);
+                    missing.cmp(&unknown(&b.details.kind))
+                        .then_with(|| if missing { std::cmp::Ordering::Equal } else { direction(text_order(ak, bk)) })
+                        .then_with(name)
                 }
             }),
             // Preserve the existing mixed timeline for modified-date sorting.
             Some(FolderColumn::Modified) => {
+                let (at, bt) = (&a.details.modified_time, &b.details.modified_time);
                 if at.is_none() || bt.is_none() {
                     at.is_none().cmp(&bt.is_none()).then_with(name)
                 } else {
@@ -977,8 +1102,18 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
             None => name(),
         }
     });
-    let reordered = sorted.iter().enumerate().any(|(index, item)| index != item.5);
-    *items = sorted.into_iter().map(|(_, _, _, _, item, _)| item).collect();
+    // Follow each permutation cycle once. A fixed point marks a slot as done.
+    let mut reordered = false;
+    for start in 0..sorted.len() {
+        let mut slot = start;
+        loop {
+            let source = std::mem::replace(&mut sorted[slot].source, slot);
+            if source == start { break; }
+            items.swap(slot, source);
+            slot = source;
+            reordered = true;
+        }
+    }
     reordered
 }
 
@@ -1082,11 +1217,11 @@ fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
         .map_err(|error| error.to_string())
 }
 
-fn file_type_cached(identity: &ShellIdentity, types: &mut super::sorting::TypeCache) -> String {
+fn file_type(identity: &ShellIdentity) -> String {
     let Some(path) = identity.file_system_path() else {
         return "—".into();
     };
-    let kind = types.file_type(path);
+    let kind = super::sorting::query_file_type(path);
     if kind.is_empty() { "—".into() } else { kind }
 }
 

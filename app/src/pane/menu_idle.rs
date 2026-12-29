@@ -20,6 +20,8 @@ use windows_sys::Win32::{
 
 // Let the Shell worker retire first. A new menu or a burst of paints postpones the work.
 const QUIET: Duration = Duration::from_secs(8);
+// Small evictions should not pay for a process-wide heap and GPU trim.
+pub(super) const TRIM_BYTES: usize = 2 * 1024 * 1024;
 
 thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };

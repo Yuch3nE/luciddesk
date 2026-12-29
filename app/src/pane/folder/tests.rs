@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn folder_icons_match_fixed_views_and_bound_preview_variants() {
+    let mut model = crate::pane::tests::test_model("Icons");
+    let edge = |model: &GroupModel, scale| folder_icon_edge(model, model.grid(400.0, 320.0), scale);
+    assert_eq!(edge(&model, 1.0), 48);
+    assert_eq!(edge(&model, 1.5), 72);
+    let sizes = (50..=200).map(|percent| {
+        model.options.grid_scale = percent as f32;
+        edge(&model, 1.5)
+    }).collect::<HashSet<_>>();
+    assert_eq!(sizes, HashSet::from([64, 72, 96, 128, 192]));
+    model.icon_display = luciddesk_core::IconDisplay {
+        icon_only: true,
+        size: luciddesk_core::IconSize::Medium,
+    };
+    assert_eq!(edge(&model, 1.5), 84);
+    model.list_view = true;
+    assert_eq!(edge(&model, 1.5), 30);
+}
+
+#[test]
 fn disconnected_folder_worker_stops_loading_and_preserves_last_items() {
     let root = tempfile::tempdir().unwrap();
     let mut source = Source::start(root.path().into(), wake::Wake::default()).unwrap();
@@ -54,7 +74,7 @@ fn folder_type_follows_live_language_despite_cached_shell_name() {
         (4, "폴더"), (5, "Ordner"), (6, "Папка"), (2, "Folder"),
     ] {
         crate::i18n::with_locale(locale, || assert_eq!(details.kind_text(), expected));
-        assert_eq!(details.kind, "文件夹", "cached metadata must remain unchanged");
+        assert_eq!(details.kind.as_ref(), "文件夹", "cached metadata must remain unchanged");
     }
     details.folder = false;
     details.kind = "Custom document type".into();
@@ -102,14 +122,14 @@ fn viewport_keeps_only_requested_pixels_and_reuses_them_from_the_shared_budget()
     second.image = None;
     source.apply_scan(Ok(vec![first, second]));
 
-    let view = |item: &Item| Some((128, HashSet::from([item.identity.clone()])));
-    assert!(source.set_viewport(view(&source.items[0])));
+    let view = |item: &Item, index| Some((128, HashMap::from([(item.identity.clone(), index)])));
+    assert_eq!(source.set_viewport(view(&source.items[0], 0)), [0]);
     assert!(source.items[0].image.is_some() && source.items[1].image.is_none());
-    assert!(source.set_viewport(view(&source.items[1])));
+    assert_eq!(source.set_viewport(view(&source.items[1], 1)), [0, 1]);
     assert!(source.items[0].image.is_none() && source.items[1].image.is_some());
-    assert!(source.set_viewport(view(&source.items[0])));
+    assert_eq!(source.set_viewport(view(&source.items[0], 0)), [0, 1]);
     assert!(Arc::ptr_eq(source.items[0].image.as_ref().unwrap(), &first_pixels.upgrade().unwrap()));
-    assert!(source.set_viewport(None));
+    assert_eq!(source.set_viewport(None), [0]);
     assert!(source.items.iter().all(|item| item.image.is_none()));
     let state = Rc::new(RefCell::new(app));
     handle(&state, ids[0], Event::ClosePane).unwrap();
@@ -230,7 +250,7 @@ fn viewport_pixel_changes_invalidate_the_render_cache_once() {
     let mut second = patch_item();
     second.identity = ShellIdentity::from_path(root.path().join("second.png"));
     let items = vec![first, second];
-    let demand = Some((128, items.iter().map(|item| item.identity.clone()).collect()));
+    let demand = Some((128, items.iter().enumerate().map(|(i, item)| (item.identity.clone(), i)).collect()));
     source.apply_scan(Ok(items.clone()));
     source.viewport = demand.clone();
 
@@ -343,14 +363,14 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
     let mut first = patch_item();
     first.details.kind = "A".into();
     let mut second = patch_item();
-    second.identity = ShellIdentity::from_path(root.path().join("second.png"));
+    second.identity = ShellIdentity::from_path(root.path().join("second.bmp"));
     second.details.kind = "B".into();
     let a = state.folders.get_mut(&ids[0]).unwrap();
     a.sort = (1, false);
     a.apply_scan(Ok(vec![first.clone(), second.clone()]));
     let b = state.folders.get_mut(&ids[1]).unwrap();
     b.apply_scan(Ok(vec![second.clone()]));
-    b.viewport = Some((128, HashSet::from([second.identity.clone()])));
+    b.viewport = Some((128, HashMap::from([(second.identity.clone(), 0)])));
     let generation = b.request.image_generation.load(std::sync::atomic::Ordering::Acquire);
     let revision = b.content_revision;
     for view in &state.views {
@@ -363,10 +383,12 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
     let items_revision = model.borrow().items_revision;
 
     first.details.kind = "Z".into();
-    senders[0].send(Patch::Types(state.folders[&ids[0]].scan_generation, vec![first.clone()])).unwrap();
+    senders[0].send(Patch::Types(state.folders[&ids[0]].scan_generation,
+        vec![(TypeKey::of(&first.identity), first.details.kind.clone())])).unwrap();
     second.details.kind = "Updated".into();
     second.image = Some(Arc::new(assets::Pixels { width: 1, height: 1, data: vec![255; 4] }));
-    senders[1].send(Patch::Types(state.folders[&ids[1]].scan_generation, vec![second.clone()])).unwrap();
+    senders[1].send(Patch::Types(state.folders[&ids[1]].scan_generation,
+        vec![(TypeKey::of(&second.identity), second.details.kind.clone())])).unwrap();
     senders[1].send(Patch::Images(generation, vec![second])).unwrap();
     poll(&mut state);
 
@@ -377,7 +399,7 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
         assert_eq!(model.items_revision, items_revision);
         assert_eq!(model.hovered_item, Some(0));
         assert_eq!(model.selected, Some(0));
-        assert_eq!(model.items[0].details.kind, "Updated");
+        assert_eq!(model.items[0].details.kind.as_ref(), "Updated");
         assert_eq!(model.items[0].image.as_ref().unwrap().data, [255; 4]);
     };
     check_sibling();
@@ -432,7 +454,7 @@ fn image_patch_preserves_allocation_and_skips_unchanged_pixels() {
     changed.image = Some(Arc::new(assets::Pixels { width: 1, height: 1, data: vec![255; 4] }));
     assert!(replace_image(&mut item, changed.image.unwrap()));
     assert_eq!(item.image.as_ref().unwrap().data, vec![255; 4]);
-    assert_eq!(item.details.kind, "image");
+    assert_eq!(item.details.kind.as_ref(), "image");
 }
 
 #[test]
@@ -451,7 +473,7 @@ fn image_patch_rejects_renamed_modified_replaced_and_changed_metadata() {
         }
         assert!(!same_revision(&item, &delayed), "case {case}");
         assert!(Arc::ptr_eq(&original, item.image.as_ref().unwrap()));
-        assert_eq!(item.details.kind, "image");
+        assert_eq!(item.details.kind.as_ref(), "image");
     }
 }
 
@@ -468,7 +490,7 @@ fn stale_thumbnail_request_cannot_replace_pixels_for_a_new_viewport() {
     source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     source.apply_scan(Ok(vec![patch_item()]));
     let old = source.request.image_generation.load(Ordering::Acquire);
-    source.viewport = Some((128, HashSet::from([source.items[0].identity.clone()])));
+    source.viewport = Some((128, HashMap::from([(source.items[0].identity.clone(), 0)])));
     source.request.replace_images(128, Vec::new());
     let current = source.request.image_generation.load(Ordering::Acquire);
 
@@ -482,6 +504,73 @@ fn stale_thumbnail_request_cannot_replace_pixels_for_a_new_viewport() {
     sender.send(Patch::Images(current, vec![update])).unwrap();
     poll(&mut app);
     assert_eq!(app.folders[&id].items[0].image.as_ref().unwrap().data, [255; 4]);
+}
+
+#[test]
+fn viewport_hints_survive_reordering_and_ignore_obsolete_type_results() {
+    use std::sync::atomic::Ordering;
+    let mut app = super::super::tests::test_state();
+    let id = PanelId::new(1);
+    let root = tempfile::tempdir().unwrap();
+    app.workspace.panel_mut(id).unwrap().set_folder(Some(root.path().into()));
+    ensure(&mut app, id).unwrap();
+    let source = app.folders.get_mut(&id).unwrap();
+    source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    let requested = patch_item();
+    let mut other = patch_item();
+    other.identity = ShellIdentity::from_path(r"C:\test\other.png");
+    other.label = "other.png".into();
+    other.image = None;
+    let mut empty = requested.clone();
+    empty.image = None;
+    source.apply_scan(Ok(vec![empty, other]));
+    source.viewport = Some((128, HashMap::from([(requested.identity.clone(), 0)])));
+    source.items.swap(0, 1);
+    let generation = source.request.image_generation.load(Ordering::Acquire);
+    let (sender, receiver) = mpsc::channel();
+    source.images = receiver;
+    sender.send(Patch::Types(source.scan_generation.wrapping_sub(1),
+        vec![(TypeKey::of(&requested.identity), "stale".into())])).unwrap();
+    sender.send(Patch::Images(generation, vec![requested])).unwrap();
+    poll(&mut app);
+    let source = app.folders.get_mut(&id).unwrap();
+    assert!(source.items[0].image.is_none());
+    assert!(source.items[1].image.is_some());
+    assert!(source.items.iter().all(|row| row.details.kind.as_ref() == "image"));
+    assert_eq!(source.set_viewport(None), [1]);
+    assert!(source.items.iter().all(|row| row.image.is_none()));
+    assert!(source.loaded_resolutions.is_empty());
+}
+
+#[test]
+fn type_jobs_group_extensions_without_merging_folders_or_lossy_paths() {
+    use std::os::windows::ffi::OsStringExt;
+    let mut rows: Vec<_> = ["a.txt", "b.TXT", "no-extension", "trailing.", "folder.zip"]
+        .into_iter()
+        .map(|path| {
+            let mut row = patch_item();
+            row.identity = ShellIdentity::from_path(path);
+            row.details.kind = Arc::default();
+            row
+        }).collect();
+    rows[4].details.folder = true;
+    for ch in [0xd800, 0xd801] {
+        let mut row = rows[0].clone();
+        row.identity = ShellIdentity::from_path(std::ffi::OsString::from_wide(&[97, 46, ch]));
+        rows.push(row);
+    }
+    let mut jobs = TypeJobs::default();
+    jobs.enqueue(&rows);
+    assert_eq!(jobs.items.len(), 5);
+    let types = HashMap::from([
+        (TypeKey::of(&rows[0].identity), Arc::from("Text")),
+        (TypeKey::of(&rows[4].identity), Arc::from("Archive")),
+    ]);
+    for (i, row) in rows.iter_mut().enumerate() {
+        assert_eq!(apply_type(row, &types), i < 2);
+    }
+    assert!(Arc::ptr_eq(&rows[0].details.kind, &rows[1].details.kind));
+    assert!(rows[4].details.kind.is_empty());
 }
 
 #[test]
@@ -530,7 +619,7 @@ fn deactivation_discards_type_jobs_and_defers_new_requests() {
     let mut source = Source::start_with(root.path().into(), Default::default(), Arc::clone(&cache), (0, false)).unwrap();
     source.loading = false;
     let mut item = patch_item();
-    item.details.kind.clear();
+    item.details.kind = Arc::default();
     source.items.push(item);
     source.request_types();
     assert_eq!(source.request.type_jobs.lock().unwrap().items.len(), 1);
@@ -547,7 +636,8 @@ fn deactivation_discards_type_jobs_and_defers_new_requests() {
 fn type_sort_yields_for_thumbnails_but_publishes_one_complete_patch() {
     let commands = Commands::with_sort((columns::index(FolderColumn::Type), false)).unwrap();
     let total = TYPE_CHUNK_SIZE + 2;
-    commands.type_jobs.lock().unwrap().items = (0..total).map(|_| patch_item()).collect();
+    commands.type_jobs.lock().unwrap().items = (0..total)
+        .map(|i| ShellIdentity::from_path(format!("file.ext{i}"))).collect();
     let mut completed = Vec::new();
     let mut reads = 0;
     let progress = commands.read_type_chunk(&mut completed, |_| {
@@ -566,14 +656,16 @@ fn type_sort_yields_for_thumbnails_but_publishes_one_complete_patch() {
     let progress = commands.read_type_chunk(&mut completed, |_| "File".into());
     assert!(matches!(progress, TypeProgress::Ready(Patch::Types(0, items)) if items.len() == total));
     assert!(completed.is_empty());
+    assert_eq!(commands.type_jobs.lock().unwrap().items.capacity(), 0);
 }
 
 #[test]
 fn stopping_mid_type_chunk_discards_results_and_skips_remaining_lookups() {
     use std::sync::atomic::Ordering;
     let commands = Commands::with_sort((columns::index(FolderColumn::Type), false)).unwrap();
-    commands.type_jobs.lock().unwrap().items = (0..3).map(|_| patch_item()).collect();
-    let mut completed = vec![patch_item()];
+    commands.type_jobs.lock().unwrap().items = (0..3)
+        .map(|i| ShellIdentity::from_path(format!("file.ext{i}"))).collect();
+    let mut completed = vec![(TypeKey::Namespace, "test".into())];
     let mut reads = 0;
     let progress = commands.read_type_chunk(&mut completed, |_| {
         reads += 1;
@@ -640,6 +732,27 @@ fn sizes_format_and_sort_numerically_with_empty_values() {
 }
 
 #[test]
+fn sorting_reuses_row_storage_and_preserves_identity_and_pixels_in_each_cycle() {
+    let mut rows = Vec::with_capacity(32);
+    for n in [3, 1, 2, 5, 4, 6, 10] {
+        let mut row = patch_item();
+        row.label = format!("photo{n}");
+        row.identity = ShellIdentity::from_path(&row.label);
+        Arc::make_mut(row.image.as_mut().unwrap()).data[0] = n;
+        rows.push(row);
+    }
+    let allocation = (rows.as_ptr(), rows.capacity());
+    assert!(sort_items(&mut rows, (columns::index(FolderColumn::Name), false)));
+    assert!(!sort_items(&mut rows, (columns::index(FolderColumn::Name), false)));
+    assert_eq!((rows.as_ptr(), rows.capacity()), allocation);
+    for (row, n) in rows.iter().zip([1, 2, 3, 4, 5, 6, 10]) {
+        assert_eq!(row.label, format!("photo{n}"));
+        assert_eq!(row.identity, ShellIdentity::from_path(&row.label));
+        assert_eq!(row.image.as_ref().unwrap().data[0], n);
+    }
+}
+
+#[test]
 fn name_type_and_size_match_explorer_view_order() {
     // Explorer's IFolderView2 keeps ties in name order even when sorting
     // by type or size in descending order.
@@ -679,7 +792,10 @@ fn real_folder_images_survive_parent_child_navigation() {
     let first = source.updates.recv_timeout(Duration::from_secs(30)).unwrap().unwrap().items;
     eprintln!("directory membership: {} entries in {:?}", first.len(), started.elapsed());
     let target = first.len().min(32);
-    let viewport = (128, first.iter().take(target).map(|item| item.identity.clone()).collect());
+    let edge = std::env::var("LUCIDDESK_TEST_ICON_EDGE")
+        .map_or(128, |value| value.parse::<i32>().expect("test icon size"));
+    assert!((1..=256).contains(&edge));
+    let viewport = (edge, first.iter().take(target).enumerate().map(|(i, item)| (item.identity.clone(), i)).collect());
     let child = first.iter().find(|item| item.details.folder).and_then(|item| item.identity.file_system_path()).map(Path::to_path_buf);
     source.apply_scan(Ok(first));
     source.set_viewport(Some(viewport.clone()));
@@ -691,7 +807,8 @@ fn real_folder_images_survive_parent_child_navigation() {
             if let Some(image) = item.image { loaded.insert(item.identity.persistent_key(), image); }
         }
     }
-    eprintln!("first {} real images: {:?}", loaded.len(), started.elapsed());
+    eprintln!("first {} real images at {edge}px: {:?}", loaded.len(), started.elapsed());
+    assert!(loaded.values().all(|image| image.width.max(image.height) <= edge as u32));
     let logical_bytes: usize = loaded.values().map(|image| image.data.len()).sum();
     let unique: HashMap<_, _> = loaded.values().map(|image| (Arc::as_ptr(image), image.data.len())).collect();
     eprintln!("real image pixel storage: {logical_bytes} unshared bytes -> {} shared bytes ({} unique images)",
@@ -826,7 +943,7 @@ fn folder_scan_follows_visibility_settings_and_preserves_hidden_style() {
 
     for (hidden, protected) in [(false, false), (true, false), (false, true), (true, true)] {
         let settings = visibility::Visibility { hidden, protected, ..Default::default() };
-        let items = scan_folder(root.path(), settings).unwrap();
+        let items = scan_folder(root.path(), settings, || false).unwrap();
         assert_eq!(items.len(), 2 + usize::from(hidden) + usize::from(protected));
         for item in &items {
             assert!(item.image.is_none());
@@ -854,7 +971,7 @@ fn folder_scan_matches_shell_file_names_and_keeps_directory_suffixes() {
         std::fs::write(root.path().join(name), b"file").unwrap();
     }
     std::fs::create_dir(root.path().join("folder.txt")).unwrap();
-    let items = scan_folder(root.path(), visibility::Visibility::current()).unwrap();
+    let items = scan_folder(root.path(), visibility::Visibility::current(), || false).unwrap();
     assert_eq!(items.len(), 5);
     for item in items {
         if item.details.folder {
@@ -1227,6 +1344,31 @@ fn transient_scan_error_keeps_last_snapshot_until_success() {
     source.apply_scan(Ok(Vec::new()));
     assert!(source.items.is_empty());
     assert!(source.status.is_none());
+}
+
+#[test]
+fn streaming_scan_reuses_minute_text_and_honors_cancellation() {
+    let root = tempfile::tempdir().unwrap();
+    let base = std::time::UNIX_EPOCH + Duration::from_mins(28_333_334);
+    for i in 0..4 {
+        let file = std::fs::File::create(root.path().join(format!("file{i}.txt"))).unwrap();
+        file.set_modified(base + Duration::from_secs(i)).unwrap();
+    }
+    let settings = visibility::Visibility::default();
+    let rows = scan_folder(root.path(), settings, || false).unwrap();
+    assert_eq!(rows.len(), 4);
+    for row in &rows {
+        assert_eq!(row.details.modified.as_ref(), modified_text(row.details.modified_time));
+        assert!(Arc::ptr_eq(&row.details.modified, &rows[0].details.modified));
+    }
+    assert_ne!(rows[0].details.modified_time, rows[1].details.modified_time);
+    let visited = Cell::new(0);
+    let partial = scan_folder(root.path(), settings, || {
+        visited.set(visited.get() + 1);
+        visited.get() > 1
+    }).unwrap();
+    assert_eq!(partial.len(), 1);
+    assert_eq!(visited.get(), 2);
 }
 
 #[test]

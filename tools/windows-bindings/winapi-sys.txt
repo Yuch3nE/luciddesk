@@ -439,6 +439,7 @@ Windows.Win32.System.Power.SYSTEM_POWER_STATUS
 Windows.Win32.System.Power.UnregisterPowerSettingNotification
 Windows.Win32.System.ProcessStatus.GetProcessMemoryInfo
 Windows.Win32.System.ProcessStatus.PROCESS_MEMORY_COUNTERS_EX
+Windows.Win32.System.ProcessStatus.PROCESS_MEMORY_COUNTERS_EX2
 Windows.Win32.System.Registry.REG_NOTIFY_CHANGE_LAST_SET
 Windows.Win32.System.Registry.RegNotifyChangeKeyValue
 Windows.Win32.System.RemoteDesktop.ProcessIdToSessionId

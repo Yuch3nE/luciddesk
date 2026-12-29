@@ -12,11 +12,14 @@ mod brushes;
 pub(super) use brushes::Brushes;
 mod cache;
 mod color_text;
+mod fallback;
 mod svg;
 mod target;
 pub(super) use target::{Offscreen, SwapTarget};
 pub(super) use cache::FrameCache;
 pub(super) use color_text::{ColorLayout, emoji_character, emoji_cluster};
+pub(super) use fallback::clear_font_fallback;
+pub use fallback::apply_fallback;
 
 /// Canvas does not expose ellipsis trimming; keep this native operation at the boundary.
 pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
@@ -130,42 +133,6 @@ pub(super) fn windows_text_glyph_format(
         .with_word_wrapping(WordWrapping::NoWrap);
     let native: &IDWriteTextFormat = format.as_interface::<IDWriteTextFormat1>();
     native.clone().into()
-}
-
-/// Prefer the language default for missing text glyphs, then Windows fallback.
-/// The format owns the mapping; no COM objects survive in thread-local caches.
-pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
-    use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_FACTORY_TYPE_SHARED, DWRITE_UNICODE_RANGE, DWriteCreateFactory,
-        IDWriteFactory2, IDWriteTextFormat1,
-    };
-    use windows::core::{Interface, PCWSTR};
-    unsafe {
-        let factory: IDWriteFactory2 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-        let builder = factory.CreateFontFallbackBuilder()?;
-        let wide = windows_sys::wide(crate::i18n::default_font());
-        // Private-use icons keep their dedicated font mapping.
-        builder.AddMapping(
-            &[
-                DWRITE_UNICODE_RANGE {
-                    first: 0,
-                    last: 0xd7ff,
-                },
-                DWRITE_UNICODE_RANGE {
-                    first: 0xf900,
-                    last: 0xeffff,
-                },
-            ],
-            &[wide.as_ptr()],
-            None,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            1.0,
-        )?;
-        builder.AddMappings(&factory.GetSystemFontFallback()?)?;
-        let native: IDWriteTextFormat1 = format.raw().cast()?;
-        native.SetFontFallback(&builder.CreateFontFallback()?)
-    }
 }
 
 /// Normalize source-over alpha for four axial, four diagonal and (when

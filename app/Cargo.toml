@@ -53,5 +53,6 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 workspace = true
 
 [build-dependencies]
+windows.workspace = true
 embed-resource = "3.0.12"
 flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }

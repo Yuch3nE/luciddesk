@@ -5,11 +5,15 @@ use std::{
     cell::RefCell,
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
+    time::{Duration, Instant},
 };
 use windows::canvas::{ColorF, TextAlignment, TextFormat, TextLayout, WordWrapping};
 use windows::core::Result;
 
 const LAYOUT_LIMIT: usize = 1024;
+const WARM_LAYOUTS: usize = 256;
+const PRESSURE_LAYOUTS: usize = 64;
+const COLD_AFTER: Duration = Duration::from_secs(120);
 
 pub struct Label {
     pub pixels: Pixels,
@@ -35,6 +39,7 @@ struct Metrics {
 }
 
 struct CachedLayout {
+    last_used: Instant,
     family: Rc<str>,
     text: Box<str>,
     metrics: Metrics,
@@ -49,6 +54,26 @@ thread_local! {
 pub(super) fn clear_thread_cache() {
     CACHE.replace(LruCache::new(LAYOUT_LIMIT));
     FORMAT.take();
+}
+
+pub(super) fn trim(now: Instant, pressure: bool) -> usize {
+    let keep = if pressure { PRESSURE_LAYOUTS } else { WARM_LAYOUTS };
+    let mut retired = Vec::new();
+    CACHE.with(|slot| {
+        let Ok(mut cache) = slot.try_borrow_mut() else {
+            return;
+        };
+        // Hits move to the back. Stop at the first warm layout.
+        while cache.len() > keep && let Some((_, oldest)) = cache.iter().next() {
+            if !pressure && now.saturating_duration_since(oldest.last_used) < COLD_AFTER {
+                break;
+            }
+            let Some((_, entry)) = cache.remove_lru() else { break; };
+            retired.push(entry.prepared.layout);
+        }
+    });
+    // Release DirectWrite objects outside the TLS borrow.
+    retired.len()
 }
 
 // Layouts in different panes can share a font. Keep DirectWrite calls outside
@@ -120,11 +145,14 @@ pub(super) fn layout_with_font(
     // A digest alone must never select the wrong label or font.
     if let Some(hit) = CACHE.with_borrow_mut(|cache| {
         cache
-            .get(&key)
+            .get_mut(&key)
             .filter(|v| {
                 v.metrics == metrics && v.family.as_ref() == family && v.text.as_ref() == text
             })
-            .map(|v| v.prepared.clone())
+            .map(|v| {
+                v.last_used = Instant::now();
+                v.prepared.clone()
+            })
     }) {
         return Ok(hit);
     }
@@ -154,6 +182,7 @@ pub(super) fn layout_with_font(
         cache.insert(
             key,
             CachedLayout {
+                last_used: Instant::now(),
                 family: style.family,
                 text: text.into(),
                 metrics,
@@ -317,6 +346,32 @@ mod cache_tests {
             first.raw(),
             layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 12.0).raw()
         );
+    }
+
+    #[test]
+    fn idle_and_pressure_trimming_keep_the_most_recent_layouts() {
+        let _sta = crate::pane::test_support::apartment();
+        super::clear_thread_cache();
+        let layout = |i| {
+            super::layout_scaled(&format!("Warm {i}"), 88, 96, 2, 1.0)
+                .unwrap()
+                .0
+        };
+        let hot = layout(0);
+        for i in 1..=super::WARM_LAYOUTS {
+            layout(i);
+        }
+        let now = super::Instant::now();
+        assert_eq!(super::trim(now, false), 0);
+        assert_eq!(layout(0).raw(), hot.raw());
+        assert_eq!(super::trim(now + super::COLD_AFTER, false), 1);
+        assert_eq!(layout(0).raw(), hot.raw());
+        assert_eq!(
+            super::trim(now, true),
+            super::WARM_LAYOUTS - super::PRESSURE_LAYOUTS
+        );
+        assert_eq!(layout(0).raw(), hot.raw());
+        super::clear_thread_cache();
     }
 
     #[test]

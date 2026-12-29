@@ -5,6 +5,7 @@ use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::OpenOptionsExt, io::AsR
 use std::{
     ffi::OsString,
     fs::{self, OpenOptions},
+    ops::ControlFlow,
     path::{Path, PathBuf},
     ptr,
     time::SystemTime,
@@ -117,7 +118,33 @@ pub fn enumerate_managed_desktop_source(
 /// # Errors
 /// Returns an I/O error if the folder cannot be opened or enumerated.
 pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
-    use windows_sys::Win32::{Foundation::{INVALID_HANDLE_VALUE, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError}, Storage::FileSystem::*};
+    let mut items = Vec::new();
+    visit_folder(path, |entry| {
+        items.push(entry);
+        ControlFlow::Continue(())
+    })?;
+    Ok(items)
+}
+
+/// Visit each direct child as it is enumerated, including hidden and system
+/// entries. Returning `Break` closes the search handle immediately.
+/// # Errors
+/// Returns an I/O error if opening or enumerating the folder fails.
+pub fn visit_folder(
+    path: &Path,
+    mut visit: impl FnMut(ShellEntry) -> ControlFlow<()>,
+) -> Result<(), ShellError> {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE},
+        Storage::FileSystem::{
+            FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
+            FindClose, FindFirstFileW, FindNextFileW, WIN32_FIND_DATAW,
+        },
+    };
+    struct Search(HANDLE);
+    impl Drop for Search {
+        fn drop(&mut self) { unsafe { FindClose(self.0); } }
+    }
     // Find data contains type/hidden attributes and timestamps in the same read.
     // No per-child metadata fallback can turn an unknown directory into a file.
     let pattern = windows_sys::wide(path.join("*"));
@@ -125,13 +152,10 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
     let handle = unsafe { FindFirstFileW(pattern.as_ptr(), &raw mut data) };
     if handle == INVALID_HANDLE_VALUE {
         let code = unsafe { GetLastError() };
-        if code == ERROR_FILE_NOT_FOUND && path.is_dir() { return Ok(Vec::new()); }
-        return Err(std::io::Error::from_raw_os_error(code as i32).into());
+        if code == ERROR_FILE_NOT_FOUND && path.is_dir() { return Ok(()); }
+        return Err(std::io::Error::from_raw_os_error(code.cast_signed()).into());
     }
-    struct Search(windows_sys::Win32::Foundation::HANDLE);
-    impl Drop for Search { fn drop(&mut self) { unsafe { FindClose(self.0); } } }
     let _search = Search(handle);
-    let mut items = Vec::new();
     loop {
         let end = data.cFileName.iter().position(|c| *c == 0).unwrap_or(data.cFileName.len());
         let name = std::ffi::OsString::from_wide(&data.cFileName[..end]);
@@ -151,7 +175,7 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
                     std::time::UNIX_EPOCH.checked_sub(duration)
                 }
             };
-            items.push(ShellEntry {
+            let entry = ShellEntry {
                 display_name: name.to_string_lossy().into_owned(),
                 attributes: ShellAttributes {
                     folder, hidden: data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN != 0,
@@ -164,15 +188,18 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
                 created: file_time(data.ftCreationTime),
                 modified: file_time(data.ftLastWriteTime),
                 identity: ShellIdentity::from_path(child),
-            });
+            };
+            if visit(entry).is_break() { break; }
         }
         if unsafe { FindNextFileW(handle, &raw mut data) } == 0 {
             let code = unsafe { GetLastError() };
-            if code != ERROR_NO_MORE_FILES { return Err(std::io::Error::from_raw_os_error(code as i32).into()); }
+            if code != ERROR_NO_MORE_FILES {
+                return Err(std::io::Error::from_raw_os_error(code.cast_signed()).into());
+            }
             break;
         }
     }
-    Ok(items)
+    Ok(())
 }
 
 fn enum_objects(

@@ -4,7 +4,6 @@ use super::{ColorF, Glyphs, Ink, RECT, Run, Scene, canvas};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
-    sync::OnceLock,
 };
 use windows::{
     Win32::{
@@ -15,7 +14,7 @@ use windows::{
                 D2D1_BITMAP_OPTIONS, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1DeviceContext,
                 ID2D1Image,
             },
-            Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile},
+            Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             Direct3D11::{
                 D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
                 D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_FILTER_MIN_MAG_MIP_LINEAR,
@@ -28,7 +27,7 @@ use windows::{
             Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGISurface},
         },
     },
-    core::{Interface, PCSTR, Result, s},
+    core::{Interface, Result},
 };
 
 const LIMIT: usize = 128;
@@ -46,40 +45,6 @@ struct Frame {
     extent: Quad,
     dirty: Quad,
     runs: [Params; LIMIT],
-}
-
-fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
-    let src = include_bytes!("shadow.hlsl");
-    let (mut code, mut diagnostics) = (None, None);
-    unsafe {
-        // D3DCOMPILE_OPTIMIZATION_LEVEL3 = (1 << 15): emit tighter GPU instructions.
-        let result = D3DCompile(
-            src.as_ptr().cast(),
-            src.len(),
-            PCSTR::null(),
-            None,
-            None,
-            entry,
-            profile,
-            1 << 15,
-            0,
-            &raw mut code,
-            Some(&raw mut diagnostics),
-        );
-        if let Some(info) = diagnostics {
-            let message = String::from_utf8_lossy(std::slice::from_raw_parts(
-                info.GetBufferPointer().cast(),
-                info.GetBufferSize(),
-            ));
-            crate::pane::render_trace(format_args!("text shader: {message}"));
-        }
-        result?;
-        let blob = code.ok_or(E_FAIL)?;
-        Ok(
-            std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize())
-                .to_vec(),
-        )
-    }
 }
 
 struct RestoreTarget<'a>(&'a ID2D1DeviceContext, ID2D1Image);
@@ -127,16 +92,8 @@ impl SharedPipeline {
         }) {
             return Ok(cached);
         }
-        static SHADERS: OnceLock<Result<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
-        let (vertex, pixel) = SHADERS
-            .get_or_init(|| {
-                Ok((
-                    compile(s!("vertex"), s!("vs_4_0"))?,
-                    compile(s!("pixel"), s!("ps_4_0"))?,
-                ))
-            })
-            .as_ref()
-            .map_err(Clone::clone)?;
+        let vertex = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.vertex.cso"));
+        let pixel = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.pixel.cso"));
         let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
         let shared = unsafe {
             device.CreateDeferredContext(0, Some(&raw mut deferred))?;

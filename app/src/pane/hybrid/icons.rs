@@ -1,6 +1,6 @@
 //! Desktop icon loading, refresh, and bounded pixel retention.
 use super::{icon_changes, image_retention, refresh_views};
-use crate::pane::{Loaded, PaneApp, assets};
+use crate::pane::{Loaded, PaneApp, assets, layout};
 use luciddesk_core::{DesktopPlacement, ShellIdentity, Workspace};
 use luciddesk_shell::ShellApartment;
 use std::{
@@ -268,7 +268,7 @@ fn refresh_changed_icons(s: &mut PaneApp) -> bool {
         let pending = std::mem::take(&mut *h.icons_dirty.borrow_mut());
         let identities: Vec<_> = pane_identities(&s.workspace).cloned().collect();
         if !identities.is_empty() {
-            let size = h.icon_source_size.max(128);
+            let size = h.icon_source_size.current;
             let (sender, receiver) = mpsc::channel();
             let wake = h.wake.clone();
             let recovery = pending.clone();
@@ -293,7 +293,7 @@ fn refresh_changed_icons(s: &mut PaneApp) -> bool {
                         );
                     }
                     let result = refresh_batch(affected, |identity| {
-                        assets::load(identity, size).map_err(|e| e.to_string())
+                        assets::load_desktop(identity, size).map_err(|e| e.to_string())
                     });
                     let _ = sender.send(result);
                 }) {
@@ -323,7 +323,7 @@ const ICON_BATCH_SIZE: usize = 32;
 const PREWARM_LIMIT: usize = 8;
 
 pub(in crate::pane) struct IconPrewarm {
-    size: i32,
+    size: u32,
     results: mpsc::Receiver<(ShellIdentity, assets::Pixels)>,
     cancelled: Arc<AtomicBool>,
 }
@@ -351,7 +351,7 @@ impl IconPrewarm {
                 started + Duration::from_millis(150),
                 &worker_cancelled,
                 &sender,
-                |identity| assets::load(identity, size).ok(),
+                |identity| assets::load_desktop(identity, size).ok(),
             );
             if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
                 luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.icons",
@@ -369,7 +369,7 @@ impl IconPrewarm {
 
     pub(super) fn apply(self, s: &mut PaneApp) {
         let h = s.session.as_ref().unwrap();
-        if h.dirty.get() || self.size < icon_source_size(s, h.snapshot.dpi) {
+        if h.dirty.get() || self.size != icon_source_size(s, h.snapshot.dpi) {
             return;
         }
         let images = self.take_ready();
@@ -420,20 +420,66 @@ fn apply_prewarmed(
     apply_pane_images(workspace, cache, images);
 }
 
-fn icon_source_size(s: &PaneApp, dpi: u32) -> i32 {
+fn icon_source_size(s: &PaneApp, dpi: u32) -> u32 {
     let scale = s.runtime.as_ref().map_or(1.0, |runtime| runtime.layouts.max_scale());
-    let icon_dip = (super::super::layout::DESKTOP_ICON_SIZE * s.workspace.pane_options().grid_scale / 100.0)
-        .max(luciddesk_core::IconSize::Large.pixels());
-    assets::icon_resolution(icon_dip * scale.max(dpi as f32 / 96.0)).max(128)
+    // Desktop items share a source across tabs, view modes and monitors. Keep
+    // at least a normal grid icon for drag previews and switches from list mode.
+    let defaults = s.workspace.pane_options();
+    let icon_dip = s.workspace.panels().iter()
+        .filter(|panel| {
+            panel.folder().is_none() && !panel.is_search() && !panel.is_monitor() && !panel.list_view()
+        })
+        .map(|panel| {
+            let display = panel.icon_display();
+            if display.icon_only {
+                display.size.pixels()
+            } else {
+                let grid = panel.pane_options().and_then(|p| p.grid_scale).unwrap_or(defaults.grid_scale);
+                layout::DESKTOP_ICON_SIZE * (grid / 100.0)
+            }
+        })
+        .fold(layout::DESKTOP_ICON_SIZE, f32::max);
+    (icon_dip * scale.max(dpi as f32 / 96.0)).round().clamp(1.0, 256.0) as u32
+}
+
+/// Grid previews can change the requested edge on every frame. Keep drawing
+/// the previous source until the size settles, including when shrinking.
+#[derive(Default)]
+pub(super) struct SourceSize {
+    current: u32,
+    pending: Option<(u32, Instant)>,
+}
+
+impl SourceSize {
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.pending.map(|(_, due)| due)
+    }
+
+    fn update(&mut self, edge: u32, now: Instant) -> bool {
+        if self.current == 0 || self.current == edge {
+            self.current = edge;
+            self.pending = None;
+        } else if let Some((target, due)) = self.pending && target == edge {
+            if now >= due {
+                self.current = edge;
+                self.pending = None;
+                return true;
+            }
+        } else {
+            self.pending = Some((edge, now + Duration::from_millis(400)));
+        }
+        false
+    }
 }
 
 pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
     let source_size = icon_source_size(s, s.session.as_ref().unwrap().snapshot.dpi);
     let h = s.session.as_mut().unwrap();
-    if h.icon_source_size != 0 && source_size > h.icon_source_size {
+    let now = Instant::now();
+    if h.icon_source_size.update(source_size, now) {
         h.icons_dirty.borrow_mut().add([super::icon_changes::Change::All]);
+        h.icon_due = Some(now);
     }
-    h.icon_source_size = source_size;
     // A batch already uses up to four Shell STAs. Serialise batches and refresh
     // work so repeated collection events cannot multiply threads and buffers.
     if h.initial_batches != 0 || h.icon_reload.is_some() {
@@ -451,7 +497,7 @@ pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
     }
     let sender = h.sender.clone();
     let wake = h.wake.clone();
-    let size = h.icon_source_size.max(128);
+    let size = h.icon_source_size.current;
     h.initial_batches += 1;
     std::thread::spawn(move || {
         let count = requests.len();
@@ -505,45 +551,55 @@ fn collect_icon_requests(
 
 fn load_icon_batch(
     requests: Vec<ShellIdentity>,
-    size: i32,
+    size: u32,
     publish: impl Fn(ShellIdentity, assets::Pixels) -> bool + Sync,
 ) -> usize {
+    if requests.is_empty() {
+        return 0;
+    }
     let mut batches = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for (index, identity) in requests.into_iter().enumerate() {
-        batches[index % 4].push(identity);
+        batches[index % batches.len()].push(identity);
     }
+    let load = |batch: Vec<ShellIdentity>| {
+        let Ok(_sta) = ShellApartment::initialize_sta() else {
+            return 0;
+        };
+        let mut loaded = 0;
+        for identity in batch {
+            match assets::load_desktop(&identity, size) {
+                Ok(image) => {
+                    if !publish(identity, image) {
+                        break;
+                    }
+                    loaded += 1;
+                }
+                Err(error) => luciddesk_diagnostics::log(
+                    luciddesk_diagnostics::Level::Error,
+                    "pane.hybrid.icons",
+                    &format!("Pane icon load failed: {error}"),
+                ),
+            }
+        }
+        loaded
+    };
+    // queue_pane_icons already spawned a dedicated batch thread. Have it
+    // handle the first partition while the other three STAs work in parallel.
+    let [first, rest @ ..] = batches;
     std::thread::scope(|scope| {
-        let workers: Vec<_> = batches
+        let load = &load;
+        let workers: Vec<_> = rest
             .into_iter()
             .filter(|batch| !batch.is_empty())
-            .map(|batch| {
-                let publish = &publish;
-                scope.spawn(move || {
-                    let Ok(_sta) = ShellApartment::initialize_sta() else {
-                        return 0;
-                    };
-                    let mut loaded = 0;
-                    for identity in batch {
-                        match assets::load(&identity, size) {
-                            Ok(image) => {
-                                if !publish(identity, image) {
-                                    break;
-                                }
-                                loaded += 1;
-                            }
-                            Err(error) => {
-                                luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid.icons", &format!("Pane icon load failed: {error}"));
-                            }
-                        }
-                    }
-                    loaded
-                })
-            })
+            .map(|batch| scope.spawn(move || load(batch)))
             .collect();
-        workers
+        // Isolate loader panics in the same way as joining a helper.
+        let local = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(first)))
+            .unwrap_or_default();
+        local + workers
             .into_iter()
             .map(|worker| worker.join().unwrap_or_default())
-            .sum()
+            .sum::<usize>()
     })
 }
 

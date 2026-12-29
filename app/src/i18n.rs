@@ -4,7 +4,7 @@ use fluent_bundle::{FluentArgs, FluentResource, concurrent::FluentBundle};
 use std::{
     collections::HashMap,
     io::Read,
-    sync::{LazyLock, atomic::{AtomicUsize, Ordering}},
+    sync::{LazyLock, OnceLock, atomic::{AtomicUsize, Ordering}},
 };
 
 pub const LANGUAGES: [(&str, &str); 8] = [
@@ -29,10 +29,23 @@ const SOURCES: [&[u8]; 7] = [
 static ACTIVE: AtomicUsize = AtomicUsize::new(usize::MAX);
 // Keep separate from pane visibility's WM_APP + 196..=198 lifecycle messages.
 pub const CHANGED: u32 = 0x8000 + 200;
+struct Translation {
+    text: Box<str>,
+    // Only native window titles and editor cues request a UTF-16 pointer.
+    wide: OnceLock<Box<[u16]>>,
+}
+
+impl Translation {
+    fn wide(&self) -> *const u16 {
+        self.wide
+            .get_or_init(|| windows_sys::wide(self.text.as_ref()).into_boxed_slice())
+            .as_ptr()
+    }
+}
+
 struct Catalog {
-    bundle: FluentBundle<FluentResource>,
-    text: HashMap<String, String>,
-    wide: HashMap<String, Vec<u16>>,
+    templates: FluentBundle<FluentResource>,
+    labels: HashMap<Box<str>, Translation>,
 }
 static CATALOGS: [LazyLock<Catalog>; 7] = [
     LazyLock::new(|| catalog(0)),
@@ -51,33 +64,39 @@ fn source(i: usize) -> String {
     text
 }
 
-fn catalog(i: usize) -> Catalog {
-    let source = source(i);
-    let resource = FluentResource::try_new(source.clone()).expect("validated Fluent resource");
+fn bundle(i: usize, source: String) -> FluentBundle<FluentResource> {
+    let resource = FluentResource::try_new(source).expect("validated Fluent resource");
     let mut bundle = FluentBundle::new_concurrent(vec![LANGUAGES[i + 1].0.parse().unwrap()]);
     bundle.set_use_isolating(false);
     bundle.add_resource(resource).expect("unique message IDs");
-    let mut text = HashMap::new();
-    let mut wide = HashMap::new();
+    bundle
+}
+
+fn catalog(i: usize) -> Catalog {
+    let source = source(i);
+    let full = bundle(i, source.clone());
+    let mut labels = HashMap::new();
+    let mut templates = String::new();
+    // The project's FTL files use one message per line. Resolve labels against
+    // the full resource once. Only messages with arguments need a resident AST.
     for line in source
         .lines()
         .filter(|line| line.contains(" = ") && !line.starts_with('#'))
     {
-        let id = line.split(" = ").next().unwrap();
         if line.contains("{ $") {
+            templates.push_str(line);
+            templates.push('\n');
             continue;
         }
-        let value = bundle.get_message(id).unwrap().value().unwrap();
+        let id = line.split_once(" = ").unwrap().0;
+        let value = full.get_message(id).unwrap().value().unwrap();
         let mut errors = Vec::new();
-        let rendered = bundle.format_pattern(value, None, &mut errors).into_owned();
+        let text = full.format_pattern(value, None, &mut errors).into_owned();
         assert!(errors.is_empty(), "{id}: {errors:?}");
-        wide.insert(
-            id.to_owned(),
-            windows_sys::wide(&rendered),
-        );
-        text.insert(id.to_owned(), rendered);
+        labels.insert(id.into(), Translation { text: text.into_boxed_str(), wide: OnceLock::new() });
     }
-    Catalog { bundle, text, wide }
+    drop(full);
+    Catalog { templates: bundle(i, templates), labels }
 }
 
 pub fn resolve(language: &str) -> usize {
@@ -149,20 +168,17 @@ fn active() -> usize {
 }
 pub fn language() -> &'static str { LANGUAGES[active() + 1].0 }
 
-pub fn text(id: &'static str) -> &'static str {
+fn label(id: &str) -> Option<&'static Translation> {
     CATALOGS[active()]
-        .text
+        .labels
         .get(id)
-        .or_else(|| CATALOGS[2].text.get(id))
-        .map_or(id, String::as_str)
+        .or_else(|| CATALOGS[2].labels.get(id))
+}
+pub fn text(id: &'static str) -> &'static str {
+    label(id).map_or(id, |entry| &entry.text)
 }
 pub fn wide(id: &'static str) -> *const u16 {
-    CATALOGS[active()]
-        .wide
-        .get(id)
-        .or_else(|| CATALOGS[2].wide.get(id))
-        .expect("static translated text")
-        .as_ptr()
+    label(id).expect("static translated text").wide()
 }
 pub fn format(id: &str, values: &[(&str, String)]) -> String {
     format_locale(active(), id, values)
@@ -173,7 +189,11 @@ fn format_locale(locale: usize, id: &str, values: &[(&str, String)]) -> String {
         args.set(*name, value.as_str());
     }
     for index in [locale, 2] {
-        let bundle = &CATALOGS[index].bundle;
+        let catalog = &CATALOGS[index];
+        if let Some(label) = catalog.labels.get(id) {
+            return label.text.to_string();
+        }
+        let bundle = &catalog.templates;
         if let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) {
             let mut errors = Vec::new();
             let output = bundle.format_pattern(pattern, Some(&args), &mut errors);
@@ -196,6 +216,18 @@ mod tests {
             let original = std::fs::read_to_string(directory.join(format!("{language}.ftl"))).unwrap();
             assert_eq!(source(index), original, "{language}");
         }
+    }
+
+    #[test]
+    fn native_strings_are_created_on_demand_and_keep_a_stable_address() {
+        let data = catalog(0);
+        assert!(data.labels.values().all(|label| label.wide.get().is_none()));
+        let about = &data.labels["ui-about"];
+        let first = about.wide();
+        assert_eq!(about.wide(), first);
+        assert_eq!(about.wide.get().unwrap().as_ref(), windows_sys::wide("关于"));
+        assert_eq!(data.labels.values().filter(|label| label.wide.get().is_some()).count(), 1);
+        assert!(data.templates.get_message("ui-about").is_none());
     }
 
     #[test]
@@ -310,6 +342,7 @@ mod tests {
                 .map(|l| l.split(" = ").next().unwrap())
                 .collect();
             assert_eq!(ids, other);
+            let original = bundle(index, source.clone());
             for line in source
                 .lines()
                 .filter(|l| !l.starts_with('#') && l.contains(" = "))
@@ -320,12 +353,20 @@ mod tests {
                 for part in line.split("{ $").skip(1) {
                     args.set(part.split(' ').next().unwrap(), "example");
                 }
-                let bundle = &CATALOGS[index].bundle;
-                let pattern = bundle.get_message(id).unwrap().value().unwrap();
+                let pattern = original.get_message(id).unwrap().value().unwrap();
                 let mut errors = Vec::new();
-                let text = bundle.format_pattern(pattern, Some(&args), &mut errors);
+                let text = original.format_pattern(pattern, Some(&args), &mut errors);
                 assert!(errors.is_empty(), "{index}/{id}: {errors:?}");
                 assert!(!text.is_empty());
+                let catalog = &CATALOGS[index];
+                if let Some(label) = catalog.labels.get(id) {
+                    assert_eq!(label.text.as_ref(), text, "{index}/{id}");
+                } else {
+                    let pattern = catalog.templates.get_message(id).unwrap().value().unwrap();
+                    let compact = catalog.templates.format_pattern(pattern, Some(&args), &mut errors);
+                    assert!(errors.is_empty(), "{index}/{id}: {errors:?}");
+                    assert_eq!(compact, text, "{index}/{id}");
+                }
             }
         }
     }

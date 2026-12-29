@@ -30,7 +30,7 @@ pub use modern_menu::{
 };
 pub use namespace::{
     ShellAttributes, ShellEntry, enumerate_folder,
-    enumerate_managed_desktop_source, local_app_data_path,
+    enumerate_managed_desktop_source, local_app_data_path, visit_folder,
 };
 pub use native_layout::{
     NativeDesktopError, NativeDesktopReader, NativeDesktopRevision, NativeDesktopSnapshot,

@@ -1,3 +1,6 @@
+#[path = "build/shaders.rs"]
+mod shaders;
+
 fn main() {
     let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .parent()
@@ -9,6 +12,7 @@ fn main() {
         "app/assets",
         "app/locales",
         "app/build.rs",
+        "app/build/shaders.rs",
         "app/Cargo.toml",
         "Cargo.toml",
         "Cargo.lock",
@@ -92,6 +96,7 @@ fn main() {
         .replace("@VERSION_STRING@", &version);
     let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     compress_locales(&out_dir).expect("failed to compress Fluent resources");
+    shaders::compile(&out_dir);
     for (bin, description) in [("luciddesk", "LucidDesk"), ("updater", "LucidDesk Updater")] {
         let rc = resource.replace("@BINARY@", bin).replace("@DESCRIPTION@", description);
         compile_resources(&out_dir.join(format!("{bin}.rc")), &rc, bin);

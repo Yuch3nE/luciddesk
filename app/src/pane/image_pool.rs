@@ -7,9 +7,38 @@ use std::{
 };
 
 const MAX_ENTRIES: usize = 4096;
+static POOL: OnceLock<Mutex<ImagePool>> = OnceLock::new();
+
+/// Keep the newest prefix that fits. After the first overflow, older images
+/// are dropped even if one would fit in the remaining space.
+pub(super) struct Budget {
+    pub bytes: usize,
+    pub slots: usize,
+}
+
+impl Budget {
+    pub fn keep(&mut self, pixels: &assets::Pixels) -> bool {
+        let size = pixels.data.capacity();
+        if self.slots == 0 || size > self.bytes {
+            self.slots = 0;
+            return false;
+        }
+        self.slots -= 1;
+        self.bytes -= size;
+        true
+    }
+}
+
+pub(super) fn prune(pressure: bool) {
+    if let Some(pool) = POOL.get()
+        && let Ok(mut pool) = pool.try_lock()
+        && (pressure || pool.entries.len() >= 256)
+    {
+        pool.prune(pressure);
+    }
+}
 
 pub(super) fn intern(image: Arc<assets::Pixels>) -> Arc<assets::Pixels> {
-    static POOL: OnceLock<Mutex<ImagePool>> = OnceLock::new();
     // Hash outside the lock so independent Shell workers can run concurrently.
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     image.width.hash(&mut hash);
@@ -28,22 +57,34 @@ struct ImagePool {
     sweep_countdown: u8,
 }
 impl ImagePool {
+    fn sweep(&mut self) {
+        self.entries.retain(|_, image| image.strong_count() > 0);
+        self.sweep_countdown = 255;
+    }
+
+    fn prune(&mut self, pressure: bool) {
+        self.sweep();
+        if (pressure || self.entries.capacity() > 512)
+            && self.entries.len() * 4 < self.entries.capacity()
+        {
+            self.entries.shrink_to_fit();
+        }
+    }
+
     fn intern_key(&mut self, key: u64, image: Arc<assets::Pixels>) -> Arc<assets::Pixels> {
-        if let Some(existing) = self.entries.get(&key).and_then(Weak::upgrade) {
-            // Hash collisions must never substitute a different thumbnail.
-            if existing.width == image.width
-                && existing.height == image.height
-                && existing.data == image.data
-            {
-                return existing;
-            }
+        // Hash collisions must never substitute a different thumbnail.
+        if let Some(existing) = self.entries.get(&key).and_then(Weak::upgrade)
+            && existing.width == image.width
+            && existing.height == image.height
+            && existing.data == image.data
+        {
+            return existing;
         }
         if self.entries.len() >= MAX_ENTRIES {
             // At capacity, avoid scanning thousands of live weak references on
             // every new thumbnail. Missing interning slots never block loading.
             if self.sweep_countdown == 0 {
-                self.entries.retain(|_, image| image.strong_count() > 0);
-                self.sweep_countdown = 255;
+                self.sweep();
             } else {
                 self.sweep_countdown -= 1;
             }
@@ -59,6 +100,30 @@ impl ImagePool {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn idle_pruning_releases_expired_allocations_but_preserves_live_sharing() {
+        let mut pool = ImagePool::default();
+        let pixels = || {
+            Arc::new(assets::Pixels {
+                width: 1,
+                height: 1,
+                data: vec![0; 4],
+            })
+        };
+        let live = pool.intern_key(0, pixels());
+        for key in 1..1024 {
+            pool.intern_key(key, pixels());
+        }
+        let before = pool.entries.capacity();
+        pool.prune(false);
+        assert_eq!(pool.entries.len(), 1);
+        assert!(pool.entries.capacity() < before);
+        assert!(Arc::ptr_eq(&pool.intern_key(0, pixels()), &live));
+        drop(live);
+        pool.prune(true);
+        assert_eq!(pool.entries.capacity(), 0);
+    }
 
     #[test]
     fn independent_threads_share_pixels_without_extending_their_lifetime() {

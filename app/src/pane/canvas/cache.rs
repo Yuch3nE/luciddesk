@@ -17,10 +17,11 @@ const BRUSH_LIMIT: usize = 64;
 const ICON_LIMIT: usize = 64;
 const GRADIENT_LIMIT: usize = 16;
 const TEXT_LIMIT: usize = 512;
-const STALE_TEXT_THRESHOLD: usize = 128;
 const STALE_TEXT_FRAMES: u64 = 2;
 const SHADOW_LIMIT: usize = 192;
-const STALE_SHADOW_THRESHOLD: usize = 48;
+// Physical BGRA pixels grow with the square of the display scale. A count
+// limit alone can leave a few large glyph runs occupying tens of MiB.
+const SHADOW_BYTES: usize = 8 * 1024 * 1024;
 const STALE_SHADOW_FRAMES: u64 = 2;
 const MAX_SHADOW_BITMAP_W: u32 = 2048;
 const MAX_SHADOW_BITMAP_H: u32 = 512;
@@ -60,6 +61,7 @@ struct ShadowKey {
     style: u8,
 }
 
+#[derive(Clone)]
 pub(super) struct CachedShadow {
     pub(super) bitmap: ID2D1Bitmap1,
     pub(super) offset_x: f32,
@@ -71,11 +73,8 @@ pub(super) struct CachedShadow {
 struct ShadowEntry {
     // Retain the layout COM object so its raw address cannot be recycled while cached.
     _layout: c::TextLayout,
-    bitmap: ID2D1Bitmap1,
-    offset_x: f32,
-    offset_y: f32,
-    width_dip: f32,
-    height_dip: f32,
+    shadow: CachedShadow,
+    bytes: usize,
     frame: u64,
 }
 
@@ -101,6 +100,7 @@ pub(crate) struct FrameCache {
     text: LinkedHashMap<TextKey, TextEntry>,
     shadow_scratch: Option<ShadowScratch>,
     shadows: LinkedHashMap<ShadowKey, ShadowEntry>,
+    shadow_bytes: usize,
     #[cfg(test)]
     creations: (usize, usize),
     #[cfg(test)]
@@ -119,35 +119,29 @@ impl FrameCache {
             self.brushes.clear();
             self.gradients.clear();
             self.shadow_scratch = None;
-            self.shadows.clear();
             self.context = Some(context.clone());
         }
         if context_changed || self.scale.to_bits() != scale.to_bits() {
             self.svg = None;
             self.rounded_clip = None;
             self.icons.clear();
-            self.shadows.clear();
             self.clear_text();
             self.scale = scale;
-        } else {
-            if self.text.len() > STALE_TEXT_THRESHOLD {
-                // Hits move to the back, so all stale layouts form a prefix.
-                while self
-                    .text
-                    .front()
-                    .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_TEXT_FRAMES)
-                {
-                    self.text.pop_front();
-                }
+            return;
+        }
+        // Hits move to the back, so all stale entries form a prefix.
+        if self.text.len() > TEXT_LIMIT / 4 {
+            while let Some((_, entry)) = self.text.front()
+                && self.frame.wrapping_sub(entry.frame) > STALE_TEXT_FRAMES
+            {
+                self.text.pop_front();
             }
-            if self.shadows.len() > STALE_SHADOW_THRESHOLD {
-                while self
-                    .shadows
-                    .front()
-                    .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_SHADOW_FRAMES)
-                {
-                    self.shadows.pop_front();
-                }
+        }
+        if self.shadows.len() > SHADOW_LIMIT / 4 || self.shadow_bytes > SHADOW_BYTES / 4 {
+            while let Some((_, entry)) = self.shadows.front()
+                && self.frame.wrapping_sub(entry.frame) > STALE_SHADOW_FRAMES
+            {
+                self.evict_shadow();
             }
         }
     }
@@ -155,6 +149,25 @@ impl FrameCache {
     pub fn clear_text(&mut self) {
         self.text.clear();
         self.shadows.clear();
+        self.shadow_bytes = 0;
+    }
+
+    fn evict_shadow(&mut self) {
+        if let Some((_, entry)) = self.shadows.pop_front() {
+            self.shadow_bytes -= entry.bytes;
+        }
+    }
+
+    fn reserve_shadow(&mut self, bytes: usize) -> bool {
+        while self.shadows.len() >= SHADOW_LIMIT || self.shadow_bytes + bytes > SHADOW_BYTES {
+            // Keep this frame's working set. Subsequent misses can draw the
+            // original DirectWrite taps without re-baking every hit next frame.
+            if self.shadows.front().is_none_or(|(_, entry)| entry.frame == self.frame) {
+                return false;
+            }
+            self.evict_shadow();
+        }
+        true
     }
 
     fn text_entry(
@@ -392,17 +405,9 @@ impl FrameCache {
                 luciddesk_core::TextShadowStyle::Soft => 1,
             },
         };
-        if let Entry::Occupied(mut slot) = self.shadows.entry(key) {
-            slot.to_back();
-            let entry = slot.into_mut();
+        if let Some(entry) = self.shadows.to_back(&key) {
             entry.frame = self.frame;
-            return Some(CachedShadow {
-                bitmap: entry.bitmap.clone(),
-                offset_x: entry.offset_x,
-                offset_y: entry.offset_y,
-                width_dip: entry.width_dip,
-                height_dip: entry.height_dip,
-            });
+            return Some(entry.shadow.clone());
         }
 
         // Compute tight glyph ink bounds (including overhanging glyphs) plus shadow reach.
@@ -444,6 +449,10 @@ impl FrameCache {
         let px_w = (end_px_x - offset_px_x).max(0.0) as u32;
         let px_h = (end_px_y - offset_px_y).max(0.0) as u32;
         if px_w == 0 || px_h == 0 || px_w > MAX_SHADOW_BITMAP_W || px_h > MAX_SHADOW_BITMAP_H {
+            return None;
+        }
+        let bytes = px_w as usize * px_h as usize * 4;
+        if !self.reserve_shadow(bytes) {
             return None;
         }
 
@@ -533,29 +542,20 @@ impl FrameCache {
         {
             self.shadow_bakes += 1;
         }
-        let width_dip = px_w as f32 / scale;
-        let height_dip = px_h as f32 / scale;
-        if self.shadows.len() >= SHADOW_LIMIT {
-            self.shadows.pop_front();
-        }
-        self.shadows.insert(
-            key,
-            ShadowEntry {
-                _layout: layout.clone(),
-                bitmap: bitmap.clone(),
-                offset_x,
-                offset_y,
-                width_dip,
-                height_dip,
-                frame: self.frame,
-            },
-        );
-        Some(CachedShadow {
+        let shadow = CachedShadow {
             bitmap,
             offset_x,
             offset_y,
-            width_dip,
-            height_dip,
-        })
+            width_dip: px_w as f32 / scale,
+            height_dip: px_h as f32 / scale,
+        };
+        self.shadow_bytes += bytes;
+        self.shadows.insert(key, ShadowEntry {
+            _layout: layout.clone(),
+            shadow: shadow.clone(),
+            bytes,
+            frame: self.frame,
+        });
+        Some(shadow)
     }
 }

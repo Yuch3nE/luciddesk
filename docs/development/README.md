@@ -22,7 +22,7 @@
 | 图标收纳、释放或 Explorer 恢复 | [成员过滤](hybrid-desktop.md) → [选择与刷新时序](selection-latency.md) → [后台调度](event-driven-runtime.md) |
 | 菜单、重命名、选择或焦点异常 | [菜单与重命名](pane-item-rename.md) → [面板层级](pane-drag-order.md) → [选择时序](selection-latency.md) |
 | CLI、Agent 或 Skill | [CLI 接口设计](cli-agent.md) → [用户命令指南](../cli.md) → [Pane 模块边界](pane-structure.md) |
-| 绘制、材质、首帧或资源占用 | [绘图与绑定](rendering.md) → [背景材质](mica-materials.md) → [图标内存管理](memory-optimization.md) |
+| 绘制、材质、首帧或资源占用 | [绘图与绑定](rendering.md) → [背景材质](mica-materials.md) → [内存管理](memory-optimization.md) |
 | 标签切换、排序或窗口合并 | [普通面板标签页](pane-tabs.md) → [面板层级](pane-drag-order.md) → [存储](storage.md) |
 | 设置页、语言或字体布局 | [设置组件](settings-components.md) → [多语言](localization.md) → [绘图](rendering.md) |
 | 配置、数据兼容或备份恢复 | [配置与工作区存储](storage.md) → [API 与提交边界](rust-api-review.md) → [验证要求](validation.md) |
@@ -64,7 +64,7 @@
 | --- | --- |
 | [绘图与绑定](rendering.md) | 绘制、呈现背压、失败恢复、资源复用、绑定转换与首帧 |
 | [背景材质与主题](mica-materials.md) | 材质参数、主题、系统策略及回退 |
-| [图标内存管理](memory-optimization.md) | 像素共享、CPU/GPU 缓存预算及回收 |
+| [内存管理](memory-optimization.md) | 大目录、像素共享、文字布局、CPU/GPU 缓存预算及回收 |
 | [设置页公共组件](settings-components.md) | 场景与 Action、动态布局、滚动、字体搜索和测试 |
 | [多语言](localization.md) | Fluent 资源、语言注册、字体回退及布局验证 |
 | [配置与工作区存储](storage.md) | TOML 与数据库分工、限定升级、保存和备份恢复 |

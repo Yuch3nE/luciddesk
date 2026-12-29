@@ -108,8 +108,9 @@ pub struct ItemDetails {
     pub grid_position: Option<GridPosition>,
     pub free_position: Option<luciddesk_core::PointDip>,
     pub defer_placeholder: bool,
-    pub kind: String,
-    pub modified: String,
+    // A folder snapshot and its visible model share immutable display text.
+    pub kind: Arc<str>,
+    pub modified: Arc<str>,
     pub folder: bool,
     pub hidden: bool,
     pub modified_time: Option<std::time::SystemTime>,

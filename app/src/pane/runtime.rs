@@ -7,6 +7,7 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod memory;
 mod wallpaper;
 pub(super) use wallpaper::{listener as wallpaper_listener, wallpaper_dark};
 
@@ -22,6 +23,7 @@ pub(super) struct State {
     waiting_for_desktop: bool,
     readiness_since: Instant,
     last_maintenance: Instant,
+    memory: memory::Maintenance,
     pub layouts: display_layout::Layouts,
     pub(super) icon_prewarm: Option<hybrid::IconPrewarm>,
     pub backup: recovery::Manager,
@@ -42,6 +44,7 @@ impl State {
             waiting_for_desktop: true,
             readiness_since: Instant::now(),
             last_maintenance: Instant::now(),
+            memory: memory::Maintenance::default(),
             layouts: Default::default(),
             icon_prewarm: None,
             backup: recovery::Manager::default(),
@@ -270,8 +273,13 @@ fn maintain_updates(state: &Rc<RefCell<PaneApp>>) {
 
 pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>, force: bool) -> Result<(), String> {
     maintain_updates(state);
-    if let Some(runtime) = &mut state.borrow_mut().runtime {
-        runtime.last_maintenance = Instant::now();
+    let now = Instant::now();
+    let check = state.borrow_mut().runtime.as_mut().and_then(|runtime| {
+        runtime.last_maintenance = now;
+        runtime.memory.poll(now)
+    });
+    if let Some(check) = check {
+        check.run(state, now);
     }
     display_layout::tick(state)?;
     recovery::maintain(state);

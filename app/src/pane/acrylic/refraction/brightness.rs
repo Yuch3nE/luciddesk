@@ -28,18 +28,63 @@ pub(super) struct Grid {
 
 #[derive(Clone, Copy)]
 struct Patch {
-    rgb: [f32; 3],
+    // Sixteen 8-bit samples have an exact sum in 0..=4080. Retain that
+    // sum instead of three floats for every cell in the wallpaper.
+    sums: [u16; 3],
     detail: bool,
+    // Fits in the padding after detail. Avoid decoding each live neighbour
+    // again for both horizontal and vertical contrast checks.
+    band: LumaBand,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LumaBand {
+    Dark,
+    Mid,
+    Bright,
+}
+
+impl Patch {
+    const OFFSETS: [usize; 4] = [1, 6, 9, 14];
+    const TAPS: u16 = 16;
+    const MAX: u16 = Self::TAPS * 255;
+
+    fn live(rgb: [u8; 3]) -> Self {
+        let [r, g, b] = rgb.map(|v| f32::from(v) / 255.);
+        let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        Self {
+            sums: rgb.map(|value| u16::from(value) * Self::TAPS),
+            detail: false,
+            band: if gray < 0.37 {
+                LumaBand::Dark
+            } else if gray > 0.63 {
+                LumaBand::Bright
+            } else {
+                LumaBand::Mid
+            },
+        }
+    }
+
+    fn rgb(self) -> [f32; 3] {
+        self.sums.map(|sum| f32::from(sum) / f32::from(Self::MAX))
+    }
+
+    fn matches_live(self, rgb: [u8; 3]) -> bool {
+        self.sums.into_iter().zip(rgb).all(|(sum, value)| {
+            sum.abs_diff(u16::from(value) * Self::TAPS) <= 3 * Self::TAPS
+        })
+    }
 }
 
 fn mark_live_detail(values: &mut [Patch], width: usize) {
-    let gray = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
     for i in 0..values.len() {
-        let mid = gray(values[i].rgb);
+        let opposite = match values[i].band {
+            LumaBand::Mid => continue,
+            LumaBand::Bright => LumaBand::Dark,
+            LumaBand::Dark => LumaBand::Bright,
+        };
         let alternating = |step: usize| {
-            let a = gray(values[i - step].rgb);
-            let b = gray(values[i + step].rgb);
-            (a.min(b) > 0.63 && mid < 0.37) || (a.max(b) < 0.37 && mid > 0.63)
+            values[i - step].band == opposite && values[i + step].band == opposite
         };
         let x = i % width;
         values[i].detail = (x > 0 && x + 1 < width && alternating(1))
@@ -109,12 +154,12 @@ impl Grid {
         let mut values = Vec::with_capacity(width * height);
         for y in 0..height {
             for x in 0..width {
-                let mut rgb = [0u32; 3];
+                let mut sums = [0u16; 3];
                 let mut dark = 0;
                 let mut bright = 0;
                 // Stagger taps so regular fine stripes cannot all land between samples.
-                for dy in [1, 6, 9, 14] {
-                    for dx in [1, 6, 9, 14] {
+                for dy in Patch::OFFSETS {
+                    for dx in Patch::OFFSETS {
                         let i = ((y * 16 + dy).min(h - 1) * w + (x * 16 + dx).min(w - 1)) * 4;
                         // Keep within-tile contrast that would disappear in the mean.
                         let p = &pixels.data[i..i + 3];
@@ -123,14 +168,15 @@ impl Grid {
                                 >> 8;
                         dark += i32::from(gray < 95);
                         bright += i32::from(gray > 160);
-                        for (c, sum) in rgb.iter_mut().enumerate() {
-                            *sum += pixels.data[i + 2 - c] as u32;
+                        for (c, sum) in sums.iter_mut().enumerate() {
+                            *sum += u16::from(p[2 - c]);
                         }
                     }
                 }
                 values.push(Patch {
-                    rgb: rgb.map(|v| v as f32 / (16. * 255.)),
+                    sums,
                     detail: dark >= 3 && bright >= 3,
+                    band: LumaBand::Mid,
                 });
             }
         }
@@ -228,24 +274,22 @@ impl Sample {
     }
 
     #[inline]
-    fn at_uv(&self, mut u: f32, mut v: f32) -> Patch {
+    fn at_uv(&self, mut u: f32, mut v: f32) -> ([f32; 3], bool) {
         if self.tile {
             u = u.rem_euclid(1.);
             v = v.rem_euclid(1.);
         } else if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
-            return Patch {
-                rgb: self.outside,
-                detail: false,
-            };
+            return (self.outside, false);
         }
         let grid = &self.grid;
         let x = ((u * grid.width as f32) as usize).min(grid.width - 1);
         let y = ((v * grid.height as f32) as usize).min(grid.height - 1);
-        grid.values[y * grid.width + x]
+        let patch = grid.values[y * grid.width + x];
+        (patch.rgb(), patch.detail)
     }
 
     #[inline]
-    fn at(&self, x: f32, y: f32) -> Patch {
+    fn at(&self, x: f32, y: f32) -> ([f32; 3], bool) {
         if let Some(regions) = &self.regions {
             let (px, py) = (x * self.scale, y * self.scale);
             let [ox, oy, w, h] = regions
@@ -262,8 +306,8 @@ impl Sample {
     }
 
     fn background_rgb(&self, x: f32, y: f32) -> ([f32; 3], bool) {
-        let patch = self.at(x, y);
-        let mut rgb = patch.rgb;
+        let (center, detail) = self.at(x, y);
+        let mut rgb = center;
         let radius = self.material.blur();
         if radius > 0. {
             // Use the same rotated ring and center weight as sampleSoft in
@@ -278,19 +322,19 @@ impl Sample {
             let wide = radius > 16.;
             let weight = if wide { 0.12 } else { weight };
             for (dx, dy) in [(a, b), (-b, a), (-a, -b), (b, -a)] {
-                let tap = self.at(x + dx, y + dy);
+                let (tap, _) = self.at(x + dx, y + dy);
                 for (i, channel) in rgb.iter_mut().enumerate() {
-                    *channel += (tap.rgb[i] - patch.rgb[i]) * weight;
+                    *channel += (tap[i] - center[i]) * weight;
                 }
                 if wide {
-                    let outer = self.at(x + 2. * (dx - dy), y + 2. * (dy + dx));
+                    let (outer, _) = self.at(x + 2. * (dx - dy), y + 2. * (dy + dx));
                     for (i, channel) in rgb.iter_mut().enumerate() {
-                        *channel += (outer.rgb[i] - patch.rgb[i]) * 0.10;
+                        *channel += (outer[i] - center[i]) * 0.10;
                     }
                 }
             }
         }
-        let detailed = patch.detail && self.material.retains_detail();
+        let detailed = detail && self.material.retains_detail();
         (painted(self.material.color(rgb, y * self.inv_height)), detailed)
     }
 
@@ -667,9 +711,9 @@ impl Readback {
             self.pending = false;
             result?;
             let (w_usize, h_usize) = (width as usize, height as usize);
-            // Compare directly against the previous Grid in-place before
-            // allocating (~130 KB at 1080p) so quiescent live frames do 0 heap
-            // allocations and preserve Arc::ptr_eq for Sample::same().
+            // Compare against the previous grid before allocating a replacement
+            // (~63 KiB at 1080p). Unchanged frames keep the same Arc for
+            // Sample::same() and do not allocate.
             let unchanged = self.grid.as_ref().is_some_and(|prev| {
                 prev.width == w_usize
                     && prev.height == h_usize
@@ -683,11 +727,9 @@ impl Readback {
                                 w_usize * 4,
                             );
                             let prev_row = &prev.values[y * w_usize..(y + 1) * w_usize];
-                            row.chunks_exact(4).zip(prev_row).all(|(p, a)| {
-                                (f32::from(p[2]) - a.rgb[0] * 255.0).abs() <= 3.0
-                                    && (f32::from(p[1]) - a.rgb[1] * 255.0).abs() <= 3.0
-                                    && (f32::from(p[0]) - a.rgb[2] * 255.0).abs() <= 3.0
-                            })
+                            row.chunks_exact(4)
+                                .zip(prev_row)
+                                .all(|(p, a)| a.matches_live([p[2], p[1], p[0]]))
                         })
                     }
             });
@@ -706,10 +748,7 @@ impl Readback {
                         // The mip has lost sub-texel detail. Detect alternating
                         // neighbours in either direction, without a second readback.
                         for p in row.as_chunks::<4>().0 {
-                            values.push(Patch {
-                                rgb: [p[2], p[1], p[0]].map(|v| f32::from(v) / 255.0),
-                                detail: false,
-                            });
+                            values.push(Patch::live([p[2], p[1], p[0]]));
                         }
                     }
                 }
@@ -751,6 +790,51 @@ impl Readback {
 mod tests {
     use super::*;
 
+    fn patch(rgb: [f32; 3]) -> Patch {
+        Patch {
+            sums: rgb.map(|channel| (channel * f32::from(Patch::MAX)).round() as u16),
+            detail: false,
+            band: LumaBand::Mid,
+        }
+    }
+
+    #[test]
+    fn compact_grid_preserves_every_channel_and_live_threshold() {
+        assert_eq!(size_of::<Patch>(), 8);
+        assert_eq!(Patch::OFFSETS.len().pow(2), usize::from(Patch::TAPS));
+        for sum in 0..=Patch::MAX {
+            let stored = Patch { sums: [sum; 3], detail: false, band: LumaBand::Mid };
+            assert_eq!(stored.rgb()[0].to_bits(), (f32::from(sum) / (16. * 255.)).to_bits());
+        }
+        for level in 0..=u8::MAX {
+            let stored = Patch::live([level; 3]);
+            let previous = f32::from(level) / 255.;
+            assert_eq!(stored.rgb()[0].to_bits(), previous.to_bits());
+            for current in 0..=u8::MAX {
+                assert_eq!(
+                    stored.matches_live([level, current, level]),
+                    (f32::from(current) - previous * 255.).abs() <= 3.
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn live_bands_match_the_original_contrast_test_in_both_axes() {
+        for level in 0..=u8::MAX {
+            let gray = f32::from(level) / 255.;
+            let luma = 0.2126 * gray + 0.7152 * gray + 0.0722 * gray;
+            for (outer, expected) in [(0, luma > 0.63), (255, luma < 0.37)] {
+                for width in [1, 3] {
+                    let mut row = [outer, level, outer].map(|v| Patch::live([v; 3]));
+                    mark_live_detail(&mut row, width);
+                    assert_eq!(row[1].detail, expected);
+                    assert!(!row[0].detail && !row[2].detail);
+                }
+            }
+        }
+    }
+
     fn halves(left: u8, right: u8) -> Arc<Grid> {
         let pixels = crate::pane::assets::Pixels {
             width: 32,
@@ -767,10 +851,7 @@ mod tests {
 
     impl Sample {
         pub(in crate::pane) fn uniform([r, g, b]: [u8; 3]) -> Self {
-            let patch = Patch {
-                rgb: [r, g, b].map(|c| f32::from(c) / 255.),
-                detail: false,
-            };
+            let patch = Patch::live([r, g, b]);
             Self::new(
                 Arc::new(Grid { width: 1, height: 1, values: vec![patch] }),
                 &[[512., 256., 0., 1.], [64., 64., 640., 384.], [0.; 4], [0.; 4]],
@@ -798,7 +879,7 @@ mod tests {
     #[test]
     fn thin_materials_preserve_detail_and_glass_reserves_edge_contrast() {
         use luciddesk_core::Backdrop;
-        let mut patches = [0., 1., 0., 1., 1.].map(|v| Patch { rgb: [v; 3], detail: false });
+        let mut patches = [0, 255, 0, 255, 255].map(|v| Patch::live([v; 3]));
         mark_live_detail(&mut patches, 5);
         assert!(patches[1].detail && patches[2].detail && !patches[3].detail);
         let mut sample = Sample::uniform([118; 3]);
@@ -866,10 +947,7 @@ mod tests {
                 height: 1,
                 values: values
                     .iter()
-                    .map(|&v| Patch {
-                        rgb: [v as f32 / 255.; 3],
-                        detail: false,
-                    })
+                    .map(|&v| Patch::live([v; 3]))
                     .collect(),
             };
             let params = [[width, 16., 0., 1.], [0., 0., width, 16.], [0.; 4], [0.; 4]];
@@ -1009,10 +1087,10 @@ mod tests {
             width: 4,
             height: 1,
             values: vec![
-                Patch { rgb: [0.08, 0.84, 0.37], detail: false },
-                Patch { rgb: [0.08, 0.84, 0.37], detail: false },
-                Patch { rgb: [0.04, 0.12, 0.36], detail: false },
-                Patch { rgb: [0.04, 0.12, 0.36], detail: false },
+                patch([0.08, 0.84, 0.37]),
+                patch([0.08, 0.84, 0.37]),
+                patch([0.04, 0.12, 0.36]),
+                patch([0.04, 0.12, 0.36]),
             ],
         };
         let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
@@ -1029,9 +1107,9 @@ mod tests {
     #[test]
     fn panel_mode_unifies_polarity_and_protects_local_bright_bands() {
         // Predominantly dark panel with a bright white band in one row.
-        let mut values = vec![Patch { rgb: [0.05, 0.08, 0.16], detail: false }; 16];
+        let mut values = vec![patch([0.05, 0.08, 0.16]); 16];
         for col in 0..4 {
-            values[4 + col] = Patch { rgb: [0.95, 0.95, 0.95], detail: false };
+            values[4 + col] = patch([0.95, 0.95, 0.95]);
         }
         let grid = Grid { width: 4, height: 4, values };
         let params = [[64., 64., 0., 1.], [0., 0., 64., 64.], [0.; 4], [0.; 4]];
@@ -1050,7 +1128,7 @@ mod tests {
             let grid = Grid {
                 width: 2,
                 height: 2,
-                values: vec![Patch { rgb, detail: false }; 4],
+                values: vec![patch(rgb); 4],
             };
             let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
             Sample::new(Arc::new(grid), &params)
@@ -1078,7 +1156,7 @@ mod tests {
         let grid = Grid {
             width: 2,
             height: 2,
-            values: vec![Patch { rgb: [0.62, 0.62, 0.62], detail: false }; 4],
+            values: vec![patch([0.62, 0.62, 0.62]); 4],
         };
         let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
         let sample = Sample::new(Arc::new(grid), &params);
@@ -1127,8 +1205,8 @@ mod tests {
                 let params = [[112., h, 0., 1.], [0., 0., 112., h], [0.; 4], [0.; 4]];
                 let area = [0., 0., 112., h];
                 for spots in 1..=2 {
-                    let mut values = vec![Patch { rgb: [base; 3], detail: false }; 7 * rows];
-                    values[..spots].fill(Patch { rgb: [spot; 3], detail: false });
+                    let mut values = vec![patch([base; 3]); 7 * rows];
+                    values[..spots].fill(patch([spot; 3]));
                     let grid = Grid { width: 7, height: rows, values };
                     let sample = Sample::new(Arc::new(grid), &params);
                     for previous in [None, Some(initial)] {

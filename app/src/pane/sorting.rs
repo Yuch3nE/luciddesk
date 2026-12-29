@@ -303,28 +303,29 @@ fn save_sort(state: &mut PaneApp, id: PanelId, before: &Workspace) -> Result<(),
 
 #[derive(Default)]
 pub(super) struct TypeCache {
-    by_extension: HashMap<Option<Vec<u16>>, String>,
+    by_extension: HashMap<Option<std::ffi::OsString>, Arc<str>>,
+}
+
+// Keep the Shell's extension key lossless, including non-Unicode names
+// and the distinction between no extension and a trailing dot.
+pub(super) fn type_extension(path: &Path) -> Option<std::ffi::OsString> {
+    path.extension().map(std::ffi::OsStr::to_ascii_lowercase)
 }
 
 impl TypeCache {
-    pub(super) fn file_type(&mut self, path: &Path) -> String {
-        use std::os::windows::ffi::OsStrExt;
-        let key = path.extension().map(|ext| {
-            ext.encode_wide()
-                .map(|c| if c < 128 { u16::from((c as u8).to_ascii_lowercase()) } else { c })
-                .collect::<Vec<_>>()
-        });
+    fn file_type(&mut self, path: &Path) -> Arc<str> {
+        let key = type_extension(path);
         if let Some(cached) = self.by_extension.get(&key) {
             return cached.clone();
         }
-        let kind = query_file_type(path);
+        let kind: Arc<str> = query_file_type(path).into();
         self.by_extension.insert(key, kind.clone());
         kind
     }
 }
 
 /// Ask for the file's own registered type via attributes; never touches disk or resolves shortcuts.
-fn query_file_type(path: &Path) -> String {
+pub(super) fn query_file_type(path: &Path) -> String {
     use windows_sys::Win32::{Storage::FileSystem::FILE_ATTRIBUTE_NORMAL, UI::Shell::*};
     let wide = windows_sys::wide(path);
     let mut info = SHFILEINFOW::default();
@@ -354,7 +355,7 @@ pub(super) fn file_details_cached(identity: &ShellIdentity, types: &mut TypeCach
         modified_time: metadata.modified().ok(),
         size: (!folder).then_some(metadata.len()),
         // Folder sorting ignores `kind`, so skip the Shell registry lookup for directories.
-        kind: if folder { String::new() } else { types.file_type(path) },
+        kind: if folder { Arc::default() } else { types.file_type(path) },
         ..Default::default()
     }
 }

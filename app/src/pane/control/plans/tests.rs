@@ -221,7 +221,7 @@ fn all_metadata_columns_have_explicit_stable_directions() {
     let base = snapshot.respond(&mut state, &request("workspace.get")).context.unwrap();
     let metadata: HashMap<_, _> = state.workspace.desktop_items().iter().map(|item| {
         let rank = match item.display_name() { "A" => 3, "B" => 1, _ => 2 };
-        (item.identity().persistent_key(), ItemDetails { kind: rank.to_string(), size: Some(rank),
+        (item.identity().persistent_key(), ItemDetails { kind: rank.to_string().into(), size: Some(rank),
             modified_time: Some(std::time::UNIX_EPOCH + Duration::from_secs(rank)), ..Default::default() })
     }).collect();
     for column in ["type", "size", "modified"] {

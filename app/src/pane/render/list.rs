@@ -233,7 +233,7 @@ impl Frame<'_, '_> {
             let text = match field {
                 FolderColumn::Name => item.label.as_str(),
                 FolderColumn::Type => item.details.kind_text(),
-                FolderColumn::Modified => item.details.modified.as_str(),
+                FolderColumn::Modified => &item.details.modified,
                 FolderColumn::Size => size_label(sizes, item),
             };
             let glass = self.material.base() == luciddesk_core::Backdrop::LiquidGlass;

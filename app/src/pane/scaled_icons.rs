@@ -1,6 +1,7 @@
 //! CPU-only scaled pixels shared by renderers on the same UI thread.
 //! GPU textures remain local to each rendering context and viewport.
 use super::assets::{Pixels, copy_pixels};
+use super::image_pool::Budget;
 use hashlink::LinkedHashMap;
 use std::{
     cell::RefCell,
@@ -32,33 +33,38 @@ impl Cache {
     fn get(&mut self, key: Key) -> Option<Arc<Pixels>> {
         // An outstanding Weak reserves the source allocation. A live Arc
         // with the same address cannot belong to a different image.
-        let entry = self.entries.to_back(&key)?;
+        let entry = self.entries.to_front(&key)?;
         Some(Arc::clone(&entry.pixels))
+    }
+
+    fn prune(&mut self, bytes: usize, slots: usize) -> usize {
+        let before = self.bytes;
+        let mut budget = Budget { bytes, slots };
+        self.entries.retain_with_order(|_, entry| {
+            entry.source.strong_count() != 0 && budget.keep(&entry.pixels)
+        });
+        self.bytes = bytes - budget.bytes;
+        before - self.bytes
+    }
+
+    fn trim(&mut self, pressure: bool) -> usize {
+        let divisor = if pressure { 8 } else { 1 };
+        self.prune(MAX_BYTES / divisor, MAX_ENTRIES / divisor)
     }
 
     fn insert(&mut self, key: Key, source: &Arc<Pixels>, pixels: Arc<Pixels>) {
         let bytes = pixels.data.capacity();
-        // Do not keep source images alive or retain unbounded size variants.
-        self.entries.retain(|old_key, entry| {
-            if *old_key == key || entry.source.strong_count() == 0 {
-                self.bytes -= entry.pixels.data.capacity();
-                false
-            } else {
-                true
-            }
-        });
+        if let Some(old) = self.entries.remove(&key) {
+            self.bytes -= old.pixels.data.capacity();
+        }
         if bytes > MAX_BYTES {
             return;
         }
-        while self.bytes + bytes > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
-            let (_, oldest) = self
-                .entries
-                .pop_front()
-                .expect("an oversized cache is nonempty");
-            self.bytes -= oldest.pixels.data.capacity();
+        if self.bytes + bytes > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
+            self.prune(MAX_BYTES - bytes, MAX_ENTRIES - 1);
         }
         self.bytes += bytes;
-        self.entries.insert(
+        self.entries.insert_front(
             key,
             Entry {
                 source: Arc::downgrade(source),
@@ -70,6 +76,20 @@ impl Cache {
 
 thread_local! {
     static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+}
+
+pub(super) fn usage() -> Option<(usize, usize)> {
+    CACHE.with(|slot| {
+        let cache = slot.try_borrow().ok()?;
+        Some((cache.entries.len(), cache.bytes))
+    })
+}
+
+pub(super) fn trim(pressure: bool) -> usize {
+    CACHE.with(|slot| {
+        slot.try_borrow_mut()
+            .map_or(0, |mut cache| cache.trim(pressure))
+    })
 }
 
 // The WIC factory belongs to the renderer and its COM apartment. Only CPU
@@ -191,6 +211,24 @@ mod tests {
         let changed = scaler.cached(&source, 48, 48).unwrap();
         assert!(!Arc::ptr_eq(&first, &changed));
         assert!(changed.data.iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn maintenance_reclaims_dead_sources_and_preserves_recent_sizes() {
+        let mut cache = Cache::default();
+        let source = pixels(128);
+        for i in 0..32 {
+            cache.insert((1, i, 1), &source, pixels(128));
+        }
+        let hot = cache.get((1, 0, 1)).unwrap();
+        assert_eq!(cache.trim(false), 0);
+        assert_eq!(cache.trim(true), MAX_BYTES - MAX_BYTES / 8);
+        assert!(Arc::ptr_eq(&hot, &cache.get((1, 0, 1)).unwrap()));
+        assert!(cache.get((1, 1, 1)).is_none());
+        drop(source);
+        assert_eq!(cache.trim(false), MAX_BYTES / 8);
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.bytes, 0);
     }
 
     #[test]

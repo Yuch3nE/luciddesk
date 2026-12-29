@@ -45,7 +45,7 @@ pub(super) struct Session {
     _controller: windows_window::Window,
     icons_dirty: Rc<RefCell<icon_changes::Pending>>,
     icon_due: Option<Instant>,
-    icon_source_size: i32,
+    icon_source_size: icons::SourceSize,
     icon_reload: Option<icons::RefreshJob>,
     icon_refresh_failures: u32,
     pub(super) view: isize,
@@ -84,6 +84,12 @@ impl Session {
 
     fn can_start_desktop_operation(&self) -> bool {
         self.is_alive() && !self.desktop_operation_active.get()
+    }
+}
+
+pub(super) fn discard_inactive_images(s: &mut PaneApp) {
+    if let Some(session) = &mut s.session {
+        session.image_retention.invalidate(&mut s.images);
     }
 }
 
@@ -550,7 +556,7 @@ fn finish_connection(
         _controller: controller,
         icons_dirty,
         icon_due: None,
-        icon_source_size: 0,
+        icon_source_size: icons::SourceSize::default(),
         icon_reload: None,
         icon_refresh_failures: 0,
         view,
@@ -1334,6 +1340,7 @@ pub(super) fn next_work(s: &PaneApp) -> Option<u32> {
         .filter(|_| h.initial_batches == 0 && h.icon_reload.is_none());
     icon_due
         .into_iter()
+        .chain(h.icon_source_size.deadline())
         .chain(
             (!h.pending_workspace_save)
                 .then(|| h.audit.remaining(h.last_reconcile.elapsed()))

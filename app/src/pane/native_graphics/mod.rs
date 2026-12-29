@@ -38,6 +38,7 @@ impl Drop for GraphicsLifetime {
         super::menu_idle::cancel();
         crate::plugins::shutdown();
         super::label::clear_thread_cache();
+        super::canvas::clear_font_fallback();
         super::acrylic::clear_thread_cache();
         layer::clear_thread_cache();
         luciddesk_window::composition::clear_thread_cache();
