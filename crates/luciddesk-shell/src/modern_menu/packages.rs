@@ -1,11 +1,15 @@
 //! Discover packaged Shell commands and start matching local servers. Only
 //! registration metadata crosses threads. The menu STA binds the live commands.
-use super::{parse_guid, registry::Key};
+use super::{SelectionItemKind, parse_guid, registry::Key};
 use std::{
     collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
 };
 use windows::{
     Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoGetClassObject},
@@ -16,29 +20,29 @@ type Catalog = (Arc<[PackagedVerbGroup]>, Vec<PathBuf>);
 
 pub(super) struct PackageScan(mpsc::Receiver<Catalog>);
 
+pub(super) enum FactoryPrefetch {
+    None,
+    Matching(SelectionItemKind),
+    Image(String),
+}
+
 impl PackageScan {
-    pub(super) fn start(folder: bool, image: Option<String>) -> Self {
+    pub(super) fn start(prefetch: FactoryPrefetch) -> Self {
         let (send, receive) = mpsc::sync_channel(1);
         let _ = std::thread::Builder::new()
             .name("menu-packages".into())
             .spawn(move || {
                 let (packages, roots) = Self::discover();
-                let classes = if folder {
-                    directory_factories(&packages)
-                } else {
-                    image
-                        .as_deref()
-                        .map_or_else(Vec::new, |ext| image_factories(&packages, ext))
-                };
                 // Publish before touching COM. A cancelled query needs no prefetch.
-                if send.send((packages, roots)).is_err() {
+                if send.send((Arc::clone(&packages), roots)).is_err() {
                     return;
                 }
-                if folder {
-                    request_factory_groups(&classes);
-                } else if classes.len() >= 2 {
-                    prime_image_factories(&classes);
-                }
+                let classes = match prefetch {
+                    FactoryPrefetch::None => return,
+                    FactoryPrefetch::Matching(kind) => compact_factories(&packages, &kind),
+                    FactoryPrefetch::Image(ext) => image_factories(&packages, &ext),
+                };
+                request_factory_groups(&classes);
             });
         Self(receive)
     }
@@ -70,6 +74,26 @@ struct ExtensionCache {
 
 static EXTENSION_CACHE: Mutex<Option<ExtensionCache>> = Mutex::new(None);
 
+// Start at most one matching local server per package in declaration order.
+// Only the item kind crosses threads. Cloud-only and background entries are
+// never candidates, and the menu STA still binds and checks each live verb.
+fn compact_factories(packages: &[PackagedVerbGroup], kind: &SelectionItemKind) -> Vec<GUID> {
+    let mut seen = HashSet::new();
+    packages
+        .iter()
+        .filter_map(|pkg| {
+            pkg.explorer_verbs.iter().find_map(|(id, types)| {
+                types
+                    .iter()
+                    .any(|ty| kind.matches_item_type(ty))
+                    .then_some(*id)
+            })
+        })
+        .filter(|id| seen.insert(*id))
+        .take(16)
+        .collect()
+}
+
 // Only request factories for explicitly matched out-of-process image verbs.
 // The caller still binds commands and queries their state on its original STA.
 fn image_factories(packages: &[PackagedVerbGroup], extension: &str) -> Vec<GUID> {
@@ -85,7 +109,7 @@ fn image_factories(packages: &[PackagedVerbGroup], extension: &str) -> Vec<GUID>
         .collect()
 }
 
-// The executable warm-up already exercises generic file handlers. One
+// The classic executable warm-up already exercises generic file handlers. One
 // explicitly registered folder verb per remaining package is sufficient to
 // start its local server. Do not activate background, cloud or file commands.
 fn directory_factories(packages: &[PackagedVerbGroup]) -> Vec<GUID> {
@@ -129,40 +153,47 @@ pub(super) fn prewarm_classic_folder_handlers() {
         });
 }
 
-fn request_factories(classes: &[GUID]) {
-    let Ok(_sta) = crate::ShellApartment::initialize_sta() else {
-        return;
-    };
-    for id in classes {
-        // Warm up the local server and release the interface before the STA exits.
-        let _ = unsafe { CoGetClassObject::<IUnknown>(id, CLSCTX_LOCAL_SERVER, None) };
-    }
+struct FactoryQueue<'a> {
+    classes: &'a [GUID],
+    next: AtomicUsize,
 }
 
-fn prime_image_factories(classes: &[GUID]) {
-    // Spend at most one extra short-lived worker on the first image menu.
-    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        return;
+impl FactoryQueue<'_> {
+    fn take(&self) -> Option<&GUID> {
+        // The slice is immutable. Only the index needs to be unique.
+        self.classes.get(self.next.fetch_add(1, Ordering::Relaxed))
     }
-    request_factory_groups(classes);
-}
 
-// At most two short-lived STAs. Joining here never blocks the menu STA.
-fn request_factory_groups(classes: &[GUID]) {
-    if classes.len() < 2 {
-        if !classes.is_empty() {
-            request_factories(classes);
+    fn drain(&self) {
+        let Ok(_sta) = crate::ShellApartment::initialize_sta() else {
+            return;
+        };
+        while let Some(id) = self.take() {
+            // The factory is released on the same STA that acquired it.
+            let _ = unsafe { CoGetClassObject::<IUnknown>(id, CLSCTX_LOCAL_SERVER, None) };
         }
+    }
+}
+
+// The discovery thread and at most one helper share the work. A slow
+// server or a failed helper start cannot hold up the rest of its batch.
+fn request_factory_groups(classes: &[GUID]) {
+    if classes.is_empty() {
         return;
+    }
+    let queue = FactoryQueue {
+        classes,
+        next: AtomicUsize::new(0),
+    };
+    if classes.len() == 1 {
+        return queue.drain();
     }
     std::thread::scope(|scope| {
-        let (a, b) = classes.split_at(classes.len() / 2);
-        let other = std::thread::Builder::new()
+        let helper = std::thread::Builder::new()
             .name("menu-factory".into())
-            .spawn_scoped(scope, || request_factories(a));
-        request_factories(b);
-        if let Ok(job) = other {
+            .spawn_scoped(scope, || queue.drain());
+        queue.drain();
+        if let Ok(job) = helper {
             let _ = job.join();
         }
     });
@@ -492,6 +523,58 @@ mod tests {
 
     fn parse(xml: &str) -> Option<PackagedVerbGroup> {
         parse_manifest(("Acme.Tools_1".into(), PathBuf::new(), None), xml)
+    }
+
+    #[test]
+    fn one_worker_can_finish_all_remaining_factories_while_the_other_is_busy() {
+        let classes = [1, 2, 3, 4, 5, 6].map(GUID::from_u128);
+        let queue = FactoryQueue {
+            classes: &classes,
+            next: AtomicUsize::new(0),
+        };
+        let busy = queue.take();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for expected in &classes[1..] {
+                    assert_eq!(queue.take(), Some(expected));
+                }
+                assert_eq!(queue.take(), None);
+            });
+        });
+        assert_eq!(busy, Some(&classes[0]));
+        assert_eq!(queue.take(), None);
+    }
+
+    #[test]
+    fn compact_factories_match_generic_and_specific_verbs_once_per_package() {
+        let group = |verbs: &[(u128, &str)]| PackagedVerbGroup {
+            explorer_verbs: verbs
+                .iter()
+                .map(|(id, ty)| (GUID::from_u128(*id), vec![(*ty).to_owned()]))
+                .collect(),
+            cloud_verbs: vec![GUID::from_u128(99)],
+            ..parse("<Package/>").unwrap()
+        };
+        let packages = [
+            group(&[(1, "*"), (2, "Directory")]),
+            group(&[(3, "AllFilesystemObjects"), (4, "Folder")]),
+            group(&[(5, ".TXT")]),
+            group(&[(3, "*")]),
+            group(&[(6, r"Directory\Background")]),
+        ];
+        assert_eq!(
+            compact_factories(&packages, &SelectionItemKind::Folder),
+            [2, 3].map(GUID::from_u128)
+        );
+        assert_eq!(
+            compact_factories(&packages, &SelectionItemKind::File(Some(".txt".into()))),
+            [1, 3, 5].map(GUID::from_u128)
+        );
+        let many = (1..=20).map(|id| group(&[(id, "*")])).collect::<Vec<_>>();
+        assert_eq!(
+            compact_factories(&many, &SelectionItemKind::File(None)).len(),
+            16
+        );
     }
 
     #[test]

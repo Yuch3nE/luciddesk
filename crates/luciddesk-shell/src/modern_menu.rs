@@ -20,7 +20,7 @@ mod registry;
 use extensions::{CommandStore, build_packaged_extensions};
 pub use host::MenuHost;
 use icons::extract_hbitmap_bgra;
-use packages::PackageScan;
+use packages::{FactoryPrefetch, PackageScan};
 use query::{SelectionCommands, ShellMenu};
 pub(crate) use registrations::ExplorerVerbs;
 
@@ -198,6 +198,8 @@ pub struct ModernMenuSession {
     office_command: Option<(String, IExplorerCommand)>,
     pending_share: Option<PendingShareTargets>,
     folder_factories_started: bool,
+    file_factories_started: bool,
+    image_factories_started: bool,
 }
 
 impl Default for ModernMenuSession {
@@ -207,6 +209,8 @@ impl Default for ModernMenuSession {
             office_command: None,
             pending_share: None,
             folder_factories_started: false,
+            file_factories_started: false,
+            image_factories_started: false,
         }
     }
 }
@@ -220,6 +224,30 @@ impl ModernMenuSession {
         }
         self.folder_factories_started = true;
         true
+    }
+
+    // Compact warm-up doesn't query a sample executable. Both the first
+    // folder and the first file can need generic packaged handlers.
+    fn compact_prefetch(&mut self, kinds: &[SelectionItemKind]) -> FactoryPrefetch {
+        if let [SelectionItemKind::File(ext)] = kinds {
+            let image = query::image_extension(kinds);
+            if !self.file_factories_started {
+                self.file_factories_started = true;
+                self.image_factories_started = image.is_some();
+                return FactoryPrefetch::Matching(SelectionItemKind::File(ext.clone()));
+            }
+            if let Some(ext) = image
+                && !self.image_factories_started
+            {
+                self.image_factories_started = true;
+                return FactoryPrefetch::Image(ext.to_owned());
+            }
+        } else if self.claim_folder_factories(|| {
+            !kinds.is_empty() && kinds.iter().all(SelectionItemKind::is_plain_folder)
+        }) {
+            return FactoryPrefetch::Matching(SelectionItemKind::Folder);
+        }
+        FactoryPrefetch::None
     }
 
     fn build(
@@ -293,14 +321,12 @@ impl ModernContextMenu {
             return Ok(None);
         }
         let items = shell_items(selected)?;
-        let image = query::image_extension(&kinds)
-            .filter(|_| options.include_copy_as_path)
-            .map(str::to_owned);
-        let folder = route == Query::Host
-            && split
-            && session
-                .claim_folder_factories(|| kinds.iter().all(SelectionItemKind::is_plain_folder));
-        let discovery = PackageScan::start(folder, image);
+        let prefetch = if route == Query::Host && split {
+            session.compact_prefetch(&kinds)
+        } else {
+            FactoryPrefetch::None
+        };
+        let discovery = PackageScan::start(prefetch);
         let commands = match route {
             Query::Documents => {
                 let Some(commands) = query::document_commands(&items, &kinds) else {
@@ -805,6 +831,51 @@ fn copy_paths_to_clipboard(owner: HWND, selected: &[ShellIdentity]) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_prefetch_tracks_file_folder_and_image_separately() {
+        use SelectionItemKind::{File, Folder};
+        let mut session = ModernMenuSession::default();
+        let files = [File(Some(".txt".into()))];
+        let images = [File(Some(".png".into()))];
+        assert!(matches!(
+            session.compact_prefetch(&[Folder, File(None)]),
+            FactoryPrefetch::None
+        ));
+        assert!(matches!(
+            session.compact_prefetch(&files),
+            FactoryPrefetch::Matching(File(Some(ext))) if ext == ".txt"
+        ));
+        assert!(matches!(
+            session.compact_prefetch(&[Folder, Folder]),
+            FactoryPrefetch::Matching(Folder)
+        ));
+        assert!(matches!(
+            session.compact_prefetch(&images),
+            FactoryPrefetch::Image(ext) if ext == ".png"
+        ));
+        for kinds in [&files, &images, &[Folder]] {
+            assert!(matches!(
+                session.compact_prefetch(kinds),
+                FactoryPrefetch::None
+            ));
+        }
+
+        let mut fresh = ModernMenuSession::default();
+        assert!(matches!(
+            fresh.compact_prefetch(&images),
+            FactoryPrefetch::Matching(File(_))
+        ));
+        assert!(matches!(
+            fresh.compact_prefetch(&images),
+            FactoryPrefetch::None
+        ));
+        assert!(fresh.claim_folder_factories(|| true));
+        assert!(matches!(
+            fresh.compact_prefetch(&[Folder]),
+            FactoryPrefetch::None
+        ));
+    }
 
     #[test]
     fn sync_roots_match_only_complete_path_components() {

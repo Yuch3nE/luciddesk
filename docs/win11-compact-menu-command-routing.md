@@ -60,7 +60,9 @@ Windows 11 风格菜单按应用包清单加载 `IExplorerCommand`。直接在�
 - [`MenuHost`](../crates/luciddesk-shell/src/modern_menu/host.rs)为两种菜单管理同一个宿主会话。首次请求可来自预热、经典菜单或精简菜单。切换时复用共享目标的发现结果和已发出的文件夹类工厂请求，每次打开都重新绑定当前选择。
 - 读取设置后，[工作线程](../app/src/pane/shell_menu/session/worker.rs)可并行启动宿主。经典模式先用程序自身初始化共享目标，再查询一次不可见的示例菜单。只有示例菜单使用 `CMF_ASYNCVERBSTATE`，这个标志不参与扩展分类。鼠标悬停 60 毫秒且需要经典菜单时，可在没有工作线程的情况下仅预热共享目录。悬停不传文件路径，45 秒内最多触发一次。
 - 启动和预热共用 2 秒预算。真实点击可以接手当前宿主，跳过后续预热。当前阶段最多再等 550 毫秒。只有在发送真实请求前才允许放弃失败的预热进程并重新启动。
-- Windows 11 上，冷启动时共享目标发现与真实选择的绑定并行。精简菜单只在需要共享子菜单时等待。经典文件夹菜单通过[窗口站点](../crates/luciddesk-shell/src/native_menu/site.rs)在 Shell 查询 `SID_STopLevelBrowser` 时等待，无法绑定站点时改在菜单查询前等待。两条路径共享一次最长 550 毫秒的等待。[扩展发现模块](../crates/luciddesk-shell/src/modern_menu/packages.rs)只用目录索引提前请求类工厂，索引缺失时回退到完整扫描。
+- Windows 11 上，冷启动时共享目标发现与真实选择的绑定并行。精简菜单只在需要共享子菜单时等待。经典文件夹菜单通过[窗口站点](../crates/luciddesk-shell/src/native_menu/site.rs)在 Shell 查询 `SID_STopLevelBrowser` 时等待，无法绑定站点时改在菜单查询前等待。两条路径共享一次最长 550 毫秒的等待。
+- 精简菜单预热时没有查询示例程序，通用扩展可能仍未启动。宿主首次处理可拆分查询的单文件或纯文件夹选择时，[扩展发现模块](../crates/luciddesk-shell/src/modern_menu/packages.rs)在 Shell 查询期间并行请求匹配的进程外类工厂。两类选择各预热一次，每个包只选第一个匹配项，去重后最多 16 个。经典文件夹菜单沿用目录索引，索引缺失时回退到完整扫描。
+- 扩展发现线程和至多一个辅助线程从同一队列逐个领取类 ID。一个线程等待慢扩展时，另一个线程可以继续处理剩余任务。每个线程在自己的 STA 上获取并释放类工厂。后台线程不接收所选路径，菜单线程仍按实际选择检查命令状态并执行命令。
 - 首次使用前，经典和悬停宿主最多待命 45 秒，精简宿主最多待命 15 秒。使用后空闲 5 秒退出，每个宿主连续处理至多 16 次。出现调用失败或独立对话框时停止复用。已打开的对话框可继续响应，直到窗口关闭或父进程退出。
 
 预热时机参考了 [PecoFence 的 Shell 菜单准备](https://github.com/DayuanJiang/PecoFence/blob/8ea9e075efbdbb734977b3f9168709387526e650/crates/platform/src/shell_menu.rs)和 [DeskBox 的宿主复用](https://github.com/Tianyu199509/DeskBox/blob/b0adc5e4668f7beeb51de2b0c88ae8c3ec97c194/src/DeskBox/Helpers/ShellContextMenuProxy.cs)。这里仅复用进程和 STA，每次正式打开都按当前选择重新查询。
