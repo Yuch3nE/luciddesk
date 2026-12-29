@@ -7,5 +7,10 @@ fn main() {
         // the injected DLL and examples do. Apply the same manifest to tests.
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+
+        // The hook is resolved with GetProcAddress. Skip unused import files
+        // and LINK's localized creation message, keeping real diagnostics.
+        println!("cargo:rustc-link-arg-cdylib=/NOIMPLIB");
+        println!("cargo:rustc-link-arg-cdylib=/NOEXP");
     }
 }
