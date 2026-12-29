@@ -1,12 +1,13 @@
 //! Shell namespace enumeration, display names, and stable file identity.
 use crate::{ShellError, ShellIdentity};
 use luciddesk_core::ShellIdentityIndex;
+use std::borrow::Cow;
 use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::OpenOptionsExt, io::AsRawHandle};
 use std::{
     ffi::OsString,
     fs::{self, OpenOptions},
     ops::ControlFlow,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf, Prefix},
     ptr,
     time::SystemTime,
 };
@@ -31,6 +32,53 @@ use windows_sys::Win32::{
     },
     UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath},
 };
+
+// Shell parsing rejects verbatim prefixes, even though FindFirstFileW needs
+// them on long paths. Keep the original path for storage and filesystem I/O.
+pub(crate) fn parsing_path(path: &Path) -> Cow<'_, Path> {
+    let original = Cow::Borrowed(path);
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return original };
+    let Some(text) = path.to_str() else { return original };
+    if let Some(dos) = text.strip_prefix(r"\\?\") {
+        if matches!(prefix.kind(), Prefix::VerbatimDisk(_))
+            && let Some((_, tail)) = dos.split_once(r":\")
+            && ordinary_names(tail)
+        {
+            return Cow::Borrowed(Path::new(dos));
+        }
+        if let Prefix::VerbatimUNC(server, share) = prefix.kind()
+            && !server.is_empty() && !share.is_empty()
+            && let Some(unc) = dos.strip_prefix(r"UNC\")
+            && ordinary_names(unc)
+        {
+            return Cow::Owned(PathBuf::from(format!(r"\\{unc}")));
+        }
+    } else if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..)) && text.contains('/') {
+        return Cow::Owned(PathBuf::from(text.replace('/', r"\")));
+    }
+    original
+}
+
+// Stripping the prefix must never turn a literal filename into another file
+// or a DOS device. Leave unsupported names to fail in the Shell.
+fn ordinary_names(tail: &str) -> bool {
+    tail.split('\\').all(|part| {
+        if part.ends_with([' ', '.'])
+            || part.bytes().any(|b| matches!(b, 0..=31 | b'/' | b':' | b'*' | b'?' | b'"' | b'<' | b'>' | b'|'))
+        {
+            return false;
+        }
+        let stem = part.split('.').next().unwrap_or_default().trim_end_matches(' ');
+        if stem.len() > 7 { return true; }
+        if ["CON", "PRN", "NUL", "AUX", "CONIN$", "CONOUT$"].iter().any(|s| stem.eq_ignore_ascii_case(s)) {
+            return false;
+        }
+        !stem.split_at_checked(3).is_some_and(|(port, n)| {
+            (port.eq_ignore_ascii_case("COM") || port.eq_ignore_ascii_case("LPT"))
+                && (matches!(n.as_bytes(), [b'0'..=b'9']) || matches!(n, "¹" | "²" | "³"))
+        })
+    })
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -425,6 +473,26 @@ pub(crate) fn shell_item_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_parsing_names_keep_filesystem_and_namespace_targets_distinct() {
+        for (input, expected) in [
+            (r"\\?\C:\", r"C:\"),
+            (r"\\?\C:\面板 1\foo.txt", r"C:\面板 1\foo.txt"),
+            (r"\\?\UNC\server\share\文件", r"\\server\share\文件"),
+            ("C:/example/bar.txt", r"C:\example\bar.txt"),
+        ] {
+            assert_eq!(parsing_path(Path::new(input)).as_os_str(), expected);
+        }
+        for name in [
+            r"\\?\C:", r"\\?\C:\file.", r"\\?\C:\a \b", r"\\?\C:\a\..\b",
+            r"\\?\C:\cOn.log", r"\\?\C:\LPT²", r"\\?\C:\COM1 .log", r"\\?\C:\file:stream",
+            r"\\?\UNC\server\share\item.", r"\\?\Volume{data}\file", r"\\.\pipe\fixture",
+            "shell:AppsFolder", "::{645FF040-5081-101B-9F08-00AA002F954E}",
+        ] {
+            assert_eq!(parsing_path(Path::new(name)).as_os_str(), name);
+        }
+    }
 
     #[test]
     fn desktop_namespace_provides_stable_shell_identities() {

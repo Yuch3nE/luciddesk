@@ -3,10 +3,10 @@ use luciddesk_core::ShellIdentity;
 use std::collections::BTreeSet;
 use windows::{
     Win32::UI::Shell::{
-        Common, ILGetSize, IShellItem, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_CREATE,
+        Common, ILGetSize, SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_CREATE,
         SHCNE_DELETE, SHCNE_DRIVEADD, SHCNE_DRIVEREMOVED, SHCNE_ID, SHCNE_MEDIAINSERTED,
         SHCNE_MEDIAREMOVED, SHCNE_MKDIR, SHCNE_RENAMEFOLDER, SHCNE_RENAMEITEM, SHCNE_RMDIR,
-        SHCNE_UPDATEDIR, SHCNE_UPDATEIMAGE, SHCNE_UPDATEITEM, SHCreateItemFromParsingName,
+        SHCNE_UPDATEDIR, SHCNE_UPDATEIMAGE, SHCNE_UPDATEITEM,
         SHFILEINFOW, SHGFI_PIDL, SHGFI_SYSICONINDEX, SHGetFileInfoW, SHGetNameFromIDList,
         SHHandleUpdateImage, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH,
     },
@@ -162,24 +162,16 @@ impl Pending {
         identities
             .into_iter()
             .filter(|identity| {
-                let name = match identity {
-                    ShellIdentity::FileSystem { path, .. } => path.to_string_lossy().into_owned(),
-                    ShellIdentity::Namespace { parsing_name } => parsing_name.clone(),
-                };
-                if names.contains(&normalize(&name)) {
+                if names.contains(&normalize(&identity.activation_name().to_string_lossy())) {
                     return true;
                 }
                 if images.is_empty() {
                     return false;
                 }
-                let name = windows_sys::wide(&name);
                 let mut info = SHFILEINFOW::default();
                 unsafe {
                     // Namespace parsing names need PIDL lookup; no bitmap is loaded here.
-                    let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(
-                        PCWSTR(name.as_ptr()),
-                        None,
-                    ) else {
+                    let Ok(item) = luciddesk_shell::shell_item(identity) else {
                         return true;
                     };
                     let Ok(pidl) = Pidl::from_item(&item) else {
@@ -272,6 +264,8 @@ mod tests {
     }
     #[test]
     fn copied_shell_notification_refreshes_only_its_namespace_item() {
+        use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
+
         let _sta = crate::pane::test_support::apartment();
         let recycle = "::{645FF040-5081-101B-9F08-00AA002F954E}";
         let computer = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";

@@ -64,7 +64,7 @@ pub fn open_shell_identity(owner: isize, identity: &ShellIdentity) -> Result<(),
         .file_system_path()
         .map(|path| {
             if path.is_absolute() {
-                Ok(Cow::Borrowed(path))
+                Ok(crate::namespace::parsing_path(path))
             } else {
                 std::path::absolute(path).map(Cow::Owned)
             }

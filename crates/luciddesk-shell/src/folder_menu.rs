@@ -22,7 +22,7 @@ use windows::{
         UI::Shell::{
             BHID_SFObject, CMF_EXTENDEDVERBS, CMF_NORMAL, CMF_SYNCCASCADEMENU, Common,
             IContextMenu, INewMenuClient, INewMenuClient_Impl, IShellFolder, IShellItem,
-            NMCII_FOLDERS, NMCII_ITEMS, SHCreateItemFromIDList, SHCreateItemFromParsingName,
+            NMCII_FOLDERS, NMCII_ITEMS, SHCreateItemFromIDList,
             SIGDN_FILESYSPATH,
         },
     },
@@ -92,7 +92,7 @@ fn background_context(owner: HWND, path: &Path) -> Result<IContextMenu> {
         return Err(windows::Win32::Foundation::E_INVALIDARG.into());
     }
     unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None)?;
+        let item = crate::file_command::parse_item(path.as_os_str())?;
         let folder: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
         folder.CreateViewObject(owner)
     }
@@ -143,7 +143,7 @@ pub fn show_folder_menu(
         let Some(mut command) = command else {
             return Ok(FolderMenuResult::Cancelled);
         };
-        let directory = HSTRING::from(path.as_os_str());
+        let directory = HSTRING::from(crate::namespace::parsing_path(path).as_os_str());
         command.lpDirectoryW = PCWSTR(directory.as_ptr());
         let invoked = context.InvokeCommand((&raw const command).cast());
         if !crate::file_command::command_completed(invoked)? {

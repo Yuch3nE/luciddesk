@@ -117,8 +117,7 @@ pub fn copy_to_folder(
         return Ok(());
     }
     unsafe {
-        let target: IShellItem =
-            SHCreateItemFromParsingName(&HSTRING::from(destination.as_os_str()), None)?;
+        let target = parse_item(destination.as_os_str())?;
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
         operation.SetOwnerWindow(owner)?;
@@ -133,11 +132,7 @@ pub fn copy_to_folder(
 /// # Errors
 /// Returns errors opening the destination or invoking the clipboard command.
 pub fn paste_into_folder(owner: HWND, destination: &std::path::Path) -> Result<bool> {
-    unsafe {
-        let item: IShellItem =
-            SHCreateItemFromParsingName(&HSTRING::from(destination.as_os_str()), None)?;
-        paste_into_item(owner, &item)
-    }
+    paste_into_item(owner, &parse_item(destination.as_os_str())?)
 }
 
 // Background menus can omit Paste from GetCommandString; invoke its canonical verb.
@@ -234,8 +229,15 @@ pub(crate) fn open_location(identity: &ShellIdentity) -> Result<()> {
     unsafe { SHOpenFolderAndSelectItems(pidl.as_ptr(), None, 0) }
 }
 
-pub(crate) fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
-    let name = HSTRING::from(identity.activation_name());
+/// Resolves the same item used by menus, file commands and icon providers.
+/// # Errors
+/// Returns the Shell error when the identity cannot be parsed.
+pub fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
+    parse_item(identity.activation_name())
+}
+
+pub(crate) fn parse_item(name: &std::ffi::OsStr) -> Result<IShellItem> {
+    let name = HSTRING::from(crate::namespace::parsing_path(name.as_ref()).as_os_str());
     unsafe { SHCreateItemFromParsingName(&name, None) }
 }
 
@@ -446,8 +448,11 @@ mod tests {
         for path in &paths {
             std::fs::write(path, b"folder copy").unwrap();
         }
-        let items: Vec<_> = paths.iter().map(ShellIdentity::from_path).collect();
-        copy_to_folder(HWND::default(), &items, &destination).unwrap();
+        let items = [
+            ShellIdentity::from_path(&paths[0]),
+            ShellIdentity::from_path(paths[1].canonicalize().unwrap()),
+        ];
+        copy_to_folder(HWND::default(), &items, &destination.canonicalize().unwrap()).unwrap();
         for path in &paths {
             assert_eq!(std::fs::read(path).unwrap(), b"folder copy");
             let copied = destination.join(path.file_name().unwrap());

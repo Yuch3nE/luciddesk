@@ -149,6 +149,41 @@ fn read_cursor(cursor: &str) -> Option<(&str, usize, u16)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cli_and_saved_folder_roots_produce_shell_parseable_children() {
+        let _sta = crate::pane::test_support::apartment();
+        let dir = tempfile::tempdir().unwrap();
+        let long = dir.path().join("a".repeat(130)).join("b".repeat(130));
+        std::fs::create_dir_all(&long).unwrap();
+        for root in [dir.path(), long.as_path()] {
+            check_saved_folder(root);
+        }
+    }
+
+    fn check_saved_folder(root: &Path) {
+        let child = root.join("示例 1.txt");
+        std::fs::write(&child, "fixture").unwrap();
+        let stored = root.canonicalize().unwrap();
+        let live = path(root.to_str().unwrap()).unwrap();
+        let id = PanelId::new(1);
+        let mut app = crate::pane::tests::test_state();
+        app.workspace.panel_mut(id).unwrap().set_folder(Some(stored.clone()));
+        app.store.save_workspace(&app.workspace).unwrap();
+        app.workspace = app.store.load_workspace().unwrap();
+        let changes = app.store.change_count();
+        folder::ensure(&mut app, id).unwrap();
+        let current = &app.folders[&id].path;
+        assert_eq!(current, &live);
+        assert_eq!(app.workspace.panel(id).unwrap().folder(), Some(stored.as_path()));
+        assert_eq!(app.store.change_count(), changes);
+
+        let file = child.canonicalize().unwrap();
+        let item = luciddesk_shell::enumerate_folder(current).unwrap().into_iter()
+            .find(|entry| entry.identity.file_system_path() == Some(&file))
+            .expect("the scanned entry must retain its full filesystem path");
+        luciddesk_shell::shell_item(&item.identity).unwrap();
+    }
+
     fn item(name: &str, path: std::path::PathBuf) -> Item {
         Item {
             identity: ShellIdentity::from_path(path),

@@ -5,11 +5,11 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 use windows::Win32::UI::Shell::{
-    IFolderView2, IShellFolder, IShellItem, SHCreateItemFromParsingName, SHCreateItemWithParent,
+    IFolderView2, IShellFolder, IShellItem, SHCreateItemWithParent,
     SICHINT_CANONICAL, SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL, SVGIO_ALLVIEW, SVSI_DESELECTOTHERS,
 };
 use windows::checked::Pidl;
-use windows::core::{HSTRING, Result};
+use windows::core::Result;
 
 static INDEX_HINTS: OnceLock<Mutex<HashMap<OsString, i32>>> = OnceLock::new();
 
@@ -65,7 +65,7 @@ fn find(folder: &IFolderView2, target: &IShellItem) -> Result<Option<i32>> {
 
 pub(super) fn resolve(folder: &IFolderView2, name: impl AsRef<OsStr>) -> Result<i32> {
     let name = name.as_ref();
-    let target: IShellItem = unsafe { SHCreateItemFromParsingName(&HSTRING::from(name), None)? };
+    let target = crate::file_command::parse_item(name)?;
     // Never trust cached indices after sorting, deletion or an Explorer restart.
     // Release the lock before every COM call (COM can re-enter the message loop).
     let hint = INDEX_HINTS

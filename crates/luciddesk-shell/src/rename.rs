@@ -10,7 +10,6 @@ use windows::{
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UI::Shell::{
             COPYENGINE_S_COLLISIONRESOLVED, FileOperation, IFileOperation, IShellItem,
-            SHCreateItemFromParsingName,
         },
     },
     core::{HSTRING, Result},
@@ -94,9 +93,7 @@ impl CommittedRename {
             let path = parent.join(name);
             let expected_id = Some((*volume, *file));
             if stable_file_identity(&path) == expected_id {
-                let item: Result<IShellItem> = unsafe {
-                    SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None)
-                };
+                let item = crate::file_command::parse_item(path.as_os_str());
                 if let Ok(item) = item
                     && let Ok(entry) = shell_entry_with_display_fallback(&item, reported_display.as_deref())
                     && matches!(&entry.identity, ShellIdentity::FileSystem {
@@ -133,9 +130,8 @@ pub fn commit_shell_rename(
     if name.trim().is_empty() || name.contains(['\0', '/', '\\']) {
         return Err(RenameError::InvalidName);
     }
-    let parsing_name = HSTRING::from(identity.activation_name());
     unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(&parsing_name, None)?;
+        let item = crate::shell_item(identity)?;
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
         operation.SetOwnerWindow(owner)?;
@@ -356,7 +352,7 @@ mod tests {
         std::fs::write(&before, b"rename fixture").unwrap();
         let file_id = crate::namespace::stable_file_identity(&before).unwrap();
         let identity = ShellIdentity::FileSystem {
-            path: before.clone(),
+            path: before.canonicalize().unwrap(),
             volume_id: Some(file_id.0),
             file_id: Some(file_id.1),
         };
@@ -367,11 +363,7 @@ mod tests {
                 },
                 core::PSTR,
             };
-            let item: IShellItem = SHCreateItemFromParsingName(
-                &HSTRING::from(before.as_os_str()),
-                None,
-            )
-            .unwrap();
+            let item = crate::file_command::parse_item(before.as_os_str()).unwrap();
             let context: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject).unwrap();
             let menu = windows::checked::create_popup_menu().unwrap();
             let populated =

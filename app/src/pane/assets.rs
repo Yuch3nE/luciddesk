@@ -6,7 +6,7 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{
-    IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
+    IShellItem, IShellItemImageFactory, SIIGBF_BIGGERSIZEOK,
 };
 use windows::core::{Interface, Owned, PCWSTR};
 
@@ -58,16 +58,11 @@ pub(super) fn icon_resolution(physical_size: f32) -> i32 {
 }
 
 fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixels> {
-    let name = match identity {
-        ShellIdentity::FileSystem { path, .. } => path.to_string_lossy().into_owned(),
-        ShellIdentity::Namespace { parsing_name } => parsing_name.clone(),
-    };
-    if name.eq_ignore_ascii_case(RECYCLE_BIN_PARSING_NAME) {
+    if identity.activation_name().eq_ignore_ascii_case(RECYCLE_BIN_PARSING_NAME) {
         return recycle_icon(size);
     }
-    let name = windows_sys::wide(&name);
+    let item = luciddesk_shell::shell_item(identity)?;
     unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
         if item
             .GetAttributes(windows::Win32::System::SystemServices::SFGAO_LINK)
             .is_ok_and(|a| a.0 != 0)
