@@ -74,7 +74,11 @@ async function request(method, path, data, optional = false) {
   if (url.origin !== api) throw Error('Unexpected CNB API host');
   const response = await fetch(url, {
     method, redirect: 'error', signal: AbortSignal.timeout(30000),
-    headers: { Authorization: 'Bearer ' + process.env.CNB_TOKEN, 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/vnd.cnb.api+json',
+      Authorization: 'Bearer ' + process.env.CNB_TOKEN,
+      ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
     body: JSON.stringify(data),
   });
   if (optional && response.status === 404) return null;

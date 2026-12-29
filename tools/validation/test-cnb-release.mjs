@@ -74,3 +74,14 @@ test('a published tag is verified by the caller without overwriting any files', 
     return { tag_name: tag, id: '42', draft: false };
   }, () => assert.fail('unexpected upload'));
 });
+
+test('request the CNB API media type when looking up the release', async t => {
+  const lookup = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.origin, 'https://api.cnb.cool');
+    assert.equal(init.headers.Accept, 'application/vnd.cnb.api+json');
+    assert.equal(init.redirect, 'error');
+    return Response.json({ tag_name: tag, id: '42', draft: false });
+  });
+  await mirror(fixture());
+  assert.equal(lookup.mock.callCount(), 1);
+});
