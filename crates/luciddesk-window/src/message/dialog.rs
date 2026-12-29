@@ -2210,25 +2210,25 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 let card_palette = dialog.card_palette();
                 let mut client = RECT::default();
                 GetClientRect(hwnd, &raw mut client);
-                paint_caption(dc, client.right, dialog, &palette);
-                let scale = dialog.scale.get();
-                let (glyph, rgb) = dialog.heading_icon();
-                let bounds = dialog.heading_icon_bounds();
-                if !material::paint_icon_badge(
-                    dc,
-                    bounds,
-                    rgb,
-                    dialog.dark,
-                    dialog.content_surface(),
-                    |dc, rect| {
-                        GdiCanvas { dc, scale, palette: &palette }
-                            .icons(HEADING_GLYPH_SIZE, [(rect, glyph, 0xffffff)]);
-                    },
-                ) {
-                    GdiCanvas { dc, scale, palette: &palette }
-                        .icons(HEADING_GLYPH_SIZE, [(bounds, glyph, rgb)]);
+                if paint.rcPaint.top < dialog.dip(style::CAPTION_HEIGHT) {
+                    paint_caption(dc, client.right, dialog, &palette);
                 }
-                if dialog.uses_card() {
+                let scale = dialog.scale.get();
+                let bounds = dialog.heading_icon_bounds();
+                if paint.rcPaint.top < bounds.bottom && paint.rcPaint.bottom > bounds.top {
+                    let (glyph, rgb) = dialog.heading_icon();
+                    if !material::paint_icon_badge(
+                        dc, bounds, rgb, dialog.dark, dialog.content_surface(),
+                        |dc, rect, factor| {
+                            GdiCanvas { dc, scale: scale * factor, palette: &palette }
+                                .icons(HEADING_GLYPH_SIZE, [(rect, glyph, 0xffffff)]);
+                        },
+                    ) {
+                        GdiCanvas { dc, scale, palette: &palette }
+                            .icons(HEADING_GLYPH_SIZE, [(bounds, glyph, rgb)]);
+                    }
+                }
+                if dialog.uses_card() && paint.rcPaint.top < dialog.card_rect.get().bottom {
                     material::paint_card(
                         dc,
                         dialog.card_rect.get(),
@@ -2457,6 +2457,71 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
 mod tests {
     use super::*;
     use windows_sys::Win32::Graphics::Dwm::*;
+
+    // Twice the center error in physical pixels, including half-pixel differences.
+    fn ink_center_error(dib: &mut material::Dib, rect: RECT, ink: impl Fn(u32) -> bool) -> i32 {
+        unsafe { GdiFlush(); }
+        let (width, height) = (rect.right, rect.bottom);
+        let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+        for (i, &pixel) in dib.pixels().iter().enumerate() {
+            if !ink(pixel) { continue; }
+            let i = i32::try_from(i).unwrap();
+            let (x, y) = (i % width, i / width);
+            left = left.min(x);
+            right = right.max(x + 1);
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
+        }
+        assert!(left < right && top < bottom);
+        (left + right - width).abs().max((top + bottom - height).abs())
+    }
+
+    #[test]
+    fn caption_close_and_copy_feedback_center_in_their_buttons() {
+        let palette = Palette::for_theme(true);
+        for quarters in 4_u8..=8 {
+            let scale = f32::from(quarters) / 4.0;
+            for (glyph, font, w, h) in [
+                ("\u{e8bb}", style::ICON_SIZE, 46, 40),
+                (style::CHECK_MARK, style::ICON_SIZE + 2.0, 96, 32),
+            ] {
+                let width = (w * i32::from(quarters) + 2) / 4;
+                let height = (h * i32::from(quarters) + 2) / 4;
+                let rect = RECT { right: width, bottom: height, ..RECT::default() };
+                assert!(material::with_dib(null_mut(), width, height, |dib| {
+                    dib.pixels().fill(0);
+                    GdiCanvas { dc: dib.dc, scale, palette: &palette }
+                        .icons(font, [(rect, glyph, 0xff_ff_ff)]);
+                    let error = ink_center_error(dib, rect, |p| p & 255 > 16);
+                    assert!(error <= 1, "{glyph:?} at {scale}: {error}/2 px");
+                    true
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn heading_badges_center_real_glyphs_at_common_dpi_scales() {
+        let palette = Palette::for_theme(true);
+        for quarters in 4_u8..=8 {
+            let scale = f32::from(quarters) / 4.0;
+            let size = HEADING_ICON_SIZE * i32::from(quarters) / 4;
+            let rect = RECT { right: size, bottom: size, ..RECT::default() };
+            for glyph in [style::DOWNLOAD_ICON, style::CHECK_MARK, style::WARNING, style::ERROR_BADGE, style::INFO] {
+                assert!(material::with_dib(null_mut(), size, size, |dib| {
+                    assert!(material::paint_icon_badge(dib.dc, rect, 0xff_ff_ff, true, [0.0; 4],
+                        |dc, bounds, factor| {
+                            GdiCanvas { dc, scale: scale * factor, palette: &palette }
+                                .icons(HEADING_GLYPH_SIZE, [(bounds, glyph, 0xff_ff_ff)]);
+                        }));
+                    // The translucent fill and ring are below the ink threshold.
+                    let error = ink_center_error(dib, rect, |p| p >> 24 > 110);
+                    assert!(error <= 3, "{glyph:?} at {scale}: {error}/2 px");
+                    true
+                }));
+            }
+        }
+    }
 
     #[test]
     fn compact_body_wraps_unbroken_paths() {

@@ -321,6 +321,37 @@ fn fill_card_pixels(
     }
 }
 
+// Center the visible ink, including the optical weight of asymmetric symbols
+// such as the download arrow. Limit optical correction to one output pixel.
+fn badge_offset(mask: &[u32], width: i32, height: i32) -> (i32, i32) {
+    let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+    let (mut weight, mut mx, mut my) = (0, 0, 0);
+    let stride = usize::try_from(width).unwrap();
+    for (y, row) in (0..height).zip(mask.chunks_exact(stride)) {
+        for (x, &pixel) in (0..width).zip(row) {
+            let a = i64::from(pixel.to_le_bytes()[0]);
+            if a == 0 { continue; }
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+            weight += a;
+            mx += i64::from(2 * x + 1) * a;
+            my += i64::from(2 * y + 1) * a;
+        }
+    }
+    if weight == 0 { return (0, 0); }
+    let offset = |size: i32, start: i32, end: i32, moment: i64| {
+        // Coordinates are doubled. Move a quarter of the way from the
+        // bounds center to the ink centroid, then round once to a mask pixel.
+        let center = i64::from(start + end);
+        let optical = (moment - center * weight).clamp(-16 * weight, 16 * weight);
+        let shift = (center - i64::from(size)) * 4 * weight + optical;
+        i32::try_from((shift + shift.signum() * 4 * weight) / (8 * weight)).unwrap_or(0)
+    };
+    (offset(width, left, right, mx), offset(height, top, bottom, my))
+}
+
 /// Paint a crisp antialiased circular Fluent 2 status badge with a centered
 /// semantic icon glyph in exact 32-bit premultiplied BGRA.
 pub(super) fn paint_icon_badge(
@@ -329,44 +360,58 @@ pub(super) fn paint_icon_badge(
     rgb: u32,
     dark: bool,
     surface: [f32; 4],
-    draw_icon: impl FnOnce(HDC, RECT),
+    draw_icon: impl FnOnce(HDC, RECT, f32),
 ) -> bool {
     let [blue, green, red, _] = rgb.to_le_bytes();
     let tint = [f32::from(red) / 255.0, f32::from(green) / 255.0, f32::from(blue) / 255.0];
     let fill_alpha = if dark { 0.14 } else { 0.11 };
     let ring_alpha = if dark { 0.24 } else { 0.20 };
-    paint_dib(dc, rect, |dib, width, height| {
-        dib.pixels().fill(0);
-        let local = RECT { left: 0, top: 0, right: width, bottom: height };
-        dib.draw(|memory| draw_icon(memory, local));
-        let cx = width as f32 * 0.5;
-        let cy = height as f32 * 0.5;
-        let radius = cx.min(cy) - 0.5;
-        let pixels = dib.pixels();
-        for y in 0..height as usize {
-            let py = y as f32 + 0.5;
-            let row = y * width as usize;
-            for x in 0..width as usize {
-                let px = x as f32 + 0.5;
-                let [b, g, r, _] = pixels[row + x].to_le_bytes();
-                let glyph_a = f32::from(b.max(g).max(r)) / 255.0;
-                let d = (px - cx).hypot(py - cy) - radius;
-                let fill_cov = (0.5 - d).clamp(0.0, 1.0);
-                let inner_cov = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
-                let ring_cov = (fill_cov - inner_cov).clamp(0.0, 1.0);
-                let mut dst = surface;
-                if fill_cov > 0.0 {
-                    dst = source_over([tint[0], tint[1], tint[2], fill_alpha * fill_cov], dst);
+    // Rasterize at twice the output resolution so odd-width strokes can sit on
+    // half-pixel centers without losing symmetry at fractional Windows scales.
+    let w = (rect.right - rect.left) * 2;
+    let h = (rect.bottom - rect.top) * 2;
+    if w <= 0 || h <= 0 { return true; }
+    with_dib(dc, w, h, |mask| {
+        mask.pixels().fill(0);
+        mask.draw(|memory| draw_icon(memory, RECT { left: 0, top: 0, right: w, bottom: h }, 2.0));
+        let mask = mask.pixels();
+        let (dx, dy) = badge_offset(mask, w, h);
+        let alpha = |x: i32, y: i32| {
+            if x < 0 || y < 0 || x >= w || y >= h { return 0; }
+            u16::from(mask[usize::try_from(y * w + x).unwrap()].to_le_bytes()[0])
+        };
+        paint_dib(dc, rect, |dib, width, height| {
+            let cx = width as f32 * 0.5;
+            let cy = height as f32 * 0.5;
+            let radius = cx.min(cy) - 0.5;
+            let pixels = dib.pixels();
+            let stride = usize::try_from(width).unwrap();
+            for (y, row) in (0..height).zip(pixels.chunks_exact_mut(stride)) {
+                let py = y as f32 + 0.5;
+                for (x, pixel) in (0..width).zip(row) {
+                    let px = x as f32 + 0.5;
+                    let (sx, sy) = (2 * x + dx, 2 * y + dy);
+                    let coverage = alpha(sx, sy) + alpha(sx + 1, sy)
+                        + alpha(sx, sy + 1) + alpha(sx + 1, sy + 1);
+                    let glyph_a = f32::from(coverage) / (4.0 * 255.0);
+                    let d = (px - cx).hypot(py - cy) - radius;
+                    let fill_cov = (0.5 - d).clamp(0.0, 1.0);
+                    let inner_cov = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
+                    let ring_cov = (fill_cov - inner_cov).clamp(0.0, 1.0);
+                    let mut dst = surface;
+                    if fill_cov > 0.0 {
+                        dst = source_over([tint[0], tint[1], tint[2], fill_alpha * fill_cov], dst);
+                    }
+                    if ring_cov > 0.0 {
+                        dst = source_over([tint[0], tint[1], tint[2], ring_alpha * ring_cov], dst);
+                    }
+                    if glyph_a > 0.0 {
+                        dst = source_over([tint[0], tint[1], tint[2], glyph_a], dst);
+                    }
+                    *pixel = u32::from_le_bytes(encode_bgra(dst));
                 }
-                if ring_cov > 0.0 {
-                    dst = source_over([tint[0], tint[1], tint[2], ring_alpha * ring_cov], dst);
-                }
-                if glyph_a > 0.0 {
-                    dst = source_over([tint[0], tint[1], tint[2], glyph_a], dst);
-                }
-                pixels[row + x] = u32::from_le_bytes(encode_bgra(dst));
             }
-        }
+        })
     })
 }
 
@@ -547,7 +592,7 @@ mod tests {
         assert!(with_dib(null_mut(), size, size, |dib| {
             dib.pixels().fill(0);
             let rect = RECT { left: 0, top: 0, right: size, bottom: size };
-            assert!(paint_icon_badge(dib.dc, rect, 0x4f_b3_f6, true, [0.0; 4], |dc, local| {
+            assert!(paint_icon_badge(dib.dc, rect, 0x4f_b3_f6, true, [0.0; 4], |dc, local, _| {
                 let brush = unsafe { CreateSolidBrush(0x00ff_ffff) };
                 let inner = RECT {
                     left: local.right / 2 - 2,
