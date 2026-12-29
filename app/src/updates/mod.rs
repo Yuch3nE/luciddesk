@@ -226,14 +226,14 @@ struct AvailableRelease {
 
 enum InstallAvailability {
     Manual,
-    Ready,
+    Ready(String),
     Failed(String),
 }
 
 impl InstallAvailability {
-    fn from_asset_check<T>(result: Result<Option<T>, String>) -> Self {
+    fn from_asset_check(result: Result<Option<(Source, String, assets::Asset)>, String>) -> Self {
         match result {
-            Ok(Some(_)) => Self::Ready,
+            Ok(Some((_, _, asset))) => Self::Ready(asset.sha256),
             Ok(None) => Self::Manual,
             Err(error) => Self::Failed(error),
         }
@@ -375,7 +375,7 @@ impl Controller {
             available: Some(AvailableRelease {
                 version: version.into(),
                 install: if installable {
-                    InstallAvailability::Ready
+                    InstallAvailability::Ready("0".repeat(64))
                 } else {
                     InstallAvailability::Manual
                 },
@@ -405,7 +405,7 @@ impl Controller {
     pub fn can_install(&self) -> bool {
         self.channel == Channel::GitHub && self.available
             .as_ref()
-            .is_some_and(|release| matches!(release.install, InstallAvailability::Ready))
+            .is_some_and(|release| matches!(release.install, InstallAvailability::Ready(_)))
     }
     pub(crate) fn check_needs_retry(&self) -> bool {
         self.error.is_some()
@@ -413,8 +413,10 @@ impl Controller {
                 .is_some_and(|release| matches!(release.install, InstallAvailability::Failed(_)))
     }
     pub fn install(&mut self) -> Result<(), String> {
-        if let Some(version) = self.available_version().filter(|_| self.can_install()) {
-            self.installer = Some(install::launch(version, self.route())?);
+        if !self.busy() && self.channel == Channel::GitHub
+            && let Some(AvailableRelease { version, install: InstallAvailability::Ready(hash) }) = &self.available
+        {
+            self.installer = Some(install::launch(version, self.route(), hash)?);
             self.install_failed = false;
             self.error = None;
         }
@@ -735,7 +737,7 @@ mod tests {
                     Ok(Some(AvailableRelease {
                         version: version.into(),
                         install: if automatic {
-                            InstallAvailability::Ready
+                            InstallAvailability::Ready("0".repeat(64))
                         } else {
                             InstallAvailability::Manual
                         },
@@ -886,7 +888,7 @@ mod tests {
             &mut controller,
             Ok(Some(AvailableRelease {
                 version: "99.1.2".into(),
-                install: InstallAvailability::from_asset_check::<()>(Err(
+                install: InstallAvailability::from_asset_check(Err(
                     "invalid checksum".into()
                 )),
             })),
@@ -898,7 +900,7 @@ mod tests {
         assert!(controller.status().contains("invalid checksum"));
         assert!(controller.check_needs_retry());
         assert!(matches!(
-            InstallAvailability::from_asset_check::<()>(Ok(None)),
+            InstallAvailability::from_asset_check(Ok(None)),
             InstallAvailability::Manual
         ));
     }
@@ -922,7 +924,7 @@ mod tests {
 
         completed(&mut controller, Ok(Some(AvailableRelease {
             version: "99.1.2".into(),
-            install: InstallAvailability::Ready,
+            install: InstallAvailability::Ready("0".repeat(64)),
         })), true);
         controller.maintain(true, retry_at);
         assert!(controller.can_install());

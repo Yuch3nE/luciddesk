@@ -241,6 +241,8 @@ For Microsoft Store installations, go to **Settings → About → View in Micros
 
 For standalone builds, choose **Auto** (default), **CNB**, or **GitHub** under **Settings → About → Update source**. Auto checks both sources in parallel and prefers the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source. A manual selection applies to version checks, release notes and downloads.
 
+Auto also compares the package name, size and SHA-256 with the website’s `release.json` for the same release. A mismatch stops the update. If the website is unavailable or lists another version, the source checksum is still required. For manual downloads, expand **SHA-256** on the website to view or copy the full hash.
+
 Save or export a backup in **Backup & restore** before updating. For EXE, standard ZIP, and portable ZIP builds, select **View update** in **Settings → About** to review the version and release notes, then choose **Download update**. Progress updates live through download, verification, and extraction—you can cancel before installation or retry on failure. Once SHA-256 verification succeeds, choose **Install and restart** to upgrade in place. Automatic checks run shortly after startup and once an hour thereafter by default, and can be turned off anytime.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.

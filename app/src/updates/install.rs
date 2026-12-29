@@ -178,11 +178,11 @@ pub(super) fn kind() -> Option<&'static str> {
     Distribution::detect(&dir).map(Distribution::kind)
 }
 
-pub(super) fn launch(version: &str, route: super::Route) -> Result<Running, String> {
-    stage_and_launch(version, route).map_err(|e| e.to_string())
+pub(super) fn launch(version: &str, route: super::Route, sha256: &str) -> Result<Running, String> {
+    stage_and_launch(version, route, sha256).map_err(|e| e.to_string())
 }
 
-fn stage_and_launch(version: &str, route: super::Route) -> io::Result<Running> {
+fn stage_and_launch(version: &str, route: super::Route, sha256: &str) -> io::Result<Running> {
     let exe = std::env::current_exe()?;
     let updater = exe.with_file_name("updater.exe");
     let cache = cache();
@@ -193,7 +193,8 @@ fn stage_and_launch(version: &str, route: super::Route) -> io::Result<Running> {
         .open(work.path().join(LEASE))?;
     let image = work.path().join("updater.exe");
     let mut command = Command::new(&image);
-    command.env(super::assets::ROUTE_ENV, route.token());
+    command.env(super::assets::ROUTE_ENV, route.token())
+        .env(super::assets::SHA256_ENV, sha256);
     if let Some(path) = luciddesk_diagnostics::path()
         && let Ok(path) = std::path::absolute(path.with_file_name("updater.log"))
     {

@@ -18,6 +18,7 @@ pub fn fetch(version: &str, kind: &str, destination: &Path, canceled: &impl Fn()
     if route.token() != key { return Err("Invalid update route".into()); }
     let (source, path, asset) = assets::find_asset(route, version, kind, canceled)?
         .ok_or("Missing official release. Use the release page to update manually.")?;
+    verify_checked_hash(std::env::var_os(assets::SHA256_ENV).as_deref(), &asset.sha256)?;
     route.first = source;
     // Pin the same versioned filename, length and digest across both attempts.
     let relative = path.strip_prefix(source.prefix()).ok_or("Unexpected release path")?;
@@ -44,6 +45,14 @@ pub fn fetch(version: &str, kind: &str, destination: &Path, canceled: &impl Fn()
             }
         })
     })
+}
+
+// Keep the digest accepted by the app even if the site is now unreachable.
+fn verify_checked_hash(expected: Option<&std::ffi::OsStr>, actual: &str) -> Result<()> {
+    if expected.is_some_and(|hash| hash != std::ffi::OsStr::new(actual)) {
+        return Err("Release SHA-256 changed since the update check".into());
+    }
+    Ok(())
 }
 
 fn too_slow(transferred: u64, seconds: u64, remaining: u64) -> bool {
@@ -306,6 +315,14 @@ mod tests {
             assert!(assets::cnb_asset(VERSION, "green", |_| Ok(Some(format!("{HASH}  {GREEN}").into_bytes())),
                 |_| Ok(size)).is_err());
         }
+    }
+
+    #[test]
+    fn updater_rejects_changes_to_the_digest_accepted_by_the_app() {
+        let checked = Some(std::ffi::OsStr::new(HASH));
+        assert!(verify_checked_hash(checked, HASH).is_ok());
+        assert!(verify_checked_hash(checked, &"b".repeat(64)).is_err());
+        assert!(verify_checked_hash(None, HASH).is_ok());
     }
 
     #[test]

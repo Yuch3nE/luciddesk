@@ -80,7 +80,9 @@ pub(super) fn launch(
     spawn: impl FnOnce(&mut Command) -> io::Result<Child>,
 ) -> io::Result<Child> {
     let mut command = Command::new(exe);
-    command.current_dir(root).env_remove(handoff::READY_PARENT);
+    command.current_dir(root).env_remove(handoff::READY_PARENT)
+        .env_remove(crate::assets::SHA256_ENV)
+        .env_remove(crate::assets::ROUTE_ENV);
     let event = if package::build(root).is_ok_and(|build| build.signals_ready) {
         start_event(&mut command)
             .inspect_err(|error| {
