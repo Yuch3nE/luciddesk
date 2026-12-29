@@ -15,14 +15,14 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Depending on the selection, the menu offers commands such as **Open with**, **Compress to**, and **Extract All**. Supported apps can add commands directly to the compact menu. In a synced OneDrive folder, for example, open the OneDrive submenu for cloud actions.
 - Choose **Show more options** or hold **Shift** and right-click a file to open the classic menu. Selected files stay highlighted while you switch menus.
 - When the classic menu can identify duplicate commands, it keeps the traditional entry. Extensions that only provide modern commands can also appear in the classic menu.
-- Choose between two **context menu styles**. Keep **Standard** for a readable menu even on a very transparent panel, or choose **Immersive** to match the panel’s background, opacity and text colors. Classic menus still follow the app theme.
+- Added two **context menu styles**. Keep **Standard** for a readable menu even on a very transparent panel, or choose **Immersive** to match the panel’s background, opacity and text colors. Classic menus still follow the app theme.
 
 ### Settings for individual panels
 
 - Open **… → Settings for this panel** to change its layout, view, theme, or material. For example, give a folder panel a solid background while keeping it in sync with the global light or dark theme. You can also right-click a tab to configure its panel.
 - The view, icon size, arrangement and visible columns can each follow global settings. Increase the icon size in one panel while keeping its view and arrangement in sync with the others.
 - Turn off **Show background** under **Settings for this panel → Theme & materials** to see the desktop directly behind your icons. Select **Use global** for a single setting or **Reset this panel** to restore the panel defaults.
-- Turn on **Expand on hover** to peek inside a manually collapsed panel. It collapses again when you move the pointer away.
+- Added **Expand on hover**. Move the pointer over a manually collapsed panel to peek inside. It collapses again when you move the pointer away.
 
 ### Drag tabs to rearrange, group or separate panels
 

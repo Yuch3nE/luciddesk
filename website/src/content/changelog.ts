@@ -136,11 +136,10 @@ export function buildChangelogEntry(release: Release, lang: Locale, latest: bool
     title: group.title,
     role: topicRole(group.title),
     icon: topicIcon(group.title),
-    items: group.items.map(item => ({
-      html: inlineNote(item),
-      plain: plainNote(item),
-      type: changeType(group.title, item),
-    })),
+    items: group.items.map(item => {
+      const plain = plainNote(item);
+      return { html: inlineNote(item), plain, type: changeType(group.title, plain) };
+    }),
   }));
 
   const allItems = groups.flatMap(g => g.items);

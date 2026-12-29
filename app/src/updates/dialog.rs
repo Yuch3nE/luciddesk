@@ -360,7 +360,9 @@ fn format_notes(intro: &[String], sections: &[ParsedSection], chinese: bool) -> 
         let meta = if chinese {
             format!("{regular_sections} 个主题 · {total_items} 项更新")
         } else {
-            format!("{regular_sections} topics · {total_items} updates")
+            let topics = if regular_sections == 1 { "topic" } else { "topics" };
+            let updates = if total_items == 1 { "update" } else { "updates" };
+            format!("{regular_sections} {topics} · {total_items} {updates}")
         };
         let counts = buckets
             .into_iter()
@@ -428,7 +430,8 @@ fn classify_item_tone(section: &str, entry: &str) -> ProgressNoteTone {
     let lower_sec = section.to_ascii_lowercase();
     let plain = entry.replace("**", "").replace('`', "");
     let lower = plain.to_ascii_lowercase();
-    if plain.starts_with("移除") || plain.starts_with("删除") || lower.starts_with("remove ") {
+    let verb = lower.split_ascii_whitespace().next().unwrap_or_default();
+    if plain.starts_with("移除") || plain.starts_with("删除") || matches!(verb, "remove" | "removed") {
         return ProgressNoteTone::Removed;
     }
     if matches!(section, "新增功能" | "新功能") || lower_sec == "new features" {
@@ -446,10 +449,10 @@ fn classify_item_tone(section: &str, entry: &str) -> ProgressNoteTone {
     if matches!(section, "安装与发布" | "发布流程") || matches!(lower_sec.as_str(), "packaging" | "release process") {
         return ProgressNoteTone::Packaging;
     }
-    if plain.starts_with("修复") || plain.starts_with("解决") || lower.starts_with("fix ") || lower.starts_with("resolve ") {
+    if plain.starts_with("修复") || plain.starts_with("解决") || matches!(verb, "fix" | "fixed" | "resolve" | "resolved") {
         return ProgressNoteTone::Fix;
     }
-    if plain.starts_with("新增") || plain.starts_with("增加") || lower.starts_with("add ") || lower.starts_with("introduce ") {
+    if plain.starts_with("新增") || plain.starts_with("增加") || matches!(verb, "add" | "added" | "introduce" | "introduced") {
         return ProgressNoteTone::Feature;
     }
     if plain.contains("内存占用") || plain.contains("开销") || plain.contains("GPU 加速")
@@ -530,7 +533,7 @@ mod tests {
             release_section(changelog, "1.2.3", false).as_deref(),
             Some([
                 Note::Summary {
-                    meta: "1 topics · 1 updates".into(),
+                    meta: "1 topic · 1 update".into(),
                     counts: vec![("Added 1".into(), ProgressNoteTone::Feature)],
                 },
                 Note::Section { title: "Changes".into(), count: 1 },
@@ -542,6 +545,22 @@ mod tests {
             ].as_slice())
         );
         assert_eq!(release_section(changelog, "1.2", false), None);
+    }
+
+    #[test]
+    fn english_release_actions_accept_past_tense_and_preserve_explicit_sections() {
+        use ProgressNoteTone::{Docs, Feature, Fix, Improvement, Removed};
+        for (entry, expected) in [
+            ("**Added** hover expansion", Feature),
+            ("Introduced a compact menu", Feature),
+            ("Fixed the drop position", Fix),
+            ("Resolved a display issue", Fix),
+            ("Removed an option", Removed),
+            ("Additional settings", Improvement),
+        ] {
+            assert_eq!(classify_item_tone("Panels", entry), expected, "{entry}");
+        }
+        assert_eq!(classify_item_tone("Documentation", "Fixed a typo"), Docs);
     }
 
     #[test]

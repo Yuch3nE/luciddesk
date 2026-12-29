@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateRelease } from './update-repository.mjs';
+import { changeType } from '../src/lib/change-types.ts';
 import { syncReleaseDocs, documents, correctReleaseNotes, validateManualPair, validateReleaseDoc } from './sync-release-docs.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -9,6 +10,14 @@ import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const repo = {full_name:'Yuch3nE/luciddesk', stargazers_count:10};
+test('release actions recognize English past tense without matching longer words', () => {
+  for (const [entry, type] of [
+    ['Added hover expansion', 'feature'], ['Introduced a menu', 'feature'],
+    ['Fixed drag and drop', 'fix'], ['Resolved a display issue', 'fix'],
+    ['Removed an option', 'removed'], ['Additional settings', 'improvement'],
+  ]) assert.equal(changeType('Panels', entry), type);
+  assert.equal(changeType('Documentation', 'Fixed a typo'), 'docs');
+});
 test('other public document corrections reject wrong versions and incomplete content', () => {
   const valid = '<!-- release-doc-version: 0.23.0 -->\n# CLI\n## Usage\nInstructions';
   assert.equal(validateReleaseDoc(valid, '0.23.0'), true);
