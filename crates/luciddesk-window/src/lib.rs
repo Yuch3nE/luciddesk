@@ -9,5 +9,5 @@ pub use message::{
     ConfirmDetail, MessageKind, ProgressDialogEvent, ProgressDialogNote, ProgressDialogState, ProgressNoteTone,
     ProgressStatusTone, confirm_action, confirm_details, confirm_message, message_backdrop, message_is_dark,
     set_message_backdrop, set_message_font, set_message_labels, set_message_theme, show_message,
-    show_message_with_details, show_progress_dialog,
+    show_message_with_details, show_progress_dialog, show_release_notes,
 };

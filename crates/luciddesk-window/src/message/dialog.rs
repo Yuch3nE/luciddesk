@@ -110,7 +110,7 @@ pub(super) enum Buttons<'a> {
 struct Progress<'a> {
     subtitle: Vec<u16>,
     state: RefCell<ProgressDialogState>,
-    update: RefCell<&'a mut dyn FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>>,
+    update: Option<RefCell<&'a mut super::ProgressUpdate<'a>>>,
     track_motion: RefCell<ScalarMotion>,
     fill_motion: RefCell<ScalarMotion>,
     track_reveal: Cell<f32>,
@@ -507,6 +507,9 @@ impl Dialog<'_> {
     fn heading_icon(&self) -> (&'static str, u32) {
         let palette = self.content_palette();
         if self.progress.is_some() {
+            if !self.confirmation {
+                return (style::HISTORY_ICON, palette.accent_ink);
+            }
             return match self.progress_tone() {
                 ProgressStatusTone::Success => (style::CHECK_MARK, palette.success),
                 ProgressStatusTone::Danger => (style::WARNING, palette.danger),
@@ -633,20 +636,21 @@ pub(super) fn show_details(
     )
 }
 
-pub(super) fn show_progress(
+pub(super) fn show_progress<'a>(
     owner: isize,
     title: &str,
     subtitle: &str,
     backdrop: BackdropKind,
     initial: ProgressDialogState,
-    update: &mut dyn FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>,
+    update: Option<&'a mut super::ProgressUpdate<'a>>,
 ) -> bool {
     let library = notes::load_library();
     let body = notes::plain_text(&initial.details);
-    show_dialog(owner, title, &body, MessageKind::Information, Buttons::Confirm, backdrop, Some(Progress {
+    let buttons = if update.is_some() { Buttons::Confirm } else { Buttons::Dismiss(None) };
+    show_dialog(owner, title, &body, MessageKind::Information, buttons, backdrop, Some(Progress {
         subtitle: wide(subtitle),
         state: RefCell::new(initial),
-        update: RefCell::new(update),
+        update: update.map(RefCell::new),
         track_motion: RefCell::default(),
         fill_motion: RefCell::default(),
         track_reveal: Cell::default(),
@@ -1492,7 +1496,7 @@ unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) 
                 DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
             (rect.right + dialog.dip(pad_x)).max(dialog.px(min_w))
         };
-        let (primary_width, cancel_width, copy_width) = if dialog.progress.is_some() {
+        let (primary_width, cancel_width, copy_width) = if dialog.progress.is_some() && dialog.confirmation {
             let reserve = if stacked_progress(dialog, width) { 0 } else { dialog.px(STATUS_GAP + 160) };
             let max_pair = (width - padding * 2 - gap - reserve).max(dialog.px(160));
             let mut primary_w = measure_button(0, 116, style::BUTTON_PADDING * 2.0 + 4.0);
@@ -1554,7 +1558,7 @@ unsafe fn progress_frame(hwnd: HWND, progress: &Progress<'_>, now: Instant) {
 }
 
 fn stacked_progress(dialog: &Dialog<'_>, width: i32) -> bool {
-    width < dialog.px(500)
+    dialog.confirmation && width < dialog.px(500)
 }
 
 unsafe fn layout_progress_footer(hwnd: HWND, dialog: &Dialog<'_>, width: i32, work: RECT, center: bool) {
@@ -1859,7 +1863,11 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
             }
         }
         let next = {
-            let Ok(mut update) = progress.update.try_borrow_mut() else { return; };
+            let Some(callback) = &progress.update else {
+                dismiss_dialog(hwnd, dialog, IDCANCEL as isize);
+                return;
+            };
+            let Ok(mut update) = callback.try_borrow_mut() else { return; };
             update(event)
         };
         let Some(next) = next else {
@@ -2054,7 +2062,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     dpi: GetDpiForWindow(hwnd),
                 });
                 layout(hwnd, dialog, screen.dpi, screen.work, true);
-                if dialog.progress.is_some() {
+                if dialog.progress.as_ref().is_some_and(|progress| progress.update.is_some()) {
                     refresh_progress(hwnd, dialog, None);
                     if SetTimer(hwnd, PROGRESS_TIMER, 150, None) == 0 {
                         EndDialog(hwnd, -1);
@@ -2559,7 +2567,7 @@ mod tests {
             let scale = f32::from(quarters) / 4.0;
             let size = HEADING_ICON_SIZE * i32::from(quarters) / 4;
             let rect = RECT { right: size, bottom: size, ..RECT::default() };
-            for glyph in [style::DOWNLOAD_ICON, style::CHECK_MARK, style::WARNING, style::ERROR_BADGE, style::INFO] {
+            for glyph in [style::HISTORY_ICON, style::DOWNLOAD_ICON, style::CHECK_MARK, style::WARNING, style::ERROR_BADGE, style::INFO] {
                 assert!(material::with_dib(null_mut(), size, size, |dib| {
                     assert!(material::paint_icon_badge(dib.dc, rect, 0xff_ff_ff, true, [0.0; 4],
                         |dc, bounds, factor| {
@@ -3520,6 +3528,49 @@ mod tests {
             UnregisterClassW(class, module);
             DeleteObject(brush);
             SetThreadDpiAwarenessContext(prior_dpi);
+        }
+    }
+
+    #[test]
+    #[ignore = "Interactive release notes test; run alone on a Windows desktop"]
+    fn installed_release_notes_have_one_close_button_and_restore_the_owner() {
+        unsafe extern "system" fn inspect_notes(_: HWND, _: u32, timer: usize, _: u32) {
+            unsafe {
+                let hwnd = GetActiveWindow();
+                if GetDlgItem(hwnd, BODY).is_null() { return; }
+                KillTimer(null_mut(), timer);
+                let dialog = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Dialog);
+                OBSERVED.set(
+                    dialog.heading_icon().0 == style::HISTORY_ICON
+                        && dialog.label(0) == "Close"
+                        && GetFocus() == GetDlgItem(hwnd, IDOK)
+                        && GetDlgItem(hwnd, IDCANCEL).is_null()
+                        && GetDlgItem(hwnd, COPY).is_null()
+                        && !child_is_shown(GetDlgItem(hwnd, PROGRESS_STATUS))
+                        && child_is_shown(GetDlgItem(hwnd, BODY_SCROLLBAR))
+                        && KillTimer(hwnd, PROGRESS_TIMER) == 0
+                        && IsWindowEnabled(GetWindow(hwnd, GW_OWNER)) == 0,
+                );
+                PostMessageW(hwnd, WM_COMMAND, ACTION.get() as usize, 0);
+            }
+        }
+
+        unsafe {
+            let owner = CreateWindowExW(0, windows_sys::w!("STATIC"), null(), WS_POPUP, 0, 0, 400, 400,
+                null_mut(), null_mut(), null_mut(), null());
+            assert!(!owner.is_null());
+            for command in [IDOK, IDCANCEL, CLOSE] {
+                OBSERVED.set(false);
+                ACTION.set(command.cast_unsigned());
+                assert_ne!(SetTimer(null_mut(), 0, 150, Some(inspect_notes)), 0);
+                assert!(super::super::show_release_notes(
+                    owner as isize, "What’s new", "LucidDesk v1.2.3", BackdropKind::Mica,
+                    (0..60).map(|i| ProgressDialogNote::Bullet(format!("Change {i}"))).collect(), "Close",
+                ));
+                assert!(OBSERVED.get());
+                assert_ne!(IsWindowEnabled(owner), 0);
+            }
+            DestroyWindow(owner);
         }
     }
 

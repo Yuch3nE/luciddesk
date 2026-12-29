@@ -414,6 +414,16 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 invalidate = true;
             }
         }
+        Action::CurrentReleaseNotes => {
+            if !window::defer_action(move || {
+                if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
+                if !crate::updates::dialog::show_current_notes(hwnd as isize, appearance.1.kind()) {
+                    window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+                }
+            }) {
+                window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+            }
+        }
         Action::ViewUpdate => {
             let updates = Rc::clone(context.updates);
             let state = Rc::clone(state);

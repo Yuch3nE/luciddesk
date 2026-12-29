@@ -1370,6 +1370,7 @@ desktop-gesture-title = Double-click to hide desktop
 desktop-gesture-description = Double-click an empty desktop area to hide all icons and panels; double-click again to restore.
 
 update-view = View update
+update-current-notes = What’s new
 update-dialog-version = Current version: { $version }.
 update-dialog-restart = LucidDesk will close during installation and reopen when it finishes.
 update-notes-loading = Loading release notes…

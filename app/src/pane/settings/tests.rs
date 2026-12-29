@@ -3599,6 +3599,7 @@ fn msix_about_only_offers_the_store_link_for_store_installs() {
                 layout::about_updates(&mut body, 800.0, true, false, &updates, true);
                 let message = updates.status();
                 assert!(body.text.iter().any(|(_, text, _)| text == &message));
+                assert!(body.controls.iter().any(|c| matches!(c.action, Action::CurrentReleaseNotes) && c.enabled));
                 assert!(!body.controls.iter().any(|c| matches!(c.action,
                     Action::Update | Action::ViewUpdate | Action::AutoCheckUpdates(_)
                     | Action::ProjectLink(PAGE))));
@@ -3809,6 +3810,15 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
 
                 let hero = scene.hero_banner.expect("about page must include hero banner");
                 assert!(hero.left >= Tokens::content_x() && hero.right <= width);
+                let notes = scene.controls.iter().find(|c| matches!(c.action, Action::CurrentReleaseNotes)).unwrap();
+                assert_eq!(notes.label, crate::i18n::text("update-current-notes"));
+                assert!(notes.enabled && notes.bounds.right <= hero.right && notes.bounds.left >= hero.left);
+                assert!(notes.bounds.top >= hero.top && notes.bounds.bottom <= hero.bottom);
+                for (pill, _) in &scene.meta_pills {
+                    if pill.top < hero.bottom {
+                        assert!(pill.right < notes.bounds.left);
+                    }
+                }
                 assert!(scene.icon_badges.len() >= 3);
                 assert!(scene.meta_pills.len() >= 3);
                 for (bounds, _) in &scene.meta_pills {

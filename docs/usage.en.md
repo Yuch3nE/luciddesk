@@ -237,9 +237,11 @@ Backup files have no fixed size cap. When creating, exporting, or restoring larg
 
 ### Update LucidDesk
 
+In **Settings → About**, select **What’s new** next to the version number to read the installed version’s release notes offline. Select **Changelog** to browse the full history online.
+
 For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks CNB or GitHub for updates.
 
-For standalone builds, choose **Auto** (default), **CNB**, or **GitHub** under **Settings → About → Update source**. Auto checks both sources in parallel and prefers the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source. A manual selection applies to version checks, release notes and downloads.
+For standalone builds, choose **Auto** (default), **CNB**, or **GitHub** under **Settings → About → Update source**. Auto checks both sources in parallel and prefers the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source. A manual selection applies to version checks, release notes for available updates and downloads.
 
 Auto also compares the package name, size and SHA-256 with the website’s `release.json` for the same release. A mismatch stops the update. If the website is unavailable or lists another version, the source checksum is still required. For manual downloads, expand **SHA-256** on the website to view or copy the full hash.
 

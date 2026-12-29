@@ -1370,6 +1370,7 @@ desktop-gesture-title = Скрывать рабочий стол двойным 
 desktop-gesture-description = Дважды щёлкните пустое место рабочего стола, чтобы скрыть все значки и панели. Повторите, чтобы восстановить.
 
 update-view = Посмотреть обновление
+update-current-notes = Что нового
 update-dialog-version = Текущая версия — { $version }.
 update-dialog-restart = LucidDesk закроется на время установки и автоматически откроется после неё.
 update-notes-loading = Загружается список изменений…

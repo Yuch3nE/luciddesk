@@ -1133,7 +1133,10 @@ impl<'a> SettingsForm<'a> {
         let tile_size = 56.0;
         let icon_inset = 5.0;
         let text_left = self.x + Tokens::INSET + tile_size + 14.0;
-        let text_w = (self.x + self.width - Tokens::INSET - text_left).max(1.0);
+        let notes = crate::i18n::text("update-current-notes");
+        let notes_w = (text_width(notes, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(96.0);
+        let notes_left = self.x + self.width - Tokens::INSET - notes_w;
+        let text_w = (notes_left - 12.0 - text_left).max(1.0);
         let title = "LucidDesk";
         let title_w = text_width_with_weight(title, 20.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
         let version = concat!("v", env!("CARGO_PKG_VERSION"), " (", env!("LUCIDDESK_BUILD_REVISION"), ")");
@@ -1149,6 +1152,10 @@ impl<'a> SettingsForm<'a> {
         let card = Rect::from_xywh(self.x, self.y, self.width, height);
         self.scene.cards.push(card);
         self.scene.hero_banner = Some(card);
+        self.scene.button(
+            Rect::from_xywh(notes_left, self.y + (height - Tokens::CONTROL_HEIGHT) * 0.5, notes_w, Tokens::CONTROL_HEIGHT),
+            notes, Action::CurrentReleaseNotes, false,
+        );
         let tile_top = self.y + (height - tile_size) * 0.5;
         let icon_size = tile_size - 2.0 * icon_inset;
         self.scene.app_icon = Some(Rect::from_xywh(

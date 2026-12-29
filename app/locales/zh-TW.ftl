@@ -1370,6 +1370,7 @@ desktop-gesture-title = 按兩下隱藏桌面
 desktop-gesture-description = 按兩下桌面空白處隱藏所有圖示與面板，再次按兩下恢復。
 
 update-view = 查看更新
+update-current-notes = 本版更新
 update-dialog-version = 目前版本 { $version }。
 update-dialog-restart = 安裝時會關閉 LucidDesk，完成後會自動重新開啟。
 update-notes-loading = 正在載入更新說明…

@@ -59,6 +59,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - **GPU acceleration is on by default**, and Windows chooses the GPU automatically. If you have multiple GPUs, go to **Settings → General → Graphics** to select one and see which device is in use. Turning acceleration off switches to CPU rendering and preserves your GPU choice for next time.
 - Icons, list rows and search results now use consistent selection highlights. It’s easier to tell selected items from items under the pointer in light mode.
 - In narrow Settings windows, long descriptions end in an ellipsis so buttons and switches stay on the same row. Hover over the description to read it in full.
+- Open **Settings → About → What’s new** to read the release notes for your installed version, even offline.
 - Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
 - Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
 

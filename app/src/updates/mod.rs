@@ -4,6 +4,7 @@ mod cleanup;
 mod http;
 mod handoff;
 mod install;
+mod changelog;
 pub(crate) mod dialog;
 mod distribution;
 pub(crate) mod probe;

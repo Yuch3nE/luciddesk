@@ -91,6 +91,7 @@ enum Action {
     CopyDiagnostics,
     Update,
     ViewUpdate,
+    CurrentReleaseNotes,
     CancelUpdate,
     AutoCheckUpdates(bool),
     UpdateRoute(&'static str),

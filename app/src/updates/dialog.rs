@@ -13,6 +13,30 @@ use std::{
     },
 };
 
+const CURRENT_ZH: &str = include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.md"));
+const CURRENT_EN: &str = include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.en.md"));
+
+fn current_notes(chinese: bool) -> (String, Vec<Note>) {
+    let version = env!("CARGO_PKG_VERSION");
+    for markdown in [chinese.then_some(CURRENT_ZH), Some(CURRENT_EN)].into_iter().flatten() {
+        let mut lines = markdown.lines();
+        if let Some(heading) = lines.next().and_then(|line| line.strip_prefix("## "))
+            && let Some(notes) = parse_notes(lines, chinese, usize::MAX)
+        {
+            return (format!("LucidDesk v{heading}"), notes);
+        }
+    }
+    (format!("LucidDesk v{version}"), vec![Note::Paragraph(i18n::text("update-notes-unavailable").into())])
+}
+
+pub(crate) fn show_current_notes(owner: isize, backdrop: luciddesk_core::BackdropKind) -> bool {
+    let (subtitle, notes) = current_notes(i18n::language().starts_with("zh-"));
+    crate::pane::with_interface_font(luciddesk_window::set_message_font);
+    luciddesk_window::show_release_notes(
+        owner, i18n::text("update-current-notes"), &subtitle, backdrop, notes.into(), i18n::text("ui-close"),
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Action {
     Download,
@@ -245,25 +269,18 @@ fn fetch_notes(source: Source, version: &str, chinese: bool, canceled: impl Fn()
 }
 
 fn release_section(markdown: &str, version: &str, chinese: bool) -> Option<Vec<Note>> {
-    let section = markdown
-        .lines()
-        .skip_while(|line| {
-            line.strip_prefix("## ")
-                .and_then(|heading| heading.split_whitespace().next())
-                != Some(version)
-        })
-        .skip(1)
-        .take_while(|line| !line.starts_with("## "));
+    parse_notes(super::changelog::version_lines(markdown, version).skip(1), chinese, 16_000)
+}
 
-    struct ParsedSection {
-        title: String,
-        is_callout: bool,
-        items: Vec<(ProgressNoteTone, String)>,
-    }
+struct ParsedSection {
+    title: String,
+    is_callout: bool,
+    items: Vec<(ProgressNoteTone, String)>,
+}
 
+fn parse_notes<'a>(section: impl Iterator<Item = &'a str>, chinese: bool, mut remaining: usize) -> Option<Vec<Note>> {
     let mut intro: Vec<String> = Vec::new();
     let mut sections: Vec<ParsedSection> = Vec::new();
-    let mut remaining = 16_000usize;
 
     for line in section.map(str::trim).filter(|line| !line.is_empty()) {
         if is_html_comment(line) {
@@ -315,10 +332,10 @@ fn release_section(markdown: &str, version: &str, chinese: bool) -> Option<Vec<N
         }
     }
 
-    if intro.is_empty() && sections.is_empty() {
-        return None;
-    }
+    format_notes(&intro, &sections, chinese)
+}
 
+fn format_notes(intro: &[String], sections: &[ParsedSection], chinese: bool) -> Option<Vec<Note>> {
     let mut notes = Vec::new();
     let regular_sections = sections.iter().filter(|s| !s.is_callout && !s.items.is_empty()).count();
     let buckets = [
@@ -355,7 +372,7 @@ fn release_section(markdown: &str, version: &str, chinese: bool) -> Option<Vec<N
     }
 
     for line in intro {
-        notes.push(Note::Paragraph(plain_line(&line)));
+        notes.push(Note::Paragraph(plain_line(line)));
     }
 
     // Surface upgrade/breaking callouts before regular sections so users never miss them.
@@ -491,6 +508,20 @@ fn plain_line(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_notes_contain_only_the_installed_release_in_both_languages() {
+        let version = env!("CARGO_PKG_VERSION");
+        for (chinese, markdown) in [(true, CURRENT_ZH), (false, CURRENT_EN)] {
+            let mut headings = markdown.lines().filter_map(|line| line.strip_prefix("## "));
+            let heading = headings.next().expect("missing changelog for the installed version");
+            assert_eq!(heading.split_whitespace().next(), Some(version));
+            assert_eq!(headings.next(), None);
+            let (subtitle, notes) = current_notes(chinese);
+            assert_eq!(subtitle, format!("LucidDesk v{heading}"));
+            assert_eq!(notes, parse_notes(markdown.lines().skip(1), chinese, usize::MAX).unwrap());
+        }
+    }
 
     #[test]
     fn extracts_only_the_target_version_and_strips_links_and_html_comments() {

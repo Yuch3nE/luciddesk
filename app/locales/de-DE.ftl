@@ -1370,6 +1370,7 @@ desktop-gesture-title = Desktop per Doppelklick ausblenden
 desktop-gesture-description = Auf eine freie Desktopfläche doppelklicken, um alle Symbole und Panels auszublenden. Erneut doppelklicken zum Einblenden.
 
 update-view = Update ansehen
+update-current-notes = Neuerungen
 update-dialog-version = Aktuelle Version: { $version }.
 update-dialog-restart = LucidDesk wird für die Installation geschlossen und danach automatisch wieder geöffnet.
 update-notes-loading = Versionshinweise werden geladen…

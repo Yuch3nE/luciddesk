@@ -72,13 +72,49 @@ pub fn show_progress_dialog(
     initial: ProgressDialogState,
     mut update: impl FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>,
 ) -> bool {
+    show_notes(owner, title, subtitle, backdrop, initial, Some(&mut update))
+}
+
+/// Read-only release notes with a single close button and no polling.
+#[must_use]
+pub fn show_release_notes(
+    owner: isize,
+    title: &str,
+    subtitle: &str,
+    backdrop: BackdropKind,
+    details: Arc<[ProgressDialogNote]>,
+    close: &'static str,
+) -> bool {
+    let initial = ProgressDialogState {
+        details,
+        status: String::new(),
+        status_tone: ProgressStatusTone::Neutral,
+        download_percent: None,
+        primary: close,
+        cancel: "",
+        primary_enabled: true,
+        cancel_enabled: true,
+    };
+    show_notes(owner, title, subtitle, backdrop, initial, None)
+}
+
+type ProgressUpdate<'a> = dyn FnMut(ProgressDialogEvent) -> Option<ProgressDialogState> + 'a;
+
+fn show_notes<'a>(
+    owner: isize,
+    title: &str,
+    subtitle: &str,
+    backdrop: BackdropKind,
+    initial: ProgressDialogState,
+    update: Option<&'a mut ProgressUpdate<'a>>,
+) -> bool {
     let owner = valid_owner(owner);
     let title = normalized(title);
     let subtitle = normalized(subtitle);
     let Some(_active) = Active::enter((owner, title.clone(), subtitle.clone(), MessageKind::Information)) else {
         return true;
     };
-    dialog::show_progress(owner, &title, &subtitle, backdrop, initial, &mut update)
+    dialog::show_progress(owner, &title, &subtitle, backdrop, initial, update)
 }
 
 type Key = (isize, String, String, MessageKind);

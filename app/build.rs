@@ -1,3 +1,5 @@
+#[path = "src/updates/changelog.rs"]
+mod changelog;
 #[path = "build/shaders.rs"]
 mod shaders;
 
@@ -95,6 +97,11 @@ fn main() {
         .replace("@VERSION_NUMERIC@", &format!("{numeric_version},0"))
         .replace("@VERSION_STRING@", &version);
     let out_dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    for file in ["CHANGELOG.md", "CHANGELOG.en.md"] {
+        let markdown = std::fs::read_to_string(root.join(file)).expect("failed to read changelog");
+        let section = changelog::version_lines(&markdown, &version).collect::<Vec<_>>().join("\n");
+        std::fs::write(out_dir.join(file), section).expect("failed to embed current release notes");
+    }
     compress_locales(&out_dir).expect("failed to compress Fluent resources");
     shaders::compile(&out_dir);
     for (bin, description) in [("luciddesk", "LucidDesk"), ("updater", "LucidDesk Updater")] {
