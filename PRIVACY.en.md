@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.32.0 -->
+<!-- release-doc-version: 0.33.0 -->
 
 # LucidDesk Privacy Policy
 
@@ -30,7 +30,7 @@ To provide its features, the app reads or stores the following information on yo
 
 - **MSIX updates:** LucidDesk does not query CNB, GitHub or the LucidDesk website for updates. Microsoft Store manages updates for Store installations. Selecting **View in Microsoft Store** opens the LucidDesk listing and falls back to the Microsoft website if the Store cannot be launched. For sideloaded packages, use the original installation source.
 - **Non-MSIX updates:** **Automatically check for updates** is on by default and can be turned off anytime in **Settings → About**. When enabled, LucidDesk checks shortly after startup and once an hour thereafter. You can also click **Check for updates**. Auto requests the release manifest over HTTPS from CNB and GitHub in parallel. If GitHub lacks `version.json`, the app tries the GitHub Releases API. For a new version, it retrieves package metadata and the SHA-256 file. Auto also requests `https://luciddesk.bbkingdom365.com/release.json` when checking that package and before downloading it. Selecting CNB or GitHub manually limits update requests to that source. Requests use a `User-Agent` containing the app name and version. No settings, layouts, search terms, or personal files are sent, and versions are compared locally. Selecting **View update** fetches release notes for that version from the update source. **Download update** downloads the matching package over HTTPS, checks its SHA-256 locally, and asks for confirmation before closing, installing, and restarting.
-- **External links:** Clicking **Open update page** or other web links opens your default browser, which is governed by that website’s and your browser’s privacy settings. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how GitHub processes web requests.
+- **External links:** Selecting **Project resources → Changelog** or another web link opens your default browser, which is governed by that website’s and your browser’s privacy settings. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how GitHub processes web requests.
 - **Search and preview tools:** When you enable Everything search or PowerToys Peek / QuickLook preview, LucidDesk sends your search query or selected file path to that local tool, which handles it under its own settings. Windows File Explorer, third-party context-menu extensions, network shares, and cloud-synced folders are likewise governed by their own policies. Installs or updates via Microsoft Store are subject to the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
 ## 3. Command line (CLI) and external AI agents
@@ -42,7 +42,7 @@ To provide its features, the app reads or stores the following information on yo
 ## 4. Diagnostics and information you share
 
 - Diagnostics and debug logs stay on your device. By default, LucidDesk writes essential local error logs and keeps a bounded history for the current session. Raising the log level or enabling tracing captures more detail, and crash or error logs may include local paths or stack details. **LucidDesk never sends logs or crash reports automatically.**
-- Information you copy with **Settings → About → Copy diagnostics** or post to public GitHub Issues—such as logs, screenshots, or config files—becomes visible to others. **Before sharing publicly, remove your Windows username, personal file paths, sensitive file names, and anything else you want to keep private.**
+- Information you copy with **Settings → About → Status → Copy diagnostics** or post to public GitHub Issues—such as logs, screenshots, or config files—becomes visible to others. **Before sharing publicly, remove your Windows username, personal file paths, sensitive file names, and anything else you want to keep private.**
 
 ## 5. Retention and deletion
 

@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.32.0 -->
+<!-- release-doc-version: 0.33.0 -->
 
 # LucidDesk 便携版
 
@@ -66,7 +66,7 @@
 
 需要手动升级时：
 
-1. 在“设置 → 关于”手动检查版本并打开更新页面，下载新版便携 ZIP 及对应 `.sha256`。
+1. 在 **设置 → 关于** 确认安装类型为 **便携版**。从[官网下载区](https://luciddesk.bbkingdom365.com/#download)选择 CNB 或 GitHub，下载新版便携 ZIP（`-portable.zip`）及对应的 `.sha256`。
 2. 核对文件，按需导出当前配置备份。
 3. 从托盘退出 LucidDesk，等待主进程和 Explorer 中的桌面组件释放。
 4. 解压新版并替换程序文件，保留原 `data` 和便携标记；确认 EXE 与 DLL 来自同一新版。

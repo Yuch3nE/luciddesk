@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.32.0 -->
+<!-- release-doc-version: 0.33.0 -->
 
 # 安装与更新
 
@@ -6,7 +6,7 @@
 
 推荐从 **[Microsoft Store 安装 LucidDesk](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**。商店负责安装和更新，在「设置 → 关于」中选择「在 Microsoft Store 中查看」可打开商店详情页。安装后从[使用手册](https://luciddesk.bbkingdom365.com/guide/)开始。
 
-如需自选目录或为所有用户安装，请从 [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest) 下载 EXE 安装包。使用 Windows Installer 部署时，也可从源码构建 MSI。
+如需自选目录或为所有用户安装，请在[官网下载区](https://luciddesk.bbkingdom365.com/#download)选择 EXE 安装版，可从 CNB 或 GitHub 下载。展开同一文件的 **SHA-256** 可复制校验值。使用 Windows Installer 部署时，也可从源码构建 MSI。
 
 ## 更新独立安装版
 
@@ -14,7 +14,9 @@
 
 更新前可在“设置 → 备份与恢复”导出一份配置备份。原始文件需要另行备份。
 
-正式 EXE 版有可用更新时，可在“设置 → 关于”选择“查看新版本”。点击“下载更新”并等待 SHA-256 校验完成，再选择“安装并重启”。更新沿用原安装目录和范围。所有用户安装可能显示 Windows 提权提示。
+使用 EXE 安装版时，打开 **设置 → 关于 → 软件更新**。点击 **查看更新内容** 可离线查看已安装版本的说明。要升级，请选择 **检查更新 → 查看新版本 → 下载更新**，校验通过后选择 **安装并重启**。更新沿用原安装目录和范围。所有用户安装可能显示 Windows 提权提示。
+
+默认的 **自动** 会比较 CNB 和 GitHub 的版本及响应速度。需要固定下载来源时，可在 **更新线路** 中选择其中一条。详见[更新线路和校验说明](usage.md#检查更新)。
 
 手动更新时，先从托盘退出 LucidDesk，再运行新版的同格式安装包并沿用原安装范围。MSI 使用原 MSI 渠道升级。启动后检查版本、面板和文件夹路径。
 

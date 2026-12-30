@@ -2,13 +2,14 @@
 
 第一次使用，从[中文使用手册](usage.md)或 [English manual](usage.en.md)开始。官网[使用指南](https://luciddesk.bbkingdom365.com/guide/)使用同一份内容。
 
-以下使用文档适用于 **0.32.0**。找不到选项时，先检查“设置 → 关于”中的版本，并使用与主程序配套的 CLI。
+以下使用文档适用于 **0.33.0**。找不到选项时，先检查“设置 → 关于”中的版本，并使用与主程序配套的 CLI。
 
 ## 安装、更新与迁移
 
 | 你的情况 | 阅读 |
 | --- | --- |
 | 日常安装、更新或卸载 | [安装版](installer.md) |
+| 查看本版更新内容、切换更新线路或核对 SHA-256 | [更新软件](usage.md#检查更新) · [Update LucidDesk](usage.en.md#update-luciddesk) |
 | 解压运行，配置保存在用户目录 | [普通 ZIP](package.md) |
 | 希望配置随程序一起携带 | [便携版](portable.md) |
 | 换电脑或恢复布局 | [备份与恢复](usage.md#数据与备份) |

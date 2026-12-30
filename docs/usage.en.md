@@ -1,4 +1,4 @@
-<!-- manual-version: 0.32.0 -->
+<!-- manual-version: 0.33.0 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.32.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.33.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.
@@ -237,15 +237,30 @@ Backup files have no fixed size cap. When creating, exporting, or restoring larg
 
 ### Update LucidDesk
 
-In **Settings → About → Software updates**, select **View release notes** to read the installed version’s release notes offline. Select **Changelog** under **Project resources** to browse the full history online.
+Open **Settings → About** to check your version and edition. Under **Software updates**, all editions can display the installed version’s release notes. Standalone editions can also check for and install updates.
+
+- **View release notes** opens the installed version’s notes offline. To browse older versions online, choose **Changelog** under **Project resources**.
+- Standalone editions show **View update** when a newer version is available. A dot also appears beside **About**. Opening the notes does not start a download.
+- To report a problem, check the desktop connection and copy diagnostics under **Status**, then open the issue tracker under **Project resources**. Remove personal paths and sensitive filenames before sharing.
 
 For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks CNB or GitHub for updates.
 
-For standalone builds, choose **Auto** (default), **CNB**, or **GitHub** under **Settings → About → Update source**. Auto checks both sources in parallel and prefers the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source. A manual selection applies to version checks, release notes for available updates and downloads.
+**Choose an update source**
+
+For installed, standard ZIP and portable editions, open **Software updates → Update source**.
+
+- **Auto** (default) checks CNB and GitHub in parallel, preferring the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source.
+- Choose **CNB** or **GitHub** to use only that source for version checks, new release notes and downloads. Changing the source clears the previous result and check time. Select **Check for updates** to check immediately or **Retry check** after a failure.
 
 Auto also compares the package name, size and SHA-256 with the website’s `release.json` for the same release. A mismatch stops the update. If the website is unavailable or lists another version, the source checksum is still required. For manual downloads, expand **SHA-256** on the website to view or copy the full hash.
 
-Save or export a backup in **Backup & restore** before updating. For EXE, standard ZIP, and portable ZIP builds, select **View update** in **Settings → About** to review the version and release notes, then choose **Download update**. Progress updates live through download, verification, and extraction—you can cancel before installation or retry on failure. Once SHA-256 verification succeeds, choose **Install and restart** to upgrade in place. Automatic checks run shortly after startup and once an hour thereafter by default, and can be turned off anytime.
+**Install an update**
+
+1. Save or export a backup in **Backup & restore**. Return to **About** and select **Check for updates**. **Last checked** shows the local time of the last successful check in this session.
+2. Select **View update**, review the changes and upgrade notes, then choose **Download update**. The progress bar shows the current stage. You can cancel before installation or retry after a failure.
+3. After verification, select **Install and restart**. The updater has a blue and purple double-arrow icon. After the restart, confirm the version in **About**.
+
+**Automatically check for updates** is on by default. LucidDesk checks shortly after startup and hourly thereafter. You can still check manually if you turn it off.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.
 

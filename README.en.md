@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.32.0](https://img.shields.io/badge/Version-0.32.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Version: 0.33.0](https://img.shields.io/badge/Version-0.33.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -51,18 +51,20 @@
 > [!NOTE]
 > **Original files stay untouched on disk.** Desktop panels and automatic classification only store icon references—drag icons back to the desktop anytime, and closing a panel never deletes files. Only explicit file-menu actions (Delete, Rename, Cut) or dropping/pasting into a folder panel act on real files.
 
-<a id="whats-new-in-0320"></a>
+<a id="whats-new-in-0330"></a>
 
-## What’s new in 0.32.0
+## What’s new in 0.33.0
 
+- **Choose an update source.** Standalone builds check CNB and GitHub in parallel by default, preferring the newer stable release and then the faster response. You can also pick a source manually or copy each package’s SHA-256 from the website.
+- **Redesigned About page.** See your edition and desktop connection status in one place. Standalone builds also show when LucidDesk last checked for updates. Select **View release notes** to read the installed version’s notes offline.
 - **Liquid Glass material:** Refracts static or live wallpapers along panel edges with subtle glass highlights; with local text colors enabled, even a single filename adapts between black and white across bright and dark patches.
 - **Browser-style tab dragging:** Press and hold a tab until it lifts to reorder it, merge it into another panel, or detach it onto the desktop—with live preview and `Esc` to cancel anytime.
 - **New Windows 11 file context menus:** Keeps Cut, Copy, and everyday actions right beside the pointer across desktop panels, folder panels, and search results, shifting the action bar to the bottom when opening upward and supporting app submenus like OneDrive.
 - **Per-panel settings & expand on hover:** Override material, theme, view, or scale per panel while keeping other options synced with global defaults; enable **Expand on hover** to peek inside collapsed panels.
 - **Follow wallpaper & custom accent color:** Adapt panels alone to your wallpaper’s brightness (while Settings and standard menus follow Windows), or switch the entire app together with your own accent color.
-- **GPU acceleration on by default:** Windows selects the optimal GPU automatically, and multi-GPU systems can switch GPUs or fall back to CPU rendering live without restarting.
+- **Performance and compatibility.** LucidDesk uses less memory and opens file menus faster after idle periods. Restoring Settings no longer flashes the old background, and panels stay visible when you show the desktop on Windows 10.
 
-Full release notes: [0.32.0 Changelog](CHANGELOG.en.md#0320--2026-12-29)
+Full release notes: [0.33.0 Changelog](CHANGELOG.en.md#0330--2026-12-30)
 
 <a id="getting-started"></a>
 
@@ -247,7 +249,7 @@ All screenshots automatically adapt to your GitHub light/dark theme. Click **Lig
 > Save or export a backup in **Settings → Backup & restore** before upgrading. Backups include settings and layouts only—**never your original files**. Transfer referenced files separately when moving PCs; see [backup and restore](docs/usage.en.md#backup-and-restore).
 
 - **Microsoft Store edition:** Managed automatically by the Store. Open **Settings → About → View in Microsoft Store** to open the listing.
-- **Standalone editions:** Support automatic and manual checks under **Settings → About**. Select **View update → Download update** with **Auto**, **CNB** or **GitHub** as the update source, then click **Install and restart** once local SHA-256 verification completes.
+- **Standalone editions** can check for updates under **Settings → About → Software updates**. Select **View update → Download update**, wait for SHA-256 verification, then select **Install and restart**. [Learn how to choose a source and verify a download](docs/usage.en.md#update-luciddesk).
 - **Manual upgrades:** Exit the app first, then update using the matching format—run the new installer for installed copies, replace program files for standard ZIP (settings stay intact), or replace program files while keeping `data` and the extensionless `portable` marker for portable copies.
 
 <a id="languages"></a>

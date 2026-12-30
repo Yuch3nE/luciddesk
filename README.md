@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.32.0](https://img.shields.io/badge/Version-0.32.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
+[![Version: 0.33.0](https://img.shields.io/badge/Version-0.33.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -51,18 +51,20 @@
 > [!NOTE]
 > **始终不改动磁盘上的原文件。** 桌面面板与自动分类只保存图标引用——把图标拖回桌面即可移出，关闭面板不会删除文件。只有主动在右键菜单执行删除、重命名、剪切，或向文件夹面板拖入/粘贴文件时，才会作用于真实文件。
 
-<a id="0320-版本亮点"></a>
+<a id="0330-版本亮点"></a>
 
-## 0.32.0 版本亮点
+## 0.33.0 版本亮点
 
+- **独立发行版支持自动选线**。默认同时检查 CNB 和 GitHub，优先选择较新的正式版，同版本选响应更快的线路。也可手动指定来源，在官网查看或复制每个安装包的 SHA-256。
+- **新版「关于」页**集中显示安装类型和桌面连接状态。独立发行版还会显示上次检查时间。点击「查看更新内容」即可离线阅读当前版本的更新日志。
 - **液态玻璃材质**：拖动面板时实时折射静态或动态壁纸并呈现边缘微光；开启逐项自动选色后，同一行文件名也能按背景明暗自动切换黑白字色。
 - **浏览器式标签页拖拽**：长按标签浮起即可左右排序、合并进其他面板或拖出拆分为独立面板，松手前实时预览，按 `Esc` 随时取消。
 - **全新 Windows 11 文件右键菜单**：在桌面面板、文件夹面板与搜索结果中右键文件，常用操作紧贴指针，向上展开时自动移至底部，并支持 OneDrive 等应用子菜单。
 - **单面板独立设置与悬停展开**：每个面板可单独覆盖材质、主题、视图与缩放，其余选项继续跟随全局；开启 **悬停展开** 后，鼠标移入收起面板即可临时查看。
 - **主题跟随壁纸与自定义主题色**：可仅让面板随壁纸切换深浅（设置与标准菜单仍跟随 Windows），或让整个应用联动切换，并支持自定义主题色。
-- **GPU 加速默认开启**：默认由 Windows 自动选择显卡，多显卡设备可在设置中手动指定渲染 GPU 或切回 CPU 渲染，即时生效。
+- **降低常驻内存占用**，缩短闲置后打开文件右键菜单的等待时间，修复设置窗口还原时背景跳变和 Windows 10 显示桌面后面板被遮挡的问题。
 
-查看完整变更：[0.32.0 更新日志](CHANGELOG.md#0320--2026-12-29)
+查看完整变更：[0.33.0 更新日志](CHANGELOG.md#0330--2026-12-30)
 
 <a id="开始使用"></a>
 
@@ -247,7 +249,7 @@ Everything 搜索与空格预览默认关闭，需单独安装对应工具并满
 > 升级前建议先在 **设置 → 备份与恢复** 创建或导出备份。备份仅保存设置与布局，**不包含原始文件**；换电脑时请单独迁移面板引用的文件，详见 [数据与备份](docs/usage.md#数据与备份)。
 
 - **Microsoft Store 版**：由商店自动更新，在 **设置 → 关于 → 在 Microsoft Store 中查看** 可直达商店页。
-- **独立发行版**：在 **设置 → 关于** 支持自动与手动检查更新，点击 **查看新版本 → 下载更新**（默认选择「自动」，也可指定 CNB 或 GitHub），本地 SHA-256 校验通过后点击 **安装并重启** 即可原位升级。
+- **独立发行版**可在 **设置 → 关于 → 软件更新** 选择 **检查更新**。发现新版后，点击 **查看新版本 → 下载更新**，等待 SHA-256 校验通过，再点击 **安装并重启**。[查看线路选择和校验说明](docs/usage.md#检查更新)。
 - **手动升级**：先退出程序，再按发行包类型覆盖更新——安装版直接运行新版安装包；普通 ZIP 替换程序文件（配置自动保留）；便携版替换程序文件时务必保留 `data` 文件夹与无扩展名的 `portable` 标记文件。
 
 <a id="界面语言"></a>
