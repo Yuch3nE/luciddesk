@@ -54,7 +54,7 @@ fn sample_settings_frames(hwnd: windows_sys::Win32::Foundation::HWND) -> Vec<[u3
     unsafe {
         let mut bounds = windows_sys::Win32::Foundation::RECT::default();
         assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
-        let x = (bounds.left + bounds.right) / 2;
+        let x = i32::midpoint(bounds.left, bounds.right);
         let y = bounds.top + 22;
         assert_ne!(
             SetWindowPos(
@@ -70,18 +70,27 @@ fn sample_settings_frames(hwnd: windows_sys::Win32::Foundation::HWND) -> Vec<[u3
         );
         let start = std::time::Instant::now();
         let mut frames = Vec::new();
+        // Capture both pixels in one blit. Separate screen reads can straddle
+        // a composition boundary and mix two different animation frames.
+        let screen = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 1, 84);
+        let previous = SelectObject(dc, bitmap);
         while start.elapsed().as_millis() < 450 {
             windows_window::pump();
             windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
-            let dc = GetDC(std::ptr::null_mut());
-            let title = GetPixel(dc, x, y);
-            let page = GetPixel(dc, x, bounds.top + 105);
-            ReleaseDC(std::ptr::null_mut(), dc);
+            assert_ne!(BitBlt(dc, 0, 0, 1, 84, screen, x, y, SRCCOPY), 0);
+            let title = GetPixel(dc, 0, 0);
+            let page = GetPixel(dc, 0, 83);
             assert_ne!(title, u32::MAX);
             assert_ne!(page, u32::MAX);
             frames.push([title, page]);
             std::thread::sleep(std::time::Duration::from_millis(3));
         }
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(std::ptr::null_mut(), screen);
         frames
     }
 }
@@ -95,15 +104,47 @@ fn glass_settings_cold_open() {
         // Drop the graphics caches between the two openings, not just the HWND.
         let _graphics = crate::pane::native_graphics::GraphicsLifetime;
         let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-        let _background = settings_background(u32::from(BACKGROUND) * 0x01_01_01);
+        let color = u32::from(BACKGROUND) * 0x01_01_01;
+        let _background = settings_background(color);
         state
             .borrow_mut()
             .workspace
             .set_appearance(PanelTheme::Dark, Backdrop::LiquidGlass);
         host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-        let frames = sample_settings_frames(hwnd);
+        let cold = sample_settings_frames(hwnd);
+        // Restore directly through Windows without re-selecting the page or
+        // activating through show_at. Keep the same background across minimize.
         unsafe {
+            let mut bounds = windows_sys::Win32::Foundation::RECT::default();
+            assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+            let x = i32::midpoint(bounds.left, bounds.right);
+            SendMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+            assert_ne!(IsIconic(hwnd), 0);
+            // IsIconic is already true while the minimize animation still
+            // crosses our sample points. Wait for the actual background.
+            let started = std::time::Instant::now();
+            loop {
+                windows_window::pump();
+                windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+                let screen = GetDC(std::ptr::null_mut());
+                let title = GetPixel(screen, x, bounds.top + 22);
+                let page = GetPixel(screen, x, bounds.top + 105);
+                ReleaseDC(std::ptr::null_mut(), screen);
+                if title == color && page == color {
+                    break;
+                }
+                assert!(started.elapsed().as_secs() < 2, "minimize did not clear the window");
+            }
+            SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
+            assert_eq!(IsIconic(hwnd), 0);
+            if !windows_before_11() {
+                assert_ne!(SendMessageW(hwnd, INSPECT_STARTUP, 2, 0), 0);
+            }
+        }
+        let restored = sample_settings_frames(hwnd);
+        unsafe {
+            assert_eq!(SendMessageW(hwnd, INSPECT_STARTUP, 2, 0), 0);
             luciddesk_window::composition::set_window_transitions(hwnd, false);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
         }
@@ -117,25 +158,25 @@ fn glass_settings_cold_open() {
             let alpha = u16::from(veil.A);
             ((u16::from(veil.R) * alpha + u16::from(BACKGROUND) * (255 - alpha) + 127) / 255) as u8
         };
-        let frames: Vec<_> = frames.iter().map(|&[t, p]| [t as u8, p as u8]).collect();
-        let [title, page] = *frames.last().unwrap();
-        if windows_before_11() {
-            assert!(title.abs_diff(expected) <= 2 && page.abs_diff(expected) <= 3, "{frames:?}");
+        for (phase, samples) in [("cold", cold), ("restore", restored)] {
+            let frames: Vec<_> = samples.iter().map(|&[t, p]| [t as u8, p as u8]).collect();
+            let [title, page] = *frames.last().unwrap();
+            if windows_before_11() {
+                assert!(title.abs_diff(expected) <= 2 && page.abs_diff(expected) <= 3, "{frames:?}");
+            }
+            assert!(
+                title.abs_diff(expected) <= 8 && page < 185,
+                "{phase} pass {pass}, expected title near {expected}: {frames:?}"
+            );
+            for [t, p] in frames.iter().copied() {
+                assert!(!(p < 200 && t >= 206), "{phase} content before glass: {frames:?}");
+                assert!(t >= title.saturating_sub(5), "{phase} dark flash: {frames:?}");
+            }
+            assert!(
+                frames.windows(2).all(|pair| pair[1][0] <= pair[0][0].saturating_add(5)),
+                "{phase} glass disappeared during reveal: {frames:?}"
+            );
         }
-        assert!(
-            title.abs_diff(expected) <= 8 && page < 185,
-            "pass {pass}, expected title near {expected}: {frames:?}"
-        );
-        for [t, p] in frames.iter().copied() {
-            assert!(!(p < 200 && t >= 206), "content before glass: {frames:?}");
-            assert!(t >= title.saturating_sub(5), "dark flash: {frames:?}");
-        }
-        assert!(
-            frames
-                .windows(2)
-                .all(|pair| pair[1][0] <= pair[0][0].saturating_add(5)),
-            "glass disappeared during reveal: {frames:?}"
-        );
     }
 }
 

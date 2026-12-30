@@ -158,13 +158,13 @@ Canvas 的 `Result` 可直接用 `?` 传播，保留原始错误和 HRESULT。`n
 
 首帧绘制和合成提交各有一秒的等待上限。若显示前发生渲染错误或设备重建，窗口会丢弃旧的提交状态，等待新资源完成首帧。创建定时器失败时直接显示，避免窗口永久不可见。系统背景采样的完成时间可能因驱动而异。可在交互桌面运行 `cargo test --locked -p luciddesk --bin luciddesk glass_settings_cold_open -- --ignored --test-threads=1`，逐帧检查首次打开和释放图形资源后重开的标题栏与内容区。
 
-窗口最小化时，DWM 会保留当时的合成画面。如果后方应用或壁纸发生变化，原生恢复动画可能短暂显示旧背景。使用实时背景的设置窗口在收到 `SIZE_MINIMIZED` 后暂时禁用原生过渡，恢复时重新启用，并在系统允许动画时用当前材质和内容一起淡入。纯色和不透明回退背景保留原生动画。
+窗口最小化时，DWM 会保留当时的合成画面。使用实时背景的设置窗口在收到 `SIZE_MINIMIZED` 后暂时禁用原生过渡，避免回放旧背景。恢复时先用 `DWMWA_CLOAK` 隐藏画面，按当前窗口层级重新绘制，等新的帧被接受后复用首次打开的合成提交流程。系统允许动画时，材质和内容一起淡入。恢复完成时由系统管理焦点。再次最小化会取消未完成的显示任务。纯色和不透明回退背景保留原生动画。
 
 已经显示的设置窗口被遮挡后重新置前时，DWM 也可能沿用旧的 `HostBackdrop` 采样。窗口收到 `WM_WINDOWPOSCHANGING` 时，仅在使用该背景源、位置和尺寸保持不变且即将越过遮挡窗口时临时隐藏合成画面。收到 `WM_WINDOWPOSCHANGED` 后，等待 DWM 完成一次合成再恢复显示。若置前被取消，已投递的 `FINISH_RAISE` 消息负责恢复。部分遮挡时，原本可见的区域可能透出一帧后方画面。
 
 单面板设置窗口使用工作区已解析的面板主题。选择“跟随系统”时按 Windows 的明暗模式显示，选择“跟随全局”时使用全局配置。
 
-可在交互桌面运行 `cargo test --locked -p luciddesk --bin luciddesk settings_reopen_over_changed_background -- --ignored --test-threads=1`，检查亚克力和液态玻璃在红蓝背景之间切换时的恢复、重开及部分遮挡后置前画面。
+可在交互桌面运行 `cargo test --locked -p luciddesk --bin luciddesk -- --ignored --test-threads=1 glass_settings_cold_open settings_reopen_over_changed_background`，逐帧检查液态玻璃冷启动和系统命令还原，以及亚克力和液态玻璃在红蓝背景之间切换时的恢复、重开及部分遮挡后置前画面。
 
 ## 纯色背景
 
