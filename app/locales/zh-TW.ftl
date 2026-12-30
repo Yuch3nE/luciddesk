@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = 選擇系統圓角樣式，視窗陰影會�
 ui-corners-square = 直角
 
 ui-homepage = 官網首頁
+ui-user-guide = 使用說明
+ui-privacy-policy = 隱私權政策
+edition-installed = 安裝版
+edition-portable = 可攜版
+edition-standard = 一般 ZIP
+edition-managed = 受管理版本
+edition-development = 開發版
 update-last-checked = 上次檢查 { $time }
 
 icon-only-title = 純圖示模式

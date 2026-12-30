@@ -345,6 +345,39 @@ impl Drop for Painter {
     }
 }
 
+fn paint_brand(t: &canvas::DrawPass<'_>, card: Rect, width: f32, dark: bool, px: f32) -> windows::core::Result<()> {
+    use windows_numerics::Vector2 as Point;
+    use style::ElevationGradient;
+    let wash = ElevationGradient {
+        top: [0.05, 0.76, 0.71, if dark { 0.12 } else { 0.09 }],
+        mid: [0.09, 0.65, 0.79, 0.055],
+        bottom: [0.14, 0.49, 0.89, if dark { 0.21 } else { 0.13 }],
+        stop: 0.48,
+    };
+    t.fill_linear_gradient_rounded_rect(&RoundedRect::uniform(card, Tokens::CARD_RADIUS), wash,
+        Point::new(card.left, card.top), Point::new(card.right, card.top));
+
+    if width <= 0.0 { return Ok(()); }
+    let edge = t.cached_solid_brush(ColorF::new(1.0, 1.0, 1.0, if dark { 0.25 } else { 0.60 }))?;
+    let _clip = t.clip(&Rect::from_xywh(card.left, card.top + px, card.right - card.left, card.bottom - card.top - 2.0 * px));
+    let angle = (width / 410.0).atan();
+    for (offset, y, top, bottom) in [
+        (0.64, 14.0, [0.37, 1.0, 0.85, 0.58], [0.04, 0.68, 0.68, 0.05]),
+        (0.44, -18.0, [0.09, 0.95, 0.82, 0.68], [0.0, 0.69, 0.76, 0.12]),
+        (0.22, 20.0, [0.33, 0.87, 1.0, 0.65], [0.07, 0.41, 0.90, 0.08]),
+    ] {
+        let x = card.right - width * offset;
+        let y = card.top + y;
+        let _rotation = t.rotated(x, y, angle);
+        let pane = Rect::from_xywh(x - width * 0.17, y, width * 0.34, 158.0);
+        let gradient = ElevationGradient { top, mid: [0.0, 0.63, 0.78, 0.28], bottom, stop: 0.54 };
+        let shape = RoundedRect::uniform(pane, 18.0);
+        t.fill_linear_gradient_rounded_rect(&shape, gradient, Point::new(x, pane.top), Point::new(x, pane.bottom));
+        t.draw_rounded_rect(&shape, edge.as_ref(), px);
+    }
+    Ok(())
+}
+
 impl Painter {
     pub(super) fn new() -> windows::core::Result<Self> {
         use windows::canvas::{TextAlignment::{Center, Leading, Trailing}, WordWrapping::{NoWrap, Wrap}};
@@ -822,9 +855,6 @@ impl Painter {
                             return Ok(());
                         }
                         ControlKind::ResourceTile(icon) => {
-                            let rr = RoundedRect::uniform(c.bounds, Tokens::CARD_RADIUS);
-                            t.fill_rounded_rect(&rr, card);
-                            t.draw_rounded_rect(&inset_rr(c.bounds, Tokens::CARD_RADIUS, px), card_border, px);
                             widgets::ResourceTile::paint(
                                 &mut widget_canvas, bounds, icon, &c.label, state, hover_amount, animation.press,
                             );
@@ -1295,73 +1325,7 @@ impl Painter {
                         t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
                     if let Some(hero) = &s.hero_banner && show_item(hero) {
-                        let hero_rr = RoundedRect::uniform(*hero, Tokens::CARD_RADIUS);
-                        let ambient = if dark {
-                            style::ElevationGradient {
-                                top: [0.12, 0.78, 0.82, 0.11],
-                                mid: [0.22, 0.58, 0.90, 0.045],
-                                bottom: [0.22, 0.58, 0.90, 0.0],
-                                stop: 0.42,
-                            }
-                        } else {
-                            style::ElevationGradient {
-                                top: [0.06, 0.68, 0.74, 0.085],
-                                mid: [0.0, 0.45, 0.82, 0.03],
-                                bottom: [0.0, 0.45, 0.82, 0.0],
-                                stop: 0.42,
-                            }
-                        };
-                        t.fill_linear_gradient_rounded_rect(&hero_rr, ambient, true);
-                        // Soft atmospheric 3-pane glass watermark echoing the LucidDesk icon on wide banners.
-                        let pane_base_x = hero.right - 106.0;
-                        let clear_of_pills = s
-                            .meta_pills
-                            .iter()
-                            .filter(|(pill, _)| pill.top >= hero.top && pill.bottom <= hero.bottom)
-                            .all(|(pill, _)| pill.right + 20.0 <= pane_base_x);
-                        if hero.right - hero.left >= 520.0 && clear_of_pills {
-                            let pane_base_y = hero.top + 12.0;
-                            let pane_left = Rect::from_xywh(pane_base_x, pane_base_y, 40.0, 56.0);
-                            let pane_top_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y, 44.0, 25.0);
-                            let pane_bot_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y + 31.0, 44.0, 25.0);
-                            let teal_fill = t.cached_solid_brush(ColorF::new(
-                                if dark { 0.16 } else { 0.05 },
-                                if dark { 0.80 } else { 0.64 },
-                                if dark { 0.84 } else { 0.72 },
-                                if dark { 0.05 } else { 0.045 },
-                            ))?;
-                            let neutral_fill = t.cached_solid_brush(
-                                WidgetCanvas::color(palette.neutral(if dark { 0.025 } else { 0.022 })),
-                            )?;
-                            let pane_edge = t.cached_solid_brush(
-                                WidgetCanvas::color(palette.neutral(if dark { 0.042 } else { 0.036 })),
-                            )?;
-                            for (index, rect) in [pane_left, pane_top_right, pane_bot_right].into_iter().enumerate() {
-                                let prr = RoundedRect::uniform(rect, 6.0);
-                                t.fill_rounded_rect(&prr, if index == 0 { teal_fill.as_ref() } else { neutral_fill.as_ref() });
-                                t.draw_rounded_rect(&inset_rr(rect, 6.0, px), pane_edge.as_ref(), px);
-                            }
-                        }
-                        if let Some(icon) = &s.app_icon {
-                            let tile_rect = Rect::from_xywh(
-                                icon.left - 5.0,
-                                icon.top - 5.0,
-                                (icon.right - icon.left) + 10.0,
-                                (icon.bottom - icon.top) + 10.0,
-                            );
-                            let tile_rr = RoundedRect::uniform(tile_rect, 12.0);
-                            let tile_fill = t.cached_solid_brush(ColorF::new(
-                                if dark { 1.0 } else { 1.0 },
-                                if dark { 1.0 } else { 1.0 },
-                                if dark { 1.0 } else { 1.0 },
-                                if dark { 0.055 } else { 0.72 },
-                            ))?;
-                            let tile_edge = t.cached_solid_brush(
-                                WidgetCanvas::color(palette.neutral(if dark { 0.12 } else { 0.08 })),
-                            )?;
-                            t.fill_rounded_rect(&tile_rr, tile_fill.as_ref());
-                            t.draw_rounded_rect(&inset_rr(tile_rect, 12.0, px), tile_edge.as_ref(), px);
-                        }
+                        paint_brand(t, *hero, s.brand_art_width, dark, px)?;
                     }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();

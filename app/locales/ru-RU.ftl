@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = Выберите стиль системн�
 ui-corners-square = Прямые углы
 
 ui-homepage = Официальный сайт
+ui-user-guide = Руководство
+ui-privacy-policy = Конфиденциальность
+edition-installed = Установленная
+edition-portable = Переносная
+edition-standard = Стандартный ZIP
+edition-managed = Управляемая
+edition-development = Для разработки
 update-last-checked = Последняя проверка { $time }
 
 icon-only-title = Только значки

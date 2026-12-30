@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = Systemrundung wählen; der Fensterschatten 
 ui-corners-square = Eckig
 
 ui-homepage = Website
+ui-user-guide = Handbuch
+ui-privacy-policy = Datenschutz
+edition-installed = Installiert
+edition-portable = Portabel
+edition-standard = Standard-ZIP
+edition-managed = Verwaltet
+edition-development = Entwicklerversion
 update-last-checked = Zuletzt geprüft { $time }
 
 icon-only-title = Nur Symbole

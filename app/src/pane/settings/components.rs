@@ -486,205 +486,77 @@ impl<'a> SettingsForm<'a> {
         }
         self.scene.text[title].2 = style;
     }
+    fn compact_about(&self) -> bool {
+        self.width < 600.0
+    }
+    fn about_button_width<'label>(&self, labels: impl Iterator<Item = &'label str>) -> f32 {
+        let padding = if self.compact_about() { 22.0 } else { 2.0 * style::BUTTON_PADDING };
+        labels.map(|label| text_width(label, style::TEXT).ceil()).fold(84.0_f32, f32::max) + padding
+    }
     pub fn about_section(&mut self, title: &str) {
-        if self.y > 100.0 {
-            self.y += 8.0;
-        }
+        self.y += if self.compact_about() { 4.0 } else { 8.0 };
         self.scene
             .text(Rect::from_xywh(self.x, self.y, self.width, 18.0), title, Tokens::FORM_SECTION);
         self.y += 22.0;
     }
     pub fn desktop_connection(&mut self, connected: bool, copied: bool) {
+        use luciddesk_window::controls::BadgeTone;
         let title = crate::i18n::text("ui-desktop-connection");
-        let actions = vec![
-            (crate::i18n::text("ui-reconnect"), Action::Change(Event::RetryDesktop)),
-            (crate::i18n::text(if copied { "ui-copied" } else { "ui-copy-diagnostics" }), Action::CopyDiagnostics),
-        ];
-        let button_kind = |index| if index == 0 && !connected {
-            ControlKind::PrimaryButton
-        } else {
-            ControlKind::Button
-        };
-        let badge_tone = if connected {
-            luciddesk_window::controls::BadgeTone::Success
-        } else {
-            luciddesk_window::controls::BadgeTone::Danger
-        };
-        let inner = self.width - 2.0 * Tokens::INSET;
+        let status = crate::i18n::text(if connected { "desktop-status-connected" } else { "desktop-status-unavailable" });
+        let system = format!("{}  ·  {}", crate::system_info::system().summary(), std::env::consts::ARCH);
+        let labeled = format!("{}  ·  {system}", crate::i18n::text("ui-operating-system"));
+        let retry = crate::i18n::text("ui-reconnect");
+        let copy = crate::i18n::text("ui-copy-diagnostics");
         let left = self.x + Tokens::INSET;
-        let top = self.y;
-        let badge_size = 36.0;
-        let badge_advance = badge_size + 12.0;
-        let text_left = left + badge_advance;
-        let summary = crate::i18n::text(if connected { "desktop-status-connected" } else { "desktop-status-unavailable" });
-        let status_style = if connected { Tokens::STATUS_GOOD } else { Tokens::STATUS_ERROR };
-        let title_width = text_width(title, 14.0);
-        let cell = actions.iter().map(|(label, action)| {
-            let label = if matches!(action, Action::CopyDiagnostics) {
-                crate::i18n::text("ui-copy-diagnostics")
-            } else { label };
-            text_width(label, 14.0) + 32.0
-        }).fold(112.0_f32, f32::max).min(inner);
-        let action_width = actions.len() as f32 * (cell + Tokens::GAP) - Tokens::GAP;
-        let summary_text_width = text_width_with_weight(summary, 14.0, windows::canvas::FontWeight(600)).ceil();
-        let pill_pad_left = 22.0;
-        let pill_pad_right = 11.0;
-        let pill_width = summary_text_width + pill_pad_left + pill_pad_right;
-        if badge_advance + title_width + 10.0 + pill_width + 16.0 + action_width <= inner {
-            let height = 72.0;
-            let center = top + height / 2.0;
-            self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
-            self.scene.icon_badges.push((
-                Rect::from_xywh(left, center - badge_size / 2.0, badge_size, badge_size),
-                style::MONITOR_ICON,
-                badge_tone,
-            ));
-            self.scene.text(Rect::from_xywh(text_left, center - 12.0, title_width, 24.0), title, 1);
-            let pill_left = text_left + title_width + 10.0;
-            let max_pill = (inner - badge_advance - title_width - 10.0 - action_width - 16.0).max(1.0);
-            let pill_w = pill_width.min(max_pill);
-            self.scene.status_pills.push((Rect::from_xywh(pill_left, center - 13.0, pill_w, 26.0), connected));
-            self.scene.text(Rect::from_xywh(pill_left + pill_pad_left, center - 12.0,
-                (pill_w - pill_pad_left - pill_pad_right + 2.0).max(1.0), 24.0), summary, status_style);
-            for (index, (label, action)) in actions.into_iter().enumerate() {
-                self.scene.control(button_kind(index), Rect::from_xywh(left + inner - action_width + index as f32 * (cell + Tokens::GAP),
-                    center - Tokens::CONTROL_HEIGHT / 2.0, cell, Tokens::CONTROL_HEIGHT), label, action, false);
-            }
-            self.y = top + height + self.row_gap();
-            return;
-        }
-        let text_area = (inner - badge_advance).max(1.0);
-        let inline = title_width + 10.0 + pill_width <= text_area;
-        let title_height = text_height(title, 14.0, text_area).max(24.0);
-        self.scene.text(Rect::from_xywh(text_left, top + 14.0,
-            if inline { title_width } else { text_area }, title_height), title, 1);
-        let status_width = if inline { text_area - title_width - 10.0 } else { text_area };
-        let single_line = pill_width <= status_width;
-        let status_height = if single_line {
-            24.0
-        } else {
-            text_height(summary, 14.0, status_width).max(24.0)
-        };
-        let status_top = top + 14.0 + if inline { 0.0 } else { title_height + 4.0 };
-        let status_left = if inline { text_left + title_width + 10.0 } else { text_left };
-        if single_line {
-            self.scene.status_pills.push((Rect::from_xywh(status_left, status_top - 1.0, pill_width, 26.0), connected));
-            self.scene.text(Rect::from_xywh(
-                status_left + pill_pad_left,
-                status_top, (pill_width - pill_pad_left - pill_pad_right + 2.0).max(1.0), status_height,
-            ), summary, status_style);
-        } else {
-            self.scene.text(Rect::from_xywh(
-                status_left,
-                status_top, status_width, status_height,
-            ), summary, status_style);
-        }
-        let text_bottom = (top + 14.0 + title_height).max(status_top + status_height);
-        let badge_top = top + 14.0 + (((text_bottom - (top + 14.0)) - badge_size) * 0.5).max(0.0);
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let text_left = left + 48.0;
+        let title_w = text_width(title, 14.0).ceil() + 2.0;
+        let status_w = text_width_with_weight(status, 14.0, windows::canvas::FontWeight(600)).ceil() + 34.0;
+        let heading_w = title_w + 10.0 + status_w;
+        let cell = self.about_button_width([retry, copy].into_iter()).min(inner);
+        let buttons_w = 2.0 * cell + Tokens::GAP;
+        let text_area = (inner - 48.0).max(1.0);
+        let stacked = heading_w.max(text_width(&system, 12.0).ceil() + 2.0) + Tokens::INSET + buttons_w > text_area;
+        let available = if stacked { text_area } else { text_area - Tokens::INSET - buttons_w };
+        let system = if text_width(&labeled, 12.0).ceil() + 2.0 <= available { labeled } else { system };
+        let inline = heading_w <= available;
+        let title_h = text_height(title, 14.0, available).max(26.0);
+        let padding = if self.compact_about() { 9.0 } else { 15.0 };
+        let title_top = self.y + padding;
+        let status_top = if inline { title_top } else { title_top + title_h + 4.0 };
+        let status_left = if inline { text_left + title_w + 10.0 } else { text_left };
+        let summary_h = text_height(&system, 12.0, available).max(20.0);
+        let summary_top = status_top + 30.0;
+        let height = summary_top + summary_h - self.y + padding;
+        let center = self.y + height * 0.5;
         self.scene.icon_badges.push((
-            Rect::from_xywh(left, badge_top, badge_size, badge_size),
-            style::MONITOR_ICON,
-            badge_tone,
+            Rect::from_xywh(left, center - 18.0, 36.0, 36.0), style::MONITOR_ICON,
+            if connected { BadgeTone::Success } else { BadgeTone::Danger },
         ));
-        let mut y = text_bottom.max(badge_top + badge_size);
-        let columns = ((inner + Tokens::GAP) / (cell + Tokens::GAP)).floor().max(1.0) as usize;
-        let columns = columns.min(actions.len());
-        let rows = actions.len().div_ceil(columns);
-        y += 12.0;
-        for (index, (label, action)) in actions.into_iter().enumerate() {
-            let column = index % columns;
-            let row = index / columns;
-            self.scene.control(button_kind(index), Rect::from_xywh(
-                left + column as f32 * (cell + Tokens::GAP),
-                y + row as f32 * (Tokens::CONTROL_HEIGHT + Tokens::GAP), cell, Tokens::CONTROL_HEIGHT,
-            ), label, action, false);
-        }
-        let bottom = y + rows as f32 * (Tokens::CONTROL_HEIGHT + Tokens::GAP) - Tokens::GAP + Tokens::INSET;
-        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, bottom - top));
+        self.scene.text(Rect::from_xywh(text_left, title_top, title_w.min(available), title_h), title, 1);
+        let pill = Rect::from_xywh(status_left, status_top, status_w.min(available), 26.0);
+        self.scene.status_pills.push((pill, connected));
+        self.scene.text(Rect::from_xywh(pill.left + 22.0, pill.top, pill.right - pill.left - 32.0, 26.0),
+            status, if connected { Tokens::STATUS_GOOD } else { Tokens::STATUS_ERROR });
+        self.scene.text(Rect::from_xywh(text_left, summary_top, available, summary_h), system, 6);
+
+        let split = buttons_w > inner;
+        let x = if stacked { left } else { left + inner - buttons_w };
+        let y = if stacked { self.y + height } else { center - Tokens::CONTROL_HEIGHT * 0.5 };
+        let button = Rect::from_xywh(x, y, if split { inner } else { cell }, Tokens::CONTROL_HEIGHT);
+        self.scene.control(if connected { ControlKind::Button } else { ControlKind::PrimaryButton },
+            button, retry, Action::Change(Event::RetryDesktop), false);
+        let copy_bounds = if split {
+            Rect::from_xywh(left, button.bottom + Tokens::GAP, inner, Tokens::CONTROL_HEIGHT)
+        } else {
+            Rect::from_xywh(button.right + Tokens::GAP, y, cell, Tokens::CONTROL_HEIGHT)
+        };
+        self.scene.button(copy_bounds, if copied { crate::i18n::text("ui-copied") } else { copy }, Action::CopyDiagnostics, false);
+        let bottom = (self.y + height).max(copy_bounds.bottom + Tokens::INSET);
+        self.scene.cards.push(Rect::from_xywh(self.x, self.y, self.width, bottom - self.y));
         self.y = bottom + self.row_gap();
     }
-    /// Balanced key-value row with leading icon badge, right-aligned OS version and architecture pill.
-    pub fn system_info_row(&mut self, title: &str, os_summary: &str, arch: &str) {
-        let top = self.y;
-        let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
-        let badge_size = 36.0;
-        let badge_advance = badge_size + 12.0;
-        let text_left = left + badge_advance;
-        let right_edge = left + inner;
-        let title_w = text_width(title, 14.0).ceil() + 2.0;
-        let os_w = text_width(os_summary, 12.0).ceil() + 2.0;
-        let arch_text_w = text_width_with_weight(arch, 11.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
-        let arch_pill_w = arch_text_w + 14.0;
-        let value_w = os_w + 8.0 + arch_pill_w;
-        if badge_advance + title_w + 16.0 + value_w <= inner {
-            let height = 52.0;
-            let center = top + height * 0.5;
-            self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
-            self.scene.icon_badges.push((
-                Rect::from_xywh(left, center - badge_size * 0.5, badge_size, badge_size),
-                style::SYSTEM_PC_ICON,
-                luciddesk_window::controls::BadgeTone::Neutral,
-            ));
-            self.scene.text(Rect::from_xywh(text_left, center - 10.0, title_w, 20.0), title, 1);
-            let pill_left = right_edge - arch_pill_w;
-            let pill = Rect::from_xywh(pill_left, center - 10.0, arch_pill_w, 20.0);
-            self.scene.meta_pills.push((pill, false));
-            self.scene.text(
-                Rect::from_xywh(pill.left + 7.0, pill.top, arch_text_w, 20.0),
-                arch,
-                Tokens::NEUTRAL_BADGE,
-            );
-            self.scene.text(
-                Rect::from_xywh(pill_left - 8.0 - os_w, center - 10.0, os_w, 20.0),
-                os_summary,
-                Tokens::SECONDARY_VALUE,
-            );
-            self.y = top + height + self.row_gap();
-            return;
-        }
-        let text_area = (inner - badge_advance).max(1.0);
-        let title_h = text_height(title, 14.0, text_area).max(20.0);
-        let inline_value = os_w + 8.0 + arch_pill_w <= text_area;
-        let os_h = if inline_value {
-            20.0
-        } else {
-            text_height(os_summary, 12.0, text_area).max(18.0)
-        };
-        let value_block_h = if inline_value { 20.0 } else { os_h + 4.0 + 20.0 };
-        let content_h = title_h + 4.0 + value_block_h;
-        let height = (content_h + 24.0).max(60.0);
-        let title_top = top + (height - content_h) * 0.5;
-        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
-        self.scene.icon_badges.push((
-            Rect::from_xywh(left, top + (height - badge_size) * 0.5, badge_size, badge_size),
-            style::SYSTEM_PC_ICON,
-            luciddesk_window::controls::BadgeTone::Neutral,
-        ));
-        self.scene.text(Rect::from_xywh(text_left, title_top, text_area, title_h), title, 1);
-        let value_top = title_top + title_h + 4.0;
-        if inline_value {
-            self.scene.text(Rect::from_xywh(text_left, value_top, os_w, 20.0), os_summary, 6);
-            let pill = Rect::from_xywh(text_left + os_w + 8.0, value_top, arch_pill_w, 20.0);
-            self.scene.meta_pills.push((pill, false));
-            self.scene.text(
-                Rect::from_xywh(pill.left + 7.0, pill.top, arch_text_w, 20.0),
-                arch,
-                Tokens::NEUTRAL_BADGE,
-            );
-        } else {
-            self.scene.text(Rect::from_xywh(text_left, value_top, text_area, os_h), os_summary, 6);
-            let pill = Rect::from_xywh(text_left, value_top + os_h + 4.0, arch_pill_w.min(text_area), 20.0);
-            self.scene.meta_pills.push((pill, false));
-            self.scene.text(
-                Rect::from_xywh(pill.left + 7.0, pill.top, (pill.right - pill.left - 14.0).max(1.0), 20.0),
-                arch,
-                Tokens::NEUTRAL_BADGE,
-            );
-        }
-        self.y = top + height + self.row_gap();
-    }
-    /// Responsive 2x2 grid of tactile external resource link tiles.
+    /// Fit up to three resource links per row without clipping translated labels.
     pub fn resource_grid(&mut self, items: Vec<(&'static str, &str, Action)>) {
         if items.is_empty() {
             return;
@@ -692,28 +564,33 @@ impl<'a> SettingsForm<'a> {
         let min_tile = items
             .iter()
             .map(|(_, label, _)| 82.0 + text_width(label, 14.0).ceil())
-            .fold(180.0_f32, f32::max);
-        let columns = if items.len() >= 2 && min_tile * 2.0 + Tokens::GAP <= self.width {
-            2
-        } else {
-            1
-        };
-        let tile_w = (self.width - Tokens::GAP * (columns - 1) as f32) / columns as f32;
-        let tile_h = 42.0;
+            .fold(156.0_f32, f32::max);
+        let inset = 6.0;
+        let inner = self.width - 2.0 * inset;
+        let columns = (1..=items.len().min(3)).rev()
+            .find(|&n| n as f32 * (min_tile + Tokens::GAP) <= inner + Tokens::GAP).unwrap_or(1);
+        let tile_w = (inner - Tokens::GAP * (columns - 1) as f32) / columns as f32;
+        let tile_h = if self.compact_about() { 36.0 } else { 40.0 };
         let row_gap = 6.0;
         let rows = items.len().div_ceil(columns);
+        let height = 2.0 * inset + rows as f32 * (tile_h + row_gap) - row_gap;
+        self.scene.cards.push(Rect::from_xywh(self.x, self.y, self.width, height));
+        for row in 1..rows {
+            let y = self.y + inset + row as f32 * (tile_h + row_gap) - row_gap * 0.5;
+            self.scene.separators.push(Rect::from_xywh(self.x + Tokens::INSET, y, self.width - 2.0 * Tokens::INSET, 1.0));
+        }
         for (index, (icon, label, action)) in items.into_iter().enumerate() {
             let col = index % columns;
             let row = index / columns;
             let rect = Rect::from_xywh(
-                self.x + col as f32 * (tile_w + Tokens::GAP),
-                self.y + row as f32 * (tile_h + row_gap),
+                self.x + inset + col as f32 * (tile_w + Tokens::GAP),
+                self.y + inset + row as f32 * (tile_h + row_gap),
                 tile_w,
                 tile_h,
             );
             self.scene.control(ControlKind::ResourceTile(icon), rect, label, action, false);
         }
-        self.y += rows as f32 * tile_h + rows.saturating_sub(1) as f32 * row_gap + self.row_gap();
+        self.y += height + self.row_gap();
     }
     /// Software updates card with semantic status badge, activity indicator, actions and auto-check switch.
     #[allow(clippy::too_many_arguments)]
@@ -742,11 +619,7 @@ impl<'a> SettingsForm<'a> {
         let badge_advance = badge_size + 12.0;
         let text_left = left + badge_advance;
         let gap = style::BUTTON_GAP;
-        let cell = actions
-            .iter()
-            .map(|(label, _)| text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING)
-            .fold(112.0_f32, f32::max)
-            .min(inner);
+        let cell = self.about_button_width(actions.iter().map(|(label, _)| *label)).min(inner);
         let action_width = if actions.is_empty() {
             0.0
         } else {
@@ -777,7 +650,7 @@ impl<'a> SettingsForm<'a> {
             };
             (pad_y + header_h + buttons_h + pad_y, title_top, badge_top)
         } else {
-            let height = (text_block_h.max(badge_size) + 2.0 * pad_y).max(64.0);
+            let height = (text_block_h.max(badge_size) + 2.0 * pad_y).max(if self.compact_about() { 62.0 } else { 68.0 });
             (
                 height,
                 top + (height - text_block_h) * 0.5,
@@ -853,7 +726,7 @@ impl<'a> SettingsForm<'a> {
         let footer_top = top + top_height;
         let label_width = (inner - 46.0 - 12.0 - 24.0 - route_width).max(1.0).min(toggle_width + 2.0);
         let label_height = text_height(toggle.0, 14.0, label_width).max(20.0);
-        let controls_height = (label_height + 20.0).max(44.0);
+        let controls_height = (label_height + 20.0).max(if self.compact_about() { 44.0 } else { 52.0 });
         let time_left = left + label_width + 12.0 + 46.0 + 16.0;
         let time_width = left + inner - route_width - 12.0 - time_left;
         let mut footer_height = controls_height;
@@ -1157,60 +1030,34 @@ impl<'a> SettingsForm<'a> {
             self.scene.controls.last_mut().unwrap().enabled = enabled;
         }
     }
-    pub fn brand(&mut self) {
-        let tile_size = 56.0;
-        let icon_inset = 5.0;
-        let text_left = self.x + Tokens::INSET + tile_size + 14.0;
-        let text_w = (self.x + self.width - Tokens::INSET - text_left).max(1.0);
-        let title = "LucidDesk";
-        let title_w = text_width_with_weight(title, 20.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
-        let version = concat!("v", env!("CARGO_PKG_VERSION"), " (", env!("LUCIDDESK_BUILD_REVISION"), ")");
-        let version_text_w = text_width_with_weight(version, 12.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
-        let version_pill_w = (version_text_w + 18.0).min(text_w);
-        let version_inline = title_w + 10.0 + version_pill_w <= text_w;
-        let author = env!("CARGO_PKG_AUTHORS");
-        let author_w = text_width(author, 12.0).ceil() + 2.0;
-        let license = env!("CARGO_PKG_LICENSE");
-        let license_text_w = text_width_with_weight(license, 11.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
-        let license_pill_w = (license_text_w + 14.0).min(text_w);
-        let height = if version_inline { 80.0 } else { 104.0 };
+    pub fn brand(&mut self, edition: &str) {
+        let height = if self.compact_about() { 84.0 } else { 104.0 };
         let card = Rect::from_xywh(self.x, self.y, self.width, height);
         self.scene.cards.push(card);
         self.scene.hero_banner = Some(card);
-        let tile_top = self.y + (height - tile_size) * 0.5;
-        let icon_size = tile_size - 2.0 * icon_inset;
-        self.scene.app_icon = Some(Rect::from_xywh(
-            self.x + Tokens::INSET + icon_inset,
-            tile_top + icon_inset,
-            icon_size,
-            icon_size,
-        ));
-        let content_h = if version_inline { 51.0 } else { 78.0 };
-        let title_y = self.y + (height - content_h) * 0.5;
-        self.scene.text(Rect::from_xywh(text_left, title_y, title_w.min(text_w), 26.0), title, 2);
-        let (version_x, version_y, author_y) = if version_inline {
-            (text_left + title_w + 10.0, title_y + 2.0, title_y + 31.0)
-        } else {
-            (text_left, title_y + 31.0, title_y + 58.0)
-        };
-        let vpill = Rect::from_xywh(version_x, version_y, version_pill_w, 22.0);
-        self.scene.meta_pills.push((vpill, true));
-        self.scene.text(
-            Rect::from_xywh(vpill.left + 9.0, vpill.top, (version_pill_w - 18.0).max(1.0), 22.0),
-            version,
-            Tokens::MONO_BADGE,
-        );
-        self.scene.text(Rect::from_xywh(text_left, author_y, author_w.min(text_w), 20.0), author, 6);
-        if author_w + 8.0 + license_pill_w <= text_w {
-            let lpill = Rect::from_xywh(text_left + author_w + 8.0, author_y, license_pill_w, 20.0);
-            self.scene.meta_pills.push((lpill, false));
-            self.scene.text(
-                Rect::from_xywh(lpill.left + 7.0, lpill.top, (license_pill_w - 14.0).max(1.0), 20.0),
-                license,
-                Tokens::NEUTRAL_BADGE,
-            );
+        let size = if self.compact_about() { 60.0 } else { 72.0 };
+        let center = self.y + height * 0.5;
+        self.scene.app_icon = Some(Rect::from_xywh(self.x + 16.0, center - size * 0.5, size, size));
+        let left = self.x + 28.0 + size;
+        let available = (card.right - Tokens::INSET - left).max(1.0);
+        let title = "LucidDesk";
+        let title_w = text_width_with_weight(title, 20.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
+        self.scene.text(Rect::from_xywh(left, center - 29.0, title_w, 28.0), title, 2);
+        let mut text_right = left + title_w;
+        if !edition.is_empty() {
+            let width = text_width_with_weight(edition, 12.0, windows::canvas::FontWeight(500)).ceil() + 20.0;
+            let pill = Rect::from_xywh(left + title_w + 10.0, center - 26.0, width, 22.0);
+            self.scene.meta_pills.push((pill, true));
+            text_right = pill.right;
+            self.scene.text(Rect::from_xywh(pill.left + 9.0, pill.top, width - 18.0, 22.0), edition, Tokens::MONO_BADGE);
         }
-        self.y += height + self.row_gap();
+        let details = concat!("v", env!("CARGO_PKG_VERSION"), " (", env!("LUCIDDESK_BUILD_REVISION"), ")   ·   ",
+            env!("CARGO_PKG_AUTHORS"), "   ·   ", env!("CARGO_PKG_LICENSE"));
+        let width = (text_width(details, 12.0).ceil() + 4.0).min(available);
+        self.scene.inline_description(Rect::from_xywh(left, center + 4.0, width, 20.0), details, Tokens::INLINE_DESCRIPTION);
+        let space = card.right - text_right.max(left + width) - 18.0;
+        self.scene.brand_art_width = if space >= 130.0 { space.min(310.0) } else { 0.0 };
+        self.y = card.bottom + self.row_gap();
     }
     pub fn colors(&mut self, color: u32) {
         let r = self.card(

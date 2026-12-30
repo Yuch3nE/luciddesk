@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = Choose a system corner style; shadows follo
 ui-corners-square = Square corners
 
 ui-homepage = Homepage
+ui-user-guide = User guide
+ui-privacy-policy = Privacy policy
+edition-installed = Installed
+edition-portable = Portable
+edition-standard = Standard ZIP
+edition-managed = Managed
+edition-development = Development
 update-last-checked = Last checked { $time }
 
 icon-only-title = Icons only

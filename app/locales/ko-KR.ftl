@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = 시스템 모서리 스타일을 선택합�
 ui-corners-square = 직각 모서리
 
 ui-homepage = 공식 홈페이지
+ui-user-guide = 사용 안내서
+ui-privacy-policy = 개인정보 처리방침
+edition-installed = 설치형
+edition-portable = 포터블
+edition-standard = 일반 ZIP
+edition-managed = 관리형
+edition-development = 개발 버전
 update-last-checked = 마지막 확인 { $time }
 
 icon-only-title = 아이콘만 표시

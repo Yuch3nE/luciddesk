@@ -3604,6 +3604,8 @@ fn msix_about_only_offers_the_store_link_for_store_installs() {
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 layout::about_updates(&mut body, 800.0, true, false, &updates, true);
                 let message = updates.status();
+                assert!(body.text.iter().any(|(_, label, style)| label == updates.edition() && *style == Tokens::MONO_BADGE));
+                assert!(!body.update_available);
                 assert!(body.text.iter().any(|(_, text, _)| text == &message));
                 assert!(body.controls.iter().any(|c| matches!(c.action, Action::CurrentReleaseNotes)
                     && matches!(c.kind, ControlKind::Button) && c.enabled));
@@ -3653,11 +3655,15 @@ fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
                     assert!(bounds.left >= card.left && bounds.right <= card.right);
                     assert!(bounds.top >= card.top && bounds.bottom <= card.bottom);
                 }
+                let mut scene = with_titlebar(body, width, false);
+                if locale <= 1 {
+                    scene.scroll_to(width, if width >= 940.0 { 620.0 } else { 560.0 }, &mut 0.0);
+                    assert_eq!(scene.scroll_max, 0.0, "locale={locale}, width={width}");
+                }
                 if locale == 0 && width == 940.0 {
                     let _apartment = crate::pane::test_support::apartment();
                     let painter = Painter::new().unwrap();
                     let device = GpuDevice::new_warp().unwrap();
-                    let mut scene = with_titlebar(body, width, false);
                     scene.scroll_to(width, 700.0, &mut 0.0);
                     for dark in [false, true] {
                         let bitmap = super::super::canvas::Offscreen::new(&device, 940, 700).unwrap();
@@ -3707,7 +3713,8 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
                 let label = |key| body.text.iter().find(|(_, text, _)| text == crate::i18n::text(key)).unwrap().0;
                 let connection = label("ui-desktop-connection");
                 assert!(card.bottom <= connection.top);
-                assert!(connection.bottom <= label("ui-operating-system").top);
+                let system = body.text.iter().find(|(_, value, _)| value.contains(std::env::consts::ARCH)).unwrap();
+                assert!(connection.bottom <= system.0.top && system.1.contains(&crate::system_info::system().summary()));
                 let notice = crate::i18n::format("update-available", &[("version", "99.1.2".into())]);
                 assert!(notice.contains("99.1.2"));
                 assert!(!notice.contains("update-available"));
@@ -3835,8 +3842,11 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
                 assert!(notes.bounds.bottom < toggle.bounds.top);
                 assert!(notes.bounds.left > check.bounds.right || notes.bounds.top > check.bounds.bottom);
                 assert!(notes.bounds.left >= card.left && notes.bounds.right <= card.right);
-                assert!(scene.icon_badges.len() >= 3);
-                assert!(scene.meta_pills.len() >= 3);
+                assert_eq!(scene.icon_badges.len(), 2);
+                let edition = crate::updates::Controller::default().edition();
+                if !edition.is_empty() {
+                    assert!(scene.text.iter().any(|(r, text, _)| text == edition && r.top > hero.top && r.bottom < hero.bottom));
+                }
                 for (bounds, _) in &scene.meta_pills {
                     assert!(bounds.left >= Tokens::content_x() && bounds.right <= width);
                 }
@@ -3845,7 +3855,13 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
                     .iter()
                     .filter(|c| matches!(c.kind, ControlKind::ResourceTile(_)))
                     .collect();
-                assert_eq!(tiles.len(), 4);
+                assert_eq!(tiles.len(), 6);
+                let links = scene.cards.last().unwrap();
+                assert!(tiles.iter().all(|tile| tile.bounds.top > links.top && tile.bounds.bottom < links.bottom));
+                for path in ["guide", "privacy"] {
+                    let expected = format!("https://luciddesk.bbkingdom365.com/{path}/");
+                    assert!(tiles.iter().any(|tile| matches!(tile.action, Action::ProjectLink(url) if url == expected)));
+                }
                 for (i, a) in tiles.iter().enumerate() {
                     assert!(a.bounds.left >= Tokens::content_x() && a.bounds.right <= width);
                     for b in &tiles[i + 1..] {
@@ -3859,11 +3875,11 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
                     }
                 }
                 if width >= 940.0 {
-                    // Symmetrical 2x2 grid on default and wide windows.
-                    assert_eq!(tiles[0].bounds.top, tiles[1].bounds.top);
-                    assert_eq!(tiles[2].bounds.top, tiles[3].bounds.top);
-                    assert!(tiles[0].bounds.bottom < tiles[2].bounds.top);
+                    let columns = tiles.iter().take_while(|tile| tile.bounds.top < tiles[0].bounds.bottom).count();
+                    assert!((2..=3).contains(&columns));
+                    assert!(tiles[0].bounds.bottom < tiles[columns].bounds.top);
                     if locale == 0 || locale == 1 {
+                        assert_eq!(columns, 3);
                         assert_eq!(scene.scroll_max, 0.0, "about page should fit default viewport without scroll");
                     }
                 }
@@ -3885,7 +3901,7 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
 }
 
 #[test]
-fn desktop_connection_card_aligns_both_states_without_technical_details() {
+fn about_connection_and_system_share_one_card_in_both_states() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             for width in [800.0, 940.0, 1440.0] {
@@ -3900,7 +3916,8 @@ fn desktop_connection_card_aligns_both_states_without_technical_details() {
                     let copied = make(true);
                     assert_eq!(body.cards.len(), 1);
                     let card = body.cards[0];
-                    assert_eq!(body.text.iter().filter(|(bounds, _, _)| bounds.left >= card.left && bounds.top >= card.top).count(), 2);
+                    let info = body.text.iter().find(|(_, label, _)| label.contains(std::env::consts::ARCH)).unwrap().0;
+                    assert!(info.top >= card.top && info.bottom <= card.bottom);
                     let actions: Vec<_> = body.controls.iter().filter(|c|
                         matches!(c.action, Action::CopyDiagnostics | Action::Change(Event::RetryDesktop))).collect();
                     assert_eq!(actions.len(), 2);
@@ -3914,11 +3931,9 @@ fn desktop_connection_card_aligns_both_states_without_technical_details() {
                             assert!(bounds.right <= action.bounds.left || bounds.left >= action.bounds.right
                                 || bounds.bottom <= action.bounds.top || bounds.top >= action.bounds.bottom);
                         }
-                        if locale == 0 || width == 1440.0 {
-                            assert_eq!(card.bottom - card.top, 72.0);
-                            let status = body.text.iter().find(|(_, _, style)| matches!(*style, Tokens::STATUS_GOOD | Tokens::STATUS_ERROR)).unwrap().0;
-                            assert_eq!((status.top + status.bottom) / 2.0,
-                                (action.bounds.top + action.bounds.bottom) / 2.0);
+                        if (locale == 0 && width >= 940.0) || width >= 1440.0 {
+                            assert!((card.bottom - card.top - 80.0).abs() < 0.1);
+                            assert!((card.top.midpoint(card.bottom) - action.bounds.top.midpoint(action.bounds.bottom)).abs() < 0.1);
                         }
                         let after = copied.controls.iter().find(|c| std::mem::discriminant(&c.action) == std::mem::discriminant(&action.action)
                             && c.bounds.top == action.bounds.top).unwrap();

@@ -1344,6 +1344,13 @@ ui-system-corner-style-description = システムの角丸スタイルを選択�
 ui-corners-square = 角丸なし
 
 ui-homepage = 公式サイト
+ui-user-guide = 使い方ガイド
+ui-privacy-policy = プライバシーポリシー
+edition-installed = インストール版
+edition-portable = ポータブル版
+edition-standard = 通常 ZIP 版
+edition-managed = 管理対象版
+edition-development = 開発版
 update-last-checked = 前回の確認 { $time }
 
 icon-only-title = アイコンのみ

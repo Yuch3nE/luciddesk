@@ -690,7 +690,8 @@ impl DrawPass<'_> {
         &self,
         shape: &c::RoundedRect,
         stops: ElevationGradient,
-        horizontal: bool,
+        start: windows_numerics::Vector2,
+        end: windows_numerics::Vector2,
     ) {
         use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
         let rect = D2D_RECT_F {
@@ -708,12 +709,8 @@ impl DrawPass<'_> {
         };
         let Ok(gradient) = gradient else { return; };
         unsafe {
-            gradient.SetStartPoint(windows_numerics::Vector2::new(rect.left, rect.top));
-            gradient.SetEndPoint(if horizontal {
-                windows_numerics::Vector2::new(rect.right, rect.top)
-            } else {
-                windows_numerics::Vector2::new(rect.left, rect.bottom)
-            });
+            gradient.SetStartPoint(start);
+            gradient.SetEndPoint(end);
             let rounded = D2D1_ROUNDED_RECT {
                 rect,
                 radiusX: shape.radius_x,
@@ -744,11 +741,14 @@ impl DrawPass<'_> {
     pub(super) fn rotated_icon(
         &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush, radians: f32,
     ) {
-        let x = (bounds.left + bounds.right) * 0.5;
-        let y = (bounds.top + bounds.bottom) * 0.5;
+        let _clip = self.clip(bounds);
+        let _restore = self.rotated(bounds.left.midpoint(bounds.right), bounds.top.midpoint(bounds.bottom), radians);
+        self.clipped_icon(text, format, bounds, brush);
+    }
+
+    pub(super) fn rotated(&self, x: f32, y: f32, radians: f32) -> TransformGuard<'_> {
         let (sin, cos) = radians.sin_cos();
         let mut previous = windows_numerics::Matrix3x2::default();
-        let _clip = self.clip(bounds);
         unsafe {
             self.native.GetTransform(&raw mut previous);
             let rotation = windows_numerics::Matrix3x2 {
@@ -761,8 +761,7 @@ impl DrawPass<'_> {
             };
             self.native.SetTransform(&rotation);
         }
-        let _restore = TransformGuard { native: self.native, previous };
-        self.clipped_icon(text, format, bounds, brush);
+        TransformGuard { native: self.native, previous }
     }
 
     pub fn cached_solid_brush(&self, color: c::ColorF) -> windows_core::Result<std::rc::Rc<c::Brush>> {

@@ -1348,7 +1348,7 @@ impl ResourceTile {
         } else {
             Tone::Muted
         };
-        canvas.text(well, icon, Alignment::ActionIcon, icon_tone);
+        canvas.text(well, icon, Alignment::ActionIcon, if state.enabled { Tone::AccentInk } else { Tone::Disabled });
         let arrow_slot = Bounds::new(
             bounds.x + bounds.width - 26.0,
             bounds.y,

@@ -309,6 +309,21 @@ impl Controller {
         self.channel
     }
 
+    pub(crate) fn edition(&self) -> &'static str {
+        static KIND: std::sync::OnceLock<Option<&str>> = std::sync::OnceLock::new();
+        match self.channel {
+            Channel::Store => "Microsoft Store",
+            Channel::Managed => i18n::text("edition-managed"),
+            Channel::GitHub => match KIND.get_or_init(install::kind) {
+                Some("installed") => i18n::text("edition-installed"),
+                Some("portable") => i18n::text("edition-portable"),
+                Some("green") => i18n::text("edition-standard"),
+                _ if cfg!(debug_assertions) => i18n::text("edition-development"),
+                _ => "",
+            },
+        }
+    }
+
     pub(crate) fn last_checked(&self) -> Option<&str> {
         self.last_checked.as_deref()
     }
