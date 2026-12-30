@@ -98,7 +98,9 @@ fn documented_json_and_commands_pass_cli_validation() {
         }
     }
 
-    for example in examples().filter(|s| s.contains(" --") && !s.starts_with('-')) {
+    for example in examples()
+        .filter(|s| s.contains(" --") && (!s.starts_with('-') || s.starts_with("--version ")))
+    {
         let mut args: Vec<OsString> = example
             .split_whitespace()
             .map(|word| match word {
@@ -119,15 +121,20 @@ fn documented_json_and_commands_pass_cli_validation() {
             args[index + 1] = dir.path().join(file).into();
         }
         let parsed = crate::Args::parse(&args).unwrap_or_else(|e| panic!("{example}: {e}"));
+        assert!(parsed.format.json(), "{example}");
         if let Some(output) = crate::offline(&parsed) {
             assert!(output.is_ok(), "{example}");
-        } else if example.starts_with("skill install ") {
-            assert!(args.iter().any(|arg| arg == "--dry-run"), "{example}");
-            assert!(super::install::dispatch(&parsed).unwrap().ok, "{example}");
+        } else if parsed.command == "skill.install" {
+            assert!(parsed.dry_run(), "{example}");
+            let response = super::install::dispatch(&parsed).unwrap();
+            assert!(response.ok, "{example}");
+            assert_eq!(response.data.unwrap()["dry_run"], true, "{example}");
         } else {
             let parsed = crate::online::build(&parsed).unwrap_or_else(|e| panic!("{example}: {e}"));
-            if let Invocation::Shortcut(change) = parsed.invocation {
-                assert!(change.dry_run, "{example}");
+            match parsed.invocation {
+                Invocation::Query(_) | Invocation::Preview(..) => {}
+                Invocation::Shortcut(change) => assert!(change.dry_run, "{example}"),
+                Invocation::Apply(_) => panic!("Use the reviewed preview's next step: {example}"),
             }
         }
     }

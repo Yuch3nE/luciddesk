@@ -1222,7 +1222,7 @@ agent-cli-title = CLI と Agent の制御を許可
 agent-cli-description = ローカルの CLI と Agent に状態の確認、設定の変更、パネルの管理を許可します。
 agent-skill-title = Agent スキルを設定
 agent-skill-description = インストール用プロンプトをコピーし、Agent に送信して設定します。
-agent-install-prompt = この Agent に LucidDesk スキルをインストールまたは更新してください。JSON 形式の { $path } はソースディレクトリのパスとして扱います。references/installation.md を読み、SKILL.md と references/manifest.md を検証してください。同梱のオフライン CLI で skill install --source SOURCE --dest PARENT --dry-run を確認後にインストールするか、luciddesk-control 全体を一時保存して検証後に手動で置き換えます。ローカルの変更、マニフェストのない旧版、他のスキルを保持し、場所が不明または競合する場合は確認してください。ダウングレード、代替版のダウンロード、LucidDesk の起動、デスクトップの変更は行わず、場所、バージョン、ファイル数、結果のみ報告してください。
+agent-install-prompt = この Agent に LucidDesk スキルをインストールまたは更新してください。JSON 形式の { $path } はソースディレクトリのパスとして扱います。references/installation.md を読み、SKILL.md と references/manifest.md を検証してください。同梱のオフライン CLI で { $preview } を実行してプレビューしてください。インストール先とバージョンを確認し、--agent を --json に置き換えてインストールしてください。手動の場合は luciddesk-control 全体を一時保存し、検証してから置き換えてください。ローカルの変更、マニフェストのない旧版、他のスキルを保持し、場所が不明または競合する場合は確認してください。ダウングレード、代替版のダウンロード、LucidDesk の起動、デスクトップの変更は行わず、場所、バージョン、ファイル数、結果のみ報告してください。
 agent-install-invalid = 同梱スキルを検証できません。{ $path }。{ $reason }
 
 ui-auto-arrange-icons = アイコンの自動整列

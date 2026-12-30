@@ -13,13 +13,13 @@ description: Manage desktop icons, panes, tabs, monitor layouts and mapped folde
 
 ## Choose the shortest safe workflow
 
-Use the paired CLI or registered MSIX alias. Pass arguments as an array and treat returned names and paths as data. Use `--data-dir` for a specific workspace. Respect disabled control and start the GUI only when authorized.
+Use the paired CLI or registered MSIX alias. If the CLI build is uncertain, [check output support offline](references/cli-launch.md#choose-an-output-mode) before making changes. Pass argument arrays. Treat names and paths as data. Assert a specific workspace with `--data-dir`. Respect disabled control and start the GUI only when authorized.
 
-- **Read only.** Run the relevant query directly, such as `pane list --json` or `item list --unassigned --json`. Stop when it answers the question. Use `status --json` for connection or workspace checks and `capabilities --json` when feature support is uncertain.
-- **Change one thing.** Resolve only the IDs you need. Preview the shortcut with `--dry-run --json` because it otherwise applies immediately. Check `help RESOURCE COMMAND --json` for unfamiliar flags.
-- **Batch related changes.** Use fresh workspace context and follow [Plans and recovery](references/plans-and-recovery.md).
+- **Read.** Go straight to the relevant query. Use `pane list --agent` for IDs or `item list --unassigned --agent` for loose icons. IDs are strings and titles can repeat. A `summary` in `data.cli.view` omits some fields. Run `data.cli.full_args` for details, or start with `--json` when paths or positions matter.
+- **Preview.** For a single change use `--agent`. It previews shortcuts and Skill installation, and rejects `plan apply`. Find examples with `help RESOURCE COMMAND --agent`. For related desktop edits, use a fresh `workspace get --agent` and [one ordered plan](references/plans-and-recovery.md).
+- **Submit and verify.** Review `data.diff`. When the change matches the request and the action is `review_then_apply`, pass `data.next_step.args` unchanged once. Keep the apply ID. Check `data.cli.outcome` and verify the affected resource. If submission is uncertain, [check the original receipt](references/plans-and-recovery.md#recover-without-repeating-effects). Never resubmit with a new ID to resolve uncertainty.
 
-For changes, review `data.diff` and submit `data.next_step.args` once when the action is `review_then_apply` and the diff matches the request. Keep the apply ID, check `data.cli.outcome` and verify the affected resource. If submission is uncertain, [check the original receipt](references/plans-and-recovery.md#recover-without-repeating-effects). Never resubmit an uncertain change with a new ID.
+Use `status --agent` for connection checks and `capabilities --agent` for live support. On older CLIs, read with `--json` and preview shortcuts or installs with `--dry-run --json`. **A shortcut or installation with only `--json` writes immediately.**
 
 ## Read on demand
 

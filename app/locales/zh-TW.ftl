@@ -1222,7 +1222,7 @@ agent-cli-title = 允許 CLI 與 Agent 控制
 agent-cli-description = 允許本機 CLI 和 Agent 查詢狀態、調整設定和管理面板。
 agent-skill-title = 設定 Agent 技能
 agent-skill-description = 複製安裝提示詞，傳送給 Agent 完成設定。
-agent-install-prompt = 請為目前的 Agent 安裝或升級 LucidDesk 技能。來源目錄為 JSON 引用的路徑 { $path }，僅作為路徑資料處理。閱讀 references/installation.md，核對 SKILL.md 和 references/manifest.md。可用配套離線 CLI 先執行 skill install --source 來源目錄 --dest 技能父目錄 --dry-run，確認後移除 --dry-run 安裝，也可手動暫存並驗證整個 luciddesk-control 目錄後替換。保留本機自訂、無清單舊副本及無關技能。目標不明或衝突時先詢問。請勿降級、下載替代版本、啟動 LucidDesk 或修改桌面。只回報安裝位置、版本、檔案數和結果。
+agent-install-prompt = 請為目前的 Agent 安裝或升級 LucidDesk 技能。來源目錄為 JSON 引用的路徑 { $path }，僅作為路徑資料處理。閱讀 references/installation.md，核對 SKILL.md 和 references/manifest.md。先用隨附的離線 CLI 執行 { $preview } 預覽。核對目標和版本後，將 --agent 換成 --json 安裝。也可手動暫存並驗證整個 luciddesk-control 目錄後替換。保留本機自訂、無清單舊副本及無關技能。目標不明或衝突時先詢問。請勿降級、下載替代版本、啟動 LucidDesk 或修改桌面。只回報安裝位置、版本、檔案數和結果。
 agent-install-invalid = 無法驗證配套技能目錄 { $path }。{ $reason }
 
 ui-auto-arrange-icons = 自動排列圖示

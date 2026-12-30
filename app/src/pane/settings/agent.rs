@@ -22,7 +22,13 @@ fn prompt_for(skill: &Path) -> Result<String, String> {
     let path = serde_json::to_string(skill).map_err(|e| e.to_string())?;
     Ok(crate::i18n::format(
         "agent-install-prompt",
-        &[("path", path)],
+        &[
+            ("path", path),
+            (
+                "preview",
+                "skill install --source SOURCE_DIRECTORY --dest PARENT --agent".into(),
+            ),
+        ],
     ))
 }
 
@@ -37,7 +43,8 @@ mod tests {
         assert!(prompt.contains(&serde_json::to_string(&path).unwrap()));
         assert!(prompt.contains("SKILL.md"));
         assert!(prompt.contains("references/installation.md"));
-        assert!(prompt.contains("--dry-run"));
+        assert!(prompt.contains("skill install --source SOURCE_DIRECTORY --dest PARENT --agent"));
+        assert!(prompt.contains("--json"));
         assert!(!prompt.contains("skill show"));
     }
 

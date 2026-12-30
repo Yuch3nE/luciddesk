@@ -4,7 +4,7 @@ Use only for a request about LucidDesk. A one-time cleanup does not authorize ch
 
 ## Choose scope before changing values
 
-Query `settings get --json`. `data.values` holds loaded TOML settings; `data.workspace_values` holds SQLite workspace preferences. Each `settings.update` must be the sole operation in its plan and cannot mix both persistence domains. Omitted keys stay unchanged; unreloaded edits on disk are not reflected.
+Read `settings get --agent`. `data.values` holds loaded TOML settings and `data.workspace_values` holds SQLite workspace preferences. Keep each `settings.update` in a separate plan for one persistence domain. Omitted keys stay unchanged. Disk edits only appear after reload.
 
 | User intent | Scope |
 | --- | --- |
@@ -14,7 +14,7 @@ Query `settings get --json`. `data.values` holds loaded TOML settings; `data.wor
 | Set snapped-pane gap | `interface.snap_gap` in physical pixels (not the drag threshold). |
 | Enable snapping during manual dragging | `panel_defaults.snap` (use `pane snap` to position a pane now). |
 
-Check the scope of each `panel_defaults.*` key before editing. Global changes can affect existing panes immediately. Check `view_inheritance` on each pane and `preferences.inherit_columns` in `folder get` when available. Appearance and font settings apply to the app or workspace.
+Check the scope of each `panel_defaults.*` key. Global changes can affect existing panes immediately. Read `view_inheritance` with `pane get 1 --agent` or `pane list --json` for multiple panes. For folders, check `preferences.inherit_columns` with `folder get` when available. Appearance and fonts can affect the whole app or workspace.
 
 ## Preview a settings map
 
@@ -24,7 +24,7 @@ Write a typed JSON map to `settings.json` in UTF-8 without a BOM.
 {"panel_defaults.snap":true}
 ```
 
-Preview with `settings update --input settings.json --dry-run --json` (or `--input -` via stdin). After applying, verify saved values and `data.runtime` separately. If activation fails (`presentation_status:failed`), inspect the error or dependency before considering a fresh same-value preview.
+Preview with `settings update --input settings.json --agent` (or `--input -` via stdin). After applying, verify saved values and `data.runtime` separately. If activation fails (`presentation_status:failed`), inspect the error or dependency before considering a fresh same-value preview.
 
 - Disable `cli.enabled` only on explicit request. On a confirmed save with `data.cli_enabled: false`, verify in Settings → General → Automation. Older apps can omit this field, so check the reviewed plan and commit status. A failed save alone gives no evidence the switch changed. Only the UI can re-enable control.
 - **`diagnostics.level`**: Change only for requested diagnostics and restore its prior value afterward.
@@ -32,7 +32,7 @@ Preview with `settings update --input settings.json --dry-run --json` (or `--inp
 
 ## Edit automatic classification rules
 
-1. Run `settings get --json` and `pane list --json`.
+1. Read `settings get --agent` and `pane list --agent`.
 2. Read `data.values["desktop.classification"]`—it is a JSON **string** containing `enabled` and the ordered `rules` array (for first-time setup with no saved key, start from `{"enabled":false,"rules":[]}`).
 3. Parse once, apply only requested edits, and preserve unrelated rules, priority order (first matching rule with a usable target wins), and the global `enabled` flag. Set `target_panel` to a live `kind:"desktop"` pane ID as a **JSON integer** (not a string).
 4. Serialize the classification object to a JSON string, then wrap it in the outer settings map (UTF-8 without BOM):
@@ -41,29 +41,29 @@ Preview with `settings update --input settings.json --dry-run --json` (or `--inp
 {"desktop.classification":"{\"enabled\":false,\"rules\":[{\"target_panel\":1,\"item_type\":\"file\",\"extensions\":[\"pdf\"]}]}"}
 ```
 
-5. Preview with `settings update --input classification.json --dry-run --json`, inspect the full diff, apply, and verify saved rules. Global `enabled` governs new desktop icons; for existing icons see [Preview one-click organize](desktop-layout.md#preview-one-click-organize).
+5. Preview with `settings update --input classification.json --agent`, inspect the full diff, apply, and verify saved rules. Global `enabled` governs new desktop icons; for existing icons see [Preview one-click organize](desktop-layout.md#preview-one-click-organize).
 
 ## Route future PDFs to Work
 
-Read `settings get --json` and identify the desktop target with `pane list --json`. Follow the rules above to add the PDF rule without displacing higher-priority rules. If classification is disabled, explain that enabling it affects all saved rules and confirm scope if unclear.
+Read `settings get --agent` and identify the desktop target with `pane list --agent`. Follow the rules above to add the PDF rule without displacing higher-priority rules. If classification is disabled, explain that enabling it affects all saved rules and confirm scope if unclear.
 
-Preview `settings update --input classification.json --dry-run --json`. Verify the saved rule order, numeric target and global flag. Use `organize preview --json` to inspect matches on current icons, even when automatic classification is off. That preview cannot prove future activation. Leave existing icons in place unless separately requested.
+Preview `settings update --input classification.json --agent`. Verify the saved rule order, numeric target and global flag. Use `organize preview --agent` to inspect matches on current icons, even when automatic classification is off. That preview cannot prove future activation. Leave existing icons in place unless separately requested.
 
 ## Back up, export or restore configuration
 
-For a list, run `backup list --json` directly. Before a change, check `capabilities --json` if backup support is uncertain. Backups cover settings and panel layouts. They exclude user files and plugin-owned settings. Never copy or edit the live database directly.
+For a list, run `backup list --agent` directly. Before a change, check `capabilities --agent` if backup support is uncertain. Backups cover settings and panel layouts. They exclude user files and plugin-owned settings. Never copy or edit the live database directly.
 
-- `backup create --dry-run --json` previews a manual backup in the app backup directory.
-- `backup export --path C:\Backups\export.db --dry-run --json` previews exporting the current configuration. Add `--source ABSOLUTE_BACKUP_PATH` for an existing backup.
-- `backup restore --path ABSOLUTE_BACKUP_PATH --dry-run --json` previews replacing settings and layout. Restore only on explicit request.
+- `backup create --agent` previews a manual backup in the app backup directory.
+- `backup export --path C:\Backups\export.db --agent` previews exporting the current configuration. Add `--source ABSOLUTE_BACKUP_PATH` for an existing backup.
+- `backup restore --path ABSOLUTE_BACKUP_PATH --agent` previews replacing settings and layout. Restore only on explicit request.
 
-If a preview returns `BUSY`, follow the returned [`data.next_step`](plans-and-recovery.md#next-step-decisions). For `wait_for_idle`, poll until idle and preview again with fresh context. For `retry_preview`, reuse the supplied arguments and plan unchanged. Exports require an existing parent and a new filename. Restore preview freezes a private copy of a standalone backup (up to 64 MiB). Later edits to the source are ignored.
+If a preview returns `BUSY`, follow [`data.next_step`](plans-and-recovery.md#next-step-decisions). For `wait_for_idle`, poll until idle and preview again with fresh context. For `retry_preview`, reuse the supplied arguments and plan unchanged. Exports require an existing parent and a new filename. Restore preview freezes a private copy of a standalone backup. Later edits to the source are ignored. Read `data.backup.max_source_bytes` from live capabilities. A null value means no fixed size cap. Staging and rollback still need disk space.
 
 Before applying a restore, check `data.diff.restored_cli_enabled`. If false, warn that a successful restore blocks receipt lookup.
 
 For all three operations, keep the apply ID and poll `request get` within a deadline while pending. For create or export, verify the output `path`.
 
-After a restore, keep any `rollback_path` and discard stale plans and resource IDs. Never retry automatically. Verify both `settings get --json` and `workspace get --json`. A backup listing only shows records. If access stops, verify in the app and report any remaining uncertainty.
+After a restore, keep any `rollback_path` and discard stale plans and resource IDs. Never retry automatically. Verify both `settings get --agent` and `workspace get --json`. A backup listing only shows records. If access stops, verify in the app and report any remaining uncertainty.
 
 - `committed` with a failed operation means configuration was replaced. Check the restored state.
 - For `rolled_back` or `not_committed`, check the previous state and report any cleanup error.
@@ -71,13 +71,13 @@ After a restore, keep any `rollback_path` and discard stale plans and resource I
 
 ## Fonts
 
-1. Run `font list --json`. While `busy:true` (`data.cli.outcome:pending`), follow `next_step` (`poll_resource`) within a deadline. If `error` is set (`FONT_DISCOVERY_FAILED`), inspect the failure (`inspect_state`) rather than reading an empty list.
+1. Run `font list --agent`. While `busy:true` (`data.cli.outcome:pending`), follow `next_step` (`poll_resource`) within a deadline. If `error` is set (`FONT_DISCOVERY_FAILED`), inspect the failure (`inspect_state`) rather than reading an empty list.
 2. Pick an exact returned family (or `""` for the language default), apply `{"font.family":"EXACT_RETURNED_FAMILY"}` via `settings update` (do not mix with TOML settings in one plan), and verify `data.runtime.font_family`.
 3. Results cache for 60 seconds and invalidate on language sample changes; compare `generation` across polls.
 
 ## Login startup
 
-1. Run `startup get --json`. Follow `poll_resource` while `busy:true` within a deadline. Inspect `error` and `warning`. Registration and effective startup can differ.
+1. Run `startup get --agent`. Follow `poll_resource` while `busy:true` within a deadline. Inspect `error` and `warning`. Registration and effective startup can differ.
 2. If `status` is `disabled_by_windows`, the registration still exists but `effective_enabled` is false. Even with `editable:true`, re-enabling requires Windows Startup Apps. Report this to the user. Remove the registration only when explicitly requested. Stop for policy restrictions, another installation, unknown state or `editable:false`.
-3. For `off` or `enabled`, skip an already satisfied request. Otherwise preview `startup set --enabled true --expected-status off --dry-run --json` or `startup set --enabled false --expected-status enabled --dry-run --json`. For authorized removal of a disabled registration, use `--enabled false --expected-status disabled_by_windows`. Always match the observed status. Submit alone and retain the apply ID.
+3. For `off` or `enabled`, skip an already satisfied request. Otherwise preview `startup set --enabled true --expected-status off --agent` or `startup set --enabled false --expected-status enabled --agent`. For authorized removal of a disabled registration, use `--enabled false --expected-status disabled_by_windows`. Always match the observed status. Submit alone and retain the apply ID.
 4. Poll `request get --id APPLY_ID --json` until `operation_status` is terminal within a deadline. Inspect `commit_status`, `startup_status` and `error`. Re-query `startup get` and verify both `registered` and `effective_enabled`. On `unknown`, inspect OS state before acting again. See [Plans and recovery](plans-and-recovery.md).

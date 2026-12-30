@@ -1,6 +1,6 @@
 # Worked LucidDesk tasks
 
-Use live IDs, monitors and paths in place of the examples. Verify each change before starting a dependent step.
+Use live IDs, monitors and paths in place of the examples. For every change, [review the diff and submit the exact returned arguments](plans-and-recovery.md#next-step-decisions). Verify the result before starting a dependent step.
 
 ## Choose the first step
 
@@ -10,13 +10,13 @@ Use live IDs, monitors and paths in place of the examples. Verify each change be
 
 ## Sort loose PDFs into an existing Work pane
 
-1. Run `pane list --json` and `item list --unassigned --json`. Identify the desktop pane by kind, location and contents. If two Work panes still match, ask which one to use.
-2. If the user specified Work, use that destination. For rule-based grouping, check `organize preview --json` when supported and intersect its matches with the requested loose PDFs. Leave uncertain items and other pane members alone.
-3. Preview `item assign --pane 1 --ids ITEM_A,ITEM_B --dry-run --json`. Skip an empty selection. After apply and desktop sync, check `item list --pane 1 --json` and the unassigned list. Report skipped items. Keep layout and future rules unchanged.
+1. Use `item list --unassigned --json` to check actual PDF paths even when Explorer hides extensions. Resolve Work with `pane list --agent`. If titles repeat, use `pane get 1 --agent` and `item list --pane 1 --agent` to check kind, location and contents. Clarify any remaining ambiguity.
+2. If the user specified Work, use that destination. For rule-based grouping, check `organize preview --agent` when supported and intersect its matches with the requested loose PDFs. Leave uncertain items and other pane members alone.
+3. Preview `item assign --pane 1 --ids ITEM_A,ITEM_B --agent`. Skip an empty selection. After apply and desktop sync, check `item list --pane 1 --agent` and the unassigned list. Report skipped items. Keep layout and future rules unchanged.
 
 ## Create two groups in one transaction
 
-For a request to create Work and Games, first check for existing destinations. If both are new, use the complete `context` from `workspace get --json` as `base`. Replace the sample items and context before sending this plan to `plan preview --input - --json`.
+For a request to create Work and Games, first check for existing destinations. If both are new, use the complete `context` from `workspace get --agent` as `base`. Replace the sample items and context before sending this plan to `plan preview --input - --agent`.
 
 ```json
 {
@@ -38,7 +38,7 @@ Check both provisional refs and all moves. For an existing destination, omit its
 
 ## Arrange two columns on the second monitor
 
-Use `monitor list --json` to match the user's display to its work area and DPI. Confirm the target when ambiguous. Check locks, expanded state, tab groups and loaded folders. For an explicit top-right layout, preview `pane arrange --input layout.json --dry-run --json` using this file.
+Use `monitor list --agent` to identify the display by work area and DPI. Confirm the target when ambiguous. Read `workspace get --json` for full geometry, tabs, locks, expanded state and content layout. For an explicit top-right layout, preview `pane arrange --input layout.json --agent` using this file.
 
 ```json
 {"monitor_id":"MONITOR_ID","columns":[["1","2"],["3"]],"icon_columns":6}
@@ -48,9 +48,9 @@ Panes 1 and 2 form the left column. Pane 3 sits at the top right. Check the moni
 
 ## Map a project folder and fit five visible rows
 
-Check existing mappings. If needed, preview `folder create --title Projects --path "C:\Projects" --dry-run --json`. After apply resolve `data.refs.created` and use that ID in place of 1. Wait for the intended path and a ready layout via `folder get --id 1 --json`. For large folders use [paged reads](folder-search.md#page-through-a-large-directory) and `pane get --id 1 --json` for measurement.
+Check `pane list --json` for existing `folder_path` mappings. If needed, preview `folder create --title Projects --path "C:\Projects" --agent`. After apply resolve `data.refs.created` and use that ID in place of 1. With [pagination](folder-search.md#page-through-a-large-directory), check `folder get 1 --limit 1 --agent` for the intended path and `pane get 1 --agent` for layout readiness.
 
-For a requested list view, preview `folder update --id 1 --list-view true --dry-run --json` and verify the change before previewing `folder fit --id 1 --max-rows 5 --dry-run --json`. Confirm bounds and scrolling. Stop if the mapping is unavailable or loading fails.
+For a requested list view, preview `folder update --id 1 --list-view true --agent` and verify the change before previewing `folder fit --id 1 --max-rows 5 --agent`. Confirm bounds and scrolling. Stop if the mapping is unavailable or loading fails.
 
 ## Other LucidDesk requests
 

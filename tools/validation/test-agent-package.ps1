@@ -48,6 +48,12 @@ $skillPrefix = 'skills/luciddesk-control'
 $skillRoot = Join-Path $Directory $skillPrefix
 $skill = [IO.File]::ReadAllText((Join-Path $skillRoot 'SKILL.md'))
 if ($embedded.data.content -cne $skill) { throw 'Embedded and distributed Skills differ' }
+$entryResult = & $invokeCli -Executable $cli -CliArgs @('skill', 'show', '--agent')
+if ($entryResult.ExitCode -ne 0) { throw 'Offline Agent skill discovery failed' }
+$entry = $entryResult.Stdout | ConvertFrom-Json -AsHashtable
+if (!$entry.ok -or $entry.data.path -cne 'SKILL.md' -or $entry.data.content -cne $skill -or $entry.data.Contains('files')) {
+    throw 'Agent skill discovery must return just the packaged entrypoint'
+}
 $inventory = Get-Content -LiteralPath (Join-Path $skillRoot 'references/manifest.md') -Raw | ConvertFrom-Json -AsHashtable
 if ($build.skillVersion -cne $inventory.skill_version -or $inventory.skill_version -cne $embedded.data.skill_version -or $inventory.protocol_version -ne $embedded.data.protocol_version) {
     throw 'Embedded and packaged Skill versions differ'
@@ -82,7 +88,7 @@ foreach ($file in $embeddedFiles.GetEnumerator()) {
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256) { throw "Skill bundle hash mismatch: $relative" }
 }
 $preview = & $invokeCli -Executable $cli -CliArgs @(
-    'skill', 'install', '--source', $skillRoot, '--dest', (Split-Path -Parent $skillRoot), '--dry-run', '--json'
+    'skill', 'install', '--source', $skillRoot, '--dest', (Split-Path -Parent $skillRoot), '--agent'
 )
 if ($preview.ExitCode -ne 0) { throw "Skill installation preflight failed: $($preview.Stdout)" }
 $plan = $preview.Stdout | ConvertFrom-Json

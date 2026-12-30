@@ -26,7 +26,7 @@ Rust 客户端可通过 `response.context()` 和 `response.preview()` 读取有�
 
 `config.toml` 的 `[cli].enabled` 默认 `true`，在“设置 → 通用 → 自动化”中修改“允许 CLI 与 Agent 控制”后立即生效。主程序控制层在处理在线请求前统一检查开关，包括只读查询；关闭时返回 `ACCESS_DENIED`。管道仍保留以提供明确错误，不通过客户端缓存推测服务是否禁用。离线 `help`、`schema --json`、`skill show`、`skill install` 不经过此开关。
 
-设置页在复制提示词前，用 `luciddesk-skill` 验证同版本目录。按钮本身不安装技能。Agent 可以手动暂存完整目录后切换，也可选择离线命令 `skill install --dest PARENT`。安装只管理该父目录下的 `luciddesk-control`，不修改 Agent 配置。切换采用同卷目录重命名，保留旧目录直到新目录验证通过。两次重命名之间可能短暂缺少目标，异常中断后保留工作目录供人工恢复。
+设置页在复制提示词前，用 `luciddesk-skill` 验证同版本目录。按钮本身不安装技能。7 种语言共用离线预览命令 `skill install --source SOURCE_DIRECTORY --dest PARENT --agent`。Agent 核对预览后可按授权将 `--agent` 换成 `--json` 安装，也可手动暂存完整目录后切换。安装只管理该父目录下的 `luciddesk-control`，不修改 Agent 配置。切换采用同卷目录重命名，保留旧目录直到新目录验证通过。两次重命名之间可能短暂缺少目标，异常中断后保留工作目录供人工恢复。
 
 技能内容版本独立于应用版本和 `bundle_version`。修改技能后用 `python tools/packaging/skill-manifest.py --write --version X.Y.Z` 提升内容版本并同步文件清单、CLI 嵌入列表和 Inno 安装条目。无参数运行可校验。清单 `references/manifest.md` 采用缩进的 JSON 代码块，兼容仅接受 Markdown 的旧版 ZIP 更新器。SHA-256 覆盖清单以外的全部文档，发布包的 `build.json` 另行记录清单摘要。摘要用于检查文件一致性，不能证明第三方副本的来源。
 
@@ -76,15 +76,15 @@ IPC 和 CLI JSON 输入先通过 `parse_json` 生成严格值树，拒绝嵌套�
 
 `cli/src/next_step.rs` 在客户端追加可选的 `data.next_step`，不更改服务端状态或退出码。预览提供 `review_then_apply` 的精确参数；不确定提交和待生效结果提示查询原回执；冲突、失败或未知结果提示读取状态。`request get` 的内层结果位于 `data.result`，下一步提示仍在外层 `data.next_step`。不能将外层 `ok:true` 当作原操作完成，不能据提示自动重试不确定修改。已有 `data.recovery` 保持精确重放参数。
 
-`skills/luciddesk-control/SKILL.md` 聚焦桌面分类、面板与标签、布局和文件夹映射。[典型工作流](../../skills/luciddesk-control/references/workflows.md) 保留核心操作，搜索、管理和异常恢复按需查阅对应参考文档。命令参数由 CLI Help 和协议 Schema 维护。回归测试检查 Skill 实际引用的命令、示例和核心工作流，新增辅助命令无需修改 Skill。
+`skills/luciddesk-control/SKILL.md` 负责选择任务和读取模式。[典型工作流](../../skills/luciddesk-control/references/workflows.md) 展示如何按需读取参考文档。查 ID 和归属用 `--agent`，核对完整路径或位置时直接用 `--json`，也可以按 `data.cli.full_args` 重新查询。修改示例只预览，提交时使用审核过的 `data.next_step.args`。离线安装单独核对来源、目标和版本。
 
-[独立触发评估](../../tools/validation/skill-trigger-cases.json)覆盖明确使用、需要澄清和跳过三种决策。评估时仅给评估者入口描述和打乱顺序的 `prompt`，让其独立判断 `use`、`clarify` 或 `skip`，再对照 `decision`。选择使用时阅读技能，说明连接检查后首个安全的读取步骤。允许与 `read` 等效的查询。测试只校验样本结构与命令可执行性，不代替实际触发评估。
+[独立触发评估](../../tools/validation/skill-trigger-cases.json)覆盖明确使用、需要澄清和跳过三种决策。评估时仅给评估者入口描述和打乱顺序的 `prompt`，让其独立判断 `use`、`clarify` 或 `skip`，再对照 `decision`。选择使用时阅读技能，说明首个安全的读取步骤。允许与 `read` 等效的查询。[契约测试](../../cli/src/skill/contract_tests.rs)用真实解析器检查首步只读、示例可执行、快捷修改和安装只做预览。实际触发效果需独立评估。
 
 `luciddesk_api::discovery` 统一描述在线命令的 `category` 与 `effect_scope`，CLI 单独加入离线工具。新增命令需要补齐发现信息并保留既有命令顺序。分类仅供界面和 Agent 选择操作。细粒度权限若要落地，应由应用在预览和提交时逐项检查计划中的实际操作，避免只检查快捷命令或 `plan.apply`。离线安装由本地 CLI 处理，不经过应用控制开关。
 
 常见流程与其领域约束放在同一份参考文档：图标分组应先查询面板与清单，优先复用面板，再批量创建/分配，应用后按返回 ID 验证并布局；新建文件夹映射须等加载完成才能适配窗口；搜索须核对 generation。修改示例默认预览，实际提交使用已审阅的 token。更新示例时核对结构化 HELP 的命令及参数，验证链接和 CLI 导出内容，但不要为文档检查操作用户桌面。
 
-`cli/src/skill.rs` 内嵌完整技能包。JSON 导出保持 `name/format/content`，新增 `bundle_version:1`、`entrypoint` 和 `files`（相对路径到 UTF-8 内容的映射）。`content` 与纯文本导出只包含入口；安装时需保存全部文件，运行任务时再按需读取。`skill_version` 标记内容版本，`protocol_version` 标记配套协议。分发脚本按生成的清单收集参考文档，`test-agent-package.ps1` 核对每个导出文件的内容、清单和哈希。
+`cli/src/skill.rs` 内嵌完整技能包。`skill show --agent` 默认只读入口，指定 `--file` 时只读目标文件。`skill show --json` 导出含 `bundle_version:1`、`entrypoint` 和 `files` 的完整包，安装时应保留所有文件。`skill_version` 标记内容版本，`protocol_version` 标记配套协议。分发脚本按生成的清单收集参考文档，`test-agent-package.ps1` 核对入口、完整导出、文件哈希和离线预览。
 
 ## 共享尺寸、吸附与预览一致性（0.20.2）
 
