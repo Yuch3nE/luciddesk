@@ -79,22 +79,26 @@ fn check_layout(view: &IFolderView2, expected: &[String], direction: SORTDIRECTI
     }
 }
 
-#[test]
-#[ignore = "requires an interactive Windows Shell session"]
-fn native_sorted_batch_release_and_detach() {
-    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let all: Vec<_> = (0..1000)
+fn create_files(root: &std::path::Path, count: usize) -> Vec<String> {
+    (0..count)
         .map(|i| {
-            let path = root.path().join(format!("Lab-{i:04}.txt"));
+            let path = root.join(format!("Lab-{i:04}.txt"));
             std::fs::write(&path, []).unwrap();
             path.to_string_lossy().to_lowercase()
         })
-        .collect();
-    let targets: Vec<_> = all.iter().step_by(2).cloned().collect();
-    let visible: Vec<_> = all.iter().skip(1).step_by(2).cloned().collect();
-    let descending: Vec<_> = all.iter().rev().cloned().collect();
-    let filtered: Vec<_> = visible.iter().rev().cloned().collect();
+        .collect()
+}
+
+fn open_view(
+    root: &std::path::Path,
+    count: usize,
+    flags: u32,
+) -> (
+    Host,
+    IFolderView2,
+    IShellFolderView,
+    windows_sys::Win32::Foundation::HWND,
+) {
     unsafe {
         let browser: IExplorerBrowser =
             CoCreateInstance(&ExplorerBrowser, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -116,7 +120,7 @@ fn native_sorted_batch_release_and_detach() {
         let host = Host(browser, window);
         let settings = FOLDERSETTINGS {
             ViewMode: FVM_ICON.0 as u32,
-            fFlags: FWF_AUTOARRANGE.0 as u32 | 0x20, // FWF_DESKTOP
+            fFlags: flags | 0x20, // FWF_DESKTOP
         };
         let bounds = RECT {
             left: 0,
@@ -131,7 +135,7 @@ fn native_sorted_batch_release_and_detach() {
         host.0
             .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG | no_persist)
             .unwrap();
-        let path = HSTRING::from(root.path().as_os_str());
+        let path = HSTRING::from(root.as_os_str());
         let folder: IShellItem = SHCreateItemFromParsingName(&path, None).unwrap();
         host.0.BrowseToObject(&folder, SBSP_SAMEBROWSER).unwrap();
         wait_for("folder population", || {
@@ -139,7 +143,7 @@ fn native_sorted_batch_release_and_detach() {
                 .GetCurrentView::<IFolderView2>()
                 .and_then(|view| view.ItemCount(SVGIO_ALLVIEW))
                 .ok()
-                == Some(all.len() as i32)
+                == i32::try_from(count).ok()
         });
         let view: IFolderView2 = host.0.GetCurrentView().unwrap();
         let objects: IShellFolderView = view.cast().unwrap();
@@ -147,12 +151,139 @@ fn native_sorted_batch_release_and_detach() {
         let hwnd = FindWindowExW(parent, null_mut(), windows_sys::w!("SysListView32"), null());
         assert!(!hwnd.is_null());
         view.SetViewModeAndIconSize(FVM_ICON, 32).unwrap();
+        (host, view, objects, hwnd)
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_manual_exit_restores_placements_without_moving_bystanders() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let all = create_files(root.path(), 48);
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), 0);
+    let mut shell = ShellView {
+        hwnd,
+        folder: &view,
+        objects: &objects,
+        clean: &[],
+    };
+    assert!(matches!(shell.layout_mode(), LayoutMode::Manual(_)));
+    let rows = snapshot(&view).unwrap();
+    let places: Vec<_> = (0..)
+        .zip(&rows)
+        .map(|(i, row)| {
+            (
+                row.pidl(),
+                POINT {
+                    x: 180 + (i % 8) * 150,
+                    y: 120 + (i / 8) * 140,
+                },
+            )
+        })
+        .collect();
+    shell.position(&places).unwrap();
+    let positions = || {
+        snapshot(&view)
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.name, row.position))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let original = positions();
+    assert!(
+        rows.iter()
+            .zip(&places)
+            .all(|(row, (_, point))| original[&row.name] == *point)
+    );
+    let targets = &all[1..];
+    for (preview, retry) in [(false, false), (true, false), (false, true)] {
+        let mut membership = Membership::default();
+        membership.set_desired(targets, vec![]);
+        membership.apply_view(&mut shell, false, || {}).unwrap();
+        assert_eq!(positions(), [(all[0].clone(), original[&all[0]])].into());
+        membership.user_changed_layout();
+        if preview {
+            membership.apply_view(&mut shell, true, || {}).unwrap();
+            wait_for("manual positions during preview", || {
+                positions() == original
+            });
+            membership.apply_view(&mut shell, false, || {}).unwrap();
+            membership.user_changed_layout();
+        }
+        if retry {
+            // Model a retry after AddObject succeeded, but before placement.
+            // Force a cycle so none of the original slots is individually free.
+            for row in membership.recovery.hidden.values() {
+                shell.add(row).unwrap();
+            }
+            let cycle: Vec<_> = targets
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let next = &targets[(i + 1) % targets.len()];
+                    (membership.recovery.hidden[name].pidl(), original[next])
+                })
+                .collect();
+            shell.position(&cycle).unwrap();
+            let temporary = positions();
+            assert!(
+                targets
+                    .iter()
+                    .zip(&cycle)
+                    .all(|(name, (_, point))| temporary[name] == *point)
+            );
+        }
+        membership.restore_view(&mut shell).unwrap();
+        wait_for("manual positions after exit", || positions() == original);
+        assert!(membership.recovery.hidden.is_empty());
+    }
+
+    // Move a visible bystander into one of the vacated slots during filtering.
+    let mut membership = Membership::default();
+    membership.set_desired(targets, vec![]);
+    membership.apply_view(&mut shell, false, || {}).unwrap();
+    let bystander = snapshot(&view).unwrap();
+    shell
+        .position(&[(bystander[0].pidl(), original[&all[1]])])
+        .unwrap();
+    membership.user_changed_layout();
+    membership.restore_view(&mut shell).unwrap();
+    wait_for("manual positions with one occupied slot", || {
+        let current = positions();
+        current.len() == all.len()
+            && current[&all[0]] == original[&all[1]]
+            && current[&all[1]].x != i32::MAX
+            && current
+                .values()
+                .map(|p| (p.x, p.y))
+                .collect::<BTreeSet<_>>()
+                .len()
+                == all.len()
+            && all[2..].iter().all(|name| current[name] == original[name])
+    });
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_sorted_batch_release_and_detach() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let all = create_files(root.path(), 1000);
+    let targets: Vec<_> = all.iter().step_by(2).cloned().collect();
+    let visible: Vec<_> = all.iter().skip(1).step_by(2).cloned().collect();
+    let descending: Vec<_> = all.iter().rev().cloned().collect();
+    let filtered: Vec<_> = visible.iter().rev().cloned().collect();
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), FWF_AUTOARRANGE.0 as u32);
+    unsafe {
         let run = |membership: &mut Membership, goal| {
             let mut batch = None;
             let mut turns = 0;
             wait_for("sliced membership", || {
                 turns += 1;
-                batch = membership.run_slice(hwnd, &view, &objects, goal, batch.take(), || {}).unwrap();
+                batch = membership
+                    .run_slice(hwnd, &view, &objects, goal, batch.take(), || {})
+                    .unwrap();
                 batch.is_none()
             });
             turns
@@ -170,7 +301,10 @@ fn native_sorted_batch_release_and_detach() {
             // the newly released rows and the next release without a paint.
             membership.set_desired(&visible, vec![]);
             let turns = run(&mut membership, Goal::Filter);
-            assert!(turns > 1, "large swaps must return to the Shell message loop");
+            assert!(
+                turns > 1,
+                "large swaps must return to the Shell message loop"
+            );
             let immediate: IShellItemArray =
                 view.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER).unwrap();
             assert_eq!(immediate.GetCount().unwrap() as usize, targets.len());

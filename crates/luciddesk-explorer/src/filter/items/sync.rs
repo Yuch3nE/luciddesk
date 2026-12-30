@@ -171,6 +171,16 @@ impl Membership {
             view,
             !restoring || managed_layout || self.layout.pending_sort.is_some(),
         );
+        if let Some(size) = self.layout.manual_icon_size
+            && layout.mode != LayoutMode::Manual(size)
+        {
+            // Explorer can resize desktop icons without a display-change message.
+            self.display_changed();
+        }
+        self.layout.stale_snapshot = false;
+        if filtering && let LayoutMode::Manual(size) = layout.mode {
+            self.layout.manual_icon_size = Some(size);
+        }
         // Recovery must work even if unrelated names or positions are unreadable.
         let current = if restoring {
             Vec::new()
@@ -197,12 +207,9 @@ impl Membership {
                 .iter()
                 .filter_map(|row| Some((row.name.clone(), row.saved_position()?)))
                 .collect();
-            self.layout.user_layout_changed = false;
+            self.layout.automatic_order_changed = false;
         }
-        if !filtering
-            && matches!(layout.mode, LayoutMode::Manual(_))
-            && !self.layout.user_layout_changed
-        {
+        if !filtering && matches!(layout.mode, LayoutMode::Manual(_)) {
             self.remember_manual_slots();
         }
 
@@ -382,10 +389,15 @@ impl Membership {
                 row.position = previous.position;
                 row.position_known = previous.position_known;
             }
+            // WM_DISPLAYCHANGE can arrive between two removal slices. Remaining
+            // rows, like already hidden rows, still belong to the old snapshot.
+            if self.layout.stale_snapshot {
+                row.position_known = false;
+            }
             if let Some(slots) = &mut self.recovery.manual_restore_slots
-                && row.position_known
+                && let Some(point) = row.saved_position()
             {
-                row.position = *slots.entry(name.clone()).or_insert(row.position);
+                row.position = *slots.entry(name.clone()).or_insert(point);
             }
             self.recovery.hidden.insert(name.clone(), row);
             view.remove(&self.recovery.hidden[&name])
@@ -420,9 +432,10 @@ impl Membership {
     }
 
     fn clear_layout(&mut self) {
+        self.layout.manual_icon_size = None;
         self.layout.baseline.clear();
         self.layout.baseline_order.clear();
-        self.layout.user_layout_changed = false;
+        self.layout.automatic_order_changed = false;
         self.recovery.manual_restore_slots = None;
     }
 
@@ -509,7 +522,7 @@ impl Membership {
                     || !layout.sort.is_empty()
                     || self.layout.baseline.is_empty()
                     || self.recovery.manual_restore_slots.is_some()
-                    || self.layout.user_layout_changed =>
+                    || self.layout.automatic_order_changed =>
             {
                 return Ok(());
             }

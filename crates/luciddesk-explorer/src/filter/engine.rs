@@ -772,9 +772,9 @@ unsafe extern "system" fn subclass(
             }
             // Our own synchronous Shell writes reenter while STATE is borrowed
             // and cannot reach here. External sorts need no preceding mouse event.
-            if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED)
-                || external_sort(msg, state.phase)
-            {
+            if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED) {
+                state.membership.display_changed();
+            } else if external_sort(msg, state.phase) {
                 state.membership.user_changed_layout();
             }
             if matches!(

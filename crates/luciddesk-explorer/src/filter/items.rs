@@ -470,8 +470,7 @@ fn append_free_slots(
     icon_size: u32,
     positions: &mut Vec<(*const ITEMIDLIST, POINT)>,
 ) {
-    // A returned icon may temporarily occupy another's original slot.
-    // Revisit blocked targets after moving icons whose targets are free.
+    // Take free slots first, including any freed by earlier moves.
     loop {
         let remaining = pending.len();
         pending.retain(|&(index, origin)| {
@@ -482,8 +481,49 @@ fn append_free_slots(
             positions.push((current[index].pidl(), origin));
             false
         });
-        if pending.is_empty() || pending.len() == remaining {
+        if pending.is_empty() {
             return;
+        }
+        if pending.len() == remaining {
+            break;
+        }
+    }
+    if pending.len() < 2 {
+        return;
+    }
+
+    // Explorer may have placed the returning rows on one another's slots.
+    // Resolve these swaps in memory. Only a *returning* row may give up its
+    // temporary spot, and the Shell receives just one final position per PIDL.
+    let mut movable = vec![false; current.len()];
+    for &(index, _) in &pending {
+        movable[index] = true;
+    }
+    for &(index, origin) in &pending {
+        if occupied[index] == origin {
+            movable[index] = false;
+            continue;
+        }
+        let mut blockers = occupied.iter().enumerate().filter_map(|(other, &point)| {
+            (other != index && !slots_separate(point, origin, icon_size)).then_some(other)
+        });
+        if let Some(other) = blockers.next() {
+            let spare = occupied[index];
+            if !movable[other] || blockers.next().is_some()
+                || current[index].saved_position().is_none()
+                || !slots_separate(spare, origin, icon_size)
+                || !slot_free(occupied, index, spare, icon_size)
+            {
+                continue;
+            }
+            occupied[other] = spare;
+        }
+        occupied[index] = origin;
+        movable[index] = false;
+    }
+    for (index, _) in pending {
+        if occupied[index] != current[index].position {
+            positions.push((current[index].pidl(), occupied[index]));
         }
     }
 }
@@ -519,7 +559,9 @@ impl Item {
     }
 
     fn saved_position(&self) -> Option<POINT> {
-        self.position_known.then_some(self.position)
+        // Explorer reports LONG_MAX until a newly added row has a real position.
+        (self.position_known && self.position.x != i32::MAX && self.position.y != i32::MAX)
+            .then_some(self.position)
     }
 }
 
@@ -685,8 +727,10 @@ struct RecoveryJournal {
 struct LayoutState {
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
-    user_layout_changed: bool,
+    automatic_order_changed: bool,
     pending_sort: Option<Vec<SORTCOLUMN>>,
+    manual_icon_size: Option<u32>,
+    stale_snapshot: bool,
 }
 
 impl Membership {
@@ -858,8 +902,8 @@ impl Membership {
             Some(position)
         });
         let position = manual_slot
-            .or_else(|| self.layout.baseline.get(&old).copied())
-            .or_else(|| self.recovery.hidden.get(&old).and_then(Item::saved_position));
+            .or_else(|| self.recovery.hidden.get(&old).and_then(Item::saved_position))
+            .or_else(|| self.layout.baseline.get(&old).copied());
         self.recovery.hidden.remove(&old);
         self.recovery.hidden.insert(
             new.clone(),
@@ -884,8 +928,21 @@ impl Membership {
         Ok(())
     }
     pub fn user_changed_layout(&mut self) {
-        self.layout.user_layout_changed = true;
+        // A drag, marquee or menu command can affect automatic ordering. Manual
+        // slots are per item, and checked against live bystanders before use.
+        self.layout.automatic_order_changed = true;
+    }
+
+    pub fn display_changed(&mut self) {
+        // Old pixel coordinates may no longer be on a connected display.
+        self.user_changed_layout();
+        self.layout.stale_snapshot = true;
+        self.layout.manual_icon_size = None;
+        self.layout.baseline.clear();
         self.recovery.manual_restore_slots = None;
+        for row in self.recovery.hidden.values_mut() {
+            row.position_known = false;
+        }
     }
 }
 
@@ -1402,6 +1459,78 @@ mod tests {
         assert!(membership.recovery.hidden.contains_key("b"));
         assert_eq!(view.visible, ["a".into(), "unrelated".into()].into());
     }
+    #[test]
+    fn manual_exit_keeps_free_slots_after_desktop_gestures_and_never_moves_bystanders() {
+        let slot = |x| POINT { x, y: 50 };
+        for (temporary, expected) in [
+            (300, vec![(200, 50)]),
+            // Explorer put a on b's slot. Only these two rows may trade places.
+            (200, vec![(400, 50), (200, 50)]),
+        ] {
+            let mut membership = Membership::default();
+            let mut view = FaultView {
+                manual_icon_size: Some(32),
+                visible: ["a".into(), "b".into(), "other".into()].into(),
+                positions: [("a".into(), slot(100)), ("b".into(), slot(200)), ("other".into(), slot(300))].into(),
+                ..Default::default()
+            };
+            membership.set_desired(&["a".into(), "b".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            membership.user_changed_layout();
+            view.positions.insert("other".into(), slot(100));
+            view.positions.insert("a".into(), slot(temporary));
+            view.positions.insert("b".into(), slot(400));
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.position_batches, [expected]);
+        }
+    }
+
+    #[test]
+    fn manual_exit_only_reuses_real_positions_from_the_current_display() {
+        let mut membership = Membership::default();
+        let old = POINT { x: -750, y: 32 };
+        let fresh = POINT { x: 250, y: 50 };
+        let pending = POINT { x: i32::MAX, y: i32::MAX };
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            visible: ["a".into(), "b".into(), "c".into()].into(),
+            positions: [("a".into(), old), ("b".into(), fresh), ("c".into(), pending)].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&["a".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        membership.display_changed();
+        membership.set_desired(&["a".into(), "b".into(), "c".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        view.positions.clear();
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.position_batches, [vec![(fresh.x, fresh.y)]]);
+        assert_eq!(view.visible.len(), 3);
+    }
+
+    #[test]
+    fn manual_exit_restores_cycles_of_temporary_positions_in_one_batch() {
+        for count in [2, 3, 16] {
+            let mut membership = Membership::default();
+            let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
+            let names: Vec<_> = (0..count).map(|i| format!("item-{i:02}")).collect();
+            let slot = |i: i32| POINT { x: i * 100 - 600, y: 50 };
+            for (i, name) in (0..count).zip(&names) {
+                view.visible.insert(name.clone());
+                view.positions.insert(name.clone(), slot(i));
+            }
+            membership.set_desired(&names, vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            // Explorer placed every new row on a different returning row's original slot.
+            for (i, name) in (0..count).zip(&names) {
+                view.positions.insert(name.clone(), slot((i + 1) % count));
+            }
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.position_batches.len(), 1);
+            assert_eq!(view.position_batches[0], (0..count).map(|i| (slot(i).x, 50)).collect::<Vec<_>>());
+        }
+    }
+
     #[test]
     fn manual_preview_and_exit_only_restore_unoccupied_managed_slots() {
         for preview in [false, true] {
@@ -2007,8 +2136,14 @@ mod tests {
                     .is_err()
             );
             assert!(membership.target.desired.contains(&new));
+            // A later collection can have a different position than when the
+            // first panel was populated. Renaming must keep the latest slot.
+            membership.recovery.hidden.get_mut(&new).unwrap().position = POINT { x: 480, y: 300 };
+            std::fs::rename(&after, &before).unwrap();
+            membership.replace_identity(&new, &before.to_string_lossy()).unwrap();
+            assert_eq!(membership.recovery.hidden[&old].position, POINT { x: 480, y: 300 });
         }
-        std::fs::remove_file(after).unwrap();
+        std::fs::remove_file(before).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
 }
