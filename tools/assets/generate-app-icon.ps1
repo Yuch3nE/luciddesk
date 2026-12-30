@@ -1,22 +1,27 @@
-# Requires ImageMagick 7. Run only when the selected design changes.
+# The main icon requires ImageMagick 7. Use -Updater to export only the update arrows.
+param([switch]$Updater)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$sourcePath = Join-Path $projectRoot 'docs\design\luciddesk-green-square-v19.png'
-$iconOutput = Join-Path $projectRoot 'app\assets\luciddesk.ico'
-# Measure the visible artwork, ignoring almost-transparent generation artifacts.
-# Use this mask only for bounds; leave the selected design untouched.
-$artBounds = & magick $sourcePath -alpha extract -threshold '25%' -format '%@' info:
-if ($LASTEXITCODE -ne 0 -or $artBounds -notmatch '^(\d+)x(\d+)\+(\d+)\+(\d+)$') {
-    throw 'Failed to measure the application icon artwork.'
+if ($Updater) {
+    $sourcePath = Join-Path $projectRoot 'docs\design\luciddesk-updater.png'
+    $iconOutput = Join-Path $projectRoot 'app\assets\updater.ico'
+} else {
+    $sourcePath = Join-Path $projectRoot 'docs\design\luciddesk-green-square-v19.png'
+    $iconOutput = Join-Path $projectRoot 'app\assets\luciddesk.ico'
+    # Measure the visible artwork, ignoring almost-transparent generation artifacts.
+    # Use this mask only for bounds; leave the selected design untouched.
+    $artBounds = & magick $sourcePath -alpha extract -threshold '25%' -format '%@' info:
+    if ($LASTEXITCODE -ne 0 -or $artBounds -notmatch '^(\d+)x(\d+)\+(\d+)\+(\d+)$') {
+        throw 'Failed to measure the application icon artwork.'
+    }
+    $artWidth = [int]$Matches[1]
+    $artHeight = [int]$Matches[2]
+    if ($artWidth -le 0 -or $artHeight -le 0) {
+        throw 'The application icon has no visible artwork.'
+    }
+    # Fill 87.5% of the square icon cell (14 of 16 pixels at tray size).
+    $canvasSize = [int][Math]::Ceiling([Math]::Max($artWidth, $artHeight) / 0.875)
 }
-$artWidth = [int]$Matches[1]
-$artHeight = [int]$Matches[2]
-if ($artWidth -le 0 -or $artHeight -le 0) {
-    throw 'The application icon has no visible artwork.'
-}
-# Fill 87.5% of the square icon cell (14 of 16 pixels at tray size).
-$canvasSize = [int][Math]::Ceiling([Math]::Max($artWidth, $artHeight) / 0.875)
-# Normalize transparent padding before high-quality premultiplied resampling.
 Add-Type -AssemblyName System.Drawing
 $normalized = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.png')
 $sizes = @(16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
@@ -60,7 +65,7 @@ function New-SmallIconImage([int]$size) {
     } catch { $bitmap.Dispose(); throw }
 }
 function ConvertTo-IconPng([System.Drawing.Image]$image, [int]$size) {
-    $bitmap = if ($size -le 64) { New-SmallIconImage $size }
+    $bitmap = if (-not $Updater -and $size -le 64) { New-SmallIconImage $size }
         else { Resize-IconImage $image $size 1.0 }
     try {
         $stream = [System.IO.MemoryStream]::new()
@@ -89,26 +94,35 @@ function Resize-IconImage([System.Drawing.Image]$image, [int]$size, [double]$sca
 }
 
 try {
-    foreach ($bounds in $componentBounds) {
-        $path = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.png')
-        $componentFiles.Add($path)
-        & magick $sourcePath -crop $bounds +repage $path
-        if ($LASTEXITCODE -ne 0) { throw "Failed to crop icon component: $bounds" }
-        $components.Add([System.Drawing.Image]::FromFile($path))
-    }
-    & magick $sourcePath -crop $artBounds +repage -background none -gravity center `
-        -extent "${canvasSize}x${canvasSize}" $normalized
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to normalize application icon padding.' }
     $levels = [System.Collections.Generic.List[System.Drawing.Image]]::new()
     try {
-        $levels.Add([System.Drawing.Image]::FromFile($normalized))
-        while ($levels[$levels.Count - 1].Width -gt 72 * 2) {
+        if ($Updater) {
+            # 25% alpha bounds: 1008x1008+121+127. Center with 72px padding on each edge.
+            $source = [System.Drawing.Bitmap]::new($sourcePath)
+            try {
+                $levels.Add($source.Clone([System.Drawing.Rectangle]::new(49, 55, 1152, 1152), $source.PixelFormat))
+            } finally { $source.Dispose() }
+        } else {
+            foreach ($bounds in $componentBounds) {
+                $path = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName() + '.png')
+                $componentFiles.Add($path)
+                & magick $sourcePath -crop $bounds +repage $path
+                if ($LASTEXITCODE -ne 0) { throw "Failed to crop icon component: $bounds" }
+                $components.Add([System.Drawing.Image]::FromFile($path))
+            }
+            & magick $sourcePath -crop $artBounds +repage -background none -gravity center `
+                -extent "${canvasSize}x${canvasSize}" $normalized
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to normalize application icon padding.' }
+            $levels.Add([System.Drawing.Image]::FromFile($normalized))
+        }
+        $minimum = if ($Updater) { $sizes[0] } else { 72 }
+        while ($levels[$levels.Count - 1].Width -gt $minimum * 2) {
             $image = $levels[$levels.Count - 1]
             $levels.Add((Resize-IconImage $image ([int][Math]::Ceiling($image.Width / 2)) 1.0))
         }
         foreach ($size in $sizes) {
             $level = 0
-            while ($size -gt 64 -and $levels[$level].Width -gt $size * 2) { $level++ }
+            while ($size -ge $minimum -and $levels[$level].Width -gt $size * 2) { $level++ }
             $png = ConvertTo-IconPng $levels[$level] $size
             $frames.Add($png)
         }
@@ -165,6 +179,7 @@ function Write-ChangedIconAsset([string]$path, [byte[]]$bytes) {
     }
 }
 Write-ChangedIconAsset $iconOutput $iconBytes
+if ($Updater) { return }
 Write-ChangedIconAsset (Join-Path $projectRoot 'docs/images/app-icon.png') $uiFrame
 
 $encoded = [Convert]::ToBase64String($uiFrame)

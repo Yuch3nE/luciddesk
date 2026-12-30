@@ -583,7 +583,7 @@ impl Dialog<'_> {
 
     fn update_caption_icon(&self, hwnd: HWND, dpi: u32) {
         unsafe {
-            // LucidDesk and the updater both embed the app icon at resource ID 1.
+            // Each executable embeds its own icon at resource ID 1.
             let icon = LoadImageW(
                 GetModuleHandleW(null()),
                 usize::from(APP_ICON_RESOURCE) as _,

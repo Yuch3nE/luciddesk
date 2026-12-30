@@ -144,7 +144,7 @@ fn compile_resources(path: &std::path::Path, resource: &str, bin: &str) {
     let mut inputs = Vec::new();
     for value in [
         resource.as_bytes().to_vec(),
-        std::fs::read("assets/luciddesk.ico").expect("failed to read icon"),
+        std::fs::read(format!("assets/{bin}.ico")).expect("failed to read executable icon"),
         std::fs::read("build.rs").expect("failed to read build script"),
         std::fs::read("../Cargo.lock").expect("failed to read Cargo.lock"),
     ] {

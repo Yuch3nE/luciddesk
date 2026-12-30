@@ -22,7 +22,13 @@ ICO 包含 16、20、24、30、32、36、40、48、60、64、72、80、96、128�
 
 ## 程序内使用
 
-`app.rc` 将 ICO 以资源 ID 1 嵌入 EXE。窗口、托盘和关于页都从该资源加载，无需读取外部图片。中英文 README 和功能示意图使用同源 PNG。
+`app.rc` 按可执行文件名选择同名 ICO，以资源 ID 1 嵌入各自的 EXE。主程序的窗口、托盘和关于页使用 `luciddesk.ico`。中英文 README 和功能示意图使用同源 PNG。
+
+## 更新器图标
+
+`updater.exe` 和它的窗口使用 `updater.ico`。[蓝紫色双箭头原稿](../../docs/design/luciddesk-updater.png) 的主体为 1008 × 1008 px，居中裁出 1152 × 1152 px 画布后，整体分级缩放为与主程序相同的 15 个尺寸。
+
+在仓库根目录运行 `pwsh -File tools/assets/generate-app-icon.ps1 -Updater` 可单独导出更新器图标。
 
 ## 规则拖动手柄
 
