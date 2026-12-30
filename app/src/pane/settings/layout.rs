@@ -1399,15 +1399,21 @@ pub(super) fn about_updates(
     let mut form = SettingsForm::continuation(s, width, 64.0);
     form.brand();
     let title = crate::i18n::text("update-title");
+    let notes = crate::i18n::text("update-view-current-notes");
     match updates.channel() {
-        crate::updates::Channel::Store => form.primary_button(
-            title,
-            &updates.status(),
-            crate::i18n::text("update-open-store"),
-            Action::ProjectLink(crate::updates::STORE_PAGE),
-        ),
-        crate::updates::Channel::Managed => form.info(title, &updates.status()),
-        crate::updates::Channel::GitHub => github_update_card(&mut form, updates, auto_check),
+        crate::updates::Channel::Store => {
+            form.primary_button(
+                title,
+                &updates.status(),
+                crate::i18n::text("update-open-store"),
+                Action::ProjectLink(crate::updates::STORE_PAGE),
+            );
+            form.footer_button(notes, Action::CurrentReleaseNotes);
+        }
+        crate::updates::Channel::Managed => {
+            form.button(title, &updates.status(), notes, Action::CurrentReleaseNotes);
+        }
+        crate::updates::Channel::GitHub => github_update_card(&mut form, updates, auto_check, notes),
     }
     form.about_section(crate::i18n::text("ui-status"));
     form.group(|form| {
@@ -1428,36 +1434,23 @@ pub(super) fn about_updates(
     ]);
 }
 
-fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Controller, auto_check: bool) {
+fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Controller, auto_check: bool, notes: &str) {
     use luciddesk_window::control_style as icon;
     use luciddesk_window::controls::BadgeTone;
 
     let status = updates.status();
-    let download = (
-        crate::i18n::text("update-open-page"),
-        Action::ProjectLink(updates.release_page()),
-    );
-    let check = (crate::i18n::text("update-check"), Action::Update);
     let installing = updates.installer_running();
     let busy = updates.busy();
-    let (actions, primary_enabled) = if installing {
-        (
-            vec![(crate::i18n::text("dialog-cancel"), Action::CancelUpdate)],
-            updates.can_cancel_install(),
-        )
-    } else if busy {
-        (vec![check, download], false)
-    } else if updates.check_needs_retry() {
-        (
-            vec![(crate::i18n::text("update-retry-check"), Action::Update), download],
-            true,
-        )
-    } else if updates.available_version().is_some() {
-        let view = (crate::i18n::text("update-view"), Action::ViewUpdate);
-        (vec![view, if updates.can_install() { download } else { check }], true)
+    let primary = if installing {
+        (crate::i18n::text("dialog-cancel"), Action::CancelUpdate)
+    } else if !busy && updates.check_needs_retry() {
+        (crate::i18n::text("update-retry-check"), Action::Update)
+    } else if !busy && updates.available_version().is_some() {
+        (crate::i18n::text("update-view"), Action::ViewUpdate)
     } else {
-        (vec![check, download], true)
+        (crate::i18n::text("update-check"), Action::Update)
     };
+    let primary_enabled = if installing { updates.can_cancel_install() } else { !busy };
     let (status_style, badge_icon, badge_tone) = if busy {
         (6, icon::SYNC_ICON, BadgeTone::Accent)
     } else if updates.check_needs_retry() || updates.install_failed() {
@@ -1484,7 +1477,7 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
         badge_icon,
         badge_tone,
         busy,
-        actions,
+        vec![primary, (notes, Action::CurrentReleaseNotes)],
         (crate::i18n::text("update-auto-check"), Action::AutoCheckUpdates(!auto_check), auto_check),
         (&route_label, route, !installing),
         !installing,

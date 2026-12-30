@@ -290,6 +290,21 @@ impl<'a> SettingsForm<'a> {
             Rect::from_xywh(self.x + 8.0, top, self.width - 16.0, height),
             label, action, false);
     }
+    fn button_width(&self, label: &str) -> f32 {
+        (text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING)
+            .max(112.0)
+            .min(self.width - 2.0 * Tokens::INSET)
+    }
+    pub fn footer_button(&mut self, label: &str, action: Action) {
+        let width = self.button_width(label);
+        let card = self.scene.cards.last_mut().unwrap();
+        let button = Rect::from_xywh(
+            card.right - Tokens::INSET - width, card.bottom + 6.0, width, Tokens::CONTROL_HEIGHT,
+        );
+        card.bottom = button.bottom + 6.0;
+        self.y = card.bottom + self.row_gap();
+        self.scene.button(button, label, action, false);
+    }
     pub fn section(&mut self, title: &str) {
         if self.y > 100.0 {
             self.y += 16.0;
@@ -1133,10 +1148,7 @@ impl<'a> SettingsForm<'a> {
         let tile_size = 56.0;
         let icon_inset = 5.0;
         let text_left = self.x + Tokens::INSET + tile_size + 14.0;
-        let notes = crate::i18n::text("update-current-notes");
-        let notes_w = (text_width(notes, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(96.0);
-        let notes_left = self.x + self.width - Tokens::INSET - notes_w;
-        let text_w = (notes_left - 12.0 - text_left).max(1.0);
+        let text_w = (self.x + self.width - Tokens::INSET - text_left).max(1.0);
         let title = "LucidDesk";
         let title_w = text_width_with_weight(title, 20.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
         let version = concat!("v", env!("CARGO_PKG_VERSION"), " (", env!("LUCIDDESK_BUILD_REVISION"), ")");
@@ -1152,10 +1164,6 @@ impl<'a> SettingsForm<'a> {
         let card = Rect::from_xywh(self.x, self.y, self.width, height);
         self.scene.cards.push(card);
         self.scene.hero_banner = Some(card);
-        self.scene.button(
-            Rect::from_xywh(notes_left, self.y + (height - Tokens::CONTROL_HEIGHT) * 0.5, notes_w, Tokens::CONTROL_HEIGHT),
-            notes, Action::CurrentReleaseNotes, false,
-        );
         let tile_top = self.y + (height - tile_size) * 0.5;
         let icon_size = tile_size - 2.0 * icon_inset;
         self.scene.app_icon = Some(Rect::from_xywh(
@@ -1403,13 +1411,7 @@ impl<'a> SettingsForm<'a> {
         self.button_enabled(title, description, label, action, true);
     }
     pub fn button_enabled(&mut self, title: &str, description: &str, label: &str, action: Action, enabled: bool) {
-        let r = self.card(
-            title,
-            description,
-            (text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING)
-                .max(112.0)
-                .min(self.width - 32.0),
-        );
+        let r = self.card(title, description, self.button_width(label));
         self.scene.button(r, label, action, false);
         self.scene.controls.last_mut().unwrap().enabled = enabled;
     }

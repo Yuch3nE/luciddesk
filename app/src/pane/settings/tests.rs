@@ -3605,7 +3605,8 @@ fn msix_about_only_offers_the_store_link_for_store_installs() {
                 layout::about_updates(&mut body, 800.0, true, false, &updates, true);
                 let message = updates.status();
                 assert!(body.text.iter().any(|(_, text, _)| text == &message));
-                assert!(body.controls.iter().any(|c| matches!(c.action, Action::CurrentReleaseNotes) && c.enabled));
+                assert!(body.controls.iter().any(|c| matches!(c.action, Action::CurrentReleaseNotes)
+                    && matches!(c.kind, ControlKind::Button) && c.enabled));
                 assert!(!body.controls.iter().any(|c| matches!(c.action,
                     Action::Update | Action::ViewUpdate | Action::AutoCheckUpdates(_)
                     | Action::ProjectLink(PAGE))));
@@ -3635,14 +3636,14 @@ fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
                 let title = body.text.iter().find(|(_, text, _)| text == crate::i18n::text("update-title")).unwrap().0;
                 let status = body.text.iter().find(|(_, text, _)| text.contains("99.1.2")).unwrap().0;
                 assert!(title.bottom <= status.top);
-                let download = body.controls.iter().find(|c| matches!(c.action,
+                let view = body.controls.iter().find(|c| matches!(c.action,
                     Action::ViewUpdate)).unwrap();
-                let fallback = body.controls.iter().find(|c|
-                    matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)).unwrap();
-                assert!(download.enabled && matches!(download.kind, ControlKind::PrimaryButton));
-                assert!(!matches!(fallback.kind, ControlKind::PrimaryButton));
+                let notes = body.controls.iter().find(|c| matches!(c.action, Action::CurrentReleaseNotes)).unwrap();
+                assert_ne!(notes.label, view.label);
+                assert!(view.enabled && matches!(view.kind, ControlKind::PrimaryButton));
+                assert!(notes.enabled && matches!(notes.kind, ControlKind::Button));
                 let card = body.cards.iter().find(|r| contains(r, title.left, title.top)).unwrap();
-                for bounds in [download.bounds, fallback.bounds] {
+                for bounds in [view.bounds, notes.bounds] {
                     assert!(bounds.left >= card.left && bounds.right <= card.right);
                     assert!(bounds.top >= card.top && bounds.bottom <= card.bottom);
                 }
@@ -3690,13 +3691,13 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
                 let card = body.cards.iter().find(|card|
                     contains(card, toggle.bounds.left, toggle.bounds.top)).unwrap();
                 for control in body.controls.iter().filter(|c|
-                    matches!(c.action, Action::Update | Action::ProjectLink(crate::updates::PAGE))) {
+                    matches!(c.action, Action::Update | Action::CurrentReleaseNotes)) {
                     assert!(contains(card, control.bounds.left, control.bounds.top));
                     assert!(control.bounds.bottom < toggle.bounds.top);
                 }
                 assert!(body.controls.iter().any(|c| matches!(c.action, Action::Update)
                     && c.enabled && matches!(c.kind, ControlKind::PrimaryButton)));
-                assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)));
+                assert!(!body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(crate::updates::PAGE))));
                 let label = |key| body.text.iter().find(|(_, text, _)| text == crate::i18n::text(key)).unwrap().0;
                 let connection = label("ui-desktop-connection");
                 assert!(card.bottom <= connection.top);
@@ -3724,13 +3725,13 @@ fn about_opens_update_details_for_both_verified_and_manual_releases() {
         layout::about_updates(&mut body, 900.0, true, false, &updates, true);
         assert!(body.controls.iter().any(|control|
             matches!(control.action, Action::ViewUpdate) && matches!(control.kind, ControlKind::PrimaryButton)));
-        assert_eq!(body.controls.iter().any(|control|
-            matches!(control.action, Action::ProjectLink(crate::updates::PAGE))), installable);
+        assert!(body.controls.iter().any(|control| matches!(control.action, Action::CurrentReleaseNotes)));
+        assert!(!body.controls.iter().any(|control| matches!(control.action, Action::ProjectLink(crate::updates::PAGE))));
     }
 }
 
 #[test]
-fn about_offers_retry_and_manual_download_when_manifest_verification_fails() {
+fn about_offers_retry_and_current_notes_when_manifest_verification_fails() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let mut body = layout::scene(800.0, 568.0, 5, false,
@@ -3743,8 +3744,9 @@ fn about_offers_retry_and_manual_download_when_manifest_verification_fails() {
             let retry = body.controls.iter().find(|c| matches!(c.action, Action::Update)).unwrap();
             assert_eq!(retry.label, crate::i18n::text("update-retry-check"));
             assert!(retry.enabled && matches!(retry.kind, ControlKind::PrimaryButton));
-            assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(crate::updates::PAGE))
-                && c.enabled && !matches!(c.kind, ControlKind::PrimaryButton)));
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::CurrentReleaseNotes)
+                && c.enabled && matches!(c.kind, ControlKind::Button)));
+            assert!(!body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(crate::updates::PAGE))));
             assert!(!body.controls.iter().any(|c| matches!(c.action, Action::ViewUpdate)));
         });
     }
@@ -3817,14 +3819,15 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
                 let hero = scene.hero_banner.expect("about page must include hero banner");
                 assert!(hero.left >= Tokens::content_x() && hero.right <= width);
                 let notes = scene.controls.iter().find(|c| matches!(c.action, Action::CurrentReleaseNotes)).unwrap();
-                assert_eq!(notes.label, crate::i18n::text("update-current-notes"));
-                assert!(notes.enabled && notes.bounds.right <= hero.right && notes.bounds.left >= hero.left);
-                assert!(notes.bounds.top >= hero.top && notes.bounds.bottom <= hero.bottom);
-                for (pill, _) in &scene.meta_pills {
-                    if pill.top < hero.bottom {
-                        assert!(pill.right < notes.bounds.left);
-                    }
-                }
+                assert!(notes.enabled && matches!(notes.kind, ControlKind::Button));
+                assert_eq!(notes.label, crate::i18n::text("update-view-current-notes"));
+                let toggle = scene.controls.iter().find(|c| matches!(c.action, Action::AutoCheckUpdates(_))).unwrap();
+                let check = scene.controls.iter().find(|c| matches!(c.action, Action::Update)).unwrap();
+                let card = scene.cards.iter().find(|r| contains(r, toggle.bounds.left, toggle.bounds.top)).unwrap();
+                assert!(card.top > hero.bottom && notes.bounds.top >= card.top);
+                assert!(notes.bounds.bottom < toggle.bounds.top);
+                assert!(notes.bounds.left > check.bounds.right || notes.bounds.top > check.bounds.bottom);
+                assert!(notes.bounds.left >= card.left && notes.bounds.right <= card.right);
                 assert!(scene.icon_badges.len() >= 3);
                 assert!(scene.meta_pills.len() >= 3);
                 for (bounds, _) in &scene.meta_pills {

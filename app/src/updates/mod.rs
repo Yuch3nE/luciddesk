@@ -501,12 +501,11 @@ impl Controller {
             }
             return available;
         }
-        i18n::text(if self.checked {
-            "update-current"
+        if self.checked {
+            i18n::text("update-current").into()
         } else {
-            "update-manual"
-        })
-        .into()
+            String::new()
+        }
     }
     pub fn check(&mut self) -> Result<(), String> {
         self.check_with_mode(false, Instant::now())
@@ -731,6 +730,7 @@ mod tests {
     fn automatic_and_manual_results_update_status_without_notifications() {
         let now = std::time::Instant::now();
         let mut controller = Controller::default();
+        assert!(controller.status().is_empty());
         for automatic in [true, false] {
             for version in ["1.0.0", "1.1.0"] {
                 completed(

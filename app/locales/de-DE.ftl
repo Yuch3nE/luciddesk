@@ -1240,7 +1240,6 @@ update-package-managed = Verwenden Sie für Updates die ursprüngliche Installat
 update-check = Updates suchen
 update-open-page = Zur Download-Seite
 update-retry-check = Erneut prüfen
-update-manual = Nach verfügbaren Updates suchen oder sie auf der Release-Seite herunterladen.
 update-checking = Suche nach Updates…
 update-current = LucidDesk ist auf dem neuesten Stand.
 update-available = Version { $version } ist verfügbar
@@ -1371,6 +1370,7 @@ desktop-gesture-description = Auf eine freie Desktopfläche doppelklicken, um al
 
 update-view = Update ansehen
 update-current-notes = Neuerungen
+update-view-current-notes = Neuerungen anzeigen
 update-dialog-version = Aktuelle Version: { $version }.
 update-dialog-restart = LucidDesk wird für die Installation geschlossen und danach automatisch wieder geöffnet.
 update-notes-loading = Versionshinweise werden geladen…

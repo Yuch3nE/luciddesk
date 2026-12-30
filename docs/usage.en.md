@@ -237,7 +237,7 @@ Backup files have no fixed size cap. When creating, exporting, or restoring larg
 
 ### Update LucidDesk
 
-In **Settings → About**, select **What’s new** next to the version number to read the installed version’s release notes offline. Select **Changelog** to browse the full history online.
+In **Settings → About → Software updates**, select **View release notes** to read the installed version’s release notes offline. Select **Changelog** under **Project resources** to browse the full history online.
 
 For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app; for sideloaded MSIX packages, get updates from your original source. Neither build checks CNB or GitHub for updates.
 
