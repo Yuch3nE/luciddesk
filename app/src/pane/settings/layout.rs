@@ -15,10 +15,10 @@ pub(super) struct GeneralSettings<'a> {
 pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) {
     let status = settings.startup.status;
     let can_transfer = settings.startup.can_transfer();
-    let mut form = SettingsForm::new(s, width, crate::i18n::text("startup-description"));
+    let mut form = SettingsForm::new(s, width, "");
     form.dropdown(
         crate::i18n::text("language-title"),
-        crate::i18n::text("language-description"),
+        "",
         crate::i18n::LANGUAGES.iter().map(|&(code, name)| (
             if code == "system" { crate::i18n::text("language-system") } else { name },
             Action::Language(code), settings.language == code,
@@ -379,7 +379,7 @@ mod compatibility_tests {
 fn title_weight_toggle(form: &mut SettingsForm<'_>, folder: bool) {
     let bold = interface_flags::title_bold(folder).get();
     let description = if folder {
-        crate::i18n::text("folder-title-bold-description")
+        ""
     } else {
         crate::i18n::text("pane-title-bold-description")
     };
@@ -397,11 +397,7 @@ pub(super) fn folder_defaults(
     value: folder::Defaults,
     mode: folder::EntryMode,
 ) {
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text("folder-view-page-description"),
-    );
+    let mut form = SettingsForm::new(s, width, "");
     form.section(crate::i18n::text("ui-folder-navigation"));
     form.dropdown(
         crate::i18n::text("ui-open-subfolders-in"),
@@ -634,7 +630,7 @@ fn text_readability(
         }
         form.dropdown(
             crate::i18n::text("ui-panel-text"),
-            crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
+            "",
             color_choices,
         );
         if panel.is_some() {
@@ -742,11 +738,7 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
     let Backdrop::Solid { color, opacity } = material else {
         return;
     };
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
-    );
+    let mut form = SettingsForm::new(s, width, "");
     form.back(back);
     form.preview(
         &crate::i18n::format(
@@ -796,11 +788,7 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
 
 pub(super) fn accent_color_editor(s: &mut Scene, width: f32, back: Action) {
     let color = interface_flags::last_custom_accent();
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
-    );
+    let mut form = SettingsForm::new(s, width, "");
     form.back(back);
     form.accent_presets(color);
     form.section(crate::i18n::text("ui-custom-color"));
@@ -833,7 +821,7 @@ pub(super) fn accent_color_editor(s: &mut Scene, width: f32, back: Action) {
         );
         form.button(
             crate::i18n::text("ui-reset-accent-color"),
-            crate::i18n::text("ui-reset-accent-color-description"),
+            "",
             crate::i18n::text("ui-reset"),
             Action::AccentReset,
         );
@@ -940,13 +928,7 @@ pub(super) fn theme_materials(
     // downlevel acrylic fallback without rewriting the persisted preference.
     let material_strength = appearance.1.strength();
     let appearance = (appearance.0, visible_material(appearance.1, show_mica));
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text(
-            "ui-adjust-the-theme-material-and-transparency-changes-apply-immediately",
-        ),
-    );
+    let mut form = SettingsForm::new(s, width, "");
     // Rendering mode controls the window manager for every panel.
     if show_mica && panel.is_none() {
         form.choices(
@@ -966,7 +948,7 @@ pub(super) fn theme_materials(
             let custom_rgb = interface_flags::last_custom_accent();
             form.choices(
                 crate::i18n::text("ui-accent-color"),
-                crate::i18n::text("ui-accent-color-description"),
+                "",
                 vec![
                     (
                         crate::i18n::text("ui-system-default"),
@@ -1062,7 +1044,7 @@ pub(super) fn theme_materials(
                 let value = (solid_opacity * 100.0).round() as u8;
                 form.slider(
                     crate::i18n::text("ui-panel-opacity"),
-                    crate::i18n::text("ui-lower-values-make-the-background-more-transparent"),
+                    "",
                     Slider::linear(f32::from(value), 100.0),
                     &format!("{value}%"),
                     Action::Opacity(value),
@@ -1161,13 +1143,7 @@ pub(super) fn scene_with_mica(
             ThemeTarget::Global { panel_theme, editing: editing_theme });
     } else if page == 1 {
         let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
-        let mut form = SettingsForm::new(
-            &mut s,
-            width,
-            crate::i18n::text(
-                "ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately",
-            ),
-        );
+        let mut form = SettingsForm::new(&mut s, width, "");
         form.section(crate::i18n::text("ui-panel-shape"));
         form.group(|form| {
             if system_rendering {
@@ -1183,7 +1159,7 @@ pub(super) fn scene_with_mica(
             } else {
                 form.slider(
                     crate::i18n::text("ui-corner-radius"),
-                    crate::i18n::text("ui-adjust-corner-rounding-for-panels-and-tabs"),
+                    "",
                     Slider::linear(options.corner_radius, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS),
                     &format!("{:.1}", options.corner_radius),
                     Action::Radius(options.corner_radius),
@@ -1191,13 +1167,13 @@ pub(super) fn scene_with_mica(
             }
             form.toggle(
                 crate::i18n::text("ui-show-border"),
-                crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
+                "",
                 options.border,
                 Action::Change(Event::ToggleBorder),
             );
             form.dropdown(
                 crate::i18n::text("ui-tab-style"),
-                crate::i18n::text("ui-tab-style-description"),
+                "",
                 vec![
                     (crate::i18n::text("ui-tab-style-tab"), Action::Change(Event::SetTabStyle(PanelTabStyle::Tab)), interface_flags::tab_style() == PanelTabStyle::Tab),
                     (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(PanelTabStyle::Button)), interface_flags::tab_style() == PanelTabStyle::Button),
@@ -1211,7 +1187,7 @@ pub(super) fn scene_with_mica(
             );
             form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
-                crate::i18n::text("ui-tab-alignment-description"),
+                "",
                 vec![
                     (crate::i18n::text("ui-tab-alignment-fill"), Action::Change(Event::SetTabLeftAligned(false)), !interface_flags::TAB_LEFT_ALIGNED.get()),
                     (crate::i18n::text("ui-tab-alignment-left"), Action::Change(Event::SetTabLeftAligned(true)), interface_flags::TAB_LEFT_ALIGNED.get()),
@@ -1219,7 +1195,7 @@ pub(super) fn scene_with_mica(
             );
             form.toggle(
                 crate::i18n::text("ui-header-divider"),
-                crate::i18n::text("ui-show-a-thin-line-between-the-header-and-content"),
+                "",
                 interface_flags::HEADER_DIVIDER.get(),
                 Action::Change(Event::ToggleHeaderDivider),
             );
@@ -1286,11 +1262,7 @@ pub(super) fn scene_with_mica(
         file_preview(&mut s, width, value, peek::cached_availability(value.provider));
     } else if page == 4 {
         let running = everything_settings::cached_availability();
-        let mut form = SettingsForm::new(
-            &mut s,
-            width,
-            crate::i18n::text("ui-connect-everything-to-quickly-find-local-files"),
-        );
+        let mut form = SettingsForm::new(&mut s, width, "");
         form.section(crate::i18n::text("ui-search-service"));
         form.group(|form| {
             form.toggle_enabled(
@@ -1324,11 +1296,7 @@ pub(super) fn file_preview(
     value: peek::Settings,
     availability: Option<peek::Availability>,
 ) {
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text("ui-connect-a-preview-app-to-preview-files-with-a-shortcut"),
-    );
+    let mut form = SettingsForm::new(s, width, "");
     form.section(crate::i18n::text("ui-preview-service"));
     form.group(|form| {
         form.toggle_enabled(
@@ -1340,7 +1308,7 @@ pub(super) fn file_preview(
         );
         form.dropdown(
             crate::i18n::text("ui-preview-app"),
-            crate::i18n::text("ui-choose-the-app-used-for-file-previews"),
+            "",
             [peek::Provider::Peek, peek::Provider::QuickLook]
                 .into_iter()
                 .map(|provider| {
@@ -1517,7 +1485,7 @@ pub(super) fn backup_page(
         form.group(|form| {
             form.button(
                 crate::i18n::text("ui-configuration-folder"),
-                crate::i18n::text("ui-open-the-folder-containing-your-configuration"),
+                "",
                 crate::i18n::text("ui-open-folder"),
                 Action::Change(Event::OpenConfigDirectory),
             );
@@ -1533,7 +1501,7 @@ pub(super) fn backup_page(
             );
             form.button(
                 crate::i18n::text("ui-export-configuration"),
-                crate::i18n::text("ui-choose-where-to-save-a-configuration-copy"),
+                "",
                 crate::i18n::text("ui-export"),
                 Action::Change(Event::ExportBackup),
             );
@@ -1557,7 +1525,7 @@ pub(super) fn backup_page(
             form.reveal("backup-policy", policy.enabled, |form| {
                 form.dropdown(
                     crate::i18n::text("ui-backup-interval"),
-                    crate::i18n::text("ui-how-often-automatic-backups-run"),
+                    "",
                     [
                         (5, "ui-5-minutes"),
                         (15, "ui-15-minutes"),
@@ -1594,7 +1562,7 @@ pub(super) fn backup_page(
         form.group(|form| {
             form.actions(
                 crate::i18n::text("ui-manual-actions"),
-                crate::i18n::text("ui-create-a-backup-now-or-restore-an-existing-one"),
+                "",
                 vec![
                     (
                         crate::i18n::text("ui-back-up-now"),
@@ -1647,7 +1615,7 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
     backup_failure(&mut form, view);
     form.button(
         crate::i18n::text("ui-backup-folder"),
-        crate::i18n::text("ui-view-local-backups-in-file-explorer"),
+        "",
         crate::i18n::text("ui-open-folder"),
         Action::Change(Event::OpenBackups),
     );
@@ -1655,7 +1623,7 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
     if view.records.is_empty() {
         form.info(
             crate::i18n::text("ui-no-backups"),
-            crate::i18n::text("ui-your-backups-will-appear-here-after-the-first-one-is-created"),
+            "",
         );
     } else {
         form.group(|form| {
@@ -1708,7 +1676,7 @@ pub(super) fn fonts_status(
     status: Option<&'static str>,
 ) {
     let selected = super::super::fonts::family();
-    let mut form = SettingsForm::new(s, width, crate::i18n::text("font-description"));
+    let mut form = SettingsForm::new(s, width, "");
     form.font_summary(&selected);
     form.font_section(
         &format!(
@@ -1757,7 +1725,7 @@ pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults:
         if interface_flags::ICON_ONLY.get() {
             form.choices(
                 crate::i18n::text("icon-size-title"),
-                crate::i18n::text("icon-size-description"),
+                "",
                 [
                     ("icon-size-small", interface_flags::IconSize::Small),
                     ("icon-size-medium", interface_flags::IconSize::Medium),

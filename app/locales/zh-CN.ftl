@@ -635,9 +635,6 @@ ui-next = { "下一页" }
 # 预设配色
 ui-color-presets = { "预设配色" }
 
-# 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "选择颜色后即时预览。" }
-
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "融入柔和的壁纸色调，观感轻盈通透。" }
 
@@ -653,9 +650,6 @@ ui-frosted-glass-reveals-depth-in-the-background = { "以磨砂玻璃质感模�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "示意预览 · 实际效果随桌面背景变化" }
 
-# 设置文件夹的打开方式、默认视图和显示列。
-folder-view-page-description = 设置文件夹浏览方式与默认视图。
-
 # 文件夹入口
 ui-folder-navigation = 浏览方式
 folder-title-icon-color = 彩色文件夹图标
@@ -663,7 +657,6 @@ folder-title-icon-color-description = 在文件夹面板标题栏显示彩色 �
 
 pane-title-bold = 标题加粗
 pane-title-bold-description = 加粗普通面板的标题。
-folder-title-bold-description = 加粗文件夹面板的标题。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "子文件夹打开方式" }
@@ -727,9 +720,6 @@ ui-colors = { "配色" }
 # 返回
 ui-back = { "返回" }
 
-# 选择预设颜色或精确调整 RGB，修改即时生效。
-ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately = { "选择预设配色或调整 RGB 数值，修改立即生效。" }
-
 # 面板预览 · {}%
 ui-panel-preview = { "面板预览 · " }{ $arg0 }{ "%" }
 
@@ -756,9 +746,6 @@ ui-reset-solid-color = { "恢复默认配色" }
 
 # 恢复默认颜色和不透明度。
 ui-restore-the-default-color-and-opacity = { "恢复默认颜色和不透明度。" }
-
-# 调整面板的主题、背景材质和通透效果，修改即时生效。
-ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "调整主题、背景材质和透明效果，修改立即生效。" }
 
 # 外观
 ui-appearance = { "外观" }
@@ -842,9 +829,6 @@ ui-edit-colors = { "编辑配色" }
 # 面板不透明度
 ui-panel-opacity = { "面板不透明度" }
 
-# 数值越低，背景越通透。
-ui-lower-values-make-the-background-more-transparent = { "数值越低，背景越透明。" }
-
 # 效果强度
 ui-effect-strength = { "效果强度" }
 
@@ -859,23 +843,14 @@ ui-reset-material = { "恢复默认强度" }
 
 # 将效果强度还原到默认值。
 
-# 调整面板外形、文字和图标布局，修改即时生效。
-ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "调整面板外观、文字和图标排列，修改立即生效。" }
-
 # 面板外形
 ui-panel-shape = { "面板外形" }
 
 # 圆角大小
 ui-corner-radius = { "圆角大小" }
 
-# 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "调整面板外框的圆角弧度。" }
-
 # 显示边框
 ui-show-border = { "显示边框" }
-
-# 用细边框区分面板和桌面背景。
-ui-separate-panels-from-the-desktop-with-a-thin-border = { "用细边框区分面板和桌面背景。" }
 
 # 边缘吸附
 ui-edge-snapping = { "边缘吸附" }
@@ -885,19 +860,14 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移动面板时，自
 
 # 标题分隔线
 ui-tab-style = { "标签样式" }
-ui-tab-style-description = { "使用 Fluent 标签栏，或按钮式标签。" }
 ui-tab-style-tab = { "标签页" }
 ui-tab-style-button = { "按钮" }
 ui-tab-underline-accent = { "下划线跟随主题色" }
 ui-tab-underline-accent-description = { "仅对“标签页”样式生效。关闭时，下划线与标题同色。" }
 ui-tab-alignment = { "标签栏对齐" }
-ui-tab-alignment-description = { "铺满标题栏，或按标题宽度靠左排列。" }
 ui-tab-alignment-fill = { "铺满" }
 ui-tab-alignment-left = { "左对齐" }
 ui-header-divider = { "标题分隔线" }
-
-# 在标题栏和内容之间显示细分隔线。
-ui-show-a-thin-line-between-the-header-and-content = { "在标题栏和内容之间显示细分隔线。" }
 
 # 文字与图标
 ui-text-icons = { "文字外观" }
@@ -905,8 +875,6 @@ ui-text-icons = { "文字外观" }
 # 面板文字
 ui-panel-text = { "面板文字" }
 
-# 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "选择面板文字颜色，支持按壁纸自动适配或跟随主题。" }
 ui-panel-text-adaptive-panel = { "按壁纸自动（整面板）" }
 ui-panel-text-adaptive-local = { "按壁纸自动（逐项）" }
 ui-follow-theme = { "跟随主题" }
@@ -944,11 +912,9 @@ ui-text-shadow-style-description = { "Windows 风格对齐系统桌面图标投�
 ui-text-shadow-style-windows = { "Windows" }
 ui-text-shadow-style-soft = { "柔和" }
 ui-accent-color = { "主题色" }
-ui-accent-color-description = { "跟随 Windows 主题色，或自定义全局强调色。" }
 ui-accent-custom = { "自定义" }
 ui-accent-custom-color = { "自定义主题色" }
 ui-reset-accent-color = { "恢复跟随系统" }
-ui-reset-accent-color-description = { "恢复使用 Windows 系统主题色。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "整体缩放" }
@@ -961,9 +927,6 @@ ui-reset-panel-layout = { "恢复布局默认值" }
 
 # 将本页设置还原到默认值。
 
-# 连接预览程序，在面板内使用快捷键预览文件。
-ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "选择预览程序后，可在面板中通过快捷键预览文件。" }
-
 # 预览服务
 ui-preview-service = { "预览服务" }
 
@@ -973,9 +936,6 @@ ui-enable-file-preview = { "启用文件预览" }
 # 预览程序
 ui-preview-app = { "预览程序" }
 
-# 选择用于打开文件预览的程序。
-ui-choose-the-app-used-for-file-previews = { "选择用于打开文件预览的程序。" }
-
 # 快捷键
 ui-keyboard-shortcut = { "快捷键" }
 
@@ -984,9 +944,6 @@ ui-preview-shortcut = { "预览快捷键" }
 
 # 仅在面板内生效。
 ui-works-only-within-panels = { "仅在面板内选中文件后生效。" }
-
-# 连接 Everything，快速搜索本机文件。
-ui-connect-everything-to-quickly-find-local-files = { "连接 Everything，快速搜索本地文件。" }
 
 # 搜索服务
 ui-search-service = { "搜索服务" }
@@ -1036,9 +993,6 @@ ui-configuration-maintenance = { "配置维护" }
 # 配置目录
 ui-configuration-folder = { "配置文件夹" }
 
-# 打开本地配置文件所在位置。
-ui-open-the-folder-containing-your-configuration = { "打开当前配置文件所在的文件夹。" }
-
 # 打开目录
 ui-open-folder = { "打开文件夹" }
 
@@ -1053,9 +1007,6 @@ ui-reload = { "重新加载" }
 
 # 导出当前配置
 ui-export-configuration = { "导出当前配置" }
-
-# 选择位置保存一份配置副本。
-ui-choose-where-to-save-a-configuration-copy = { "选择位置保存一份配置副本。" }
 
 backup-status-pending = { "尚未获取备份状态" }
 
@@ -1077,9 +1028,6 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "设置或布局变更�
 # 备份间隔
 ui-backup-interval = { "最短备份间隔" }
 
-# 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "两次自动备份之间的最短间隔。" }
-
 # {} 分钟
 
 # 保留自动备份
@@ -1092,9 +1040,6 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自
 
 # 手动操作
 ui-manual-actions = { "手动操作" }
-
-# 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "立即创建新备份，或从备份文件恢复设置与布局。" }
 
 # 立即备份
 ui-back-up-now = { "立即备份" }
@@ -1122,9 +1067,6 @@ ui-newest-first-manual-backups-are-not-automatically-removed = { "按时间从�
 # 备份文件夹
 ui-backup-folder = { "备份文件夹" }
 
-# 在文件资源管理器中查看本地备份。
-ui-view-local-backups-in-file-explorer = { "在资源管理器中查看已保存的备份文件。" }
-
 # 备份记录
 ui-backup-history = { "备份记录" }
 
@@ -1133,9 +1075,6 @@ ui-manage = { "管理…" }
 
 # 暂无备份
 ui-no-backups = { "暂无备份" }
-
-# 创建第一份备份后，记录会显示在这里。
-ui-your-backups-will-appear-here-after-the-first-one-is-created = { "创建第一份备份后，记录会显示在这里。" }
 
 # {} / {} · 共 {} 份
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 共 " }{ $arg2 }{ " 份" }
@@ -1165,8 +1104,6 @@ ui-desktop-panel = { "桌面面板" }
 
 language-title = 语言
 
-language-description = 切换立即生效；「跟随系统」自动匹配 Windows 语言。
-
 language-system = 跟随系统
 
 graphics-section = 图形
@@ -1192,8 +1129,6 @@ graphics-adapter-hint = 默认由 Windows 选择，也可手动指定。
 graphics-no-adapters = 未检测到可用的硬件显卡。
 
 graphics-missing = 所选显卡不可用
-
-font-description = 选择界面字体，修改立即生效。
 
 font-unavailable = 该字体未安装，或不支持当前界面所需字符
 
@@ -1250,7 +1185,6 @@ update-auto-check = 自动检查更新
 
 # Login startup
 startup-general = 通用
-startup-description = 管理语言、图形、启动项、桌面手势、自动化与诊断日志。
 startup-section = 启动
 startup-title = 登录时启动
 startup-status = 启动状态
@@ -1415,7 +1349,6 @@ icon-only-title = 纯图标模式
 icon-only-description = 隐藏文件名，悬停显示完整名称。
 
 icon-size-title = 图标大小
-icon-size-description = 设置纯图标模式下的图标大小。
 icon-size-small = 小
 icon-size-medium = 中
 icon-size-large = 大
@@ -1435,8 +1368,6 @@ folder-columns-description = 选择列表视图中显示的附加列（名称列
 startup-toggle-description = 登录 Windows 后自动启动 LucidDesk。
 
 agent-copy-prompt = 复制提示词
-
-diagnostics-description = 控制日志记录的详细程度。
 
 log-level-error = 错误（ERROR）
 

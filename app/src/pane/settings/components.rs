@@ -1202,7 +1202,7 @@ impl<'a> SettingsForm<'a> {
     pub fn colors(&mut self, color: u32) {
         let r = self.card(
             crate::i18n::text("ui-color-presets"),
-            crate::i18n::text("ui-preview-colors-as-you-select-them"),
+            "",
             352.0,
         );
         for (i, value) in [
@@ -1222,7 +1222,7 @@ impl<'a> SettingsForm<'a> {
     pub fn accent_presets(&mut self, color: u32) {
         let r = self.card(
             crate::i18n::text("ui-color-presets"),
-            crate::i18n::text("ui-preview-colors-as-you-select-them"),
+            "",
             352.0,
         );
         for (i, value) in [
@@ -1290,7 +1290,7 @@ impl<'a> SettingsForm<'a> {
         self.section(crate::i18n::text("diagnostics-section"));
         self.dropdown(
             crate::i18n::text("diagnostics-level"),
-            crate::i18n::text("diagnostics-description"),
+            "",
             [
                 Level::Error,
                 Level::Warn,

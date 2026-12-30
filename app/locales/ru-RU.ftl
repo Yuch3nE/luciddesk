@@ -635,9 +635,6 @@ ui-next = { "Далее" }
 # 预设配色
 ui-color-presets = { "Готовые цвета" }
 
-# 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "Предпросмотр цвета обновляется сразу при выборе." }
-
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "Мягкие тона обоев сохраняют чёткость содержимого." }
 
@@ -653,9 +650,6 @@ ui-frosted-glass-reveals-depth-in-the-background = { "Матовое стекл�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Предпросмотр · Итоговый вид зависит от обоев" }
 
-# 设置文件夹的打开方式、默认视图和显示列。
-folder-view-page-description = Настройте навигацию по папкам и вид панелей по умолчанию.
-
 # 文件夹入口
 ui-folder-navigation = Навигация
 folder-title-icon-color = Цветной значок папки
@@ -663,7 +657,6 @@ folder-title-icon-color-description = Показывает цветной зна
 
 pane-title-bold = Полужирные заголовки
 pane-title-bold-description = Выделять заголовки обычных панелей полужирным.
-folder-title-bold-description = Выделять заголовки панелей папок полужирным.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Открывать подпапки в" }
@@ -727,9 +720,6 @@ ui-colors = { "Цвета" }
 # 返回
 ui-back = { "Назад" }
 
-# 选择预设颜色或精确调整 RGB，修改即时生效。
-ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately = { "Выберите готовый цвет или настройте RGB. Изменения применяются сразу." }
-
 # 面板预览 · {}%
 ui-panel-preview = { "Предпросмотр панели · " }{ $arg0 }{ "%" }
 
@@ -756,9 +746,6 @@ ui-reset-solid-color = { "Сбросить сплошной цвет" }
 
 # 恢复默认颜色和不透明度。
 ui-restore-the-default-color-and-opacity = { "Восстановить цвет и непрозрачность по умолчанию." }
-
-# 调整面板的主题、背景材质和通透效果，修改即时生效。
-ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "Настройте тему, материал и прозрачность. Изменения применяются сразу." }
 
 # 外观
 ui-appearance = { "Внешний вид" }
@@ -842,9 +829,6 @@ ui-edit-colors = { "Изменить цвета" }
 # 面板不透明度
 ui-panel-opacity = { "Непрозрачность панели" }
 
-# 数值越低，背景越通透。
-ui-lower-values-make-the-background-more-transparent = { "Чем меньше значение, тем прозрачнее фон." }
-
 # 效果强度
 ui-effect-strength = { "Сила эффекта" }
 
@@ -859,23 +843,14 @@ ui-reset-material = { "Сбросить материал" }
 
 # 将效果强度还原到默认值。
 
-# 调整面板外形、文字和图标布局，修改即时生效。
-ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Настройте форму панели, текст и значки. Изменения применяются сразу." }
-
 # 面板外形
 ui-panel-shape = { "Форма панели" }
 
 # 圆角大小
 ui-corner-radius = { "Радиус углов" }
 
-# 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "Настройте скругление углов панелей." }
-
 # 显示边框
 ui-show-border = { "Показывать рамку" }
-
-# 用细边框区分面板和桌面背景。
-ui-separate-panels-from-the-desktop-with-a-thin-border = { "Тонкая рамка отделяет панели от рабочего стола." }
 
 # 边缘吸附
 ui-edge-snapping = { "Привязка к краям" }
@@ -885,19 +860,14 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Привязка к �
 
 # 标题分隔线
 ui-tab-style = { "Стиль вкладок" }
-ui-tab-style-description = { "Панель вкладок Fluent или вкладки в виде кнопок." }
 ui-tab-style-tab = { "Вкладка" }
 ui-tab-style-button = { "Кнопка" }
 ui-tab-underline-accent = { "Акцентный цвет подчёркивания" }
 ui-tab-underline-accent-description = { "Только для стиля «Вкладка». Если выключено, цвет линии совпадает с цветом заголовка." }
 ui-tab-alignment = { "Выравнивание вкладок" }
-ui-tab-alignment-description = { "Растянуть вкладки на всю ширину заголовка или выровнять по левому краю по ширине названий." }
 ui-tab-alignment-fill = { "По ширине" }
 ui-tab-alignment-left = { "По левому краю" }
 ui-header-divider = { "Разделитель заголовка" }
-
-# 在标题栏和内容之间显示细分隔线。
-ui-show-a-thin-line-between-the-header-and-content = { "Показывать тонкую линию между заголовком и содержимым." }
 
 # 文字与图标
 ui-text-icons = { "Оформление текста" }
@@ -905,8 +875,6 @@ ui-text-icons = { "Оформление текста" }
 # 面板文字
 ui-panel-text = { "Текст панели" }
 
-# 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Выбор цвета текста: адаптация под обои или следование теме." }
 ui-panel-text-adaptive-panel = { "По обоям (Панель)" }
 ui-panel-text-adaptive-local = { "По обоям (Локально)" }
 ui-follow-theme = { "По теме" }
@@ -944,11 +912,9 @@ ui-text-shadow-style-description = { "Windows повторяет тень зна
 ui-text-shadow-style-windows = { "Windows" }
 ui-text-shadow-style-soft = { "Мягкий" }
 ui-accent-color = { "Акцентный цвет" }
-ui-accent-color-description = { "Использовать системный акцентный цвет Windows или выбрать свой." }
 ui-accent-custom = { "Свой" }
 ui-accent-custom-color = { "Свой акцентный цвет" }
 ui-reset-accent-color = { "Использовать системный" }
-ui-reset-accent-color-description = { "Восстановить системный акцентный цвет Windows." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Общий масштаб" }
@@ -961,9 +927,6 @@ ui-reset-panel-layout = { "Сбросить макет" }
 
 # 将本页设置还原到默认值。
 
-# 连接预览程序，在面板内使用快捷键预览文件。
-ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "Подключите программу для просмотра файлов по сочетанию клавиш." }
-
 # 预览服务
 ui-preview-service = { "Служба предпросмотра" }
 
@@ -973,9 +936,6 @@ ui-enable-file-preview = { "Включить предпросмотр" }
 # 预览程序
 ui-preview-app = { "Программа просмотра" }
 
-# 选择用于打开文件预览的程序。
-ui-choose-the-app-used-for-file-previews = { "Выберите программу предпросмотра файлов." }
-
 # 快捷键
 ui-keyboard-shortcut = { "Сочетание клавиш" }
 
@@ -984,9 +944,6 @@ ui-preview-shortcut = { "Клавиши предпросмотра" }
 
 # 仅在面板内生效。
 ui-works-only-within-panels = { "Действует только для выбранных файлов внутри панелей." }
-
-# 连接 Everything，快速搜索本机文件。
-ui-connect-everything-to-quickly-find-local-files = { "Подключите Everything для быстрого поиска локальных файлов." }
 
 # 搜索服务
 ui-search-service = { "Служба поиска" }
@@ -1036,9 +993,6 @@ ui-configuration-maintenance = { "Обслуживание настроек" }
 # 配置目录
 ui-configuration-folder = { "Папка настроек" }
 
-# 打开本地配置文件所在位置。
-ui-open-the-folder-containing-your-configuration = { "Открыть папку с файлами настроек." }
-
 # 打开目录
 ui-open-folder = { "Открыть папку" }
 
@@ -1053,9 +1007,6 @@ ui-reload = { "Перезагрузить" }
 
 # 导出当前配置
 ui-export-configuration = { "Экспорт настроек" }
-
-# 选择位置保存一份配置副本。
-ui-choose-where-to-save-a-configuration-copy = { "Выберите место для сохранения копии настроек." }
 
 backup-status-pending = Состояние резервного копирования ещё не получено.
 
@@ -1077,9 +1028,6 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "Автоматичес�
 # 备份间隔
 ui-backup-interval = { "Минимальный интервал" }
 
-# 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "Минимальный интервал между автокопиями; при отсутствии изменений новая копия не создаётся." }
-
 # {} 分钟
 
 # 保留自动备份
@@ -1092,9 +1040,6 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "Старые ав�
 
 # 手动操作
 ui-manual-actions = { "Ручные действия" }
-
-# 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "Создайте новую копию прямо сейчас или восстановите настройки и панели из файла." }
 
 # 立即备份
 ui-back-up-now = { "Создать копию" }
@@ -1122,9 +1067,6 @@ ui-newest-first-manual-backups-are-not-automatically-removed = { "Сначала
 # 备份文件夹
 ui-backup-folder = { "Папка копий" }
 
-# 在文件资源管理器中查看本地备份。
-ui-view-local-backups-in-file-explorer = { "Просмотреть локальные копии в Проводнике." }
-
 # 备份记录
 ui-backup-history = { "История копий" }
 
@@ -1133,9 +1075,6 @@ ui-manage = { "Управление…" }
 
 # 暂无备份
 ui-no-backups = { "Нет копий" }
-
-# 创建第一份备份后，记录会显示在这里。
-ui-your-backups-will-appear-here-after-the-first-one-is-created = { "После создания первой копии здесь появится история." }
 
 # {} / {} · 共 {} 份
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · Всего: " }{ $arg2 }
@@ -1165,8 +1104,6 @@ ui-desktop-panel = { "Панель рабочего стола" }
 
 language-title = Язык
 
-language-description = Изменения применяются сразу. В режиме «Как в системе» используется текущий язык интерфейса Windows.
-
 language-system = Как в системе
 
 graphics-section = Графика
@@ -1192,8 +1129,6 @@ graphics-adapter-hint = В автоматическом режиме GPU выб�
 graphics-no-adapters = Доступные видеокарты не найдены.
 
 graphics-missing = Видеокарта недоступна
-
-font-description = Выберите шрифт интерфейса. Изменения применяются сразу.
 
 font-unavailable = Шрифт не установлен или не поддерживает символы текущего языка.
 
@@ -1250,7 +1185,6 @@ update-auto-check = Автоматически проверять обновле
 
 # Login startup
 startup-general = Общие
-startup-description = Управление языком, графикой, запуском, действиями на рабочем столе, автоматизацией и журналами диагностики.
 startup-section = Запуск
 startup-title = Запускать при входе
 startup-status = Состояние автозапуска
@@ -1415,7 +1349,6 @@ icon-only-title = Только значки
 icon-only-description = Скрывать подписи файлов и показывать их при наведении.
 
 icon-size-title = Размер значков
-icon-size-description = Размер значков в режиме без подписей.
 icon-size-small = Маленький
 icon-size-medium = Средний
 icon-size-large = Большой
@@ -1435,8 +1368,6 @@ folder-columns-description = Выберите дополнительные ст�
 startup-toggle-description = Автоматически запускать LucidDesk после входа в Windows.
 
 agent-copy-prompt = Копировать инструкцию
-
-diagnostics-description = Выберите подробность записей журнала.
 
 log-level-error = Ошибки (ERROR)
 

@@ -635,9 +635,6 @@ ui-next = { "次へ" }
 # 预设配色
 ui-color-presets = { "プリセットカラー" }
 
-# 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "色を選ぶとすぐに反映されます。" }
-
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "壁紙の柔らかな色調で内容を見やすくします。" }
 
@@ -653,9 +650,6 @@ ui-frosted-glass-reveals-depth-in-the-background = { "すりガラスのよう�
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "表示例 · 実際の効果は壁紙によって異なります" }
 
-# 设置文件夹的打开方式、默认视图和显示列。
-folder-view-page-description = フォルダーの閲覧方法とパネルの既定表示を設定します。
-
 # 文件夹入口
 ui-folder-navigation = 閲覧方法
 folder-title-icon-color = フォルダーアイコンのカラー表示
@@ -663,7 +657,6 @@ folder-title-icon-color-description = フォルダーパネルのタイトル横
 
 pane-title-bold = タイトルを太字にする
 pane-title-bold-description = 通常のパネルのタイトルを太字で表示します。
-folder-title-bold-description = フォルダーパネルのタイトルを太字で表示します。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "サブフォルダーの開き方" }
@@ -727,9 +720,6 @@ ui-colors = { "配色" }
 # 返回
 ui-back = { "戻る" }
 
-# 选择预设颜色或精确调整 RGB，修改即时生效。
-ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately = { "プリセットまたは RGB を選択するとすぐに反映されます。" }
-
 # 面板预览 · {}%
 ui-panel-preview = { "パネルプレビュー · " }{ $arg0 }{ "%" }
 
@@ -756,9 +746,6 @@ ui-reset-solid-color = { "単色設定をリセット" }
 
 # 恢复默认颜色和不透明度。
 ui-restore-the-default-color-and-opacity = { "色と不透明度を既定に戻します。" }
-
-# 调整面板的主题、背景材质和通透效果，修改即时生效。
-ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "テーマ、背景、透明度を調整します。変更はすぐに反映されます。" }
 
 # 外观
 ui-appearance = { "外観" }
@@ -842,9 +829,6 @@ ui-edit-colors = { "配色を編集" }
 # 面板不透明度
 ui-panel-opacity = { "パネルの不透明度" }
 
-# 数值越低，背景越通透。
-ui-lower-values-make-the-background-more-transparent = { "値が低いほど背景が透明になります。" }
-
 # 效果强度
 ui-effect-strength = { "効果の強さ" }
 
@@ -859,23 +843,14 @@ ui-reset-material = { "背景効果をリセット" }
 
 # 将效果强度还原到默认值。
 
-# 调整面板外形、文字和图标布局，修改即时生效。
-ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "パネルの形状、文字、アイコン配置を調整します。すぐに反映されます。" }
-
 # 面板外形
 ui-panel-shape = { "パネルの形状" }
 
 # 圆角大小
 ui-corner-radius = { "角の丸み" }
 
-# 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "パネルの角の丸みを調整します。" }
-
 # 显示边框
 ui-show-border = { "枠線を表示" }
-
-# 用细边框区分面板和桌面背景。
-ui-separate-panels-from-the-desktop-with-a-thin-border = { "細い枠線でパネルと背景を区別します。" }
 
 # 边缘吸附
 ui-edge-snapping = { "端にスナップ" }
@@ -885,19 +860,14 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移動時に近くの
 
 # 标题分隔线
 ui-tab-style = { "タブのスタイル" }
-ui-tab-style-description = { "Fluent のタブバーまたはボタン風タブを選択します。" }
 ui-tab-style-tab = { "タブ" }
 ui-tab-style-button = { "ボタン" }
 ui-tab-underline-accent = { "下線にアクセントカラーを使う" }
 ui-tab-underline-accent-description = { "「タブ」スタイルにのみ適用されます。オフにすると下線はタイトルと同じ色になります。" }
 ui-tab-alignment = { "タブの配置" }
-ui-tab-alignment-description = { "ヘッダー全体に均等に広げるか、タイトル幅に合わせて左揃えにします。" }
 ui-tab-alignment-fill = { "均等に配置" }
 ui-tab-alignment-left = { "左揃え" }
 ui-header-divider = { "タイトルの区切り線" }
-
-# 在标题栏和内容之间显示细分隔线。
-ui-show-a-thin-line-between-the-header-and-content = { "タイトルと内容の間に細い線を表示します。" }
 
 # 文字与图标
 ui-text-icons = { "文字の表示" }
@@ -905,8 +875,6 @@ ui-text-icons = { "文字の表示" }
 # 面板文字
 ui-panel-text = { "パネルの文字" }
 
-# 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "文字色を選びます。壁紙の明るさ連動またはテーマ追従に対応します。" }
 ui-panel-text-adaptive-panel = { "壁紙連動（パネル）" }
 ui-panel-text-adaptive-local = { "壁紙連動（個別）" }
 ui-follow-theme = { "テーマに従う" }
@@ -944,11 +912,9 @@ ui-text-shadow-style-description = { "Windows はデスクトップ標準のド�
 ui-text-shadow-style-windows = { "Windows" }
 ui-text-shadow-style-soft = { "ソフト" }
 ui-accent-color = { "アクセントカラー" }
-ui-accent-color-description = { "Windows のアクセントカラーに合わせるか、カスタム色を指定します。" }
 ui-accent-custom = { "カスタム" }
 ui-accent-custom-color = { "カスタムアクセントカラー" }
 ui-reset-accent-color = { "システム設定に戻す" }
-ui-reset-accent-color-description = { "Windows のシステムアクセントカラーに戻します。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "全体の拡大率" }
@@ -961,9 +927,6 @@ ui-reset-panel-layout = { "レイアウトをリセット" }
 
 # 将本页设置还原到默认值。
 
-# 连接预览程序，在面板内使用快捷键预览文件。
-ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "プレビューアプリに接続し、ショートカットでファイルを表示します。" }
-
 # 预览服务
 ui-preview-service = { "プレビューサービス" }
 
@@ -973,9 +936,6 @@ ui-enable-file-preview = { "ファイルプレビューを有効にする" }
 # 预览程序
 ui-preview-app = { "プレビューアプリ" }
 
-# 选择用于打开文件预览的程序。
-ui-choose-the-app-used-for-file-previews = { "ファイルのプレビューに使うアプリを選びます。" }
-
 # 快捷键
 ui-keyboard-shortcut = { "ショートカット" }
 
@@ -984,9 +944,6 @@ ui-preview-shortcut = { "プレビューのショートカット" }
 
 # 仅在面板内生效。
 ui-works-only-within-panels = { "パネル内でファイルを選択しているときのみ有効です。" }
-
-# 连接 Everything，快速搜索本机文件。
-ui-connect-everything-to-quickly-find-local-files = { "Everything に接続してローカルファイルをすばやく検索します。" }
 
 # 搜索服务
 ui-search-service = { "検索サービス" }
@@ -1036,9 +993,6 @@ ui-configuration-maintenance = { "設定の管理" }
 # 配置目录
 ui-configuration-folder = { "設定フォルダー" }
 
-# 打开本地配置文件所在位置。
-ui-open-the-folder-containing-your-configuration = { "設定ファイルの保存先を開きます。" }
-
 # 打开目录
 ui-open-folder = { "フォルダーを開く" }
 
@@ -1053,9 +1007,6 @@ ui-reload = { "再読み込み" }
 
 # 导出当前配置
 ui-export-configuration = { "設定をエクスポート" }
-
-# 选择位置保存一份配置副本。
-ui-choose-where-to-save-a-configuration-copy = { "設定のコピーの保存先を選択します。" }
 
 backup-status-pending = バックアップ状態はまだ取得されていません。
 
@@ -1077,9 +1028,6 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "設定やレイアウ�
 # 备份间隔
 ui-backup-interval = { "最短バックアップ間隔" }
 
-# 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "自動バックアップの最短間隔を設定します。変更がない場合は重複作成しません。" }
-
 # {} 分钟
 
 # 保留自动备份
@@ -1092,9 +1040,6 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "上限を超えた
 
 # 手动操作
 ui-manual-actions = { "手動操作" }
-
-# 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "今すぐ新しいバックアップを作成するか、バックアップファイルから設定とレイアウトを復元します。" }
 
 # 立即备份
 ui-back-up-now = { "今すぐバックアップ" }
@@ -1122,9 +1067,6 @@ ui-newest-first-manual-backups-are-not-automatically-removed = { "新しい順�
 # 备份文件夹
 ui-backup-folder = { "バックアップフォルダー" }
 
-# 在文件资源管理器中查看本地备份。
-ui-view-local-backups-in-file-explorer = { "エクスプローラーでローカルバックアップを表示します。" }
-
 # 备份记录
 ui-backup-history = { "バックアップ履歴" }
 
@@ -1133,9 +1075,6 @@ ui-manage = { "管理…" }
 
 # 暂无备份
 ui-no-backups = { "バックアップなし" }
-
-# 创建第一份备份后，记录会显示在这里。
-ui-your-backups-will-appear-here-after-the-first-one-is-created = { "最初のバックアップを作成すると、ここに履歴が表示されます。" }
 
 # {} / {} · 共 {} 份
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 合計 " }{ $arg2 }{ " 件" }
@@ -1165,8 +1104,6 @@ ui-desktop-panel = { "デスクトップパネル" }
 
 language-title = 言語
 
-language-description = 選択後すぐに反映されます。「システムに従う」の場合は Windows の表示言語に自動追従します。
-
 language-system = システムに従う
 
 graphics-section = グラフィックス
@@ -1192,8 +1129,6 @@ graphics-adapter-hint = 「自動」では Windows が GPU を選択します。
 graphics-no-adapters = 使用可能なハードウェア GPU がありません。
 
 graphics-missing = 選択した GPU は使用不可
-
-font-description = 表示フォントを選択します。変更はすぐに反映されます。
 
 font-unavailable = このフォントは未インストールか、現在の言語の文字に対応していません。
 
@@ -1250,7 +1185,6 @@ update-auto-check = 更新を自動的に確認
 
 # Login startup
 startup-general = 全般
-startup-description = 言語、グラフィックス、起動、デスクトップ操作、自動化、診断ログを管理します。
 startup-section = 起動
 startup-title = サインイン時に起動
 startup-status = 起動状態
@@ -1415,7 +1349,6 @@ icon-only-title = アイコンのみ
 icon-only-description = ファイル名を非表示にし、ホバーで表示します。
 
 icon-size-title = アイコンのサイズ
-icon-size-description = アイコンのみモードのアイコンサイズを設定します。
 icon-size-small = 小
 icon-size-medium = 中
 icon-size-large = 大
@@ -1435,8 +1368,6 @@ folder-columns-description = 一覧表示に表示する追加の列を選択し
 startup-toggle-description = Windows へのサインイン後に LucidDesk を自動起動します。
 
 agent-copy-prompt = プロンプトをコピー
-
-diagnostics-description = ログに記録する詳細度を選択します。
 
 log-level-error = エラー（ERROR）
 

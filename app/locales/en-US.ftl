@@ -635,9 +635,6 @@ ui-next = { "Next" }
 # 预设配色
 ui-color-presets = { "Color presets" }
 
-# 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "Preview colors as you select them." }
-
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "Soft wallpaper tones keep content clear." }
 
@@ -653,9 +650,6 @@ ui-frosted-glass-reveals-depth-in-the-background = { "Frosted glass reveals dept
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Illustration · Actual appearance depends on your wallpaper" }
 
-# 设置文件夹的打开方式、默认视图和显示列。
-folder-view-page-description = Set folder navigation and the default panel view.
-
 # 文件夹入口
 ui-folder-navigation = Navigation
 folder-title-icon-color = Colored folder icon
@@ -663,7 +657,6 @@ folder-title-icon-color-description = Show a color 📁 icon next to folder pane
 
 pane-title-bold = Bold titles
 pane-title-bold-description = Use a heavier weight for standard panel titles.
-folder-title-bold-description = Use a heavier weight for folder panel titles.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Open subfolders in" }
@@ -727,9 +720,6 @@ ui-colors = { "Colors" }
 # 返回
 ui-back = { "Back" }
 
-# 选择预设颜色或精确调整 RGB，修改即时生效。
-ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately = { "Choose a preset or adjust RGB. Changes apply immediately." }
-
 # 面板预览 · {}%
 ui-panel-preview = { "Panel preview · " }{ $arg0 }{ "%" }
 
@@ -756,9 +746,6 @@ ui-reset-solid-color = { "Reset solid color" }
 
 # 恢复默认颜色和不透明度。
 ui-restore-the-default-color-and-opacity = { "Restore the default color and opacity." }
-
-# 调整面板的主题、背景材质和通透效果，修改即时生效。
-ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "Adjust the theme, material, and transparency. Changes apply immediately." }
 
 # 外观
 ui-appearance = { "Appearance" }
@@ -842,9 +829,6 @@ ui-edit-colors = { "Edit colors" }
 # 面板不透明度
 ui-panel-opacity = { "Panel opacity" }
 
-# 数值越低，背景越通透。
-ui-lower-values-make-the-background-more-transparent = { "Lower values make the background more transparent." }
-
 # 效果强度
 ui-effect-strength = { "Effect strength" }
 
@@ -859,23 +843,14 @@ ui-reset-material = { "Reset material" }
 
 # 将效果强度还原到默认值。
 
-# 调整面板外形、文字和图标布局，修改即时生效。
-ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Adjust panel shape, text, and icon layout. Changes apply immediately." }
-
 # 面板外形
 ui-panel-shape = { "Panel shape" }
 
 # 圆角大小
 ui-corner-radius = { "Corner radius" }
 
-# 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "Adjust corner rounding for panels." }
-
 # 显示边框
 ui-show-border = { "Show border" }
-
-# 用细边框区分面板和桌面背景。
-ui-separate-panels-from-the-desktop-with-a-thin-border = { "Separate panels from the desktop with a thin border." }
 
 # 边缘吸附
 ui-edge-snapping = { "Edge snapping" }
@@ -885,19 +860,14 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Snap to nearby panels
 
 # 标题分隔线
 ui-tab-style = { "Tab style" }
-ui-tab-style-description = { "Use the Fluent tab bar or button-style tabs." }
 ui-tab-style-tab = { "Tab" }
 ui-tab-style-button = { "Button" }
 ui-tab-underline-accent = { "Use accent color for tab underlines" }
 ui-tab-underline-accent-description = { "Applies to the Tab style. Turn off to match the title color." }
 ui-tab-alignment = { "Tab alignment" }
-ui-tab-alignment-description = { "Fill the header, or align tabs to the left using their title widths." }
 ui-tab-alignment-fill = { "Fill" }
 ui-tab-alignment-left = { "Left aligned" }
 ui-header-divider = { "Header divider" }
-
-# 在标题栏和内容之间显示细分隔线。
-ui-show-a-thin-line-between-the-header-and-content = { "Show a thin line between the header and content." }
 
 # 文字与图标
 ui-text-icons = { "Text appearance" }
@@ -905,8 +875,6 @@ ui-text-icons = { "Text appearance" }
 # 面板文字
 ui-panel-text = { "Panel text" }
 
-# 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Choose text color, adapting to the wallpaper or following the theme." }
 ui-panel-text-adaptive-panel = { "Wallpaper (Panel)" }
 ui-panel-text-adaptive-local = { "Wallpaper (Local)" }
 ui-follow-theme = { "Follow theme" }
@@ -944,11 +912,9 @@ ui-text-shadow-style-description = { "Windows matches native desktop icon drop s
 ui-text-shadow-style-windows = { "Windows" }
 ui-text-shadow-style-soft = { "Soft" }
 ui-accent-color = { "Accent color" }
-ui-accent-color-description = { "Follow the Windows accent color or choose a custom accent." }
 ui-accent-custom = { "Custom" }
 ui-accent-custom-color = { "Custom accent color" }
 ui-reset-accent-color = { "Follow system accent" }
-ui-reset-accent-color-description = { "Restore the Windows system accent color." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Overall scale" }
@@ -961,9 +927,6 @@ ui-reset-panel-layout = { "Reset layout defaults" }
 
 # 将本页设置还原到默认值。
 
-# 连接预览程序，在面板内使用快捷键预览文件。
-ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "Connect a preview app to preview files with a shortcut." }
-
 # 预览服务
 ui-preview-service = { "Preview service" }
 
@@ -973,9 +936,6 @@ ui-enable-file-preview = { "Enable file preview" }
 # 预览程序
 ui-preview-app = { "Preview app" }
 
-# 选择用于打开文件预览的程序。
-ui-choose-the-app-used-for-file-previews = { "Choose the app used for file previews." }
-
 # 快捷键
 ui-keyboard-shortcut = { "Keyboard shortcut" }
 
@@ -984,9 +944,6 @@ ui-preview-shortcut = { "Preview shortcut" }
 
 # 仅在面板内生效。
 ui-works-only-within-panels = { "Works only within panels." }
-
-# 连接 Everything，快速搜索本机文件。
-ui-connect-everything-to-quickly-find-local-files = { "Connect Everything to quickly find local files." }
 
 # 搜索服务
 ui-search-service = { "Search service" }
@@ -1036,9 +993,6 @@ ui-configuration-maintenance = { "Configuration maintenance" }
 # 配置目录
 ui-configuration-folder = { "Configuration folder" }
 
-# 打开本地配置文件所在位置。
-ui-open-the-folder-containing-your-configuration = { "Open the folder containing your configuration." }
-
 # 打开目录
 ui-open-folder = { "Open folder" }
 
@@ -1053,9 +1007,6 @@ ui-reload = { "Reload" }
 
 # 导出当前配置
 ui-export-configuration = { "Export configuration" }
-
-# 选择位置保存一份配置副本。
-ui-choose-where-to-save-a-configuration-copy = { "Choose where to save a configuration copy." }
 
 backup-status-pending = Backup status has not been loaded.
 
@@ -1077,9 +1028,6 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "Automatically back up w
 # 备份间隔
 ui-backup-interval = { "Minimum backup interval" }
 
-# 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "Minimum interval between automatic backups. Skipped when nothing has changed." }
-
 # {} 分钟
 
 # 保留自动备份
@@ -1092,9 +1040,6 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "Older automatic ba
 
 # 手动操作
 ui-manual-actions = { "Manual actions" }
-
-# 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "Create a backup immediately, or restore settings and layouts from an existing backup file." }
 
 # 立即备份
 ui-back-up-now = { "Back up now" }
@@ -1122,9 +1067,6 @@ ui-newest-first-manual-backups-are-not-automatically-removed = { "Newest first. 
 # 备份文件夹
 ui-backup-folder = { "Backup folder" }
 
-# 在文件资源管理器中查看本地备份。
-ui-view-local-backups-in-file-explorer = { "View local backups in File Explorer." }
-
 # 备份记录
 ui-backup-history = { "Backup history" }
 
@@ -1133,9 +1075,6 @@ ui-manage = { "Manage…" }
 
 # 暂无备份
 ui-no-backups = { "No backups" }
-
-# 创建第一份备份后，记录会显示在这里。
-ui-your-backups-will-appear-here-after-the-first-one-is-created = { "Your backups will appear here after the first one is created." }
 
 # {} / {} · 共 {} 份
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · Total: " }{ $arg2 }
@@ -1165,8 +1104,6 @@ ui-desktop-panel = { "Desktop panel" }
 
 language-title = Language
 
-language-description = Changes apply immediately. System default follows your Windows display language.
-
 language-system = System default
 
 graphics-section = Graphics
@@ -1192,8 +1129,6 @@ graphics-adapter-hint = Automatic lets Windows choose the GPU. Changes apply imm
 graphics-no-adapters = No hardware GPUs detected.
 
 graphics-missing = Selected GPU unavailable
-
-font-description = Choose an interface font. Changes apply immediately.
 
 font-unavailable = Font not installed or missing characters required for this language
 
@@ -1250,7 +1185,6 @@ update-auto-check = Automatically check for updates
 
 # Login startup
 startup-general = General
-startup-description = Manage language, graphics, startup, desktop actions, automation, and diagnostic logging.
 startup-section = Startup
 startup-title = Start at sign-in
 startup-status = Startup status
@@ -1415,7 +1349,6 @@ icon-only-title = Icons only
 icon-only-description = Hide file names; hover to see full names.
 
 icon-size-title = Icon size
-icon-size-description = Set the icon size in icon-only mode.
 icon-size-small = Small
 icon-size-medium = Medium
 icon-size-large = Large
@@ -1435,8 +1368,6 @@ folder-columns-description = Choose additional columns shown in list view (Name 
 startup-toggle-description = Start LucidDesk automatically after signing in to Windows.
 
 agent-copy-prompt = Copy prompt
-
-diagnostics-description = Choose how much detail to record in logs.
 
 log-level-error = Error (ERROR)
 

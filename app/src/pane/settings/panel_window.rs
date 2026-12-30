@@ -758,7 +758,7 @@ fn folder_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
 fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, options: PaneOptions) {
     form.inherited_bool(
         crate::i18n::text("ui-show-border"),
-        crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
+        "",
         panel.pane_options().and_then(|o| o.border),
         options.border,
         |value| Event::PanelOptions(target, PanelOption::Border(value)),
@@ -784,7 +784,7 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             );
             form.dropdown(
                 crate::i18n::text("ui-tab-style"),
-                crate::i18n::text("ui-tab-style-description"),
+                "",
                 styles,
             );
             let left = panel
@@ -807,7 +807,7 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             );
             form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
-                crate::i18n::text("ui-tab-alignment-description"),
+                "",
                 alignments,
             );
         });
@@ -870,7 +870,7 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
                 display.size == size,
             )).collect();
             form.add_global_choice(&mut sizes, Event::PanelInheritIconSize(target), inherited.icon_size);
-            form.dropdown(text("icon-size-title"), text("icon-size-description"), sizes);
+            form.dropdown(text("icon-size-title"), "", sizes);
         }
     });
     if !list && panel.supports_tabs() {
