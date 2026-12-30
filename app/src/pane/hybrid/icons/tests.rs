@@ -112,6 +112,23 @@ fn prewarm_handoff_uses_ready_icons_and_stops_after_the_in_flight_load() {
 }
 
 #[test]
+fn prewarm_workers_share_the_deadline_and_deliver_each_icon_once() {
+    let requests: Vec<_> = (0..37)
+        .map(|index| ShellIdentity::Namespace { parsing_name: format!("test:{index}") })
+        .collect();
+    let cancelled = AtomicBool::new(false);
+    let (sender, receiver) = mpsc::channel();
+    let load = |deadline| run_icon_workers(requests.clone(), |batch| {
+        prewarm_icons(batch, deadline, &cancelled, &sender, |_| Some(pixels()))
+    });
+    assert_eq!(load(Instant::now()), 0);
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(load(Instant::now() + Duration::from_secs(5)), requests.len());
+    let delivered: HashSet<_> = receiver.try_iter().map(|(identity, _)| identity).collect();
+    assert_eq!(delivered, requests.into_iter().collect());
+}
+
+#[test]
 fn dropping_prewarm_cancels_remaining_work() {
     let (_sender, results) = mpsc::channel();
     let cancelled = Arc::new(AtomicBool::new(false));

@@ -135,12 +135,13 @@ impl Membership {
         let started = std::time::Instant::now();
         let result = self.advance(&mut view, goal, pending, before_write, || {
             // Allow longer runs when idle: every trip through the Shell message
-            // loop may relayout the whole desktop. Yield early for actual input.
-            use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_INPUT};
+            // loop may relayout the whole desktop. Also yield for synchronous
+            // messages, e.g. from the UI thread creating desktop-owned panes.
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_INPUT, QS_SENDMESSAGE};
             let elapsed = started.elapsed();
             elapsed >= std::time::Duration::from_millis(32)
                 || (elapsed >= std::time::Duration::from_millis(5)
-                    && unsafe { GetQueueStatus(QS_INPUT) >> 16 != 0 })
+                    && unsafe { GetQueueStatus(QS_INPUT | QS_SENDMESSAGE) >> 16 != 0 })
         });
         if goal == Goal::Restore && !matches!(result, Ok(None)) {
             self.clean_view = clean;

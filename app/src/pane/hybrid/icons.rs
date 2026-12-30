@@ -320,7 +320,9 @@ fn refresh_changed_icons(s: &mut PaneApp) -> bool {
 }
 
 const ICON_BATCH_SIZE: usize = 32;
-const PREWARM_LIMIT: usize = 8;
+// Speculate only while the first inventory is in flight. Keep the queue
+// bounded even for very large desktops and share one deadline across STAs.
+const PREWARM_LIMIT: usize = ICON_BATCH_SIZE * 2;
 
 pub(in crate::pane) struct IconPrewarm {
     size: u32,
@@ -343,16 +345,14 @@ impl IconPrewarm {
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
         std::thread::Builder::new().name("desktop-icon-prewarm".into()).spawn(move || {
-            let Ok(_apartment) = ShellApartment::initialize_sta() else { return; };
             let started = Instant::now();
             let count = requests.len();
-            let loaded = prewarm_icons(
-                requests,
-                started + Duration::from_millis(150),
-                &worker_cancelled,
-                &sender,
-                |identity| assets::load_desktop(identity, size).ok(),
-            );
+            let deadline = started + Duration::from_millis(150);
+            let loaded = run_icon_workers(requests, |batch| {
+                prewarm_icons(batch, deadline, &worker_cancelled, &sender, |identity| {
+                    assets::load_desktop(identity, size).ok()
+                })
+            });
             if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
                 luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.icons",
                     "prewarm requested={count} delivered={loaded} elapsed_ms={}",
@@ -554,17 +554,7 @@ fn load_icon_batch(
     size: u32,
     publish: impl Fn(ShellIdentity, assets::Pixels) -> bool + Sync,
 ) -> usize {
-    if requests.is_empty() {
-        return 0;
-    }
-    let mut batches = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-    for (index, identity) in requests.into_iter().enumerate() {
-        batches[index % batches.len()].push(identity);
-    }
-    let load = |batch: Vec<ShellIdentity>| {
-        let Ok(_sta) = ShellApartment::initialize_sta() else {
-            return 0;
-        };
+    run_icon_workers(requests, |batch| {
         let mut loaded = 0;
         for identity in batch {
             match assets::load_desktop(&identity, size) {
@@ -582,8 +572,27 @@ fn load_icon_batch(
             }
         }
         loaded
+    })
+}
+
+fn run_icon_workers(
+    requests: Vec<ShellIdentity>,
+    read: impl Fn(Vec<ShellIdentity>) -> usize + Sync,
+) -> usize {
+    if requests.is_empty() {
+        return 0;
+    }
+    let mut batches = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for (index, identity) in requests.into_iter().enumerate() {
+        batches[index % batches.len()].push(identity);
+    }
+    let load = |batch| {
+        let Ok(_sta) = ShellApartment::initialize_sta() else {
+            return 0;
+        };
+        read(batch)
     };
-    // queue_pane_icons already spawned a dedicated batch thread. Have it
+    // Both callers already spawned a dedicated batch thread. Have it
     // handle the first partition while the other three STAs work in parallel.
     let [first, rest @ ..] = batches;
     std::thread::scope(|scope| {

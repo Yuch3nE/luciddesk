@@ -38,25 +38,31 @@ pub(super) fn capture(
 
 pub(in crate::pane) fn capture_for_view(
     managed: &[ShellIdentity],
-    parent: Option<isize>,
+    parent: isize,
 ) -> Result<Inventory, String> {
-    capture_with_revision(managed, parent).map(|(inventory, _, _)| inventory)
+    capture_with_revision(managed, Some(parent)).map(|(inventory, _, _)| inventory)
 }
 
 fn capture_with_revision(
     managed: &[ShellIdentity],
-    parent: Option<isize>,
+    initial_view: Option<isize>,
 ) -> Result<(Inventory, NativeDesktopRevision, Vec<ShellEntry>), String> {
     let native = luciddesk_shell::native_desktop_snapshot()
         .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
         .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
-    if !native.is_complete() || parent.is_some_and(|parent| native.revision.view_window() != parent) {
+    if !native.is_complete() || initial_view.is_some_and(|parent| native.revision.view_window() != parent) {
         let error = crate::i18n::text("ui-desktop-is-changing-group-refresh-deferred");
         diagnostics::failure(Operation::ValidateSnapshot, error);
         return Err(error.into());
     }
     let mut items: Vec<_> = native.items.into_iter().map(|(item, _, _)| item).collect();
-    let source = managed_source(managed)?;
+    // Before the first filter most desktops still show every managed item.
+    // Audits always need a source snapshot, including already hidden items.
+    let source = if initial_view.is_some() && all_managed_visible(&items, managed) {
+        Vec::new()
+    } else {
+        managed_source(managed)?
+    };
     merge_managed(&mut items, &source);
     items.sort_by_cached_key(|item| item.identity.persistent_key());
     let mut seen = std::collections::HashSet::new();
@@ -78,6 +84,16 @@ fn capture_with_revision(
         native.revision,
         source,
     ))
+}
+
+fn all_managed_visible(visible: &[ShellEntry], managed: &[ShellIdentity]) -> bool {
+    if managed.is_empty() {
+        return true;
+    }
+    // A rename or replacement can match by file ID or path alone. In either
+    // case keep the full source check until the inventory has reconciled.
+    let exact: std::collections::HashSet<_> = visible.iter().map(|item| &item.identity).collect();
+    managed.iter().all(|id| exact.contains(id))
 }
 
 fn merge_managed(visible: &mut Vec<ShellEntry>, source: &[ShellEntry]) {
@@ -148,6 +164,17 @@ mod tests {
         let mut shortcut = original.clone();
         shortcut.attributes.link = true;
         assert!(!same(&capture(original), &capture(shortcut)));
+    }
+    #[test]
+    fn initial_inventory_only_skips_the_source_scan_for_exact_visible_identities() {
+        let visible = [item("visible.lnk", 1), item("other.lnk", 2)];
+        let managed = [visible[0].identity.clone()];
+        assert!(all_managed_visible(&visible, &managed));
+        assert!(all_managed_visible(&visible, &[]));
+        assert!(!all_managed_visible(&[], &managed));
+        for missing in [item("hidden.lnk", 3), item("renamed.lnk", 1), item("visible.lnk", 4)] {
+            assert!(!all_managed_visible(&visible, &[missing.identity]));
+        }
     }
     #[test]
     fn skipped_aliases_do_not_hide_later_source_entries() {

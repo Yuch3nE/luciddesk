@@ -99,7 +99,7 @@ impl Probe {
                 let result = luciddesk_shell::ShellApartment::initialize_sta()
                     .map_err(|error| error.to_string())
                     .and_then(|_apartment| {
-                        inventory::capture_for_view(&managed, Some(desktop.parent))
+                        inventory::capture_for_view(&managed, desktop.parent)
                     })
                     .inspect_err(|error| {
                         super::diagnostics::failure(
@@ -193,7 +193,7 @@ mod tests {
     fn real_desktop_interfaces_are_ready() {
         let desktop = Desktop::current().unwrap();
         let _apartment = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
-        inventory::capture_for_view(&[], Some(desktop.parent)).unwrap();
+        inventory::capture_for_view(&[], desktop.parent).unwrap();
         desktop.validate().unwrap();
     }
 }

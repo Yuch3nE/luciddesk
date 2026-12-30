@@ -238,6 +238,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     }
     let prewarm = IconPrewarm::start(&state.borrow());
     state.borrow_mut().runtime.as_mut().unwrap().icon_prewarm = prewarm;
+    // Read the desktop in parallel with independent windows. The supervisor's
+    // initial wake also handles a snapshot completed before it could bind.
+    runtime::reconnect(&state);
     let search_enabled = everything_settings::configured_enabled(&state.borrow().store)?;
     let ids: Vec<_> = state
         .borrow()
@@ -344,9 +347,6 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             }
         },
     )?;
-    // Start the background snapshot while the rest of startup finishes. The
-    // initial supervisor Wake also drains a result sent before it could bind.
-    runtime::reconnect(&state);
     if let Err(error) = monitor::process::schedule_startup(&mut state.borrow_mut()) {
         luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
     }
@@ -780,6 +780,10 @@ fn reconcile_inventory(s: &mut PaneApp) -> Result<(), String> {
         prewarm.apply(s);
     }
     finish_inventory_update(s);
+    // The supervisor already ran its tick before attaching. Persist now so
+    // sync can hand ready icons to Explorer while the panes are being created.
+    // On failure the pending flag still blocks publication until a retry.
+    flush_workspace(s);
     Ok(())
 }
 
@@ -818,7 +822,7 @@ fn update_inventory(s: &mut PaneApp) {
 fn finish_inventory_update(s: &mut PaneApp) {
     queue_pane_icons(s, true);
     s.session.as_mut().unwrap().pending_workspace_save = true;
-    // Persistence is retried by tick before any new membership is published.
+    // Never publish a new membership before this inventory is durable.
     refresh_views(s);
 }
 
@@ -869,7 +873,7 @@ fn retry_save(
     result
 }
 
-fn persist_workspace(s: &mut PaneApp) -> Result<bool, String> {
+fn flush_workspace(s: &mut PaneApp) -> bool {
     let h = s.session.as_mut().unwrap();
     retry_save(
         &mut h.pending_workspace_save,
@@ -881,6 +885,16 @@ fn persist_workspace(s: &mut PaneApp) -> Result<bool, String> {
                 .map_err(|error| error.to_string())
         },
     )
+    .inspect_err(|error| diagnostics::failure(diagnostics::Operation::SaveWorkspace, error))
+    .unwrap_or_else(|error| {
+        let error = fail_organize(h, error);
+        luciddesk_diagnostics::log(
+            luciddesk_diagnostics::Level::Warn,
+            "pane.hybrid.save",
+            &format!("Workspace save pending; retrying in 5s: {error}"),
+        );
+        false
+    })
 }
 // An IPC error does not cancel a request already accepted by Explorer.
 // Invalidate before sending so even a rollback to the previous (possibly empty)
@@ -1186,22 +1200,9 @@ fn tick_once(s: &mut PaneApp) -> Result<(), String> {
             );
         }
     }
-    match persist_workspace(s)
-        .inspect_err(|error| diagnostics::failure(diagnostics::Operation::SaveWorkspace, error))
-    {
-        Ok(true) => {
-            s.session.as_ref().unwrap().dirty.set(true);
-            refresh_views(s);
-        }
-        Err(error) => {
-            let error = fail_organize(s.session.as_mut().unwrap(), error);
-            luciddesk_diagnostics::log(
-                luciddesk_diagnostics::Level::Warn,
-                "pane.hybrid.save",
-                &format!("Workspace save pending; retrying in 5s: {error}"),
-            );
-        }
-        Ok(false) => {}
+    if flush_workspace(s) {
+        s.session.as_ref().unwrap().dirty.set(true);
+        refresh_views(s);
     }
     let h = s.session.as_mut().unwrap();
     if h.last_tick.elapsed() < Duration::from_millis(20) {
