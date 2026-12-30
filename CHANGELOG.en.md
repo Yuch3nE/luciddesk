@@ -71,6 +71,12 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
 - Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
 
+### Automatic classification and desktop organization
+
+- Select **Test rule** before saving to see how many icons would be grouped, a few examples and how many earlier rules already cover. Testing leaves your desktop unchanged.
+- New templates cover videos, audio, and apps and installers. Groups with identical names now show their IDs, and the editor removes duplicate extensions.
+- Matching and grouping large batches of icons is faster. LucidDesk also skips redundant checks when the desktop stays the same.
+
 ### Performance and compatibility
 
 - Reduced memory use by loading folder thumbnails on demand and releasing unused images when idle or under memory pressure.

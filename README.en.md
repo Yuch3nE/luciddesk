@@ -99,7 +99,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Desktop panels & auto-classification
 - **Panels & tabs:** Group icons by project, merge or detach tabs freely, and choose **Tab** or **Button** styles with **Fill** or **Left aligned** placement.
-- **Automatic classification & Organize now:** Classify new icons by extension, keyword, regex, or icon type; includes built-in templates, a live preview window, and **Undo last organization**.
+- **Automatic classification** groups new icons by extension, keyword, regex or icon type. Start with one of seven templates and select **Test rule** to see examples before saving. Use **Organize now** to preview proposed changes for existing icons and undo the last batch.
 - **Flexible views & sorting:** Switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** views with auto-arrange, grid snap, free placement, and sorting.
 
 ### Folders, search & quick preview
