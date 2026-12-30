@@ -79,7 +79,9 @@ try {
     if ($Plugins.Count) {
         $pluginArtifacts = @(& (Join-Path $PSScriptRoot 'build-plugins.ps1') -Plugins $Plugins -Release -Offline:$Offline -TargetDirectory $productionTarget -NoStage)
     }
-    & (Join-Path $PSScriptRoot 'assets/verify-app-icon.ps1') -Executable (Join-Path $productionTarget 'release/luciddesk.exe')
+    foreach ($binary in 'luciddesk.exe', 'updater.exe') {
+        & (Join-Path $PSScriptRoot 'assets/verify-app-icon.ps1') -Executable (Join-Path $productionTarget "release/$binary")
+    }
     # All package modes share these exact binaries and build provenance.
     $binaryFiles = @('luciddesk.exe', 'luciddesk_explorer.dll', 'luciddesk-cli.exe', 'updater.exe')
     $files = @($binaryFiles | ForEach-Object {

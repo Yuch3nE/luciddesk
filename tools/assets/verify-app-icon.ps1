@@ -2,7 +2,8 @@
 param([Parameter(Mandatory = $true)][string]$Executable)
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $Executable).ProviderPath
-$ico = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../../app/assets/luciddesk.ico'))
+$icon = if ([IO.Path]::GetFileName($exe) -eq 'updater.exe') { 'updater.ico' } else { 'luciddesk.ico' }
+$ico = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "../../app/assets/$icon"))
 if (-not ('LucidDesk.IconResourceCheck' -as [type])) {
     Add-Type @'
 using System;

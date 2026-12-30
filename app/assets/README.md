@@ -28,7 +28,7 @@ ICO 包含 16、20、24、30、32、36、40、48、60、64、72、80、96、128�
 
 `updater.exe` 和它的窗口使用 `updater.ico`。[蓝紫色双箭头原稿](../../docs/design/luciddesk-updater.png) 的主体为 1008 × 1008 px，居中裁出 1152 × 1152 px 画布后，整体分级缩放为与主程序相同的 15 个尺寸。
 
-在仓库根目录运行 `pwsh -File tools/assets/generate-app-icon.ps1 -Updater` 可单独导出更新器图标。
+在仓库根目录运行 `pwsh -File tools/assets/generate-app-icon.ps1 -Updater` 可单独导出更新器图标。打包时会逐帧校验两个 EXE 的内嵌图标。
 
 ## 规则拖动手柄
 
