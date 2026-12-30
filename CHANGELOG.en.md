@@ -2,11 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.32.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.33.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.32.0 · 2026-12-29
+## 0.33.0 · 2026-12-30
 
 ### New Windows 11 file context menus
 
@@ -54,14 +54,30 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - **Everything search** checks results in the background while you keep using the list. Only changes to the entries trigger a list update. If only the total changes, the count at the bottom updates on its own. This requires Everything 1.5 with change notifications. Press `F5` with Everything 1.4.1 or versions without notifications.
 - Backups no longer have a fixed file size limit. A restore stops if LucidDesk cannot save a snapshot first. A failed export preserves the existing copy.
 
+### Software updates and downloads
+
+- Added **CNB** and **GitHub** as update sources. **Auto** checks both for stable releases, prefers the newer version and uses the faster response for a tie. It can retry on the other source if a download fails or stays slow.
+- You can now copy each package’s **SHA-256** from the website. In Auto mode, LucidDesk checks the filename, size and checksum against the website’s listing for the same version and stops if they disagree.
+- **Settings → About** now shows your edition. Standalone builds also show the last check time and a dot beside **About** when an update is available.
+- Select **View release notes** under **Software updates** to read the installed version’s notes offline. **View update** shows what’s coming before you download. The updater has its own blue and purple double-arrow icon.
+- The update dialog groups changes by topic and highlights upgrade instructions. Fixed flicker when the progress bar expands and a blinking text cursor in the release notes.
+
 ### GPU selection and everyday improvements
 
 - **GPU acceleration is on by default**, and Windows chooses the GPU automatically. If you have multiple GPUs, go to **Settings → General → Graphics** to select one and see which device is in use. Turning acceleration off switches to CPU rendering and preserves your GPU choice for next time.
 - Icons, list rows and search results now use consistent selection highlights. It’s easier to tell selected items from items under the pointer in light mode.
 - In narrow Settings windows, long descriptions end in an ellipsis so buttons and switches stay on the same row. Hover over the description to read it in full.
-- Select **View release notes** under **Settings → About → Software updates** to read the installed version’s release notes offline.
+- Icons align more consistently in menus, dialogs and lists. Thumbnails and drag previews stay centered and keep their original proportions.
 - Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
 - Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
+
+### Performance and compatibility
+
+- Reduced memory use by loading folder thumbnails on demand and releasing unused images when idle or under memory pressure.
+- Windows 11 file context menus open faster after a period of inactivity.
+- Fixed an issue that prevented context menus from opening for files in some folders and improved support for long paths.
+- Fixed a brief flash of the old background when restoring Settings and a resource leak when repeatedly opening Settings with software rendering.
+- Fixed an issue on Windows 10 where other windows could cover panels and the search box after pressing **Win+D** to show the desktop.
 
 ### Organizing your desktop with an AI assistant
 
@@ -69,6 +85,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### Upgrading
 
+- Upgrades preserve the columns shown in folder panels. If migration fails, LucidDesk rolls the workspace back to its previous state.
 - When an older workspace or backup lacks inheritance settings, LucidDesk compares the view, icon size, arrangement and visible columns with their previous global values. Matching settings stay in sync. Other values stay fixed. Choose **Use global** to resume syncing any setting.
 - The former **Follow panel** menu option maps to **Standard**. Existing **Immersive** selections are preserved.
 
