@@ -782,6 +782,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             if !font_editor.sync(hwnd, page, scene, scale, dark) { return Some(0); }
 
             let interaction_before = (hover, focus, keyboard_focus, pressed, scroll_hover);
+            let over_brand = interface_motion.over_brand(scene);
+            if matches!(msg, WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_SIZE | WM_CANCELMODE | WM_SHOWWINDOW)
+                || (msg == WM_ACTIVATE && wp & 0xffff == WA_INACTIVE as usize)
+            {
+                interface_motion.brand_pointer = None;
+            }
             let mut activate = None;
             let mut radius_change = None;
             let mut snap_gap_change = None;
@@ -862,6 +868,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     let point = common::point(lp);
                     let x = point.x as f32 / scale;
                     let y = point.y as f32 / scale;
+                    interface_motion.brand_pointer = (scene.hero_banner.is_some() && anim_enabled).then_some((x, y));
                     scroll_hover = motions::scrollbar_at(scene, x, y);
                     if msg == WM_LBUTTONDOWN && !font_editor.hwnd.is_null() && font_search_hit(scene, x, y) {
                         if scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch) && c.selected && x >= c.bounds.right - 40.0) {
@@ -1159,6 +1166,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             if msg != WM_PAINT
                 && (scene_changed
                     || interaction_before != (hover, focus, keyboard_focus, pressed, scroll_hover)
+                     || over_brand != interface_motion.over_brand(scene)
                     || activate.is_some()
                     || queued_action.is_some()
                     || grid_change.is_some()

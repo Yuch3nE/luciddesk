@@ -3580,6 +3580,62 @@ fn grouped_navigation_keeps_routes_selection_and_scrolling_in_all_languages() {
 }
 
 #[test]
+fn about_glass_animates_only_during_entry_and_pointer_transitions() {
+    use std::time::{Duration, Instant};
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let target = super::super::canvas::Offscreen::new(&device, 720, 144).unwrap();
+    let painter = Painter::new().unwrap();
+    let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+    SettingsForm::continuation(&mut scene, 720.0, 20.0).brand(crate::i18n::text("edition-portable"));
+    let mut motion = motions::InterfaceMotion::default();
+    let start = Instant::now();
+    let mut rest = Vec::new();
+    let mut export = std::env::var_os("LUCIDDESK_TEST_EXPORT_BRAND").map(|_| {
+        std::fs::File::create(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/brand.bgra")).unwrap()
+    });
+    for ms in (0..2000).step_by(20) {
+        motion.brand_pointer = (640..1320).contains(&ms).then_some((505.0 + (ms % 90) as f32, 60.0));
+        let (frame, active) = motion.frame(&scene, motions::MotionInput {
+            owner: std::ptr::null_mut(), hover: None, pressed: None, scrollbar: None,
+            now: start + Duration::from_millis(ms), enabled: true,
+        });
+        assert_eq!(active, ms < 400 || (640..960).contains(&ms) || (1320..1640).contains(&ms), "{ms} ms");
+        if ms == 100 {
+            let [a, b, c] = frame.brand.slide;
+            assert!(0.0 < a && a < b && b < c);
+        }
+        if (960..1320).contains(&ms) {
+            assert!(frame.brand.sweep.is_none() && frame.brand.hover > 0.99);
+        }
+        if export.is_none() && !matches!(ms, 400 | 800 | 960 | 1640) { continue; }
+        painter.paint_animated(&target.target, &scene, 720.0, 144.0, 1.0, true, false,
+            None, None, &std::collections::HashMap::new(), frame, false).unwrap();
+        let pixels = target.pixels().unwrap();
+        if let Some(file) = &mut export {
+            use std::io::Write;
+            file.write_all(&pixels).unwrap();
+        }
+        match ms {
+            400 => rest = pixels,
+            800 | 960 => {
+                assert!(pixels != rest);
+                // Only the glass panes may move. The logo and the labels must remain pixel-stable.
+                for bounds in scene.app_icon.iter().chain(scene.text.iter().map(|(r, _, _)| r)) {
+                    for y in bounds.top as usize..bounds.bottom.ceil() as usize {
+                        let row = y * 720;
+                        let span = (row + bounds.left as usize) * 4..(row + bounds.right.ceil() as usize) * 4;
+                        assert!(pixels[span.clone()] == rest[span]);
+                    }
+                }
+            }
+            1640 => assert!(pixels == rest),
+            _ => {}
+        }
+    }
+}
+
+#[test]
 fn about_shows_the_embedded_build_commit_in_all_languages() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {

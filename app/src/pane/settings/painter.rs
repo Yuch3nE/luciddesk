@@ -345,7 +345,7 @@ impl Drop for Painter {
     }
 }
 
-fn paint_brand(t: &canvas::DrawPass<'_>, card: Rect, width: f32, dark: bool, px: f32) -> windows::core::Result<()> {
+fn paint_brand(t: &canvas::DrawPass<'_>, card: Rect, width: f32, dark: bool, px: f32, motion: motions::BrandFrame) -> windows::core::Result<()> {
     use windows_numerics::Vector2 as Point;
     use style::ElevationGradient;
     let wash = ElevationGradient {
@@ -361,18 +361,32 @@ fn paint_brand(t: &canvas::DrawPass<'_>, card: Rect, width: f32, dark: bool, px:
     let edge = t.cached_solid_brush(ColorF::new(1.0, 1.0, 1.0, if dark { 0.25 } else { 0.60 }))?;
     let _clip = t.clip(&Rect::from_xywh(card.left, card.top + px, card.right - card.left, card.bottom - card.top - 2.0 * px));
     let angle = (width / 410.0).atan();
-    for (offset, y, top, bottom) in [
-        (0.64, 14.0, [0.37, 1.0, 0.85, 0.58], [0.04, 0.68, 0.68, 0.05]),
-        (0.44, -18.0, [0.09, 0.95, 0.82, 0.68], [0.0, 0.69, 0.76, 0.12]),
-        (0.22, 20.0, [0.33, 0.87, 1.0, 0.65], [0.07, 0.41, 0.90, 0.08]),
-    ] {
-        let x = card.right - width * offset;
-        let y = card.top + y;
+    for (i, (offset, y, lift, top, bottom)) in [
+        (0.64, 14.0, 5.0, [0.37, 1.0, 0.85, 0.58], [0.04, 0.68, 0.68, 0.05]),
+        (0.44, -18.0, -6.0, [0.09, 0.95, 0.82, 0.68], [0.0, 0.69, 0.76, 0.12]),
+        (0.22, 20.0, 9.0, [0.33, 0.87, 1.0, 0.65], [0.07, 0.41, 0.90, 0.08]),
+    ].into_iter().enumerate() {
+        let x = card.right - width * offset + (i as f32 - 1.0) * width * 0.016 * motion.hover;
+        let rest = card.top + y - lift * motion.hover;
+        let y = rest + motion.slide[i] * (card.bottom + width * 0.11 - rest);
         let _rotation = t.rotated(x, y, angle);
         let pane = Rect::from_xywh(x - width * 0.17, y, width * 0.34, 158.0);
         let gradient = ElevationGradient { top, mid: [0.0, 0.63, 0.78, 0.28], bottom, stop: 0.54 };
         let shape = RoundedRect::uniform(pane, 18.0);
         t.fill_linear_gradient_rounded_rect(&shape, gradient, Point::new(x, pane.top), Point::new(x, pane.bottom));
+        if let Some(sweep) = motion.sweep {
+            // Move only the gradient endpoints, so every frame reuses the same cached brush.
+            let shine = ElevationGradient {
+                top: [1.0, 1.0, 1.0, 0.0], mid: [1.0, 1.0, 1.0, 0.24],
+                bottom: [1.0, 1.0, 1.0, 0.0], stop: 0.5,
+            };
+            let band = (pane.right - pane.left) * 0.85;
+            let progress = sweep * 2.0 - i as f32 * 0.5;
+            if (0.0..1.0).contains(&progress) {
+                let start = pane.left - band + (pane.right - pane.left + band) * progress;
+                t.fill_linear_gradient_rounded_rect(&shape, shine, Point::new(start, y), Point::new(start + band, y));
+            }
+        }
         t.draw_rounded_rect(&shape, edge.as_ref(), px);
     }
     Ok(())
@@ -1325,7 +1339,7 @@ impl Painter {
                         t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
                     if let Some(hero) = &s.hero_banner && show_item(hero) {
-                        paint_brand(t, *hero, s.brand_art_width, dark, px)?;
+                        paint_brand(t, *hero, s.brand_art_width, dark, px, motion.brand)?;
                     }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();

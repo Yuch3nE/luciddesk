@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 const PRESS_DURATION: Duration = Duration::from_millis(75);
 const SLIDE_DURATION: Duration = SETTINGS_DURATION;
 const PAGE_ENTER_DURATION: Duration = Duration::from_millis(135);
+const BRAND_ENTER: Duration = Duration::from_millis(400);
+const BRAND_HOVER: Duration = Duration::from_millis(320);
 const NAV_DURATION: Duration = Duration::from_millis(600);
 const NAV_MORPH: f32 = 1.0 / 3.0;
 static NAV_STRETCH: CubicBezier = CubicBezier::new(0.9, 0.1, 1.0, 0.2);
@@ -190,8 +192,35 @@ pub(super) struct ControlMotion {
     pub slider: Option<SliderThumb>,
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) struct BrandFrame {
+    pub slide: [f32; 3],
+    pub hover: f32,
+    pub sweep: Option<f32>,
+}
+
+#[derive(Default)]
+struct BrandMotion {
+    entered: Option<Instant>,
+    hovered_at: Option<Instant>,
+    hover: ScalarMotion,
+}
+
+impl Scene {
+    fn visible_art(&self) -> Option<Rect> {
+        let mut art = self.hero_banner?;
+        art.left = art.right - self.brand_art_width;
+        if let Some(view) = self.viewport {
+            art.top = art.top.max(view.top);
+            art.bottom = art.bottom.min(view.bottom);
+        }
+        (art.right > art.left && art.bottom > art.top).then_some(art)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct MotionFrame {
+    pub brand: BrandFrame,
     pub controls: HashMap<usize, ControlMotion>,
     pub open_dropdown: Option<usize>,
     pub nav_indicator: Option<Rect>,
@@ -366,6 +395,8 @@ impl NavTrack {
 #[derive(Default)]
 pub(super) struct InterfaceMotion {
     frame: MotionFrame,
+    brand: Option<BrandMotion>,
+    pub brand_pointer: Option<(f32, f32)>,
     activity: ActivityMotion,
     controls: HashMap<ControlSlot, ControlTrack>,
     nav_indicator: NavTrack,
@@ -449,9 +480,49 @@ fn track(
 }
 
 impl InterfaceMotion {
+    pub fn over_brand(&self, scene: &Scene) -> bool {
+        self.brand_pointer.is_some_and(|(x, y)| scene.visible_art().is_some_and(|r| contains(&r, x, y)))
+    }
+
+    fn animate_brand(&mut self, scene: &Scene, now: Instant, enabled: bool) -> bool {
+        self.frame.brand = BrandFrame::default();
+        if scene.hero_banner.is_none() {
+            self.brand = None;
+            self.brand_pointer = None;
+            return false;
+        }
+        let hovered = self.over_brand(scene);
+        let state = self.brand.get_or_insert_with(|| BrandMotion { entered: Some(now), ..Default::default() });
+        if !enabled || scene.visible_art().is_none() {
+            *state = BrandMotion::default();
+            return false;
+        }
+        let (hover, moving) = state.hover.retarget(if hovered { 1.0 } else { 0.0 }, now, true, BRAND_HOVER);
+        self.frame.brand.hover = hover;
+        if hovered {
+            let elapsed = now.saturating_duration_since(*state.hovered_at.get_or_insert(now));
+            if elapsed < BRAND_HOVER {
+                self.frame.brand.sweep = Some(elapsed.as_secs_f32() / BRAND_HOVER.as_secs_f32());
+            }
+        } else {
+            state.hovered_at = None;
+        }
+        if let Some(start) = state.entered {
+            let elapsed = now.saturating_duration_since(start);
+            if elapsed < BRAND_ENTER {
+                // Three 300 ms slides, staggered by 50 ms.
+                let t = elapsed.as_secs_f32();
+                self.frame.brand.slide = [0.0, 0.05, 0.10].map(|delay| (1.0 - (t - delay) / 0.30).clamp(0.0, 1.0).powi(3));
+                return true;
+            }
+            state.entered = None;
+        }
+        moving || self.frame.brand.sweep.is_some()
+    }
+
     pub fn frame(&mut self, scene: &Scene, input: MotionInput) -> (&MotionFrame, bool) {
-        let mut playing = false;
         self.frame.clear();
+        let mut playing = self.animate_brand(scene, input.now, input.enabled);
         let mut nav_index = 0;
         for (index, control) in scene.controls.iter().enumerate() {
             let navigation = matches!(
@@ -769,6 +840,42 @@ pub(super) fn scrollbar_at(scene: &Scene, x: f32, y: f32) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brand_motion_stops_when_hidden_disabled_or_interrupted() {
+        let mut scene = Scene::empty(Backdrop::Mica, 16.0, 0.0);
+        let mut motion = InterfaceMotion::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let card = Rect::from_xywh(16.0, 20.0, 660.0, 104.0);
+        scene.hero_banner = Some(card);
+        assert!(!motion.animate_brand(&scene, start, true)); // no room for the artwork
+        scene.brand_art_width = 250.0;
+        motion.brand_pointer = Some((120.0, 60.0));
+        assert!(!motion.over_brand(&scene));
+        motion.brand_pointer = Some((580.0, 60.0));
+        assert!(motion.animate_brand(&scene, at(10), true));
+        motion.brand_pointer = None;
+        assert!(motion.animate_brand(&scene, at(80), true));
+        let reversing = motion.frame.brand.hover;
+        assert!(reversing > 0.0 && reversing < 1.0 && motion.frame.brand.sweep.is_none());
+        motion.brand_pointer = Some((580.0, 60.0));
+        assert!(motion.animate_brand(&scene, at(80), true));
+        assert!((motion.frame.brand.hover - reversing).abs() < f32::EPSILON);
+        scene.viewport = Some(Rect::from_xywh(0.0, 130.0, 720.0, 240.0));
+        assert!(!motion.over_brand(&scene));
+        assert!(!motion.animate_brand(&scene, at(90), true));
+        scene.viewport = None;
+        assert!(!motion.animate_brand(&scene, at(100), false));
+        assert!(motion.frame.brand.sweep.is_none() && motion.frame.brand.hover.abs() < f32::EPSILON);
+        scene.hero_banner = None;
+        assert!(!motion.animate_brand(&scene, at(110), true));
+        assert!(motion.brand_pointer.is_none());
+        scene.hero_banner = Some(card);
+        assert!(motion.animate_brand(&scene, at(120), true));
+        assert!(!motion.animate_brand(&scene, at(130), false));
+        assert!(!motion.animate_brand(&scene, at(140), true));
+    }
 
     #[test]
     fn replacing_a_toggle_at_the_same_slot_starts_at_its_own_value() {
