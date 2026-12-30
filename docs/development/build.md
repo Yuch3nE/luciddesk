@@ -8,9 +8,11 @@
 
 三个 Windows 发行包都包含独立的 `updater.exe`。应用将更新器复制到临时目录并启动。更新器下载发行包并校验 SHA-256，经用户确认后等待原进程结束，更新原目录并重启。客户端更新不需要 PowerShell。
 
-客户端通过 HTTPS 从官方 GitHub Release 查询目标版本和对应包型，并读取同一版本的 `.sha256`，检查文件名、大小和 SHA-256。GitHub API 提供附件摘要时，客户端也会核对它。此流程信任官方仓库的附件发布权限，校验失败时保留手动下载入口。
+客户端通过 HTTPS 从 CNB 或 GitHub 查询目标版本和匹配的包型，核对文件名、大小与 `.sha256`。自动模式还会核对同版本的官网清单。完整性校验依赖发布渠道可信，排查冲突时参见[应用更新检查](#应用更新检查)。
 
 发布和刷新附件前，CI 均验证发行包及对应 `.sha256`。使用旧更新机制的版本需先手动安装一个支持此校验方式的版本，此后可在“设置 → 关于”更新。
+
+主程序与更新器分别嵌入 `app/assets/luciddesk.ico` 和 `app/assets/updater.ico`。`tools/package.ps1` 调用 `tools/assets/verify-app-icon.ps1`，按可执行文件名选择对应的源图标，逐帧检查资源后再打包。更换其中一个图标时需保留另一个程序的独立资源。
 
 ## 环境
 
@@ -126,9 +128,14 @@ CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与�
 
 ### 应用更新检查
 
-[MSIX 版](../msix.md#更新与卸载)不通过 GitHub 检查更新。以下说明适用于非 MSIX 版。
+[MSIX 版](../msix.md#更新与卸载)由商店或原安装渠道管理，不向 CNB、GitHub 或官网查询新版本。以下检查与下载流程适用于独立发行版。
 
-关于页支持自动与手动检查新版本及打开 Release 页面。`config.toml` 的 `[updates].auto_check` 默认为 `true`，启动后执行首次检查，此后每小时检查一次；关闭开关会取消当前自动检查，手动检查仍可使用。运行时共享检查结果，关闭设置窗口后后台检查继续；每次运行对同一新版只自动提示一次版本号，后台失败不弹窗。发布时同步维护仓库根目录的 `version.json` 与 Cargo 工作区版本。标签发布会核对版本并将文件作为 Release 附件上传。客户端通过固定路径 `releases/latest/download/version.json` 检查版本，旧版缺少附件（HTTP 404）时再请求 GitHub Releases API。请求使用后台 WinHTTP，支持 Windows 代理和显式 `HTTPS_PROXY` HTTP 代理，并比较稳定版本号（标签可有 `v` 前缀）。支持的发行版可在关于页下载并校验 SHA-256，或打开发行页手动下载。
+客户端通过后台 WinHTTP 检查稳定版，沿用 Windows 代理或显式配置的 `HTTPS_PROXY` HTTP 代理。检查由运行时共享，关闭设置窗口不会终止任务。发布时将根目录 `version.json` 与 Cargo 工作区版本同步，标签构建校验后将它上传为 Release 附件。
+
+- **检查周期**由 `config.toml` 的 `[updates].auto_check` 控制，默认开启。启动约 45 秒后首次检查，正常间隔为 1 小时，自动检查失败后 20 分钟重试。关闭开关会取消当前自动检查，仍可手动检查。每次运行对同一新版只自动提示一次，后台失败不弹窗。
+- **线路选择**由 `[updates].download_route` 控制。默认 `auto` 并发请求 CNB 与 GitHub 的版本信息，首个有效响应后最多再等 500 毫秒。优先选择已收到的较新正式版，同版本比较请求耗时。GitHub 的 `version.json` 返回 404 时回退到 Releases API。固定为 `cnb` 或 `github` 后，检查、获取新版说明与下载都只走指定来源。
+- **包校验**按安装类型匹配文件和 `.sha256`。自动模式还读取[官网清单](website-deployment.md) `release.json`，同版本的文件名、大小或 SHA-256 冲突时停止更新。官网不可用或版本不同仍须通过来源校验。下载失败或持续低速时允许自动换线重试，沿用已确定的校验值。
+- **当前版本说明**来自构建时嵌入的双语更新日志，按 Cargo 版本提取。验证命令为 `cargo test --locked -p luciddesk --bin luciddesk bundled_notes_contain_only_the_installed_release_in_both_languages`。
 
 ### ZIP 更新事务与重启
 
@@ -233,6 +240,12 @@ CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `
 
 也可修改 `.github/release-refresh.json` 中的同名字段并推送到 `main`，触发同一刷新流程；只改流程或其他代码不会触发这条发布请求。
 
+
+### 同步正式版到 CNB
+
+`.github/workflows/cnb-release.yml` 在符合条件的标签构建成功后运行，也支持手动指定正式版标签。仓库变量 `CNB_REPO` 指定目标仓库，`CNB_TOKEN` 通过 Actions Secret 提供。工作流同步版本标签和正式版附件，验证匿名下载后才同步触发工作流时的 GitHub `main` 分支头。该分支头可能包含标签之后的提交，复现安装包应检出对应标签。
+
+手动补齐历史标签时可启用 `sync_all_tags`。只有标签的版本不会因此生成正式 Release。修改同步逻辑后运行 `node --test tools/validation/test-cnb-release.mjs`。
 
 ## WinGet 分发
 

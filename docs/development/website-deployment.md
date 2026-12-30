@@ -26,6 +26,12 @@ GitHub API 使用工作流自动提供的 `GITHUB_TOKEN`，无需额外 PAT。Cl
 - 使用 Node.js 26 LTS 执行 `npm ci`、网站测试、类型检查、双语生成与手册链接检查，通过后使用固定 Wrangler 版本部署。部署任务串行运行，不中断正在进行的部署。
 - 发布 `release.json`，记录标签、提交、更新日志修订来源提交、最终文档 SHA-256 和三个发行包的文件名、字节数与 SHA-256；部署后核对线上记录和指南页面。构建失败不会触碰线上；部署后验证失败会报告错误，需检查 Cloudflare 部署记录，不会自动回滚。
 
+### 下载线路与客户端校验
+
+官网为 EXE、普通 ZIP 和便携 ZIP 分别提供 CNB 与 GitHub 的下载链接和对应的 `.sha256`。下载区可展开并复制完整校验值。两个来源指向同一版本、同一文件，不能为镜像单独生成不同的程序包。
+
+`/release.json` 的 `tag` 标识发行版本，`assets.installed`、`assets.standard` 和 `assets.portable` 分别提供文件名、字节数和 SHA-256。修改时同步核对 `website/scripts/check-manual.mjs` 与[客户端校验规则](build.md#应用更新检查)。如果同版本校验失败，先比较正式版附件、镜像和线上清单，再决定是否重试部署。
+
 ## 手动重试
 
 工作流合入并推送 GitHub 默认分支后，在 **Actions → Deploy website → Run workflow** 执行。`release_tag` 留空选择最新正式版，也可填当前最新标签，例如 `v0.25.3`；旧版本会被拒绝。此入口无需重新构建 Windows 安装包。
