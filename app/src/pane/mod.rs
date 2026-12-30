@@ -108,6 +108,7 @@ pub struct Item {
 pub struct ItemDetails {
     pub grid_position: Option<GridPosition>,
     pub free_position: Option<luciddesk_core::PointDip>,
+    pub free_layer: u64,
     pub defer_placeholder: bool,
     // A folder snapshot and its visible model share immutable display text.
     pub kind: Arc<str>,
@@ -391,6 +392,7 @@ fn desktop_items_for(state: &PaneApp, id: PanelId, current: Option<&[Item]>) -> 
     let fixed = panel.is_some_and(Panel::fixed_grid);
     let details = |item: &luciddesk_core::DesktopItem| ItemDetails {
         free_position: free_grid.map(|grid| free_layout::point(item, grid)),
+        free_layer: item.pane_layer(),
         grid_position: if fixed {
             match item.placement() {
                 DesktopPlacement::Pane { position, .. } => Some(*position),

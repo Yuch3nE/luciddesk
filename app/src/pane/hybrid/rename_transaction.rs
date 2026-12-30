@@ -260,11 +260,9 @@ fn replace_item(s: &mut PaneApp, old: &ShellIdentity, renamed: luciddesk_shell::
     }
     for item in s.workspace.desktop_items_mut() {
         if item.identity().equivalent_to(old) {
-            let placement = item.placement().clone();
-            let position = item.pane_position();
-            *item = DesktopItem::new(renamed.identity.clone(), renamed.display_name.clone());
-            item.set_placement(placement);
-            item.set_pane_position(position);
+            let mut replacement = DesktopItem::new(renamed.identity.clone(), renamed.display_name.clone());
+            replacement.copy_placement_from(item);
+            *item = replacement;
         }
     }
     let old_key = old.persistent_key();
@@ -393,6 +391,7 @@ mod tests {
         let point = luciddesk_core::PointDip::new(12.0, 42.0);
         let original = s.workspace.desktop_item_mut(&old).unwrap();
         original.set_pane_position(Some(point));
+        original.set_pane_layer(7);
         let placement = original.placement().clone();
         let mut inventory = s.workspace.desktop_items().to_vec();
         inventory.push(DesktopItem::new(identity.clone(), "Recovered"));
@@ -412,6 +411,7 @@ mod tests {
         let recovered = entries.next().unwrap();
         assert_eq!(recovered.placement(), &placement);
         assert_eq!(recovered.pane_position(), Some(point));
+        assert_eq!(recovered.pane_layer(), 7);
         assert!(entries.next().is_none());
     }
 

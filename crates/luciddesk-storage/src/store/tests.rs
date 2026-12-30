@@ -1364,3 +1364,43 @@ fn legacy_panel_keeps_factory_values_that_differ_from_workspace() {
     }));
     assert_eq!(store.load_workspace().unwrap().panel_options(id), PaneOptions::DEFAULT);
 }
+
+#[test]
+fn free_icon_layers_follow_the_item_and_clear_on_release_grid_or_removal() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("layers.db");
+    let id = PanelId::new(1);
+    let mut p = Panel::new(id, "Free", RectDip::default());
+    p.inherit_arrangement(true, true);
+    let mut w = Workspace::from_panels(vec![p]).unwrap();
+    w.reconcile_desktop_items(["a", "b", "c"].map(|name| {
+        let mut it = DesktopItem::new(ShellIdentity::Namespace { parsing_name: name.into() }, name);
+        it.set_placement(DesktopPlacement::Pane { pane_id: id, position: GridPosition::new(0, 0) });
+        it.set_pane_position(Some(luciddesk_core::PointDip::new(5.5, 20.0)));
+        it.set_pane_layer(42);
+        it
+    }));
+    WorkspaceStore::open(&path).unwrap().save_workspace(&w).unwrap();
+    let mut store = WorkspaceStore::open(&path).unwrap();
+    let mut loaded = store.load_workspace().unwrap();
+    assert!(loaded.panel(id).unwrap().free_layout());
+    assert_eq!(loaded.desktop_items(), w.desktop_items());
+    let revision = store.change_count();
+    store.save_workspace(&loaded).unwrap();
+    assert_eq!(store.change_count(), revision);
+    store.save_desktop_items(&loaded.desktop_items()[..1]).unwrap();
+    assert_eq!(store.change_count(), revision);
+    loaded.desktop_items_mut()[0].set_pane_layer(43);
+    store.save_desktop_items(&loaded.desktop_items()[..1]).unwrap();
+    assert_eq!(store.load_workspace().unwrap().desktop_items(), loaded.desktop_items());
+    loaded.desktop_items_mut()[0].set_placement(DesktopPlacement::default());
+    store.save_desktop_items(&loaded.desktop_items()[..1]).unwrap();
+    assert_eq!(store.load_workspace().unwrap(), loaded);
+    loaded.desktop_items_mut()[1].set_pane_position(None);
+    loaded.reconcile_desktop_items(loaded.desktop_items()[..2].to_vec());
+    store.save_workspace(&loaded).unwrap();
+    assert_eq!(store.load_workspace().unwrap(), loaded);
+    assert_eq!(store.connection.query_row(
+        "SELECT count(*) FROM metadata WHERE key GLOB 'pane_layer:*'", [], |row| row.get::<_, u32>(0),
+    ).unwrap(), 0);
+}

@@ -21,6 +21,14 @@ pub(super) struct GeometryCache {
     height: f32,
     columns: usize,
     heights: Vec<f32>,
+    // Empty when the normal grid/list order already paints back to front.
+    paint_order: Vec<usize>,
+}
+
+impl GeometryCache {
+    fn item_at(&self, slot: usize) -> usize {
+        self.paint_order.get(slot).copied().unwrap_or(slot)
+    }
 }
 
 /// UI gestures retain horizontal position; loaded settings reset both axes.
@@ -278,7 +286,8 @@ impl GroupModel {
         let selection = items.iter().enumerate()
             .filter_map(|(index, item)| identities.contains(&item.identity).then_some(index)).collect();
         let same_geometry = self.items.len() == items.len() && self.items.iter().zip(&items).all(|(old, new)|
-            old.label == new.label && old.details.grid_position == new.details.grid_position && old.details.free_position == new.details.free_position);
+            old.label == new.label && old.details.grid_position == new.details.grid_position && old.details.free_position == new.details.free_position
+                && old.details.free_layer == new.details.free_layer);
         let cache = self.geometry_cache.get_mut();
         if same_geometry {
             if let Some(key) = &mut cache.key { key.items_address = items.as_ptr() as usize; }
@@ -331,6 +340,10 @@ impl GroupModel {
                 } else if let Some(p) = item.details.grid_position {
                     cached.width = cached.width.max((p.column as f32 + 1.0) * grid.cell_width);
                 }
+            }
+            if self.free_layout && !self.items.is_sorted_by_key(|item| item.details.free_layer) {
+                cached.paint_order = (0..self.items.len()).collect();
+                cached.paint_order.sort_by_key(|&index| self.items[index].details.free_layer);
             }
             *self.geometry_cache.borrow_mut() = cached;
         }
@@ -462,10 +475,12 @@ impl GroupModel {
             self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| p.row < first))..
                 self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| p.row < end))
         };
-        range.filter(move |&index| {
-            if !free { return true; }
+        let geometry = free.then(|| self.geometry());
+        range.filter_map(move |slot| {
+            let Some(geometry) = geometry.as_ref() else { return Some(slot); };
+            let index = geometry.item_at(slot);
             let (_, y) = self.cell(grid, index);
-            y < bottom && y + self.geometry().heights[index] > top
+            (y < bottom && y + geometry.heights[index] > top).then_some(index)
         })
     }
     /// Client DIPs to a drop destination. Free scroll is in DIPs; grid scroll is in rows.
@@ -591,7 +606,14 @@ impl GroupModel {
         };
         if self.free_layout && !self.is_list() {
             if y < grid.content_top { return None; }
-            return (0..self.items.len()).rev().find(|&i| contains(i));
+            let geometry = self.geometry();
+            return (0..self.items.len()).rev().map(|slot| geometry.item_at(slot)).find(|&i| {
+                // Reject off-cell candidates before measuring a label at the current DPI.
+                let (left, top) = self.cell(grid, i);
+                x >= left && x < left + grid.cell_width
+                    && target_y >= top && target_y < top + grid.cell_height
+                    && contains(i)
+            });
         }
         if self.fixed_grid && !self.is_list() {
             if x < layout::PADDING || y < grid.content_top { return None; }

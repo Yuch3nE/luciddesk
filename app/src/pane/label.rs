@@ -395,4 +395,21 @@ mod cache_tests {
         assert_ne!(layout(1).raw(), oldest.raw());
         super::clear_thread_cache();
     }
+    #[test]
+    fn free_hit_only_measures_labels_under_the_pointer() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = crate::pane::tests::test_state();
+        let mut m = crate::pane::create_model(&state, luciddesk_core::PanelId::new(1)).unwrap();
+        m.fixed_grid = true;
+        m.free_layout = true;
+        for (i, item) in m.items.iter_mut().enumerate() {
+            item.details.free_position = Some(luciddesk_core::PointDip::new(0.0, i as f32 * 200.0));
+        }
+        let g = m.grid(400.0, 300.0);
+        super::clear_thread_cache();
+        assert_eq!(m.hit(g, 240.0, g.content_top + 22.0, 1.5), None);
+        assert_eq!(CACHE.with_borrow(super::LruCache::len), 0);
+        assert_eq!(m.hit(g, 54.0, g.content_top + 22.0, 1.5), Some(0));
+        assert_eq!(CACHE.with_borrow(super::LruCache::len), 1);
+    }
 }

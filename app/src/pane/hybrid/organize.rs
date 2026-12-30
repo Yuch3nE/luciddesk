@@ -251,6 +251,7 @@ struct UndoEntry {
     pane: PanelId,
     cell: Option<GridPosition>,
     pane_position: Option<luciddesk_core::PointDip>,
+    pane_layer: u64,
 }
 
 impl UndoEntry {
@@ -262,6 +263,7 @@ impl UndoEntry {
             && workspace.panel(self.pane).is_some_and(|panel| panel.fixed_grid() == self.cell.is_some())
             && self.cell.is_none_or(|cell| cell == *position)
             && item.pane_position() == self.pane_position
+            && item.pane_layer() == self.pane_layer
     }
 }
 
@@ -286,6 +288,7 @@ impl OrganizeUndo {
                         pane: pane_id,
                         cell: after.panel(pane_id).filter(|panel| panel.fixed_grid()).map(|_| position),
                         pane_position: grouped.pane_position(),
+                        pane_layer: grouped.pane_layer(),
                     },
                 ))
             })

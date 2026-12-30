@@ -86,11 +86,11 @@ pub(super) fn move_items(
     destination: PointDip,
 ) -> Result<(), String> {
     let g = grid(w, source);
-    let columns = fixed_grid::columns(w, source);
     let fixed = w.panel(source).is_some_and(Panel::fixed_grid);
+    let columns = fixed_grid::visible_columns(w, source);
     let selected: std::collections::HashSet<_> = keys.iter().map(String::as_str).collect();
     let mut origin = None;
-    let positions: Vec<_> = ordered_desktop_indices(w, source)
+    let mut positions: Vec<_> = ordered_desktop_indices(w, source)
         .enumerate()
         .filter_map(|(slot, index)| {
             let item = &w.desktop_items()[index];
@@ -104,33 +104,43 @@ pub(super) fn move_items(
                     (slot / columns) as f32 * g.cell_height,
                 )
             };
-            if key == anchor { origin = Some(p); }
+            if key == anchor { origin = Some((index, p)); }
             Some((index, p))
         })
         .collect();
-    let origin = origin.ok_or("dragged item is no longer available")?;
-    let min_x = positions
-        .iter()
-        .map(|(_, p)| p.x)
-        .fold(f32::INFINITY, f32::min);
-    let min_y = positions
-        .iter()
-        .map(|(_, p)| p.y)
-        .fold(f32::INFINITY, f32::min);
-    if w.panel(target).is_none() { return Err("target panel is unavailable".into()); }
-    let target_grid = grid(w, target);
-    let dx = (destination.x - origin.x).max(-min_x);
-    let dy = (destination.y - origin.y).max(-min_y);
-    for (index, p) in positions {
-        let p = PointDip::new(p.x + dx, p.y + dy);
+    let (grabbed, origin) = origin.ok_or("dragged item is no longer available")?;
+    if positions.len() != selected.len() {
+        return Err("dragged selection is no longer available".into());
+    }
+    if !w.panel(target).is_some_and(Panel::free_layout) {
+        return Err("target panel is unavailable".into());
+    }
+    // Keep the selected layers together, with the grabbed icon on top.
+    positions.sort_by_key(|&(i, _)| (i == grabbed, w.desktop_items()[i].pane_layer()));
+    let delta = PointDip::new(destination.x - origin.x, destination.y - origin.y);
+    place_dragged(w, target, positions, delta);
+    Ok(())
+}
+
+fn place_dragged(w: &mut Workspace, id: PanelId, positions: Vec<(usize, PointDip)>, delta: PointDip) {
+    // Clamp the whole group to the content origin without compressing gaps.
+    let dx = positions.iter().fold(delta.x, |dx, (_, p)| dx.max(-p.x));
+    let dy = positions.iter().fold(delta.y, |dy, (_, p)| dy.max(-p.y));
+    let g = grid(w, id);
+    let mut layer = w.desktop_items().iter()
+        .filter(|i| matches!(i.placement(), DesktopPlacement::Pane { pane_id, .. } if *pane_id == id))
+        .map(DesktopItem::pane_layer).max().unwrap_or(0);
+    for (index, offset) in positions {
+        let p = PointDip::new(offset.x + dx, offset.y + dy);
         let item = &mut w.desktop_items_mut()[index];
         item.set_placement(DesktopPlacement::Pane {
-            pane_id: target,
-            position: GridPosition::new((p.x / target_grid.cell_width) as u32, (p.y / target_grid.cell_height) as u32),
+            pane_id: id,
+            position: GridPosition::new((p.x / g.cell_width) as u32, (p.y / g.cell_height) as u32),
         });
         item.set_pane_position(Some(p));
+        layer = layer.saturating_add(1);
+        item.set_pane_layer(layer);
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -489,6 +499,36 @@ mod tests {
         for (i,p) in s.workspace.desktop_items().iter().zip(points) { assert_eq!(point(i,g),p); }
         let items=items_for(&s,id);set_order(&mut s.workspace,id,&items);
         assert!(s.workspace.desktop_items().iter().all(|i|i.pane_position().is_some()));
+    }
+
+    #[test]
+    fn free_drop_raises_the_grabbed_icon_without_reordering_the_list() {
+        let _sta = test_support::apartment();
+        let mut state = fixture();
+        let id = PanelId::new(1);
+        let key = state.workspace.desktop_items()[0].identity().persistent_key();
+        let position = state.workspace.desktop_items()[1].pane_position().unwrap();
+        move_items(&mut state.workspace, id, id, std::slice::from_ref(&key), &key, position).unwrap();
+        state.store.save_workspace(&state.workspace).unwrap();
+        let writes = state.store.change_count();
+        state.workspace = state.store.load_workspace().unwrap();
+        state.store.save_workspace(&state.workspace).unwrap();
+        assert_eq!(state.store.change_count(), writes);
+        let mut model = create_model(&state, id).unwrap();
+        let grid = model.grid(480.0, 300.0);
+        let (x, y) = model.cell(grid, 0);
+        assert_eq!(model.items[0].label, "A");
+        assert_eq!(model.cell(grid, 1), (x, y));
+        assert_eq!(model.hit(grid, x + 20.0, y + 20.0, 1.5), Some(0));
+        assert_eq!(model.visible_indices(grid, 0.0, 300.0).next_back(), Some(0));
+        // A layer-only update must invalidate the cached order, without moving an icon.
+        let mut items = model.items.clone();
+        items[1].details.free_layer = items[0].details.free_layer + 1;
+        model.replace_items(items);
+        assert_eq!(model.hit(grid, x + 20.0, y + 20.0, 1.5), Some(1));
+        model.list_view = true;
+        let grid = model.grid(480.0, 300.0);
+        assert_eq!(model.visible_indices(grid, 0.0, 300.0).next(), Some(0));
     }
 
     #[test]

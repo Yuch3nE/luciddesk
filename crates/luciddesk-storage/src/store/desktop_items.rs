@@ -81,7 +81,20 @@ impl WorkspaceStore {
     }
 }
 
+// Sparse, optional metadata keeps the v1 table and existing grid coordinates intact.
+fn pane_layers(connection: &Connection) -> Result<HashMap<String, u64>, StoreError> {
+    let mut query = connection.prepare_cached(
+        "SELECT substr(key, length('pane_layer:') + 1), value FROM metadata WHERE key GLOB 'pane_layer:*'",
+    )?;
+    let rows = query.query_map([], |row| {
+        let value: String = row.get(1)?;
+        Ok((row.get(0)?, value.parse().unwrap_or_default()))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopItem>, StoreError> {
+    let layers = pane_layers(connection)?;
     let mut statement = connection.prepare(
         "SELECT identity_kind, identity_value, volume_id, file_id, display_name,
                 placement_kind, monitor_id, x, y, pane_id, grid_column, grid_row
@@ -104,8 +117,13 @@ pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopI
         })
     })?;
     rows.map(|row| {
-        row.map_err(StoreError::from)
-            .and_then(PersistedDesktopItem::into_item)
+        let mut item = row?.into_item()?;
+        if item.pane_position().is_some() && !layers.is_empty()
+            && let Some(&layer) = layers.get(&item.identity().persistent_key())
+        {
+            item.set_pane_layer(layer);
+        }
+        Ok(item)
     })
     .collect()
 }
@@ -114,6 +132,19 @@ pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopI
 pub(super) enum DesktopWrite {
     Patch,
     Snapshot,
+}
+
+fn write_pane_layer(transaction: &Transaction<'_>, key: &str, layer: u64) -> Result<(), StoreError> {
+    if layer == 0 {
+        transaction.prepare_cached("DELETE FROM metadata WHERE key='pane_layer:' || ?1")?
+            .execute([key])?;
+    } else {
+        transaction.prepare_cached(
+            "INSERT INTO metadata(key,value) VALUES('pane_layer:' || ?1,?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value",
+        )?.execute(params![key, layer.to_string()])?;
+    }
+    Ok(())
 }
 
 pub(super) fn write_desktop_items(
@@ -134,6 +165,11 @@ pub(super) fn write_desktop_items(
                  identity_key, identity_kind, identity_value, volume_id, file_id, display_name,
                  placement_kind, monitor_id, x, y, pane_id, grid_column, grid_row
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(identity_key) DO UPDATE SET identity_kind=excluded.identity_kind,identity_value=excluded.identity_value,volume_id=excluded.volume_id,file_id=excluded.file_id,display_name=excluded.display_name,placement_kind=excluded.placement_kind,monitor_id=excluded.monitor_id,x=excluded.x,y=excluded.y,pane_id=excluded.pane_id,grid_column=excluded.grid_column,grid_row=excluded.grid_row WHERE (identity_kind,identity_value,volume_id,file_id,display_name,placement_kind,monitor_id,x,y,pane_id,grid_column,grid_row) IS NOT (excluded.identity_kind,excluded.identity_value,excluded.volume_id,excluded.file_id,excluded.display_name,excluded.placement_kind,excluded.monitor_id,excluded.x,excluded.y,excluded.pane_id,excluded.grid_column,excluded.grid_row)")?;
+    // Partial releases must not fetch layer metadata for every other pane.
+    let mut layers = match mode {
+        DesktopWrite::Patch => HashMap::new(),
+        DesktopWrite::Snapshot => pane_layers(transaction)?,
+    };
     let mut prune_origins = false;
     for item in items {
         let key = item.identity().persistent_key();
@@ -194,6 +230,10 @@ pub(super) fn write_desktop_items(
             ],
         )?;
         prune_origins |= changed != 0 && placement_kind == "free";
+        let layer = item.pane_layer();
+        if matches!(mode, DesktopWrite::Patch) || layers.remove(&key).unwrap_or_default() != layer {
+            write_pane_layer(transaction, &key, layer)?;
+        }
     }
     if !obsolete.is_empty() {
         prune_origins = true;
@@ -201,6 +241,9 @@ pub(super) fn write_desktop_items(
         for key in obsolete {
             delete.execute([key])?;
         }
+    }
+    for key in layers.keys() {
+        write_pane_layer(transaction, key, 0)?;
     }
     if prune_origins {
         transaction.prepare_cached(
