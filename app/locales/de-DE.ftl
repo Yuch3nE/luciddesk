@@ -952,14 +952,17 @@ ui-project-website = { "Projektseite" }
 # 运行状态
 ui-status = { "Status" }
 
-# 操作系统
-ui-operating-system = { "Betriebssystem" }
+# 系统环境
+ui-operating-system = { "System" }
 
 # 桌面连接
 ui-desktop-connection = { "Desktopverbindung" }
 desktop-status-connected = Verbunden
-desktop-status-unavailable = Nicht verfügbar
+desktop-status-unavailable = Getrennt
 desktop-status-reconnecting = Verbindungsaufbau
+desktop-status-connected-description = LucidDesk verwaltet die Symbole auf dem Windows-Desktop.
+desktop-status-reconnecting-description = Verbindung zum Windows-Desktop wird wiederhergestellt…
+desktop-status-unavailable-description = Nicht mit dem Windows-Desktop verbunden. Die Verwaltung der Desktopsymbole ist pausiert.
 
 # 重新连接
 ui-reconnect = { "Neu verbinden" }

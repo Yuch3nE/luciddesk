@@ -222,7 +222,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut scroll = ScrollState::default();
     let mut scroll_drag = ScrollDrag::default();
     let mut scroll_page = page;
-    let mut desktop_connected = false;
+    let mut desktop = runtime::DesktopStatus::Unavailable;
     let mut diagnostics_copied = false;
     let mut skill_prompt_copied = false;
     let mut cli_enabled = control::enabled(&state.borrow().store);
@@ -575,7 +575,11 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     panels = state.workspace.panels().to_vec();
                     snapshot_changed = true;
                 }
-                desktop_connected = state.session.is_some();
+                let current = runtime::desktop_status(&state);
+                if desktop != current {
+                    desktop = current;
+                    diagnostics_copied = false;
+                }
                 if matches!(page, 6 | 9 | 10) {
                     let fresh = recovery::view(&state);
                     snapshot_changed |= fresh != backup_view;
@@ -669,7 +673,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     show_panels_shortcut, show_hotkey::status()),
                 maximized,
                 search_enabled,
-                (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
+                (desktop, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
                     update_available, (page == 5).then(|| {
                         let updates = updates.borrow();
                         (updates.status(), updates.route_key(), updates.release_page(), updates.last_checked().map(str::to_owned))
@@ -739,7 +743,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         }
                     }
                     if page == 5 {
-                        layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
+                        layout::about_updates(&mut body, w, desktop, diagnostics_copied, &updates.borrow(), auto_check_updates);
                     } else {
                         body.update_available = update_available;
                     }

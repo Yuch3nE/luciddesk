@@ -952,14 +952,17 @@ ui-project-website = { "Project website" }
 # 运行状态
 ui-status = { "Status" }
 
-# 操作系统
-ui-operating-system = { "Operating system" }
+# 系统环境
+ui-operating-system = { "System" }
 
 # 桌面连接
 ui-desktop-connection = { "Desktop connection" }
 desktop-status-connected = Connected
-desktop-status-unavailable = Unavailable
+desktop-status-unavailable = Disconnected
 desktop-status-reconnecting = Reconnecting
+desktop-status-connected-description = LucidDesk is managing Windows desktop icons.
+desktop-status-reconnecting-description = Reconnecting to the Windows desktop…
+desktop-status-unavailable-description = Not connected to the Windows desktop. Desktop icon hosting is paused.
 
 # 重新连接
 ui-reconnect = { "Reconnect" }

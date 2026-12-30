@@ -50,6 +50,13 @@ impl SystemInfo {
 pub fn report() -> String {
     system().report()
 }
+pub fn display_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "ARM64",
+        arch => arch,
+    }
+}
 
 #[cfg(test)]
 mod tests {

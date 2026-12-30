@@ -952,14 +952,17 @@ ui-project-website = { "專案首頁" }
 # 运行状态
 ui-status = { "執行狀態" }
 
-# 操作系统
-ui-operating-system = { "作業系統" }
+# 系统环境
+ui-operating-system = { "系統環境" }
 
 # 桌面连接
 ui-desktop-connection = { "桌面連線" }
 desktop-status-connected = 已連線
-desktop-status-unavailable = 暫時無法使用
+desktop-status-unavailable = 未連線
 desktop-status-reconnecting = 正在重新連線
+desktop-status-connected-description = LucidDesk 正在管理 Windows 桌面圖示。
+desktop-status-reconnecting-description = 正在重新連線至 Windows 桌面…
+desktop-status-unavailable-description = 目前未連線至 Windows 桌面，桌面圖示託管已暫停。
 
 # 重新连接
 ui-reconnect = { "重新連線" }

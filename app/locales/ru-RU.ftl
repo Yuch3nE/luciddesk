@@ -952,14 +952,17 @@ ui-project-website = { "Сайт проекта" }
 # 运行状态
 ui-status = { "Состояние" }
 
-# 操作系统
-ui-operating-system = { "Операционная система" }
+# 系统环境
+ui-operating-system = { "Система" }
 
 # 桌面连接
 ui-desktop-connection = { "Подключение к рабочему столу" }
 desktop-status-connected = Подключено
-desktop-status-unavailable = Недоступно
+desktop-status-unavailable = Отключено
 desktop-status-reconnecting = Подключение
+desktop-status-connected-description = LucidDesk управляет значками на рабочем столе Windows.
+desktop-status-reconnecting-description = Повторное подключение к рабочему столу Windows…
+desktop-status-unavailable-description = Нет подключения к рабочему столу Windows. Размещение значков приостановлено.
 
 # 重新连接
 ui-reconnect = { "Переподключить" }

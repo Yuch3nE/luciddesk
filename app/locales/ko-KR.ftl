@@ -952,14 +952,17 @@ ui-project-website = { "프로젝트 홈페이지" }
 # 运行状态
 ui-status = { "상태" }
 
-# 操作系统
-ui-operating-system = { "운영 체제" }
+# 系统环境
+ui-operating-system = { "시스템 환경" }
 
 # 桌面连接
 ui-desktop-connection = { "바탕 화면 연결" }
 desktop-status-connected = 연결됨
-desktop-status-unavailable = 사용 불가
+desktop-status-unavailable = 연결 끊김
 desktop-status-reconnecting = 다시 연결 중
+desktop-status-connected-description = LucidDesk가 Windows 바탕 화면 아이콘을 관리하고 있습니다.
+desktop-status-reconnecting-description = Windows 바탕 화면에 다시 연결하는 중…
+desktop-status-unavailable-description = Windows 바탕 화면에 연결되지 않아 바탕 화면 아이콘 관리가 일시 중지되었습니다.
 
 # 重新连接
 ui-reconnect = { "다시 연결" }

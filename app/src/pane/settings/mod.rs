@@ -189,7 +189,7 @@ struct Scene {
     description_tips: Vec<(usize, String)>,
     cards: Vec<Rect>,
     segment_tracks: Vec<SegmentTrack>,
-    status_pills: Vec<(Rect, bool)>,
+    status_pills: Vec<(Rect, luciddesk_window::controls::BadgeTone)>,
     hero_banner: Option<Rect>,
     brand_art_width: f32,
     update_available: bool,

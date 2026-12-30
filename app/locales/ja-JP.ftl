@@ -952,14 +952,17 @@ ui-project-website = { "プロジェクトサイト" }
 # 运行状态
 ui-status = { "状態" }
 
-# 操作系统
-ui-operating-system = { "オペレーティングシステム" }
+# 系统环境
+ui-operating-system = { "システム環境" }
 
 # 桌面连接
 ui-desktop-connection = { "デスクトップ接続" }
 desktop-status-connected = 接続済み
-desktop-status-unavailable = 利用できません
+desktop-status-unavailable = 未接続
 desktop-status-reconnecting = 再接続中
+desktop-status-connected-description = LucidDesk が Windows のデスクトップアイコンを管理しています。
+desktop-status-reconnecting-description = Windows デスクトップに再接続しています…
+desktop-status-unavailable-description = Windows デスクトップに未接続のため、デスクトップアイコンの管理を一時停止しています。
 
 # 重新连接
 ui-reconnect = { "再接続" }

@@ -1300,7 +1300,7 @@ pub(super) fn about_status(s: &mut Scene, width: f32, copied: bool) {
     about_updates(
         s,
         width,
-        true,
+        runtime::DesktopStatus::Connected,
         copied,
         &crate::updates::Controller::default(),
         true,
@@ -1310,7 +1310,7 @@ pub(super) fn about_status(s: &mut Scene, width: f32, copied: bool) {
 pub(super) fn about_updates(
     s: &mut Scene,
     width: f32,
-    connected: bool,
+    desktop: runtime::DesktopStatus,
     copied: bool,
     updates: &crate::updates::Controller,
     auto_check: bool,
@@ -1336,7 +1336,7 @@ pub(super) fn about_updates(
         crate::updates::Channel::GitHub => github_update_card(&mut form, updates, auto_check, notes),
     }
     form.about_section(crate::i18n::text("ui-status"));
-    form.desktop_connection(connected, copied);
+    form.desktop_connection(desktop, copied);
     form.about_section(crate::i18n::text("ui-project-resources"));
     use luciddesk_window::control_style as icon;
     form.resource_grid(vec![

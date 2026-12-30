@@ -3758,7 +3758,7 @@ fn msix_about_only_offers_the_store_link_for_store_installs() {
                 let updates = Controller::with_channel(channel);
                 let mut body = layout::scene(800.0, 568.0, 5, false,
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
-                layout::about_updates(&mut body, 800.0, true, false, &updates, true);
+                layout::about_updates(&mut body, 800.0, runtime::DesktopStatus::Connected, false, &updates, true);
                 let message = updates.status();
                 assert!(body.text.iter().any(|(_, label, style)| label == updates.edition() && *style == Tokens::MONO_BADGE));
                 assert!(!body.update_available);
@@ -3790,7 +3790,7 @@ fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
                 let mut body = layout::scene(width, 568.0, 5, false,
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 let updates = crate::updates::Controller::with_available_version("99.1.2");
-                layout::about_updates(&mut body, width, true, false, &updates, true);
+                layout::about_updates(&mut body, width, runtime::DesktopStatus::Connected, false, &updates, true);
                 assert!(body.update_available);
                 let time = body.text.iter().find(|(_, text, _)| text.contains(updates.last_checked().unwrap())).unwrap().0;
                 for control in body.controls.iter().filter(|c| matches!(c.action, Action::AutoCheckUpdates(_) | Action::Dropdown(_))) {
@@ -3846,7 +3846,7 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
             for enabled in [false, true] {
                 let mut body = layout::scene(900.0, 568.0, 5, false,
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
-                layout::about_updates(&mut body, 900.0, true, false,
+                layout::about_updates(&mut body, 900.0, runtime::DesktopStatus::Connected, false,
                     &crate::updates::Controller::default(), enabled);
                 let toggle = body.controls.iter().find(|c| matches!(c.action, Action::AutoCheckUpdates(_))).unwrap();
                 assert!(toggle.enabled);
@@ -3869,8 +3869,10 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
                 let label = |key| body.text.iter().find(|(_, text, _)| text == crate::i18n::text(key)).unwrap().0;
                 let connection = label("ui-desktop-connection");
                 assert!(card.bottom <= connection.top);
-                let system = body.text.iter().find(|(_, value, _)| value.contains(std::env::consts::ARCH)).unwrap();
-                assert!(connection.bottom <= system.0.top && system.1.contains(&crate::system_info::system().summary()));
+                let summary = crate::system_info::system().summary();
+                let system = body.text.iter().find(|(_, value, _)| value.contains(&summary)).unwrap();
+                let arch = body.text.iter().find(|(_, value, style)| value == crate::system_info::display_arch() && *style == Tokens::NEUTRAL_BADGE).unwrap();
+                assert!(connection.bottom <= system.0.top && arch.0.top >= connection.bottom);
                 let notice = crate::i18n::format("update-available", &[("version", "99.1.2".into())]);
                 assert!(notice.contains("99.1.2"));
                 assert!(!notice.contains("update-available"));
@@ -3891,7 +3893,7 @@ fn about_opens_update_details_for_both_verified_and_manual_releases() {
             Default::default(),
         );
         let updates = crate::updates::Controller::with_release("99.1.2", installable);
-        layout::about_updates(&mut body, 900.0, true, false, &updates, true);
+        layout::about_updates(&mut body, 900.0, runtime::DesktopStatus::Connected, false, &updates, true);
         assert!(body.controls.iter().any(|control|
             matches!(control.action, Action::ViewUpdate) && matches!(control.kind, ControlKind::PrimaryButton)));
         assert!(body.controls.iter().any(|control| matches!(control.action, Action::CurrentReleaseNotes)));
@@ -3906,7 +3908,7 @@ fn about_offers_retry_and_current_notes_when_manifest_verification_fails() {
             let mut body = layout::scene(800.0, 568.0, 5, false,
                 (PanelTheme::Dark, Backdrop::Mica), Default::default());
             let updates = crate::updates::Controller::with_failed_manifest("99.1.2", "invalid signature");
-            layout::about_updates(&mut body, 800.0, true, false, &updates, true);
+            layout::about_updates(&mut body, 800.0, runtime::DesktopStatus::Connected, false, &updates, true);
             assert!(body.text.iter().any(|(_, text, style)|
                 text.contains("99.1.2") && text.contains(crate::i18n::text("update-manifest-unavailable"))
                     && *style != Tokens::STATUS_GOOD));
@@ -3934,7 +3936,7 @@ fn about_keeps_the_same_cancel_button_when_confirmation_wins() {
     let update_controls = |updates: &crate::updates::Controller, enabled| {
         let mut body = layout::scene(900.0, 568.0, 5, false,
             (PanelTheme::Dark, Backdrop::Mica), Default::default());
-        layout::about_updates(&mut body, 900.0, true, false, updates, true);
+        layout::about_updates(&mut body, 900.0, runtime::DesktopStatus::Connected, false, updates, true);
         let cancel = body.controls.iter().find(|control| matches!(control.action, Action::CancelUpdate)).unwrap();
         assert_eq!(cancel.enabled, enabled);
         assert!(!body.controls.iter().any(|control| matches!(control.action,
@@ -4045,57 +4047,94 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
 
     // Verify semantic badge tones for available update and failed manifest.
     let mut available_body = layout::scene(940.0, 580.0, 5, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
-    layout::about_updates(&mut available_body, 940.0, true, false, &crate::updates::Controller::with_available_version("99.1.2"), true);
+    layout::about_updates(&mut available_body, 940.0, runtime::DesktopStatus::Connected, false, &crate::updates::Controller::with_available_version("99.1.2"), true);
     assert_eq!(available_body.icon_badges[0].2, BadgeTone::Accent);
     assert!(available_body.text.iter().any(|(_, t, style)| t.contains("99.1.2") && *style == Tokens::STATUS_ACCENT_SMALL));
 
     let mut failed_body = layout::scene(940.0, 580.0, 5, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
-    layout::about_updates(&mut failed_body, 940.0, false, false, &crate::updates::Controller::with_failed_manifest("99.1.2", "bad sig"), true);
+    layout::about_updates(&mut failed_body, 940.0, runtime::DesktopStatus::Unavailable, false, &crate::updates::Controller::with_failed_manifest("99.1.2", "bad sig"), true);
     assert_eq!(failed_body.icon_badges[0].2, BadgeTone::Danger);
     assert_eq!(failed_body.icon_badges[1].2, BadgeTone::Danger);
     assert!(failed_body.text.iter().any(|(_, t, style)| t.contains("99.1.2") && *style == Tokens::STATUS_ERROR_SMALL));
 }
 
 #[test]
-fn about_connection_and_system_share_one_card_in_both_states() {
+fn about_connection_and_system_share_one_card_in_all_states() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             for width in [800.0, 940.0, 1440.0] {
-                for connected in [false, true] {
+                use runtime::DesktopStatus;
+                for status in [DesktopStatus::Unavailable, DesktopStatus::Connected, DesktopStatus::Reconnecting,
+                    DesktopStatus::Failure { occupied: false, manager: None },
+                    DesktopStatus::Failure { occupied: true, manager: None },
+                    DesktopStatus::Failure { occupied: false, manager: Some("Stardock Fences") }] {
                     let make = |copied| {
                         let mut body = scene(width, 560.0, usize::MAX, false,
                             (PanelTheme::Dark, Backdrop::Mica), Default::default());
-                        SettingsForm::continuation(&mut body, width, 76.0).desktop_connection(connected, copied);
+                        SettingsForm::continuation(&mut body, width, 76.0).desktop_connection(status, copied);
                         body
                     };
                     let body = make(false);
                     let copied = make(true);
                     assert_eq!(body.cards.len(), 1);
+                    assert_eq!(body.separators.len(), 1);
                     let card = body.cards[0];
-                    let info = body.text.iter().find(|(_, label, _)| label.contains(std::env::consts::ARCH)).unwrap().0;
-                    assert!(info.top >= card.top && info.bottom <= card.bottom);
+                    let sep = body.separators[0];
+                    assert!(sep.top > card.top && sep.bottom < card.bottom);
+                    let summary = crate::system_info::system().summary();
+                    let info = body.text.iter().find(|(_, label, _)| label.contains(&summary)).unwrap().0;
+                    let arch = body.text.iter().find(|(_, label, style)| {
+                        label == crate::system_info::display_arch() && *style == Tokens::NEUTRAL_BADGE
+                    }).unwrap().0;
+                    assert!(info.top >= sep.bottom && info.bottom <= card.bottom);
+                    assert!(arch.top >= sep.bottom && arch.bottom <= card.bottom);
                     let actions: Vec<_> = body.controls.iter().filter(|c|
                         matches!(c.action, Action::CopyDiagnostics | Action::Change(Event::RetryDesktop))).collect();
                     assert_eq!(actions.len(), 2);
+                    let guidance = status.guidance();
+                    let hint = body.text.iter().find(|(_, text, _)| Some(text.as_str()) == guidance.as_deref());
+                    assert_eq!(hint.is_some(), matches!(status,
+                        DesktopStatus::Failure { occupied: true, .. } | DesktopStatus::Failure { manager: Some(_), .. }));
+                    if matches!(status, DesktopStatus::Failure { occupied: false, manager: None }) {
+                        assert!(body.text.iter().any(|(_, text, _)| text == crate::i18n::text("desktop-status-unavailable-description")));
+                    }
+                    if let Some((bounds, text, _)) = hint {
+                        assert!(bounds.bottom <= sep.top && bounds.right <= card.right - Tokens::INSET);
+                        assert!(bounds.bottom - bounds.top + 0.1 >= components::text_height(text, 12.0, bounds.right - bounds.left));
+                    }
+                    let emphasize_retry = matches!(status, DesktopStatus::Unavailable | DesktopStatus::Failure { .. });
                     for action in actions {
-                        assert_eq!(matches!(action.kind, ControlKind::PrimaryButton),
-                            !connected && matches!(action.action, Action::Change(Event::RetryDesktop)));
+                        let is_retry = matches!(action.action, Action::Change(Event::RetryDesktop));
+                        assert_eq!(action.enabled, !is_retry || emphasize_retry);
+                        assert_eq!(matches!(action.kind, ControlKind::PrimaryButton), emphasize_retry && is_retry);
+                        if is_retry {
+                            assert!(action.bounds.bottom <= sep.top);
+                        } else {
+                            assert!(matches!(action.kind, ControlKind::QuietButton(_)));
+                            assert!(action.bounds.top >= sep.bottom);
+                        }
                         assert!(action.bounds.left >= card.left + Tokens::INSET);
                         assert!(action.bounds.right <= card.right - Tokens::INSET);
-                        assert!(action.bounds.bottom <= card.bottom - Tokens::INSET);
+                        assert!(action.bounds.bottom <= card.bottom - 4.0);
                         for (bounds, _, _) in body.text.iter().filter(|(bounds, _, _)| bounds.left >= card.left && bounds.top >= card.top) {
                             assert!(bounds.right <= action.bounds.left || bounds.left >= action.bounds.right
                                 || bounds.bottom <= action.bounds.top || bounds.top >= action.bounds.bottom);
-                        }
-                        if (locale == 0 && width >= 940.0) || width >= 1440.0 {
-                            assert!((card.bottom - card.top - 80.0).abs() < 0.1);
-                            assert!((card.top.midpoint(card.bottom) - action.bounds.top.midpoint(action.bounds.bottom)).abs() < 0.1);
                         }
                         let after = copied.controls.iter().find(|c| std::mem::discriminant(&c.action) == std::mem::discriminant(&action.action)
                             && c.bounds.top == action.bounds.top).unwrap();
                         assert_eq!(action.bounds, after.bounds);
                     }
-                    assert!(body.text.iter().any(|(_, _, style)| *style == if connected { Tokens::STATUS_GOOD } else { Tokens::STATUS_ERROR }));
+                    let (expected_tone, expected_style) = match status {
+                        DesktopStatus::Connected => (luciddesk_window::controls::BadgeTone::Success, Tokens::STATUS_PILL_GOOD),
+                        DesktopStatus::Reconnecting => (luciddesk_window::controls::BadgeTone::Accent, Tokens::STATUS_PILL_ACCENT),
+                        DesktopStatus::Unavailable | DesktopStatus::Failure { .. } => {
+                            (luciddesk_window::controls::BadgeTone::Danger, Tokens::STATUS_PILL_ERROR)
+                        }
+                    };
+                    assert_eq!(body.icon_badges[0].2, expected_tone);
+                    assert_eq!(body.status_pills[0].1, expected_tone);
+                    assert_eq!(body.activity.is_some(), status == DesktopStatus::Reconnecting);
+                    assert!(body.text.iter().any(|(_, _, style)| *style == expected_style));
                 }
             }
             let state = super::super::tests::test_state();

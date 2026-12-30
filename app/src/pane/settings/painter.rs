@@ -334,7 +334,7 @@ pub(super) struct Painter {
     icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows::canvas::Bitmap)>>,
     #[cfg(test)]
     icon_uploads: std::cell::Cell<usize>,
-    formats: [windows::canvas::TextFormat; Tokens::MONO_BADGE + 1],
+    formats: [windows::canvas::TextFormat; Tokens::STATUS_PILL_ERROR + 1],
     button_format: windows::canvas::TextFormat,
     selected_button_format: windows::canvas::TextFormat,
     selected_nav_format: windows::canvas::TextFormat,
@@ -412,6 +412,7 @@ impl Painter {
         // color can share the same immutable DirectWrite format.
         let inline = label(12.0, 400, Leading, NoWrap)?;
         let status = label(14.0, 600, Leading, Wrap)?;
+        let status_pill = label(12.0, 600, Leading, NoWrap)?;
         let formats = [
             inline.clone(),
             label(14.0, 400, Leading, Wrap)?,
@@ -437,6 +438,9 @@ impl Painter {
             inline, // STATUS_ERROR_SMALL
             label(12.0, 500, Leading, NoWrap)?,
             label(12.0, 500, Center, NoWrap)?,
+            status_pill.clone(), // STATUS_PILL_GOOD
+            status_pill.clone(), // STATUS_PILL_ACCENT
+            status_pill, // STATUS_PILL_ERROR
         ];
         Ok(Self {
             frame_cache: Default::default(),
@@ -1264,9 +1268,9 @@ impl Painter {
                         return;
                     }
                     let text_brush = match *size {
-                        Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL => green,
-                        Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL => red,
-                        Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE => brush(Tone::AccentInk),
+                        Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL | Tokens::STATUS_PILL_GOOD => green,
+                        Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL | Tokens::STATUS_PILL_ERROR => red,
+                        Tokens::STATUS_ACCENT_SMALL | Tokens::STATUS_PILL_ACCENT | Tokens::MONO_BADGE => brush(Tone::AccentInk),
                         0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
                         _ => ink,
                     };
@@ -1369,9 +1373,9 @@ impl Painter {
                         if !show_item(r) { continue; }
                         widgets::MetaPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *accented);
                     }
-                    for (r, good) in &s.status_pills {
+                    for (r, tone) in &s.status_pills {
                         if !show_item(r) { continue; }
-                        widgets::StatusPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *good);
+                        widgets::StatusPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *tone);
                     }
                     for (track_index, track) in s.segment_tracks.iter().enumerate() {
                         let r = &track.bounds;

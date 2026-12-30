@@ -199,6 +199,16 @@ pub(in crate::pane) enum DesktopStatus {
     Unavailable,
 }
 
+impl DesktopStatus {
+    pub(in crate::pane) fn guidance(self) -> Option<String> {
+        match self {
+            Self::Failure { manager: Some(name), .. } => Some(manager_guidance(name)),
+            Self::Failure { occupied: true, .. } => Some(crate::i18n::text("desktop-owner-busy").into()),
+            _ => None,
+        }
+    }
+}
+
 pub(in crate::pane) fn desktop_status(app: &PaneApp) -> DesktopStatus {
     if app.session.is_some() {
         return if app.runtime.as_ref().is_some_and(|runtime| runtime.notice.active()) {
@@ -244,6 +254,7 @@ pub(in crate::pane) fn retry_desktop(state: &Rc<RefCell<PaneApp>>) -> Result<(),
         // The inventory probe returns asynchronously. Show the new outcome,
         // never the stale error that happens to be on screen when clicked.
         runtime.notice.manual = true;
+        super::invalidate_connection(&app);
     }
     maintain(state, true).inspect_err(|_| {
         if let Some(r) = &mut state.borrow_mut().runtime { r.notice.manual = false; }
@@ -253,7 +264,7 @@ pub(in crate::pane) fn retry_desktop(state: &Rc<RefCell<PaneApp>>) -> Result<(),
 pub(super) fn notify_connection(state: &Rc<RefCell<PaneApp>>, cause: Option<ConnectError>) {
     let path = {
         let app = state.borrow();
-        app.invalidate_organizer();
+        super::invalidate_connection(&app);
         let Some(r) = &app.runtime else { return; };
         cause.as_ref().filter(|c| r.notice.needs_record(c)).map(|_| r.path.clone())
     };

@@ -61,6 +61,7 @@ pub const SHIELD_ICON: &str = "\u{ea18}";
 pub const CODE_ICON: &str = "\u{e943}";
 pub const HISTORY_ICON: &str = "\u{e81c}";
 pub const FEEDBACK_ICON: &str = "\u{ed15}";
+pub const COPY_ICON: &str = "\u{e8c8}";
 pub const FLUENT_ICON_FONT: &str = "Segoe Fluent Icons";
 pub const MDL2_ICON_FONT: &str = "Segoe MDL2 Assets";
 

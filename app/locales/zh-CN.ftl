@@ -952,14 +952,17 @@ ui-project-website = { "项目主页" }
 # 运行状态
 ui-status = { "运行状态" }
 
-# 操作系统
-ui-operating-system = { "操作系统" }
+# 系统环境
+ui-operating-system = { "系统环境" }
 
 # 桌面连接
 ui-desktop-connection = { "桌面连接" }
 desktop-status-connected = 已连接
-desktop-status-unavailable = 暂不可用
+desktop-status-unavailable = 未连接
 desktop-status-reconnecting = 正在重连
+desktop-status-connected-description = LucidDesk 正在管理 Windows 桌面图标。
+desktop-status-reconnecting-description = 正在重新连接 Windows 桌面…
+desktop-status-unavailable-description = 当前未连接 Windows 桌面，桌面图标托管已暂停。
 
 # 重新连接
 ui-reconnect = { "重新连接" }

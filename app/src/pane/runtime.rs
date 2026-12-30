@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 mod connection;
 use connection::{ConnectionNotice, notify_connection};
-pub(super) use connection::{explain_unavailable, retry_desktop, status};
+pub(super) use connection::{DesktopStatus, desktop_status, explain_unavailable, retry_desktop, status};
 mod memory;
 mod wallpaper;
 pub(super) use wallpaper::{listener as wallpaper_listener, wallpaper_dark};
@@ -129,14 +129,20 @@ fn reconnect_with(
             runtime.reconnect_failures = 0;
         }
     }
-    if let Some(settings) = &s.settings {
-        unsafe {
-            InvalidateRect(settings.hwnd().cast(), std::ptr::null(), 0);
-        }
+    if awaiting_sync {
+        invalidate_connection(&s);
+        return;
     }
     drop(s);
-    if !awaiting_sync {
-        notify_connection(state, error);
+    notify_connection(state, error);
+}
+
+// The final membership acknowledgment and a lost connection can both
+// arrive outside reconnect_with, even when UI animations are disabled.
+fn invalidate_connection(s: &PaneApp) {
+    s.invalidate_organizer();
+    if let Some(settings) = &s.settings {
+        unsafe { InvalidateRect(settings.hwnd().cast(), std::ptr::null(), 0); }
     }
 }
 
