@@ -59,6 +59,7 @@ pub(super) enum Command {
     DraftItemType(Option<ClassificationItemType>),
     DraftEnabled,
     DraftRegex,
+    TestRule,
     Save,
     Cancel,
 }
@@ -67,15 +68,21 @@ pub(super) enum Command {
 pub(super) enum Template {
     Documents,
     Images,
+    Videos,
+    Audio,
+    Installers,
     Archives,
     Shortcuts,
 }
 
 impl Template {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 7] = [
         Self::Documents,
         Self::Images,
+        Self::Videos,
+        Self::Audio,
         Self::Archives,
+        Self::Installers,
         Self::Shortcuts,
     ];
 
@@ -83,6 +90,9 @@ impl Template {
         t(match self {
             Self::Documents => "classification-template-documents",
             Self::Images => "classification-template-images",
+            Self::Videos => "classification-template-videos",
+            Self::Audio => "classification-template-audio",
+            Self::Installers => "classification-template-installers",
             Self::Archives => "classification-template-archives",
             Self::Shortcuts => "classification-template-shortcuts",
         })
@@ -98,6 +108,9 @@ impl Template {
                 "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "tif", "tiff", "heic",
                 "avif",
             ],
+            Self::Videos => &["mp4", "mkv", "mov", "avi", "webm", "wmv", "m4v", "flv", "mpg", "mpeg"],
+            Self::Audio => &["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff"],
+            Self::Installers => &["exe", "msi", "msix", "msixbundle", "appx", "appxbundle"],
             Self::Archives => &["zip", "7z", "rar", "tar", "gz", "bz2", "xz", "tgz", "cab"],
             Self::Shortcuts => &["lnk", "url", "website"],
         };
@@ -114,7 +127,7 @@ impl Command {
     }
 
     pub(super) fn is_footer(self) -> bool {
-        matches!(self, Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::Save | Self::Cancel | Self::UndoDelete)
+        matches!(self, Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::TestRule | Self::Save | Self::Cancel | Self::UndoDelete)
     }
 
     pub(super) fn is_control(self, action: &Action) -> bool {
@@ -139,6 +152,30 @@ fn decode(value: Option<&SettingValue>) -> Result<Classification, String> {
 
 fn encode(config: &Classification) -> Result<String, String> {
     serde_json::to_string(config).map_err(|e| e.to_string())
+}
+
+struct TrialMessage {
+    summary: String,
+    examples: String,
+}
+
+fn trial_label(trial: hybrid::RuleTrial) -> TrialMessage {
+    let mut label = crate::i18n::format("classification-test-count", &[("count", trial.matched.to_string())]);
+    if trial.superseded > 0 {
+        label.push_str(" · ");
+        label.push_str(&crate::i18n::format("classification-test-prior", &[("count", trial.superseded.to_string())]));
+    }
+    let mut examples = String::new();
+    for name in trial.examples {
+        if !examples.is_empty() {
+            examples.push_str("  ·  ");
+        }
+        examples.extend(name.chars().take(28));
+        if name.chars().nth(28).is_some() {
+            examples.push('…');
+        }
+    }
+    TrialMessage { summary: label, examples }
 }
 
 fn rule_feedback(error: &ClassificationError) -> (&'static str, Option<Field>) {
@@ -189,10 +226,29 @@ fn save(s: &PaneApp, config: &Classification) -> Result<(), SaveError> {
     Ok(())
 }
 
-fn targets(panels: &[Panel]) -> impl Iterator<Item = &Panel> {
+fn targets(panels: &[Panel]) -> impl Iterator<Item = &Panel> + Clone {
     panels
         .iter()
         .filter(|panel| panel.supports_tabs())
+}
+
+// Put the ID first so narrow dropdowns can still distinguish long, identical titles.
+fn target_label(id: PanelId, title: &str, duplicate: bool) -> std::borrow::Cow<'_, str> {
+    if duplicate {
+        std::borrow::Cow::Owned(format!("#{} · {title}", id.get()))
+    } else {
+        std::borrow::Cow::Borrowed(title)
+    }
+}
+
+fn target_labels<'a>(
+    names: impl Iterator<Item = (PanelId, &'a str)> + Clone,
+) -> HashMap<PanelId, std::borrow::Cow<'a, str>> {
+    let mut counts = HashMap::new();
+    for (_, title) in names.clone() {
+        *counts.entry(title).or_insert(0usize) += 1;
+    }
+    names.map(|(id, title)| (id, target_label(id, title, counts[title] > 1))).collect()
 }
 
 #[derive(Default)]
@@ -480,6 +536,10 @@ impl Editor {
         self.draft.as_ref()?.inputs.field_for(hwnd)
     }
 
+    fn clear_trial(&mut self) -> bool {
+        self.draft.as_mut().and_then(|draft| draft.trial.take()).is_some()
+    }
+
     pub fn execute(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, command: Command) {
         if let Command::Input(field) = command {
             self.focus(field);
@@ -487,6 +547,7 @@ impl Editor {
             self.organize_error = self.apply(state, hwnd, command)
                 .inspect_err(|error| crate::error_report::log("desktop.organize", error)).err();
         } else {
+            self.clear_trial();
             self.error = self.apply(state, hwnd, command)
                 .inspect_err(|error| crate::error_report::log("settings.classification", error)).err();
         }
@@ -601,7 +662,8 @@ impl Editor {
                                         first.id().get()
                                     },
                                     template.extensions(),
-                                    (template == Template::Documents).then_some(ClassificationItemType::File),
+                                    matches!(template, Template::Documents | Template::Videos | Template::Audio | Template::Installers)
+                                        .then_some(ClassificationItemType::File),
                                 ),
                                 _ => (first.id().get(), Vec::new(), None),
                             };
@@ -620,19 +682,24 @@ impl Editor {
                     }
                 };
                 let mut inputs = Inputs::new(hwnd, &rule)?;
-                inputs.focus(Field::Extensions);
+                if rule.target_panel == 0 {
+                    self.reveal(Command::Target(PanelId::new(0)));
+                } else {
+                    inputs.focus(Field::Extensions);
+                    self.reveal(Command::Input(Field::Extensions));
+                }
                 self.collapse_details();
                 self.draft = Some(Draft {
                     index,
                     original: encode(&config)?,
+                    trial: None,
                     regex: rule.name_regex.is_some(),
                     rule,
                     inputs,
                 });
-                self.reveal(Command::Input(Field::Extensions));
                 return Ok(());
             }
-            Command::Save => {
+            Command::Save | Command::TestRule => {
                 let Some(draft) = &self.draft else {
                     return Ok(());
                 };
@@ -655,6 +722,17 @@ impl Editor {
                         .ok_or_else(|| t("classification-conflict"))? = rule;
                 } else {
                     config.rules.push(rule);
+                }
+                if command == Command::TestRule {
+                    // Testing a disabled draft answers what would happen if enabled.
+                    // Later rules can never take precedence over it.
+                    let end = index.map_or(config.rules.len(), |at| at + 1);
+                    config.rules.truncate(end);
+                    config.rules[end - 1].enabled = true;
+                    let rules = config.compile().map_err(|error| self.report_rule_error(&error))?;
+                    let trial = hybrid::test_rule(&state.borrow(), &rules)?;
+                    self.draft.as_mut().unwrap().trial = Some(trial_label(trial));
+                    return Ok(());
                 }
                 save(&state.borrow(), &config).map_err(|error| match error {
                     SaveError::Rule(error) => self.report_rule_error(&error),
@@ -835,7 +913,7 @@ fn organizer_scene(
     let form = SettingsForm::continuation_with_margin(&mut scene, width, BODY_TOP, SIDE_MARGIN);
     match tab {
         Tab::Rules => draw_rules(form, panels, value, config, editor),
-        Tab::Organize => draw_organize(form, value, editor, undo_available),
+        Tab::Organize => draw_organize(form, panels, value, editor, undo_available),
     }
     let preview = editor.preview.as_ref();
     let deletion = if tab == Tab::Rules && !editor.editing() {
@@ -846,6 +924,7 @@ fn organizer_scene(
     } else { None };
     let footer = match tab {
         Tab::Rules if editor.editing() => vec![
+            (t("classification-test"), Command::TestRule, false),
             (t("classification-cancel"), Command::Cancel, false),
             (t("classification-save"), Command::Save, true),
         ],
@@ -926,7 +1005,7 @@ fn draw_footer(scene: &mut Scene, width: f32, height: f32, actions: &[(&str, Com
         } else { ControlKind::Button };
         scene.control(
             kind,
-            Rect::from_xywh(if refresh { SIDE_MARGIN } else { left }, top, width, Tokens::CONTROL_HEIGHT),
+            Rect::from_xywh(if refresh || action == Command::TestRule { SIDE_MARGIN } else { left }, top, width, Tokens::CONTROL_HEIGHT),
             label,
             Action::Classification(action),
             false,
@@ -991,6 +1070,7 @@ fn draw_rules(
 
 fn draw_organize(
     mut form: SettingsForm<'_>,
+    panels: &[Panel],
     value: Option<&SettingValue>,
     editor: &Editor,
     undo_available: bool,
@@ -1004,7 +1084,7 @@ fn draw_organize(
         table::draw_preview_summary(scene, &mut bounds, preview, preview.is_stale(value), undo);
         let expanded = editor.skipped_expanded();
         let reveal = editor.skipped_fraction(expanded, Instant::now());
-        table::draw_preview(scene, bounds, preview, (expanded, reveal));
+        table::draw_preview(scene, bounds, panels, preview, (expanded, reveal));
         return;
     }
     if let Some(pending) = &editor.applying {
@@ -1021,7 +1101,7 @@ fn draw_organize(
     }
     if let Some(result) = &editor.result {
         let (scene, bounds) = form.into_content();
-        table::draw_result(scene, bounds, result, undo);
+        table::draw_result(scene, bounds, panels, result, undo);
     } else if let Some(undo) = undo {
         form.actions(t("classification-preview-title"), t("organizer-preview-description"), vec![undo]);
     } else {

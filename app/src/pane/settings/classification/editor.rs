@@ -48,6 +48,7 @@ impl Field {
 pub(super) struct Draft {
     pub index: Option<usize>,
     pub original: String,
+    pub trial: Option<TrialMessage>,
     pub regex: bool,
     pub rule: ClassificationRule,
     pub inputs: Inputs,
@@ -58,6 +59,7 @@ impl Draft {
         let extensions = self.inputs.text(Field::Extensions);
         let keyword = self.inputs.text(Field::Keyword);
         let trimmed = keyword.trim();
+        let mut seen = std::collections::HashSet::new();
         let (name_contains, name_regex) = if self.regex {
             (None, (!trimmed.is_empty()).then_some(keyword))
         } else {
@@ -67,6 +69,7 @@ impl Draft {
             extensions: extensions
                 .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | '，' | '；' | '、'))
                 .filter(|value| !value.is_empty())
+                .filter(|value| seen.insert(value.trim_start_matches('.').to_ascii_lowercase()))
                 .map(str::to_owned)
                 .collect(),
             name_contains,

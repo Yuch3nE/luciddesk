@@ -103,6 +103,13 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                     organizer.finish_delete(&state, hwnd, wp != 0);
                     return Some(0);
                 }
+                WM_COMMAND if (wp >> 16) as u32 == EN_CHANGE && organizer.editor.field_for(lp as _).is_some() => {
+                    if organizer.editor.clear_trial() || organizer.editor.error.is_some() {
+                        organizer.editor.error = None;
+                        redraw(hwnd);
+                    }
+                    return Some(0);
+                }
                 INPUT_FOCUS => {
                     if let Some(field) = organizer.editor.field_for(lp as _) {
                         if organizer.scene.is_none() {
@@ -560,6 +567,7 @@ impl Organizer {
                 let rules = owner.store.classification_text().ok().map(SettingValue::Text);
                 let pending_switch = self.pending_switch.take();
                 if self.rules != rules {
+                    self.editor.clear_trial();
                     let _ = self.stop_rule_drag(hwnd);
                     if self.rule_motion.release.is_none() {
                         self.rule_motion = RuleReorderMotion::default();
@@ -702,10 +710,9 @@ impl Organizer {
         let Some(expected) = self.rules.clone() else { return; };
         let Ok(config) = decode(Some(&expected)) else { return; };
         let Some(rule) = config.rules.get(index) else { return; };
-        let group = targets(state.borrow().workspace.panels())
-            .find(|panel| panel.id().get() == rule.target_panel)
-            .map_or(t("classification-missing"), Panel::title)
-            .to_owned();
+        let group = target_labels(targets(state.borrow().workspace.panels()).map(|p| (p.id(), p.title())))
+            .remove(&PanelId::new(rule.target_panel))
+            .map_or_else(|| t("classification-missing").to_owned(), std::borrow::Cow::into_owned);
         let body = crate::i18n::format(
             "classification-delete-confirm-body",
             &[("position", (index + 1).to_string()), ("group", group)],
@@ -762,6 +769,10 @@ impl Organizer {
             None
         };
         self.editor.execute(state, hwnd, command);
+        if command == Command::TestRule && self.editor.error.is_none() {
+            // Keep the result above the fixed footer on short windows.
+            self.scroll = f32::MAX;
+        }
         if matches!(command, Command::Delete(_) | Command::UndoDelete) && self.editor.error.is_none() {
             // The rebuilt controls must not inherit focus from a vanished button.
             self.focus = None;
@@ -799,7 +810,7 @@ impl Organizer {
             }
         }
         if (matches!(command, Command::Save | Command::Cancel) && !self.editor.editing())
-            || (command == Command::Save
+            || (matches!(command, Command::Save | Command::TestRule)
                 && matches!(self.editor.reveal[Tab::Rules as usize], Some(Command::Target(_))))
         {
             unsafe {

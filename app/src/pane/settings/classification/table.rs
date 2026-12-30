@@ -130,6 +130,7 @@ pub(super) fn draw(
     let first_row_top = header_top + heading + GAP;
     let mut y = first_row_top;
     let now = Instant::now();
+    let labels = target_labels(targets(panels).map(|panel| (panel.id(), panel.title())));
     let draw_row = |scene: &mut Scene, y, rule: &ClassificationRule, index, details| {
         let (controls, text, separators, clips) = (
             scene.controls.len(), scene.text.len(), scene.separators.len(), scene.disclosure_clips.len(),
@@ -140,7 +141,7 @@ pub(super) fn draw(
             scene,
             columns.cells(y + GAP, CONTROL),
             columns.show_conditions,
-            panels,
+            labels.get(&PanelId::new(rule.target_panel)).map(AsRef::as_ref),
             rule,
             index,
             details,
@@ -229,6 +230,7 @@ pub(super) fn draw_preview_summary(
 pub(super) fn draw_result(
     scene: &mut Scene,
     mut bounds: Rect,
+    panels: &[Panel],
     result: &OrganizeResult,
     undo: Option<(&str, Action)>,
 ) {
@@ -242,7 +244,7 @@ pub(super) fn draw_result(
                 None, &[(count, t("organizer-organized"))], undo,
             ) + GAP;
             draw_move_groups(
-                scene, &mut bounds, moves.iter(), t("organizer-organized-icons"),
+                scene, &mut bounds, panels, moves.iter(), t("organizer-organized-icons"),
             );
         }
         OrganizeResult::Undone { restored, skipped } => {
@@ -347,13 +349,14 @@ fn draw_summary(
 pub(super) fn draw_preview(
     scene: &mut Scene,
     mut bounds: Rect,
+    panels: &[Panel],
     preview: &hybrid::OrganizePreview,
     disclosure: (bool, f32),
 ) {
     if let Some(changes) = preview.changes.as_deref().filter(|changes| !changes.is_empty()) {
         draw_preview_changes(scene, &mut bounds, changes);
     }
-    draw_move_groups(scene, &mut bounds, preview.moves(), t("classification-preview-moves"));
+    draw_move_groups(scene, &mut bounds, panels, preview.moves(), t("classification-preview-moves"));
     let skipped = preview.entries.len() - preview.move_count();
     if skipped > 0 {
         draw_skipped(
@@ -373,6 +376,7 @@ pub(super) fn draw_preview(
 fn draw_move_groups<'a>(
     scene: &mut Scene,
     bounds: &mut Rect,
+    panels: &[Panel],
     moves: impl Iterator<Item = &'a hybrid::OrganizeMove>,
     title: &str,
 ) {
@@ -394,12 +398,16 @@ fn draw_move_groups<'a>(
     let row_left = left + SectionHeader::TITLE_INSET;
     let row_width = width - SectionHeader::TITLE_INSET;
     let mut top = preview_heading(scene, left, bounds.top + GAP, width, title);
+    // Preserve preview titles even if the live panel was renamed or removed.
+    let shown = groups.iter().map(|group| (group[0].target, group[0].target_name.as_str()));
+    let others = targets(panels).filter(|p| !indices.contains_key(&p.id())).map(|p| (p.id(), p.title()));
+    let labels = target_labels(shown.chain(others));
     for group in groups {
         scene.separators.push(Rect::from_xywh(left, top, width, 1.0));
         let header = SectionHeader::new(
             Rect::from_xywh(left, top + GAP / 2.0, width, 0.0),
             luciddesk_window::control_style::FOLDER,
-            &group[0].target_name,
+            &labels[&group[0].target],
             icon_count(group.len()),
         );
         top = header.bounds.bottom;
@@ -449,10 +457,11 @@ fn draw_preview_changes(scene: &mut Scene, bounds: &mut Rect, changes: &[hybrid:
         {
             let name = transition(&before.item_name, &after.item_name);
             top = draw_change_title(scene, left, top, width, name, t("classification-diff-changed"));
+            let same_name = before.target_name == after.target_name;
             let pair = DestinationChange::new(
                 Rect::from_xywh(left, top + GAP / 2.0, width, 0.0),
-                (&before.target_name, matched_rule(before.rule)),
-                (&after.target_name, matched_rule(after.rule)),
+                (&target_label(before.target, &before.target_name, same_name), matched_rule(before.rule)),
+                (&target_label(after.target, &after.target_name, same_name), matched_rule(after.rule)),
             );
             top = pair.bounds.bottom;
             scene.destination_changes.push(pair);
@@ -677,15 +686,12 @@ fn saved_row(
     scene: &mut Scene,
     [_, target, conditions, status, actions]: [Rect; 5],
     show_conditions: bool,
-    panels: &[Panel],
+    destination: Option<&str>,
     rule: &ClassificationRule,
     index: usize,
     (expanded, expansion): (bool, f32),
 ) -> f32 {
-    let destination = panels
-        .iter()
-        .find(|panel| panel.id().get() == rule.target_panel && panel.supports_tabs());
-    let label = destination.map_or(t("classification-missing"), Panel::title);
+    let label = destination.unwrap_or_else(|| t("classification-missing"));
     let summary = rule_summary(rule);
     let (disclosure_bounds, summary_width) = if show_conditions {
         (
@@ -941,19 +947,16 @@ pub(super) fn draw_editor(
         Rect::from_xywh(left, keyword.bottom + GAP, form_width, CONTROL)
     };
     let current = draft.rule.target_panel;
-    let mut label = t(if current == 0 {
-        "classification-choose-target"
-    } else {
-        "classification-missing"
-    });
+    let labels = target_labels(targets(panels).map(|panel| (panel.id(), panel.title())));
+    let label = labels.get(&PanelId::new(current)).map_or_else(
+        || t(if current == 0 { "classification-choose-target" } else { "classification-missing" }),
+        |label| label.as_ref(),
+    );
     let options: Vec<_> = targets(panels)
         .map(|panel| {
             let selected = panel.id().get() == current;
-            if selected {
-                label = panel.title();
-            }
             (
-                panel.title().to_owned(),
+                labels[&panel.id()].to_string(),
                 Action::Classification(Command::Target(panel.id())),
                 selected,
             )
@@ -1021,6 +1024,15 @@ pub(super) fn draw_editor(
             help,
             Tokens::STATUS_ERROR,
         );
+        height
+    } else if let Some(trial) = &draft.trial {
+        let mut height = text_height_with_weight(&trial.summary, 14.0, form_width, SEMIBOLD).max(20.0);
+        scene.text(Rect::from_xywh(left, help_top, form_width, height), &trial.summary, Tokens::FORM_SECTION);
+        if !trial.examples.is_empty() {
+            let line = text_height(&trial.examples, 12.0, form_width);
+            scene.text(Rect::from_xywh(left, help_top + height + GAP / 2.0, form_width, line), &trial.examples, 6);
+            height += GAP / 2.0 + line;
+        }
         height
     } else {
         let height = text_height(help, 12.0, form_width);

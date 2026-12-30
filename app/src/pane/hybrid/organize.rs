@@ -109,6 +109,15 @@ fn preview_session(s: &PaneApp) -> Result<&Session, String> {
         .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable").into())
 }
 
+pub(in crate::pane) fn test_rule(
+    s: &PaneApp,
+    rules: &[luciddesk_core::CompiledClassificationRule<'_>],
+) -> Result<classification::RuleTrial, String> {
+    let session = preview_session(s)?;
+    let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
+    Ok(classification::trial(&s.workspace, rules, &metadata))
+}
+
 pub(in crate::pane) fn preview_organize(s: &PaneApp) -> Result<OrganizePreview, String> {
     let session = preview_session(s)?;
     let raw = s.store.classification_text().map_err(|error| error.to_string())?;

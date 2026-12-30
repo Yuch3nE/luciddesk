@@ -355,6 +355,40 @@ impl<'a> Matcher<'a> {
     }
 }
 
+#[derive(Default)]
+pub(in crate::pane) struct RuleTrial {
+    pub(in crate::pane) matched: usize,
+    pub(in crate::pane) superseded: usize,
+    pub(in crate::pane) examples: Vec<String>,
+}
+
+/// The last rule is the enabled draft. Test it first, then check whether an
+/// earlier available rule would win. No preview, moves or undo state are created.
+pub(super) fn trial(
+    workspace: &Workspace,
+    rules: &[CompiledClassificationRule<'_>],
+    metadata: &InventoryMetadata<'_>,
+) -> RuleTrial {
+    let mut result = RuleTrial::default();
+    let mut matcher = Matcher::new(workspace, rules, metadata, None);
+    let Some((draft, Some(_))) = matcher.rules.pop() else { return result; };
+    for item in workspace.desktop_items().iter().filter(|item| unassigned(item)) {
+        let Some(input) = matcher.input(item) else { continue; };
+        if !draft.matches_input(&input) || metadata.ready_in(item) != Some(Duration::ZERO) {
+            continue;
+        }
+        if matcher.first(&input).is_ok() {
+            result.superseded += 1;
+        } else {
+            result.matched += 1;
+            if result.examples.len() < 3 {
+                result.examples.push(item.display_name().into());
+            }
+        }
+    }
+    result
+}
+
 pub(super) fn preview(
     workspace: &Workspace,
     rules: &[CompiledClassificationRule<'_>],
@@ -568,6 +602,36 @@ mod tests {
         assert_eq!(ready, [&items[3], &items[4]]);
         auto.collect_ready(&items, &metadata, now + 2 * NAME_SETTLE, never);
         assert!(metadata.latest.get().is_none(), "no .tmp files require an index");
+    }
+
+    #[test]
+    fn trial_counts_only_eligible_items_and_obeys_earlier_available_targets() {
+        let mut workspace = Workspace::from_panels(vec![
+            Panel::new(PanelId::new(1), "Work", RectDip::default()),
+            Panel::new(PanelId::new(2), "Other", RectDip::default()),
+        ]).unwrap();
+        let mut grouped = item("kept.pdf", 1);
+        grouped.set_placement(DesktopPlacement::Pane { pane_id: PanelId::new(1), position: GridPosition::new(0, 0) });
+        workspace.reconcile_desktop_items([
+            grouped, item("first.pdf", 2), item("~$draft.pdf", 3), item("a.PDF", 4),
+            item("b.pdf", 5), item("c.pdf", 6), item("d.pdf", 7), item("x.png", 8),
+        ]);
+        let config: Classification = serde_json::from_str(r#"{"rules":[
+            {"target_panel":99,"extensions":["pdf"]},
+            {"target_panel":1,"enabled":false,"extensions":["pdf"]},
+            {"target_panel":1,"name_regex":"^first"},
+            {"target_panel":2,"extensions":[".pdf"]}
+        ]}"#).unwrap();
+        let rules = config.compile().unwrap();
+        let metadata = InventoryMetadata::new(&[], SystemTime::now());
+        let before = workspace.desktop_items().to_vec();
+        let result = trial(&workspace, &rules, &metadata);
+        assert_eq!(result.examples, ["a.PDF", "b.pdf", "c.pdf"]);
+        assert_eq!((result.matched, result.superseded), (4, 1));
+        assert_eq!(workspace.desktop_items(), before);
+        let planned = moves(&workspace, workspace.desktop_items(), &rules, &metadata);
+        assert_eq!(planned.iter().filter(|entry| entry.rule == 4).count(), result.matched);
+        assert_eq!(planned.len(), result.matched + result.superseded);
     }
 
     #[test]
@@ -999,12 +1063,17 @@ mod tests {
         ).unwrap();
         let rules = config.compile().unwrap();
         let metadata = InventoryMetadata::new(&entries, SystemTime::now());
+        let documents = trial(&workspace, &rules[..1], &metadata);
+        assert_eq!(documents.examples, ["Report.PDF", "Browsable.pdf"]);
         let report = &workspace.desktop_items()[0];
         let types = metadata.item_types(&rules, report.identity().file_system_path());
         assert_eq!(types.len(), 1);
         let single = moves(&workspace, [report], &rules, &metadata);
         assert_eq!(single[0].rule, 1);
         assert_eq!(moves(&workspace, [&workspace.desktop_items()[7]], &rules, &metadata)[0].rule, 4);
+        let fallback = trial(&workspace, &rules, &metadata);
+        assert_eq!(fallback.examples, ["Unknown type.pdf", "Without metadata.pdf"]);
+        assert_eq!(fallback.superseded, 3);
         let decisions = preview(&workspace, &rules, &metadata);
         let preview_moves: Vec<_> = decisions.iter().filter_map(|decision| match decision {
             PreviewEntry::Move(entry) => Some(entry.clone()),

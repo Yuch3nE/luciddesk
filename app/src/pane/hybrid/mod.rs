@@ -14,7 +14,7 @@ use super::search::everything_settings;
 use super::*;
 use audit::DesktopAudit;
 pub(super) use classification::KEY as CLASSIFICATION_KEY;
-pub(super) use classification::Move as OrganizeMove;
+pub(super) use classification::{Move as OrganizeMove, RuleTrial};
 pub(super) use icons::refresh_icons;
 pub(super) use icons::IconPrewarm;
 use icons::{queue_pane_icons, retain_pane_images};
@@ -22,7 +22,7 @@ use inventory::Inventory;
 use organize::OrganizeRequest;
 pub(super) use organize::{
     OrganizeOutcome, OrganizePreview, OrganizeUndo, PreviewChange, PreviewEntry, SkipReason, apply_organize,
-    preview_organize, undo_organize,
+    preview_organize, test_rule, undo_organize,
 };
 use luciddesk_explorer::{
     filter::{DesktopDrop, DesktopDropItem, FilterSession},

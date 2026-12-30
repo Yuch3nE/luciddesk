@@ -25,6 +25,47 @@ pub(super) fn test_state() -> (tempfile::TempDir, Rc<RefCell<PaneApp>>) {
 }
 
 #[test]
+fn trial_rejects_invalid_or_stale_edits_and_never_writes_settings() {
+    let (_directory, state) = test_state();
+    let initial = load(&state.borrow()).unwrap();
+    let before = state.borrow().workspace.desktop_items().to_vec();
+    let window = windows_window::Window::new("Classification trial").create().unwrap();
+    let hwnd = window.hwnd().cast();
+    let mut editor = Editor::default();
+    editor.execute(&state, hwnd, Command::Edit(0));
+    let extensions = unsafe { GetDlgItem(hwnd, Field::Extensions.id()) };
+    assert_ne!(unsafe { SetWindowTextW(extensions, windows_sys::w!("*.pdf")) }, 0);
+    editor.execute(&state, hwnd, Command::TestRule);
+    assert_eq!(editor.error.as_deref(), Some(t("classification-extension-invalid")));
+    assert_ne!(unsafe { SetWindowTextW(extensions, windows_sys::w!("pdf")) }, 0);
+    let keyword = unsafe { GetDlgItem(hwnd, Field::Keyword.id()) };
+    editor.execute(&state, hwnd, Command::DraftRegex);
+    assert_ne!(unsafe { SetWindowTextW(keyword, windows_sys::w!("[")) }, 0);
+    for command in [Command::TestRule, Command::Save] {
+        editor.execute(&state, hwnd, command);
+        assert_eq!(editor.error.as_deref(), Some(t("classification-regex-invalid")));
+        assert!(matches!(editor.take_reveal(Tab::Rules), Some(Command::Input(Field::Keyword))));
+    }
+    assert_ne!(unsafe { SetWindowTextW(keyword, windows_sys::w!("")) }, 0);
+    editor.draft.as_mut().unwrap().trial = Some(trial_label(hybrid::RuleTrial::default()));
+    editor.execute(&state, hwnd, Command::DraftEnabled);
+    assert!(editor.draft.as_ref().unwrap().trial.is_none());
+    editor.execute(&state, hwnd, Command::TestRule);
+    assert_eq!(editor.error.as_deref(), Some(t("classification-desktop-unavailable")));
+    assert!(!editor.draft.as_ref().unwrap().rule.enabled);
+    assert_eq!(state.borrow().store.classification_text().unwrap(), encode(&initial).unwrap());
+    let mut changed = initial;
+    changed.rules.swap(0, 1);
+    save(&state.borrow(), &changed).unwrap();
+    editor.execute(&state, hwnd, Command::TestRule);
+    assert_eq!(editor.error.as_deref(), Some(t("classification-conflict")));
+    assert!(editor.editing());
+    assert_eq!(state.borrow().store.classification_text().unwrap(), encode(&changed).unwrap());
+    assert_eq!(state.borrow().workspace.desktop_items(), before);
+    assert!(state.borrow().last_organize.is_none());
+}
+
+#[test]
 fn legacy_extensions_can_be_reopened_and_repaired_one_rule_at_a_time() {
     let (directory, state) = test_state();
     let legacy = r#"{"enabled":false,"rules":[{"target_panel":1,"extensions":["pdf\tdocx"]},{"target_panel":1,"extensions":["bad:name"]}]}"#;
@@ -49,7 +90,7 @@ fn legacy_extensions_can_be_reopened_and_repaired_one_rule_at_a_time() {
         assert!(matches!(editor.reveal[Tab::Rules as usize], Some(Command::Input(Field::Extensions))));
         assert_eq!(load(&state.borrow()).unwrap().rules, initial.rules);
     }
-    assert_ne!(unsafe { SetWindowTextW(extensions, windows_sys::w!(".PDF、docx\ttxt\u{3000}zip，png；log")) }, 0);
+    assert_ne!(unsafe { SetWindowTextW(extensions, windows_sys::w!(".PDF、docx\ttxt\u{3000}zip，png；log, pdf; .DoCx")) }, 0);
     editor.execute(&state, hwnd, Command::Save);
     assert!(editor.error.is_none(), "{:?}", editor.error);
     state.borrow_mut().store = WorkspaceStore::open(&database).unwrap();
@@ -370,11 +411,35 @@ fn preview_keeps_distinct_targets_with_the_same_name() {
     };
     let scene = window_scene((480.0, 380.0), Backdrop::Mica, Tab::Organize, &[], None, &editor, false);
     assert_eq!(scene.section_headers.len(), 2);
-    assert!(scene.section_headers.iter().all(|header| header.title == title));
+    assert_eq!(scene.section_headers[0].title, format!("#1 · {title}"));
+    assert_eq!(scene.section_headers[1].title, format!("#2 · {title}"));
     let second_group = scene.section_headers[1].bounds;
     let row = |name| scene.text.iter().find(|(_, value, _)| value == name).unwrap().0;
     assert!(row("Three.pdf").bottom < second_group.top);
     assert!(row("Two.pdf").top >= second_group.bottom);
+}
+
+#[test]
+fn preview_and_reconfirmation_identify_a_single_destination_with_a_duplicate_title() {
+    let _sta = crate::pane::test_support::apartment();
+    let panels = [1, 2].map(|id| Panel::new(PanelId::new(id), "Reports", RectDip::default()));
+    let entry = |target| hybrid::PreviewEntry::Move(hybrid::OrganizeMove {
+        identity: ShellIdentity::from_path("Report.pdf"),
+        item_name: "Report.pdf".into(),
+        target: PanelId::new(target),
+        target_name: "Reports".into(),
+        rule: 1,
+    });
+    let changes = vec![hybrid::PreviewChange::Changed { before: entry(1), after: entry(2) }];
+    let editor = Editor {
+        preview: Some(hybrid::OrganizePreview::fixture(vec![entry(2)], Some(changes))),
+        ..Editor::default()
+    };
+    let scene = window_scene((480.0, 380.0), Backdrop::Mica, Tab::Organize, &panels, None, &editor, false);
+    assert_eq!(scene.section_headers[0].title, "#2 · Reports");
+    let change = &scene.destination_changes[0];
+    assert_eq!(change.before.group, "#1 · Reports");
+    assert_eq!(change.after.group, "#2 · Reports");
 }
 
 #[test]
@@ -491,7 +556,7 @@ fn classification_stages_align_and_render() {
         hybrid::PreviewEntry::Skip { .. } => None,
     }).collect();
     let (_sender, receiver) = std::sync::mpsc::channel();
-    let stages = [
+    let mut stages = [
         ("rules", Editor::default(), false),
         ("rule-details", Editor { expanded: Some(1), ..Editor::default() }, false),
         ("edit", draft, false),
@@ -562,7 +627,15 @@ fn classification_stages_align_and_render() {
                 (480.0, 380.0, 1.0, false), (800.0, 560.0, 1.0, false),
                 (800.0, 560.0, 1.0, true), (940.0, 620.0, 1.5, true),
             ] {
-                for (name, editor, undo_available) in &stages {
+                for (name, editor, undo_available) in &mut stages {
+                    if let Some(draft) = &mut editor.draft {
+                        draft.rule.target_panel = 1;
+                        draft.trial = (dark || width < 500.0).then(|| trial_label(hybrid::RuleTrial {
+                            matched: 5,
+                            superseded: 2,
+                            examples: vec!["季度报告.pdf".into(), "Project Notes.docx".into(), "List.xlsx".into()],
+                        }));
+                    }
                     let tab = if matches!(*name, "rules" | "rule-details" | "edit") { Tab::Rules } else { Tab::Organize };
                     let layout = |height| window_scene(
                         (width, height), Backdrop::Mica, tab, &panels,
@@ -598,6 +671,20 @@ fn classification_stages_align_and_render() {
                         assert!((last.bounds.right - (width - SIDE_MARGIN)).abs() < 0.01);
                     }
                     let control = |command: Command| body.controls.iter().find(|control| command.is_control(&control.action));
+                    if let Some(draft) = &editor.draft {
+                        let test = control(Command::TestRule).unwrap();
+                        let cancel = control(Command::Cancel).unwrap();
+                        let save = control(Command::Save).unwrap();
+                        assert!(test.bounds.right < cancel.bounds.left && cancel.bounds.right < save.bounds.left);
+                        assert!((test.bounds.left - SIDE_MARGIN).abs() < 0.01);
+                        for button in [test, cancel, save] {
+                            assert!(painter.label_width(&button.label).unwrap() <= button.bounds.right - button.bounds.left);
+                        }
+                        if let Some(trial) = &draft.trial {
+                            let line = |value: &str| body.text.iter().find(|(_, text, _)| text == value).unwrap().0;
+                            assert!(line(&trial.summary).bottom < line(&trial.examples).top);
+                        }
+                    }
                     if let Some(preview) = &editor.preview {
                         let refresh = control(Command::Run).unwrap();
                         assert!(refresh.enabled && matches!(refresh.kind, ControlKind::QuietButton(_)));
@@ -827,14 +914,19 @@ fn classification_templates_prefill_editable_rules_and_require_a_target() {
     for (template, example) in [
         (Template::Documents, "pdf"),
         (Template::Images, "png"),
+        (Template::Videos, "mp4"),
+        (Template::Audio, "flac"),
+        (Template::Installers, "msi"),
         (Template::Archives, "zip"),
         (Template::Shortcuts, "lnk"),
     ] {
         editor.execute(&state, hwnd, Command::AddTemplate(template));
+        assert!(matches!(editor.take_reveal(Tab::Rules), Some(Command::Target(id)) if id.get() == 0));
         let draft = editor.draft.as_ref().unwrap();
         let rule = draft.edited_rule();
         assert!(rule.extensions.iter().any(|ext| ext == example));
-        assert_eq!(rule.item_type, (template == Template::Documents).then_some(ClassificationItemType::File));
+        let file_only = matches!(template, Template::Documents | Template::Videos | Template::Audio | Template::Installers);
+        assert_eq!(rule.item_type, file_only.then_some(ClassificationItemType::File));
         assert_eq!(rule.target_panel, 0, "two groups are available");
         editor.execute(&state, hwnd, Command::Save);
         assert!(editor.editing() && editor.error.is_some());
@@ -1004,7 +1096,7 @@ fn skipped_preview_animates_the_visible_rows_and_reverses_without_jumping() {
     }).collect(), None);
     let render = |expanded, fraction| {
         let mut scene = Scene::empty(Backdrop::Mica, SIDE_MARGIN, TITLE_HEIGHT);
-        table::draw_preview(&mut scene, Rect::from_xywh(SIDE_MARGIN, TITLE_HEIGHT, 768.0, 0.0), &preview, (expanded, fraction));
+        table::draw_preview(&mut scene, Rect::from_xywh(SIDE_MARGIN, TITLE_HEIGHT, 768.0, 0.0), &[], &preview, (expanded, fraction));
         scene
     };
     let start = Instant::now();
@@ -1065,7 +1157,7 @@ fn classification_editing_survives_tab_switch_and_only_saves_valid_input() {
             let grip = row.grip();
             assert!(body.controls.iter().any(|control| {
                 control.label == "Group 1"
-                    && control.bounds.top == grip.top
+                    && (control.bounds.top - grip.top).abs() < 0.01
                     && control.bounds.left > grip.right
                     && matches!(control.kind, ControlKind::RuleDisclosure { missing_target: false, enabled: true, .. })
             }));
