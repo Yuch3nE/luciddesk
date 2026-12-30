@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "Could not open the folder picker." }
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "Close other desktop organizers first" }
+desktop-manager-guidance = The { $manager } desktop extension was detected. Its role in this failure is unclear. If the problem persists, pause desktop icon management in other apps.
+desktop-owner-busy = An existing connection is still managing or restoring desktop icons.
+desktop-sync-failed = Desktop icons could not be synced.
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "Drag icons into this panel" }
 ui-desktop-groups-connected = { "Desktop panels connected" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "Desktop panels unavailable. Folder panels and search still work.\u000A" }{ $error }
+desktop-groups-unavailable = { "Desktop panels unavailable. Folder panels and search still work." }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "The connection to Windows Explorer has been lost." }
@@ -958,6 +959,7 @@ ui-operating-system = { "Operating system" }
 ui-desktop-connection = { "Desktop connection" }
 desktop-status-connected = Connected
 desktop-status-unavailable = Unavailable
+desktop-status-reconnecting = Reconnecting
 
 # 重新连接
 ui-reconnect = { "Reconnect" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = Color emoji
 title-emoji-rendering-description = Render emoji in color for panel and tab titles. Changes apply immediately.
 
 ui-desktop-connection-warning = { "Desktop panels are temporarily unavailable. Folder panels and search are still available.\u000ALucidDesk will automatically try to reconnect.\u000A\u000AConnection details:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "Diagnostic log location:\u000A" }{ $path }
+desktop-diagnostic-id = Diagnostic ID { $id }
 ui-desktop-log-failed = { "The diagnostic log could not be written. Copy this message for troubleshooting.\u000A\u000ALog write error:\u000A" }{ $error }
 
 diagnostics-section = Diagnostic logging
@@ -1245,6 +1247,12 @@ plugins-empty = No plugins installed. Place plugin DLLs in the plugins folder be
 plugins-manage = Manage plugins
 
 # Shared error presentation
+error-open-action = Could not open “{ $action }”. Try again in a moment.
+copy-retry = Retry copy
+error-copy-clipboard = Could not copy to the clipboard. Close any app using the clipboard and try again.
+error-save-setting = Could not save this setting. Check that the data folder is writable and try again.
+error-open-link = Could not open the link. Check your default browser settings and try again.
+input-check-title = Check your input
 error-operation-title = Operation could not be completed
 error-startup-title = Unable to start
 error-connection-title = { "Desktop connection unavailable" }

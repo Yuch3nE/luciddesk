@@ -89,7 +89,7 @@ fn warn(error: &luciddesk_storage::StoreError) {
     luciddesk_diagnostics::emit!(
         luciddesk_diagnostics::Level::Warn,
         "pane.hybrid",
-        "Manual desktop positions unavailable: {error}"
+        "Manual desktop positions unavailable: {}", crate::error_report::diagnostic(&error.to_string())
     );
 }
 

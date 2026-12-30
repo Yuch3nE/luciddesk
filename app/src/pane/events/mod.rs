@@ -306,13 +306,7 @@ pub(super) fn handle(
             recovery::request(state, &event);
             Ok(false)
         }
-        Event::RetryDesktop => {
-            runtime::maintain(state, true)?;
-            if state.borrow().session.is_none() {
-                return Err(runtime::status(&state.borrow()));
-            }
-            Ok(false)
-        }
+        Event::RetryDesktop => runtime::retry_desktop(state).map(|()| false),
         Event::SetViewMode(mode) => view_defaults::edit(&mut state.borrow_mut(), id, |panel| {
             panel.set_list_view(matches!(mode, ViewMode::List));
             if let ViewMode::Icons { icon_only } = mode {
@@ -476,7 +470,9 @@ pub(super) fn handle(
         Event::ToggleSearch => lifecycle::toggle_search(state, id),
         Event::New => {
             if state.borrow().runtime.is_some() && state.borrow().session.is_none() {
-                return Err(runtime::status(&state.borrow()));
+                let app = state.borrow();
+                if runtime::explain_unavailable(&app) { return Ok(false); }
+                return Err(runtime::status(&app));
             }
             lifecycle::create(state, Event::New)
         }
@@ -566,7 +562,7 @@ fn handle_monitor_options(
             };
             if let Some(rect) = monitor::resize_layout(hwnd as _, compact) {
                 if let Err(error) = handle(&state, id, Event::Geometry(rect)) {
-                    window::error_for(hwnd as _, &error);
+                    crate::error_report::error_in(hwnd, "monitor.resize", &error);
                 }
             }
         });

@@ -487,6 +487,7 @@ name = "luciddesk-window"
 version = "0.33.0"
 dependencies = [
  "luciddesk-core",
+ "luciddesk-diagnostics",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "windows-core 0.101.0",

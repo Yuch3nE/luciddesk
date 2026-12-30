@@ -178,6 +178,34 @@ pub fn wide(id: &'static str) -> *const u16 {
 pub fn format(id: &str, values: &[(&str, String)]) -> String {
     format_locale(active(), id, values)
 }
+// Diagnostic rendering never changes the UI language, even on a worker thread.
+pub(crate) fn english(id: &str, values: &[(&str, String)]) -> String {
+    format_locale(2, id, values)
+}
+
+// Some older Result<_, String> APIs have already resolved their message.
+// Only inspect already loaded catalogs. Match complete labels or the exact
+// wrapper of a known single-argument error, preserving its data verbatim.
+pub(crate) fn english_error(value: &str) -> Option<String> {
+    CATALOGS.iter().enumerate().filter(|(locale, _)| *locale != 2).find_map(|(_, slot)| {
+        let messages = slot.get()?;
+        if let Some(index) = messages.iter().position(|entry| {
+            matches!(entry, Message::Label(label) if label.text.as_ref() == value)
+        }) && let Message::Label(label) = CATALOGS[2].get_or_init(|| catalog(2)).get(index)? {
+            return Some(label.text.to_string());
+        }
+        ["ui-could-not-load-app-icon", "ui-could-not-save-group", "update-recovery-required",
+            "ui-could-not-open-powertoys-peek", "ui-cannot-read-folder-check-the-path-and-permissions-n"].into_iter().find_map(|key| {
+            let Message::Template(pattern) = messages.get(*IDS.get(key)?)? else { return None };
+            let (prefix, rest) = pattern.split_once('\x1f')?;
+            let (name, suffix) = rest.split_once('\x1f')?;
+            if (prefix.is_empty() && suffix.is_empty()) || suffix.contains('\x1f') { return None; }
+            let data = value.strip_prefix(prefix)?.strip_suffix(suffix)?;
+            Some(english(key, &[(name, data.to_owned())]))
+        })
+    })
+}
+
 fn format_locale(locale: usize, id: &str, values: &[(&str, String)]) -> String {
     for index in [locale, 2] {
         match message(index, id) {
@@ -249,7 +277,7 @@ mod tests {
     fn substitution_uses_the_last_value_and_falls_back_for_missing_arguments() {
         assert_eq!(interpolate("a\x1fx\x1fb\x1fx\x1f", &[("x", "old".into()), ("x", "new".into())]),
             Some("anewbnew".into()));
-        for id in ["unknown-message", "ui-desktop-log-saved"] {
+        for id in ["unknown-message", "desktop-diagnostic-id"] {
             assert_eq!(format_locale(0, id, &[]), id);
         }
     }
@@ -294,12 +322,13 @@ mod tests {
         let error = "Access denied (0x80070005)\nAdditional COM detail";
         let path = "C:\\Users\\测试\\A & B\\diagnostic.log";
         for locale in 0..SOURCES.len() {
-            let log = format_locale(locale, "ui-desktop-log-saved", &[("path", path.into())]);
+            let log = format_locale(locale, "desktop-diagnostic-id", &[("id", "12345-6".into())]);
             let warning = format_locale(locale, "ui-desktop-connection-warning", &[
                 ("error", error.into()), ("log", log.clone()),
             ]);
             assert!(warning.contains(&format!("\n{error}\n\n{log}")), "{locale}: {warning}");
-            assert_eq!(warning.matches(path).count(), 1);
+            assert_eq!(warning.matches("12345-6").count(), 1);
+            assert!(format_locale(locale, "desktop-manager-guidance", &[("manager", "Stardock Fences".into())]).contains("Stardock Fences"));
             let opening = format_locale(locale, "error-open-item", &[
                 ("path", path.into()), ("error", error.into()),
             ]);

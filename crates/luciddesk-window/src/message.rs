@@ -153,7 +153,7 @@ pub fn show_message(owner: isize, title: &str, message: &str, kind: MessageKind)
     show_notice(owner, title, message, kind, None);
 }
 
-/// Show a concise message and copy the supplied diagnostic details with it.
+/// Display the localized message and copy only the separate diagnostic payload.
 pub fn show_message_with_details(owner: isize, title: &str, message: &str, kind: MessageKind, details: &str) {
     show_notice(owner, title, message, kind, Some(details));
 }

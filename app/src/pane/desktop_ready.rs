@@ -49,9 +49,12 @@ impl Desktop {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum ConnectError {
     Stale(String),
-    Attach(String),
+    Attach(super::diagnostics::Operation, String),
+    Occupied(String),
+    Sync(String),
 }
 
 pub(super) type Finish =

@@ -25,10 +25,10 @@ pub(in crate::pane) fn activate_with(
                 return;
             }
             if let Err(error) = open(owner, &identity) {
-                window::error_for(owner as _, &crate::i18n::format("error-open-item", &[
-                    ("path", identity.activation_name().to_string_lossy().into_owned()),
-                    ("error", error),
-                ]));
+                let path = identity.activation_name().to_string_lossy().into_owned();
+                let detail = format!("Failed to open item: path={path:?} error={}", crate::error_report::diagnostic(&error));
+                let message = crate::i18n::format("error-open-item", &[("path", path), ("error", error)]);
+                crate::error_report::with_detail(owner, "shell.open", crate::i18n::text("error-operation-title"), &message, &detail);
             }
         }) {
             return Err(crate::i18n::text("ui-could-not-schedule-opening-the-item").into());
@@ -85,7 +85,7 @@ pub(super) fn drag_files(
                     )? {
                         let result = super::drop_from_ole(&mut state.borrow_mut(), None, &drag, point);
                         if let Err(error) = result {
-                            window::error_for(owner as _, &error);
+                            crate::error_report::error_in(owner, "shell.drop", &error);
                         }
                     }
                     Ok(())

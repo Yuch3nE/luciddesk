@@ -1,5 +1,7 @@
 //! Consistent presentation; operation-specific causes remain intact.
-use luciddesk_diagnostics::{Level, error_chain, report_failure};
+mod english;
+pub(crate) use english::diagnostic;
+use luciddesk_diagnostics::{Level, capture_failure, error_chain};
 use luciddesk_window::MessageKind;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -7,8 +9,8 @@ use windows_sys::Win32::Foundation::HWND;
 pub(crate) fn show(owner: isize, component: &str, title: &str, message: &str, kind: MessageKind) {
     let message = nonempty(message);
     let details = match kind {
-        MessageKind::Error => Some(report_failure(Level::Error, component, message)),
-        MessageKind::Warning => Some(report_failure(Level::Warn, component, message)),
+        MessageKind::Error => Some(record(component, message)),
+        MessageKind::Warning => Some(capture_failure(Level::Warn, component, &diagnostic(message)).details()),
         MessageKind::Information => None,
     };
     prepare();
@@ -25,9 +27,22 @@ fn nonempty(message: &str) -> &str {
 }
 
 fn prepare() {
-    luciddesk_window::set_message_labels(crate::i18n::text("dialog-confirm"), crate::i18n::text("dialog-cancel"), crate::i18n::text("ui-copy"));
+    luciddesk_window::set_message_labels(
+        crate::i18n::text("dialog-confirm"), crate::i18n::text("dialog-cancel"),
+        crate::i18n::text("ui-copy"), crate::i18n::text("copy-retry"),
+    );
     crate::pane::with_interface_font(luciddesk_window::set_message_font);
 }
+
+pub(crate) fn input_hint(owner: HWND, message: &str) {
+    prepare();
+    luciddesk_window::show_message(owner as isize, crate::i18n::text("input-check-title"), message, MessageKind::Information);
+}
+
+pub(crate) fn open_failed(action: &str) -> String {
+    crate::i18n::format("error-open-action", &[("action", action.into())])
+}
+
 pub(crate) fn confirm(owner: isize, title: &str, message: &str) -> bool {
     prepare();
     luciddesk_window::confirm_message(owner, title, message, MessageKind::Warning)
@@ -52,35 +67,39 @@ pub(crate) fn confirm_details(
 }
 
 #[track_caller]
-pub(crate) fn error_for(owner: HWND, message: &str) {
-    error_in(owner as isize, "ui.error", message);
-}
-
-#[track_caller]
 pub(crate) fn error_in(owner: isize, component: &str, message: &str) {
-    let details = report_failure(Level::Error, component, nonempty(message));
+    let details = record(component, message);
     show_recorded(owner, crate::i18n::text("error-operation-title"), message, &details);
 }
 
 #[track_caller]
 pub(crate) fn with_cause(owner: isize, component: &str, title: &str, message: &str, cause: &(dyn std::error::Error + 'static)) {
-    let details = report_failure(Level::Error, component, &error_chain(cause));
+    with_detail(owner, component, title, message, &error_chain(cause));
+}
+
+#[track_caller]
+pub(crate) fn with_detail(owner: isize, component: &str, title: &str, message: &str, detail: &str) {
+    let details = record(component, detail);
     show_recorded(owner, title, message, &details);
 }
 
 #[track_caller]
 pub(crate) fn record(component: &str, message: &str) -> String {
-    report_failure(Level::Error, component, nonempty(message))
+    capture_failure(Level::Error, component, &diagnostic(message)).details()
 }
 
 #[track_caller]
 pub(crate) fn log(component: &str, message: &str) {
-    luciddesk_diagnostics::log(Level::Error, component, nonempty(message));
+    luciddesk_diagnostics::log(Level::Error, component, &diagnostic(message));
 }
 
 pub(crate) fn show_recorded(owner: isize, title: &str, message: &str, details: &str) {
+    show_details(owner, title, message, MessageKind::Error, details);
+}
+
+pub(crate) fn show_details(owner: isize, title: &str, message: &str, kind: MessageKind, details: &str) {
     prepare();
-    luciddesk_window::show_message_with_details(owner, title, nonempty(message), MessageKind::Error, details);
+    luciddesk_window::show_message_with_details(owner, title, nonempty(message), kind, details);
 }
 
 #[cfg(test)]
@@ -109,7 +128,7 @@ mod tests {
         // A real nested Windows timer callback attempts to show the same error.
         // A second modal dialog would hang here instead of returning.
         for _ in 0..3 {
-            error_for(probe.owner, "Native error regression (0x80070005)");
+            error_in(probe.owner as isize, "test.duplicate", "Native error regression (0x80070005)");
         }
         probe.duplicate_returned.set(true);
         probe.observed.set(true);
@@ -126,7 +145,7 @@ mod tests {
             let probe = Rc::new(Probe { owner: owner.hwnd().cast(), disabled: Cell::new(false), duplicate_returned: Cell::new(false), observed: Cell::new(false) });
             PROBE.with(|slot| *slot.borrow_mut() = Some(probe.clone()));
             assert_ne!(unsafe { SetTimer(std::ptr::null_mut(), 0, 100, Some(inspect)) }, 0);
-            error_for(owner.hwnd().cast(), "Native error regression (0x80070005)");
+            error_in(owner.hwnd() as isize, "test.duplicate", "Native error regression (0x80070005)");
             assert!(probe.observed.get());
             assert!(probe.disabled.get(), "the initiating window must be disabled while its dialog is open");
             assert!(probe.duplicate_returned.get());

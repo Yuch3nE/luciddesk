@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     path::Path,
     ptr::null_mut,
     time::{Duration, Instant},
@@ -44,6 +44,26 @@ struct PendingHidden {
     started: Instant,
 }
 
+// Remember the first ambiguous request until the supervisor takes the
+// session down. A later cleanup request cannot overwrite its failure.
+enum Retirement {
+    MembershipTimeout(u32),
+    AckTimeout { op: u32, sequence: u32 },
+    SendFailed { sequence: u32, os_error: i32 },
+    PreviewResume,
+}
+
+impl Retirement {
+    fn diagnostic(&self) -> String {
+        match self {
+            Self::MembershipTimeout(sequence) => format!("membership_ack_timeout sequence={sequence}"),
+            Self::AckTimeout { op, sequence } => format!("request_ack_timeout op={op} sequence={sequence}"),
+            Self::SendFailed { sequence, os_error } => format!("request_send_failed sequence={sequence} os_error={os_error}"),
+            Self::PreviewResume => "preview_resume_failed".into(),
+        }
+    }
+}
+
 /// Owns one desktop membership session. Dropping it requests restoration of removed view items.
 pub struct FilterSession {
     view: HWND,
@@ -52,7 +72,7 @@ pub struct FilterSession {
     _hook: Owned<HHOOK>,
     _module: Owned<HMODULE>,
     sequence: Cell<u32>,
-    retired: Cell<bool>,
+    retired: OnceCell<Retirement>,
     in_flight: Cell<bool>,
     pending_hidden: Cell<Option<PendingHidden>>,
     update: Cell<Option<u32>>,
@@ -61,8 +81,15 @@ pub struct FilterSession {
 
 #[derive(Debug)]
 pub enum AttachError {
-    ConflictingExtension,
+    Occupied(String),
     Failed(String),
+}
+
+fn ensure_unowned(view: HWND) -> Result<(), AttachError> {
+    if !unsafe { GetPropW(view, OWNER) }.is_null() {
+        return Err(AttachError::Occupied(diagnostics::summary(view)));
+    }
+    Ok(())
 }
 
 pub struct AttachTimings {
@@ -89,6 +116,24 @@ struct AttachTarget {
     thread: u32,
 }
 impl AttachTarget {
+    // Read-only. Do not touch view properties until compatibility and
+    // identity checks have succeeded.
+    fn preflight(view: HWND) -> Result<(Self, Duration), AttachError> {
+        ensure_unowned(view)?;
+        let target = Self::capture(view)?;
+        // SetWindowsHookEx translates the entry RVA into Explorer's module.
+        // A legacy image with the same name/path can have a different RVA;
+        // never inject while that image (or an old session) is still mapped.
+        let started = Instant::now();
+        if !crate::discovery::component_released_in(target.process)? {
+            return Err(AttachError::Failed("Explorer 中的旧桌面组件尚未释放。请稍后重试；若持续出现，请重启资源管理器后再启动 LucidDesk。".into()));
+        }
+        if !target.alive() { return Err("桌面窗口已变化，正在重试".to_owned().into()); }
+        ensure_unowned(view)?;
+        let modules = started.elapsed();
+        Ok((target, modules))
+    }
+
     fn capture(view: HWND) -> Result<Self, String> {
         let mut process = 0;
         let thread = unsafe { GetWindowThreadProcessId(view, &raw mut process) };
@@ -187,22 +232,7 @@ impl FilterSession {
             if IsWindow(view) == 0 || IsWindow(owner) == 0 {
                 return Err(AttachError::Failed("桌面或控制窗口无效".into()));
             }
-            if !GetPropW(view, OWNER).is_null() {
-                return Err(format!("桌面过滤已有活动连接或恢复尚未完成; {}", diagnostics::summary(view)).into());
-            }
-            let target = AttachTarget::capture(view)?;
-            // SetWindowsHookEx translates the entry RVA into Explorer's module.
-            // A legacy image with the same name/path can have a different RVA;
-            // never inject while that image (or an old session) is still mapped.
-            let started = Instant::now();
-            let modules = crate::discovery::desktop_modules(target.process)?;
-            if modules.conflicting_extension() {
-                return Err(AttachError::ConflictingExtension);
-            }
-            if !modules.component_released {
-                return Err(AttachError::Failed("Explorer 中的旧桌面组件尚未释放。请稍后重试；若持续出现，请重启资源管理器后再启动 LucidDesk。".into()));
-            }
-            let modules = started.elapsed();
+            let (target, modules) = AttachTarget::preflight(view)?;
             let path = std::fs::canonicalize(dll).map_err(|e| format!("桌面组件路径解析失败 ({}): {e}", dll.display()))?;
             let path = windows_sys::wide(path);
             diagnostics::reset(view);
@@ -244,7 +274,7 @@ impl FilterSession {
                 _hook: Owned::new(HHOOK(hook)),
                 _module: module,
                 sequence: Cell::new(0),
-                retired: Cell::new(false),
+                retired: OnceCell::new(),
                 in_flight: Cell::new(false),
                 pending_hidden: Cell::new(None),
                 update: Cell::new(None),
@@ -265,13 +295,33 @@ impl FilterSession {
     #[must_use]
     pub fn is_alive(&self) -> bool {
         unsafe {
-            !self.retired.get()
+            self.retired.get().is_none()
                 && self.explorer_watch.as_ref().is_none_or(|watch| watch.alive())
                 && IsWindow(self.view) != 0
                 && GetPropW(self.view, OWNER) == self.owner
                 && GetPropW(self.view, ERROR).is_null()
         }
     }
+    /// Read a terminal failure before detach clears the view properties.
+    /// Never attribute another controller's failure to this session.
+    #[must_use]
+    pub fn terminal_failure(&self) -> Option<String> {
+        unsafe {
+            let owned = GetPropW(self.view, OWNER) == self.owner;
+            if let Some(reason) = self.retired.get() {
+                let failure = reason.diagnostic();
+                return Some(if owned {
+                    format!("{failure}; {}", diagnostics::summary(self.view))
+                } else {
+                    failure
+                });
+            }
+            if !owned { return None; }
+            let code = u32::try_from(GetPropW(self.view, ERROR) as usize).ok()?;
+            (code != 0).then(|| format!("filter_error=0x{code:08x}; {}", diagnostics::summary(self.view)))
+        }
+    }
+
     /// # Errors
     /// Returns an error if Explorer cannot apply and acknowledge the complete set.
     pub fn set_hidden(&self, names: &[String]) -> Result<(), String> {
@@ -305,7 +355,7 @@ impl FilterSession {
         origins: &[Option<[i32; 2]>],
     ) -> Result<(Option<String>, Option<OriginExchange>), String> {
         let _request = self.enter_request()?;
-        if self.retired.get() {
+        if self.retired.get().is_some() {
             return Err("桌面过滤连接已超时，等待重新连接".into());
         }
         if self.pending_hidden.get().is_some() {
@@ -344,7 +394,7 @@ impl FilterSession {
                 }
                 // Finish publishes ACK before removing the progress marker.
                 if GetPropW(self.view, ACK) as usize != sequence as usize {
-                    self.retired.set(true);
+                    let _ = self.retired.set(Retirement::MembershipTimeout(sequence));
                     self.pending_hidden.set(None);
                     return Err(format!("桌面分组同步确认超时; sequence={sequence}; {}", diagnostics::summary(self.view)));
                 }
@@ -374,7 +424,7 @@ impl FilterSession {
     /// remains filtered; the caller must finish even if the operation fails.
     pub fn begin_update(&self) -> Result<(), String> {
         self.ensure_idle()?;
-        if self.retired.get() {
+        if self.retired.get().is_some() {
             return Err("桌面过滤连接已超时，等待重新连接".into());
         }
         if self.pending_hidden.get().is_some() {
@@ -433,7 +483,7 @@ impl FilterSession {
     pub fn resume_preview(&self) -> Result<(), String> {
         let result = self.pause(false).map(|_| ());
         if result.is_err() {
-            self.retired.set(true);
+            let _ = self.retired.set(Retirement::PreviewResume);
         }
         result
     }
@@ -495,7 +545,9 @@ impl FilterSession {
                 // Delivery failure can leave the operation executing in Explorer.
                 // Retire the session rather than reuse its single ACK slot.
                 let error = std::io::Error::last_os_error();
-                self.retired.set(true);
+                let _ = self.retired.set(Retirement::SendFailed {
+                    sequence: self.sequence.get(), os_error: error.raw_os_error().unwrap_or_default(),
+                });
                 return Err(format!("桌面过滤请求发送失败，执行结果不确定: {error}"));
             }
             if accepted != MAGIC {
@@ -577,7 +629,7 @@ impl FilterSession {
         // An accepted request without an ACK has an unknown outcome. Retire
         // this session instead of treating a live HWND as a healthy protocol.
         // Cleanup must remain possible before the supervisor reconnects.
-        if self.retired.get() && !matches!(op,
+        if self.retired.get().is_some() && !matches!(op,
             wire::DETACH | wire::UPDATE_END
             | wire::DESKTOP_RESTORE | wire::DESKTOP_GESTURE_OFF)
         {
@@ -615,7 +667,7 @@ impl FilterSession {
             let description = if wire::is_update_transaction(op) {
                 "桌面项目更新响应超时"
             } else {
-                self.retired.set(true);
+                let _ = self.retired.set(Retirement::AckTimeout { op, sequence });
                 "桌面过滤响应超时"
             };
             let message = format!(
@@ -642,7 +694,7 @@ impl Drop for FilterSession {
 fn test_session(view: HWND, owner: HWND, sequence: u32) -> FilterSession {
     FilterSession {
         view, owner, _hook: Owned::default(), _module: Owned::default(), sequence: Cell::new(sequence),
-        retired: Cell::new(false), in_flight: Cell::new(false), pending_hidden: Cell::new(None),
+        retired: OnceCell::new(), in_flight: Cell::new(false), pending_hidden: Cell::new(None),
         update: Cell::new(None), explorer_watch: None,
     }
 }
@@ -696,6 +748,15 @@ pub(super) mod test_windows {
 mod attach_tests {
     use super::*;
     use super::test_windows::Window;
+    #[test]
+    #[ignore = "Requires a live Explorer desktop with no active LucidDesk controller"]
+    fn live_desktop_preflight_is_read_only() {
+        let view = crate::desktop_view().unwrap() as HWND;
+        let (target, _) = AttachTarget::preflight(view).unwrap();
+        assert!(target.current(crate::desktop_view().ok()));
+        eprintln!("Desktop preflight passed. Observed extension: {:?}", crate::desktop_manager_hint());
+    }
+
     #[test]
     fn attach_observes_result_after_a_callback_crosses_the_deadline() {
         unsafe extern "system" fn delayed(hwnd: HWND, _: u32, id: usize, _: u32) {
@@ -851,6 +912,7 @@ mod update_tests {
             assert!(healthy_after_rejection);
             assert!(timeout.unwrap_err().contains("执行结果不确定"));
             assert!(!healthy_after_timeout);
+            assert!(session.terminal_failure().unwrap().starts_with("request_send_failed sequence=2 os_error="));
             assert!(detached.is_ok(), "{detached:?}");
         }
     }
@@ -879,6 +941,7 @@ mod update_tests {
             assert!(!session.is_alive());
             SetPropW(hwnd, ACK, 1usize as _);
             assert!(!session.is_alive(), "a late ACK must not resurrect an ambiguous session");
+            assert!(session.terminal_failure().unwrap().starts_with("request_ack_timeout op=2 sequence=1;"));
             let started = Instant::now();
             assert!(session.clear_selection().unwrap_err().contains("等待重新连接"));
             assert!(session.submit_hidden(&[]).is_err());
@@ -917,6 +980,7 @@ mod update_tests {
         assert!(session.is_alive());
         assert!(session.resume_preview().is_err());
         assert!(!session.is_alive());
+        assert!(session.terminal_failure().unwrap().starts_with("preview_resume_failed"));
         assert!(session.request(wire::DETACH, &[]).is_ok());
     }
 
@@ -997,6 +1061,10 @@ mod update_tests {
             assert!(!session.is_alive());
             SetPropW(hwnd, ACK, sequence as usize as _);
             assert!(!session.is_alive(), "late ACK cannot revive a timed-out session");
+            let reason = format!("membership_ack_timeout sequence={sequence}");
+            assert!(session.terminal_failure().unwrap().starts_with(&reason));
+            RemovePropW(hwnd, OWNER);
+            assert_eq!(session.terminal_failure().as_deref(), Some(reason.as_str()));
             assert!(session.submit_hidden(&names).is_err());
         }
     }

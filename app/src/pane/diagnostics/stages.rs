@@ -83,6 +83,7 @@ impl Operation {
 
 #[track_caller]
 pub(in crate::pane) fn failure(operation: Operation, cause: impl Display) {
+    let cause = crate::error_report::diagnostic(&cause.to_string());
     log(
         Level::Error,
         operation.id(),

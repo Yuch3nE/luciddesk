@@ -354,6 +354,37 @@ enum Event {
     SetCollapsed(bool),
 }
 
+impl Event {
+    // Stable operation names keep log searches independent of the UI language.
+    // Never serialize the full event: it can contain file paths and user text.
+    fn error_component(&self) -> &'static str {
+        match self {
+            Self::New => "pane.desktop.new",
+            Self::NewFolder | Self::MapFolder(_) => "pane.folder.new",
+            Self::ChangeFolder | Self::SetFolder(_) => "pane.folder.change",
+            Self::OpenFolder | Self::FolderBack | Self::FolderHome => "pane.folder.navigate",
+            Self::ClosePane => "pane.close",
+            Self::RenameItem(_) => "shell.rename",
+            Self::RenameTitle | Self::SetTitle(_) => "pane.rename",
+            Self::Settings | Self::PanelSettings(_) => "settings.open",
+            Self::RetryDesktop => "desktop.reconnect",
+            Self::ReloadConfig => "settings.reload",
+            Self::CreateBackup => "backup.create",
+            Self::RestoreBackup | Self::RestoreBackupPath(_) => "backup.restore",
+            Self::ExportBackup | Self::ExportBackupPath(_) => "backup.export",
+            Self::DeleteBackup(_) => "backup.delete",
+            Self::OpenBackups | Self::OpenConfigDirectory => "settings.open_directory",
+            Self::SortFolder(_) | Self::SortPaneColumn(..) | Self::SetFolderSortDirection(_) => "pane.sort",
+            Self::Activate(_) | Self::ActivateSelection => "shell.open",
+            Self::FileCommand(_) => "shell.file_command",
+            Self::FileDrag { .. } | Self::Drop { .. } => "shell.drag",
+            Self::Peek => "shell.preview",
+            Self::EnableSearch | Self::ToggleSearch => "search.enable",
+            _ => "pane.operation",
+        }
+    }
+}
+
 fn items_for(state: &PaneApp, id: PanelId) -> Vec<Item> {
     if state
         .workspace
@@ -627,6 +658,7 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
             monitor::process::emit_settings();
             return false;
         }
+        let component = event.error_component();
         let result = handle(&state, event_target.get(), event);
         if child { monitor::process::publish(&state, event_target.get()); }
         if wake_needed {
@@ -659,7 +691,7 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
                 let owner = state.borrow().views.iter()
                     .find(|view| view.id == event_target.get())
                     .map_or(0, |view| view.window.hwnd() as isize);
-                window::defer_error(owner, "pane.operation", error);
+                window::defer_error(owner, component, error);
                 false
             }
         }

@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "Die Ordnerauswahl konnte nicht geöffnet we
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "Bitte zuerst andere Desktop-Organizer beenden." }
+desktop-manager-guidance = Die Desktoperweiterung { $manager } wurde erkannt. Ob sie mit dem Fehler zusammenhängt, ist unklar. Falls das Problem weiterhin besteht, pausieren Sie die Verwaltung der Desktopsymbole in anderen Apps.
+desktop-owner-busy = Eine bestehende Verbindung verwaltet die Desktopsymbole noch oder stellt sie wieder her.
+desktop-sync-failed = Die Desktopsymbole konnten nicht synchronisiert werden.
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "Symbole in dieses Panel ziehen" }
 ui-desktop-groups-connected = { "Desktoppanels verbunden" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "Desktoppanels sind derzeit nicht verfügbar. Ordnerpanels und Suche funktionieren weiterhin.\u000A" }{ $error }
+desktop-groups-unavailable = { "Desktoppanels sind derzeit nicht verfügbar. Ordnerpanels und Suche funktionieren weiterhin." }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Die Verbindung zum Windows-Explorer wurde getrennt." }
@@ -958,6 +959,7 @@ ui-operating-system = { "Betriebssystem" }
 ui-desktop-connection = { "Desktopverbindung" }
 desktop-status-connected = Verbunden
 desktop-status-unavailable = Nicht verfügbar
+desktop-status-reconnecting = Verbindungsaufbau
 
 # 重新连接
 ui-reconnect = { "Neu verbinden" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = Farbige Emojis
 title-emoji-rendering-description = Emojis in Panel- und Tab-Titeln farbig anzeigen. Änderungen gelten sofort.
 
 ui-desktop-connection-warning = { "Desktoppanels sind vorübergehend nicht verfügbar. Ordnerpanels und Suche bleiben nutzbar.\u000ALucidDesk versucht automatisch, die Verbindung wiederherzustellen.\u000A\u000AVerbindungsdetails:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "Speicherort des Diagnoseprotokolls:\u000A" }{ $path }
+desktop-diagnostic-id = Diagnose-ID { $id }
 ui-desktop-log-failed = { "Das Diagnoseprotokoll konnte nicht geschrieben werden. Bitte diese Meldung zur Fehleranalyse kopieren.\u000A\u000AFehler beim Schreiben des Protokolls:\u000A" }{ $error }
 
 diagnostics-section = Diagnoseprotokolle
@@ -1245,6 +1247,12 @@ plugins-empty = Keine Plugins installiert. Plugin-DLLs im Ordner „plugins“ n
 plugins-manage = Plugins verwalten
 
 # Shared error presentation
+error-open-action = „{ $action }“ konnte nicht geöffnet werden. Versuchen Sie es später erneut.
+copy-retry = Erneut kopieren
+error-copy-clipboard = Kopieren in die Zwischenablage fehlgeschlagen. Schließen Sie andere Programme, die darauf zugreifen, und versuchen Sie es erneut.
+error-save-setting = Die Einstellung konnte nicht gespeichert werden. Prüfen Sie die Schreibrechte für den Datenordner und versuchen Sie es erneut.
+error-open-link = Der Link konnte nicht geöffnet werden. Prüfen Sie die Einstellungen des Standardbrowsers und versuchen Sie es erneut.
+input-check-title = Eingabe überprüfen
 error-operation-title = Vorgang konnte nicht abgeschlossen werden
 error-startup-title = Start nicht möglich
 error-connection-title = { "Desktopverbindung nicht verfügbar" }

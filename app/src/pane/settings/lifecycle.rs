@@ -3,15 +3,16 @@ use super::*;
 
 // A closing window must finish destroying its native resources before a modal
 // error starts another message loop. Keep the callback owned and borrow-free.
-pub(super) fn report_close_errors(errors: Vec<String>, report: impl FnOnce(&str) + 'static) {
+pub(super) fn report_close_errors(errors: &[String], report: impl FnOnce(&str, &str) + 'static) {
     if errors.is_empty() {
         return;
     }
+    // Record each cause in English before joining UI strings. Keep the
+    // diagnostic available even if Windows cannot schedule the dialog.
+    let diagnostic = errors.iter().map(|error| crate::error_report::diagnostic(error)).collect::<Vec<_>>().join("\n");
+    let details = crate::error_report::record("settings.close", &diagnostic);
     let message = errors.join("\n");
-    let pending = message.clone();
-    if !window::defer_action(move || report(&pending)) {
-        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "settings.close", &message);
-    }
+    window::defer_action(move || report(&message, &details));
 }
 
 pub(super) fn watch_startup(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<(), String> {
@@ -66,7 +67,7 @@ impl PendingStyles {
         let errors = self.commit(&mut owner);
         drop(owner);
         for error in errors {
-            window::error_for(hwnd, &error);
+            crate::error_report::error_in(hwnd as isize, "settings.apply", &error);
         }
     }
 
@@ -137,6 +138,8 @@ pub(super) fn close(
     // focus messages to other panes. The callback's render resources
     // are released when this invocation returns.
     drop(window);
-    report_close_errors(errors, window::error);
+    report_close_errors(&errors, |message, details| {
+        crate::error_report::show_recorded(0, crate::i18n::text("error-operation-title"), message, details);
+    });
     true
 }

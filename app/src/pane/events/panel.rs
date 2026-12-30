@@ -369,7 +369,7 @@ fn drop_items(
                     &identities,
                     &path,
                 ) {
-                    window::error_for(owner as _, &error.to_string());
+                    crate::error_report::error_in(owner, "shell.copy_to_folder", &error.to_string());
                 }
             });
             return Ok(());

@@ -215,26 +215,28 @@ SQLite 工作库在创建或完成完整校验与旧结构迁移时，在同一�
 
 ### 桌面组件连接诊断
 
-桌面组件首次连接失败或运行中断开时，显示独立警告，不自动打开设置。每次连续故障只提示一次、记录一次；后台重试不会重复写日志。连接恢复产生 INFO 事件（默认过滤），再次断开时开始新一轮提示。
+桌面尚未就绪时自动重试，前 30 秒静默等待。确认被占用、连接失败或同步中断后立即安排独立警告。连续故障默认只弹一次，手动重连会根据新结果再次提示。同一原因沿用诊断 ID，原因变化会更新记录。写入失败时最早在 5 秒后重试。首次成员同步确认后记入恢复时间、原诊断 ID 和尝试次数，恢复事件级别为 INFO。
 
-日志由 `crates/luciddesk-diagnostics` 独立库统一管理，位于数据目录 `logs/diagnostic.log`；轮转文件为 `diagnostic.previous.log`。默认仅记录 ERROR，连接恢复为 INFO，默认不写入。在“设置 → 常规 → 诊断日志”选择 ERROR/WARN/INFO/DEBUG/TRACE，立即生效并保存到 `config.toml` 的 `[diagnostics].level`；缺省为 error，非法配置拒绝加载。启动、重载配置及恢复备份时同步级别，环境变量不再覆盖设置。被级别过滤的消息不会创建目录或访问日志文件。
+`crates/luciddesk-diagnostics` 将主程序日志写入数据目录的 `logs/diagnostic.log`。每个文件上限 256 KiB，保留一份轮转文件 `diagnostic.previous.log`。更新器使用同一目录下的 `updater.log` 及 `updater.previous.log`。可在“设置 → 常规 → 诊断日志”选择 ERROR、WARN、INFO、DEBUG 或 TRACE，立即生效并保存到 `config.toml` 的 `[diagnostics].level`。默认级别为 ERROR。配置值无效时拒绝加载。启动、重载及恢复备份时同步级别。被级别过滤的事件不会触发文件访问。
 
-日志包含 Unix 毫秒时间、级别、进程号、组件、错误详情及重复抑制数量；文件头包含版本、构建和系统信息。单条消息最多 16384 个字符，多行消息转义为单行；单文件 256 KiB，保留一份轮转文件。同组件、级别和消息在 30 秒内不重复落盘，后续再次出现时记录此前抑制数量；内存最多保留 64 个抑制条目，无后台刷新任务。桌面组件弹窗仍按连续故障去重。
+程序生成的日志字段、错误说明、诊断报告和错误弹窗的复制内容统一使用英文。界面提示和操作按钮使用当前界面语言。写入日志时保留原始文件名、路径、用户数据、外部组件提供的上下文和系统错误码。完整报告附带原始日志，旧版记录可能包含其他语言。提供给他人前请检查个人信息。
 
-日志采用 `luciddesk-log-v1` 单行格式：
+诊断 ID 由进程号和序号组成，对应记录的 `event_id`。重复事件会引用已写入记录的 ID，内存摘要中的 `first_event_id` 指向首次观察到的事件。弹窗的复制内容包括日志位置、写入状态及原始诊断行。合并、文件限流、级别过滤和写入失败分别标记。文件不可写时，仍可复制诊断。
+
+`luciddesk-log-v2` 使用本机时间和时区偏移，每条事件占一行。
 
 ```text
-# format=luciddesk-log-v1 report="LucidDesk ...\r\nWindows ..."
-timestamp_unix_ms=1791072000000 level=ERROR component="desktop.connection" message="系统找不到指定的文件。" pid=1234 version="0.19.1" build="example"
+# format=luciddesk-log-v2 written_at="2026-12-31 02:30:36.912 +08:00" time=computer-local report="LucidDesk ...\r\nWindows ..."
+[2026-12-31 02:30:36.912 +08:00] level=ERROR component="desktop.hook.attach" message="Desktop filter connection failed (0x80070005)" | source="app\\src\\pane\\runtime\\connection.rs:32:9" | sequence=5 elapsed_ms=426 pid=1234 thread=ThreadId(1) thread_name="main" | version="0.33.0" build="example" | event_id=1234-5
 ```
 
-组件与消息前置；所有文本字段均转义，版本、构建和组件各最多 128 字符，报告与消息各最多 16384 字符。`suppressed`、`rate_limited` 仅在非零时追加。旧文件不会为了格式升级重写，追加的新记录使用新格式，轮转后文件头更新；读取工具需兼容旧记录。stderr 兜底也使用同一格式。
+文本字段转义后写入。版本、构建和组件各最多 128 个字符，报告头正文和单条消息各最多 16384 个字符。记录被截断时注明省略字节数。`suppressed`、`rate_limited` 仅在非零时追加。旧文件保持原样，新记录按当前格式追加，轮转后更新文件头。读取工具需要兼容旧记录。
 
 渲染支持日志通过诊断库 `TraceFile` 写入，使用相同格式并附加 `elapsed_ms`。它仍由 `LUCIDDESK_RENDER_TRACE` 显式启用，独立于普通日志等级，每次启动覆盖指定文件，最多 4000 条事件（另有一行报告头）；默认不创建、不写入。没有后台刷新。
 
 主程序和库的运行日志统一接入诊断库，渲染支持日志也由诊断库负责写入。测试与桌面快照的控制台输出、构建脚本的 Cargo 指令及 CLI 协议输出各自保留原有通道。QuickLook 通过管道进行进程间通信。
 
-日志写入失败在 stderr 报告，桌面组件提示也会说明失败。诊断不修改数据库或 TOML；首次连接成功、正常查询和 INFO 恢复事件默认不创建日志。此前的 desktop-component.log 不自动删除。
+日志写入失败时，通过 stderr 限频报告。桌面连接提示会同时说明写入失败。诊断不修改数据库或 TOML。默认级别下，正常连接、普通查询和 INFO 恢复事件不会创建日志。旧版的 `desktop-component.log` 继续保留。
 
 
 #### 默认 ERROR 级别的交互测量
@@ -261,7 +263,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 - 普通、文件夹、搜索面板的移动/缩放结束共用 `save_panel_geometry`，只更新面板矩形与显示器布局，以一个事务提交；无变化不产生行更新，不遍历桌面项目、不读写 TOML。失败回滚数据库及本次内存工作区修改。
 - 搜索面板继续使用 `panels.kind=search` 保存外观和布局；搜索词、分页结果、选择、滚动均为临时内存状态，不新增历史或结果表。文件夹导航和枚举结果同样不持久化。
 
-统一诊断日志默认 Error，桌面同步和 Debug 菜单诊断统一进入 `logs/diagnostic.log`，不再追加 `workspace.log`。相同消息保留 30 秒去重；不同消息合计每 30 秒最多写 64 条，超出计数在下次允许写入时通过 `rate_limited` 报告，无后台定时落盘。日志目录不可写时退避 5 秒，下一个事件触发重试；日志头的系统信息在首次写入时缓存。显式启用的渲染跟踪仍为独立支持工具。
+桌面同步和调试菜单诊断写入 `logs/diagnostic.log`。级别、组件、调用位置和消息相同的记录在 30 秒内合并，去重缓存上限为 64 条或 256 KiB。ERROR、WARN 和其余级别共用的第三组各有独立限额，每组每 30 秒最多写入 64 条。下次写入时用 `rate_limited` 报告超限数量。日志目录不可写时退避 5 秒，由后续事件触发重试。首次写入时缓存日志头的系统信息。没有后台定时落盘任务。
 
 
 ### 独立诊断接口

@@ -1,4 +1,4 @@
-//! Desktop view discovery and conflicting extension detection.
+//! Desktop view discovery and optional desktop manager identification.
 #![allow(clippy::cast_possible_truncation)]
 use std::{
     mem::size_of,
@@ -73,38 +73,6 @@ fn list_view_under(hwnd: HWND, process: u32) -> Option<HWND> {
     (window_process(view) == Some(process)).then_some(view)
 }
 
-fn fences_running() -> bool {
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return true;
-        }
-        let snapshot = Owned::new(HANDLE(snapshot));
-        let mut item = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..std::mem::zeroed()
-        };
-        let mut current = Process32FirstW(snapshot.0, &raw mut item);
-        while current != 0 {
-            let end = item
-                .szExeFile
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(item.szExeFile.len());
-            if String::from_utf16_lossy(&item.szExeFile[..end]).eq_ignore_ascii_case("Fences.exe") {
-                return true;
-            }
-            current = Process32NextW(snapshot.0, &raw mut item);
-        }
-        false
-    }
-}
-
 /// Confirm that Explorer no longer has any desktop component mapped, including
 /// legacy pinned images loaded from a different installation or a renamed file.
 /// # Errors
@@ -119,21 +87,22 @@ pub fn desktop_component_released() -> Result<bool, String> {
 }
 
 pub(crate) fn component_released_in(pid: u32) -> Result<bool, String> {
-    desktop_modules(pid).map(|modules| modules.component_released)
+    find_module(pid, |name| is_component_module(name).then_some(())).map(|found| found.is_none())
 }
 
-pub(crate) struct DesktopModules {
-    pub component_released: bool,
-    fences_loaded: bool,
+/// Optional context for an actual desktop failure. A mapped module can
+/// outlive its application and must never decide whether to connect.
+#[must_use]
+pub fn desktop_manager_hint() -> Option<&'static str> {
+    let pid = window_process(unsafe { GetShellWindow() })?;
+    find_module(pid, manager_name).ok().flatten()
 }
 
-impl DesktopModules {
-    pub(crate) fn conflicting_extension(&self) -> bool {
-        self.fences_loaded && fences_running()
-    }
+fn manager_name(name: &str) -> Option<&'static str> {
+    name.eq_ignore_ascii_case("desktopdock64.dll").then_some("Stardock Fences")
 }
 
-pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
+fn find_module<T>(pid: u32, identify: impl Fn(&str) -> Option<T>) -> Result<Option<T>, String> {
     use windows_sys::Win32::{
         Foundation::{
             ERROR_BAD_LENGTH, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
@@ -164,7 +133,6 @@ pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
             ..std::mem::zeroed()
         };
         let mut available = Module32FirstW(snapshot.0, &raw mut entry);
-        let mut modules = DesktopModules { component_released: true, fences_loaded: false };
         while available != 0 {
             let end = entry
                 .szModule
@@ -172,18 +140,16 @@ pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
                 .position(|c| *c == 0)
                 .unwrap_or(entry.szModule.len());
             let name = String::from_utf16_lossy(&entry.szModule[..end]);
-            modules.component_released &= !is_component_module(&name);
-            modules.fences_loaded |= name.eq_ignore_ascii_case("desktopdock64.dll");
-            if !modules.component_released && modules.fences_loaded {
-                break;
+            if let Some(found) = identify(&name) {
+                return Ok(Some(found));
             }
             available = Module32NextW(snapshot.0, &raw mut entry);
         }
         let error = GetLastError();
-        if (modules.component_released || !modules.fences_loaded) && error != ERROR_NO_MORE_FILES {
+        if error != ERROR_NO_MORE_FILES {
             return Err(format!("无法确认 Explorer 桌面组件已释放 ({error})"));
         }
-        Ok(modules)
+        Ok(None)
     }
 }
 
@@ -196,11 +162,23 @@ fn is_component_module(name: &str) -> bool {
 #[cfg(test)]
 mod component_tests {
     use super::*;
+    use crate::filter::{AttachError, FilterSession, OWNER};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{RemovePropW, SetPropW};
     use std::path::PathBuf;
     use windows::Win32::Foundation::HMODULE;
     use windows_sys::Win32::System::{
         LibraryLoader::LoadLibraryExW, Threading::GetCurrentProcessId,
     };
+
+    #[test]
+    fn a_known_desktop_manager_is_only_a_diagnostic_hint() {
+        for name in ["DesktopDock64.dll", "DESKTOPDOCK64.DLL"] {
+            assert_eq!(manager_name(name), Some("Stardock Fences"));
+            assert!(!is_component_module(name));
+        }
+        assert_eq!(manager_name("third_party_shell_extension.dll"), None);
+        assert_eq!(manager_name("luciddesk_explorer.dll"), None);
+    }
 
     #[test]
     fn mapped_component_blocks_attach_before_any_hook_is_installed() {
@@ -210,9 +188,9 @@ mod component_tests {
         let payload = PathBuf::from(std::env::var_os("SystemRoot").expect("Windows SystemRoot"))
             .join("System32")
             .join("version.dll");
-        // The guard checks the mapped module's filename. Map a PE image under
-        // both supported names without running any DLL initialization code.
-        for name in ["luciddesk_explorer.dll", "luciddesk_desktop.dll"] {
+        // Exercise both old component names and an unrelated manager without
+        // running initialization code or modifying the real Explorer desktop.
+        for name in ["luciddesk_explorer.dll", "luciddesk_desktop.dll", "DesktopDock64.dll"] {
             let dll = directory.path().join(name);
             std::fs::copy(&payload, &dll).unwrap();
             let path = windows_sys::wide(&dll);
@@ -221,7 +199,8 @@ mod component_tests {
                     LoadLibraryExW(path.as_ptr(), null_mut(), DONT_RESOLVE_DLL_REFERENCES);
                 assert!(!module.is_null(), "{}", std::io::Error::last_os_error());
                 let module = Owned::new(HMODULE(module));
-                assert!(!component_released_in(GetCurrentProcessId()).unwrap());
+                let manager = name == "DesktopDock64.dll";
+                assert_eq!(component_released_in(GetCurrentProcessId()).unwrap(), manager);
                 let window = windows_sys::Win32::UI::WindowsAndMessaging::CreateWindowExW(
                     0,
                     windows_sys::w!("STATIC"),
@@ -237,12 +216,21 @@ mod component_tests {
                     null_mut(),
                 );
                 assert!(!window.is_null());
-                let result = crate::filter::FilterSession::connect_checked(
-                    window as isize, window as isize, &dll,
-                );
+                let missing = directory.path().join("missing.dll");
+                let try_attach = || FilterSession::connect_checked(window as isize, window as isize, &missing);
+                assert_ne!(SetPropW(window, OWNER, window), 0);
+                assert!(matches!(try_attach(), Err(AttachError::Occupied(_))));
+                RemovePropW(window, OWNER);
+                let result = try_attach();
                 windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(window);
-                assert!(matches!(result, Err(crate::filter::AttachError::Failed(message))
-                    if message.contains("旧桌面组件尚未释放")));
+                let expected = if manager {
+                    assert_eq!(find_module(GetCurrentProcessId(), manager_name).unwrap(), Some("Stardock Fences"));
+                    // A manager alone cannot veto a real connection attempt.
+                    "桌面组件路径解析失败"
+                } else {
+                    "旧桌面组件尚未释放"
+                };
+                assert!(matches!(result, Err(AttachError::Failed(message)) if message.contains(expected)));
                 drop(module);
                 assert!(component_released_in(GetCurrentProcessId()).unwrap());
             }

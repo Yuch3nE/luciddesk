@@ -1741,7 +1741,22 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
             unsafe { PostMessageW(hwnd, COPIED, 0, 0); }
         }
         if let Err(error) = result {
-            super::window::error_for(hwnd, &error);
+            if command == COPY_PATH {
+                let message = crate::i18n::text("error-copy-clipboard");
+                crate::error_report::with_detail(hwnd as isize, "search.copy_path",
+                    crate::i18n::text("error-operation-title"), message, &error);
+            } else {
+                let component = match command {
+                    OPEN => "search.open",
+                    LOCATION => "search.location",
+                    PEEK => "search.preview",
+                    COPY => "search.copy",
+                    CUT => "search.cut",
+                    DELETE => "search.delete",
+                    _ => "search.action",
+                };
+                crate::error_report::error_in(hwnd as isize, component, &error);
+            }
         }
         if command == DELETE {
             unsafe {
@@ -1770,7 +1785,7 @@ pub(in crate::pane) fn activate(state: &Rc<RefCell<super::PaneApp>>) {
     };
     let target = target().or_else(|| {
         if let Err(error) = super::handle(state, luciddesk_core::PanelId::new(0), Event::EnableSearch) {
-            super::window::error(&error);
+            crate::error_report::error_in(0, "search.enable", &error);
             return None;
         }
         target()

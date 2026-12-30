@@ -17,8 +17,11 @@ pub fn system() -> &'static SystemInfo {
 }
 impl SystemInfo {
     pub fn summary(&self) -> String {
+        self.describe("Windows 未获取版本", " · 修订号未确认")
+    }
+    fn describe(&self, unknown: &str, revision_unknown: &str) -> String {
         if self.version.major == 0 {
-            return "Windows 未获取版本".into();
+            return unknown.into();
         }
         let v = self.version;
         let product = if self.server {
@@ -27,7 +30,7 @@ impl SystemInfo {
             "Windows"
         };
         let suffix = if self.revision == 0 {
-            " · 修订号未确认".into()
+            revision_unknown.into()
         } else {
             format!(".{}", self.revision)
         };
@@ -39,7 +42,7 @@ impl SystemInfo {
             env!("CARGO_PKG_VERSION"),
             env!("LUCIDDESK_BUILD_REVISION"),
             std::env::consts::ARCH,
-            self.summary(),
+            self.describe("Windows version unavailable", " (revision unavailable)"),
             self.version.pack
         )
     }
@@ -75,5 +78,7 @@ mod tests {
         };
         assert!(!info.summary().contains("26100.0"));
         assert!(info.summary().contains("修订号未确认"));
+        assert!(info.report().contains("revision unavailable"));
+        assert!(info.report().is_ascii());
     }
 }

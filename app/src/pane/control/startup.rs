@@ -37,7 +37,7 @@ impl Control {
     pub(super) fn poll(&mut self) -> Option<(String, serde_json::Value)> {
         let outcome = self.service.poll(&mut self.pending)?;
         if let Some(error) = &outcome.error {
-            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "cli.startup", error);
+            crate::error_report::log("cli.startup", error);
         }
         let id = self.operation_id.take()?;
         let (commit, changed) = match outcome.commit {

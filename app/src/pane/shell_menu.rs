@@ -60,8 +60,9 @@ pub(super) fn prewarm_if_enabled() {
 
 /// Leave the window procedure before a popup can pump messages back into it.
 pub(super) fn defer(action: impl FnOnce() + 'static) {
-    if !super::window::defer_action(move || dispatch(action)) {
-        super::window::error("Could not schedule the context menu");
+    if let Err(error) = super::window::try_defer_action(move || dispatch(action)) {
+        crate::error_report::with_cause(0, "shell.menu.schedule", crate::i18n::text("error-operation-title"),
+            &crate::error_report::open_failed(crate::i18n::text("ui-group-menu")), &error);
     }
 }
 

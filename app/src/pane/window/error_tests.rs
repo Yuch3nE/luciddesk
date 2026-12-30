@@ -66,7 +66,7 @@ fn error_dialog_runs_after_event_borrow_and_keeps_pane_input_callable() {
                 defer_error(0, "test.deferred_error", "Deferred event error regression".into());
                 assert!(!PROBE.with(|slot| slot.borrow().as_ref().unwrap().observed.get()));
             } else {
-                error("Inline event error regression");
+                crate::error_report::error_in(0, "test.inline_error", "Inline event error regression");
             }
         }
         while !PROBE.with(|slot| slot.borrow().as_ref().unwrap().observed.get()) {
@@ -98,7 +98,10 @@ fn about_export_contains_native_errors_at_the_default_level_even_when_disk_loggi
     let log = directory.path().join("logs/diagnostic.log");
     let state = test_state();
     let pane = Window::new("About diagnostics error fixture").style(WS_POPUP).create().unwrap();
-    for (cause, writable) in [("Written diagnostics error", true), ("Unwritable diagnostics error", false)] {
+    for (key, writable) in [("ui-desktop-read-failed", true), ("ui-explorer-disconnected-waiting-to-reconnect", false)] {
+        let cause = crate::i18n::english(key, &[]);
+        let display = crate::i18n::with_locale(0, || crate::i18n::text(key));
+        assert_ne!(display, cause);
         if !writable {
             std::fs::remove_file(&log).unwrap();
             std::fs::create_dir(&log).unwrap();
@@ -109,18 +112,22 @@ fn about_export_contains_native_errors_at_the_default_level_even_when_disk_loggi
             enabled: Cell::new(false), dialog: Cell::new(false),
         }));
         assert_ne!(unsafe { SetTimer(std::ptr::null_mut(), 0, 100, Some(inspect)) }, 0);
-        error(cause);
+        crate::error_report::error_in(0, "test.native_error", display);
         let probe = PROBE.with(|slot| slot.borrow_mut().take().unwrap());
         assert!(probe.observed.get());
 
         let report = Snapshot::capture(&state).report();
         assert!(report.contains("Diagnostic level: ERROR"));
-        let line = report.lines().find(|line| line.contains(cause) && line.contains("level=ERROR"))
+        assert!(!report.contains(display), "the localized UI label leaked into the diagnostic");
+        let line = report.lines().find(|line| line.contains(&cause) && line.contains("level=ERROR"))
             .expect("the About export must include the modal error");
         let event_start = line.find("event_id=").expect("error record has a diagnostic ID");
         let event_id = line[event_start..].split_whitespace().next().unwrap();
         if writable {
-            assert!(std::fs::read_to_string(&log).unwrap().contains(event_id));
+            let file = std::fs::read_to_string(&log).unwrap();
+            assert!(file.contains(event_id));
+            assert!(file.contains(&cause));
+            assert!(!file.contains(display));
         } else {
             assert!(report.contains("io_failures=1"));
         }

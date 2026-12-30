@@ -224,7 +224,7 @@ impl Snapshot {
                 ])
             }
             Command::Status => {
-                json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::Session::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":luciddesk_explorer::filter::desktop_filter_diagnostics(), "read_only":false})
+                json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::Session::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":state.runtime.as_ref().and_then(runtime::State::blocked_filter).or_else(luciddesk_explorer::filter::desktop_filter_diagnostics), "read_only":false})
             }
             Command::Capabilities => {
                 json!({
@@ -546,7 +546,7 @@ fn start_at(
                                     _ => Level::Error,
                                 };
                                 log(level, "cli.request", &format!("command={} request={} code={} cause={}",
-                                    pending.request.command, response.request_id, error.code, error.message));
+                                    pending.request.command, response.request_id, error.code, crate::error_report::diagnostic(&error.message)));
                             }
                             let _ = pending.reply.send(response);
                         }

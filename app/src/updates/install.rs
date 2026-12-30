@@ -213,6 +213,7 @@ fn stage_and_launch(version: &str, route: super::Route, sha256: &str) -> io::Res
             confirm: crate::i18n::text("dialog-confirm").into(),
             cancel: crate::i18n::text("dialog-cancel").into(),
             copy: crate::i18n::text("ui-copy").into(),
+            retry_copy: Some(crate::i18n::text("copy-retry").into()),
             dark: luciddesk_window::message_is_dark(),
             failed: crate::i18n::text("update-install-failed").into(),
             backdrop: Some(luciddesk_window::message_backdrop()),

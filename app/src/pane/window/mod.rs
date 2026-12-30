@@ -9,7 +9,6 @@ use super::{
     layout::{Grid, HEADER},
     render::{Paint, Redraw, Renderer},
 };
-pub(super) use crate::error_report::error_for;
 use luciddesk_core::RectDip;
 use luciddesk_window::controls::motion::animations_enabled;
 use std::{cell::RefCell, rc::Rc};
@@ -42,7 +41,7 @@ mod desktop_diagnostics;
 mod error_tests;
 pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
 pub(super) use desktop_owner::{attach as attach_desktop, following_desktop, start as start_desktop, window_order};
-pub(super) use scheduling::{post_action, defer_action};
+pub(super) use scheduling::{defer_action, post_action, try_defer_action};
 pub(super) use shape::WindowShape;
 pub(super) use input::{Viewport, drop_destination};
 use input::*;
@@ -1937,9 +1936,4 @@ pub(super) fn defer_error(owner: isize, component: &str, message: String) {
     defer_action(move || {
         crate::error_report::show_recorded(owner, crate::i18n::text("error-operation-title"), &message, &details);
     });
-}
-
-#[track_caller]
-pub fn error(message: &str) {
-    error_for(std::ptr::null_mut(), message);
 }

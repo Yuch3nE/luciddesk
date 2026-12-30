@@ -89,6 +89,14 @@ impl Session {
         self.hook.is_alive()
     }
 
+    pub(super) fn terminal_failure(&self) -> Option<String> {
+        self.hook.terminal_failure()
+    }
+
+    pub(super) fn sync_confirmed(&self) -> bool {
+        self.membership_pending.is_none() && self.published.borrow().is_some()
+    }
+
     fn can_start_desktop_operation(&self) -> bool {
         self.is_alive() && !self.desktop_operation_active.get()
     }
@@ -309,18 +317,18 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             match action {
                 crate::tray::Action::ReconnectDesktop => {
                     if let Err(error) = handle(&state, PanelId::new(0), Event::RetryDesktop) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.reconnect", &error);
                     }
                 }
                 crate::tray::Action::Update => {
                     if let Err(error) = settings::show_updates(&state, tray_hwnd) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.update", &error);
                     }
                 }
                 crate::tray::Action::Search => search::activate(&state),
                 crate::tray::Action::Organize => {
                     if let Err(error) = settings::show_organize_preview(&state, tray_hwnd) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.organize", &error);
                     }
                 }
                 crate::tray::Action::Refresh => {
@@ -338,19 +346,19 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                 }
                 crate::tray::Action::NewFolder => {
                     if let Err(error) = handle(&state, PanelId::new(0), Event::NewFolder) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.folder.new", &error);
                     }
                 }
                 crate::tray::Action::Settings => {
                     if let Err(error) = settings::show_home(&state, Some(tray_hwnd)) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.settings", &error);
                     }
                 }
                 crate::tray::Action::Exit => windows_window::quit(),
                 crate::tray::Action::Show => quick_reveal::show_all(&state),
                 crate::tray::Action::New => {
                     if let Err(error) = handle(&state, PanelId::new(0), Event::New) {
-                        window::error(&error);
+                        crate::error_report::error_in(0, "tray.desktop.new", &error);
                     }
                 }
             }
@@ -374,7 +382,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     // Settings are opened only by an explicit user action, including offline startup.
     windows_window::run();
     if let Err(error) = desktop_toggle::restore(&state) {
-        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Shutdown restore: {error}");
+        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Shutdown restore: {}", crate::error_report::diagnostic(&error));
     }
     crate::pane::render_trace(format_args!("shutdown: stop supervisor"));
     let mut monitors = std::mem::take(&mut state.borrow_mut().monitors);
@@ -395,10 +403,11 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
 pub(super) fn start_connection(
     state: &Rc<RefCell<PaneApp>>,
     generation: u64,
-) -> Result<super::desktop_ready::Probe, String> {
-    desktop_toggle::connection_changed();
+) -> Result<super::desktop_ready::Probe, super::desktop_ready::ConnectError> {
+    use super::desktop_ready::ConnectError;
     use diagnostics::{Operation, failure};
-    let desktop = super::desktop_ready::Desktop::current()?;
+    desktop_toggle::connection_changed();
+    let desktop = super::desktop_ready::Desktop::current().map_err(ConnectError::Stale)?;
     let view = desktop.view;
     let dirty = Rc::new(Cell::new(false));
     let notify = Rc::clone(&dirty);
@@ -470,15 +479,13 @@ pub(super) fn start_connection(
             }
         })
         .create()
-        .inspect_err(|error| failure(Operation::Controller, error))
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| ConnectError::Attach(Operation::Controller, error.to_string()))?;
     // Subscribe before reading so changes during initialization are not lost.
     let icon_subscription = luciddesk_shell::DesktopChangeSubscription::register(
         controller.hwnd() as isize,
         ICON_CHANGE_MESSAGE,
     )
-    .inspect_err(|error| failure(Operation::SubscribeDesktop, error))
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| ConnectError::Attach(Operation::SubscribeDesktop, error.to_string()))?;
     // A complete snapshot also proves ShellWindows is ready for the hook.
     let managed = managed_identities(&state.borrow());
     let member_keys = inventory::revision_keys(&managed);
@@ -496,16 +503,15 @@ pub(super) fn start_connection(
         move |state, snapshot| {
             desktop.validate()
                 .inspect_err(|error| failure(Operation::ValidateView, error))
-                .map_err(super::desktop_ready::ConnectError::Stale)?;
+                .map_err(ConnectError::Stale)?;
             if inventory::revision_keys(&managed_identities(&state.borrow())) != member_keys {
-                return Err(super::desktop_ready::ConnectError::Stale(
+                return Err(ConnectError::Stale(
                     crate::i18n::text("ui-desktop-is-changing-group-refresh-deferred").into(),
                 ));
             }
             finish_connection(state, view, observer, snapshot, generation)
-                .map_err(super::desktop_ready::ConnectError::Attach)
         },
-    )
+    ).map_err(|error| ConnectError::Attach(Operation::InitialInventory, error))
 }
 
 struct DesktopObserver {
@@ -523,28 +529,23 @@ fn finish_connection(
     observer: DesktopObserver,
     snapshot: Inventory,
     generation: u64,
-) -> Result<(), String> {
-    use diagnostics::{Operation, failure};
+) -> Result<(), super::desktop_ready::ConnectError> {
+    use super::desktop_ready::ConnectError;
+    use diagnostics::Operation;
     let DesktopObserver { icon_subscription, controller, icons_dirty, pending_desktop_input, dirty } =
         observer;
     let component_started = Instant::now();
     let hook_dll = crate::desktop_component::prepare()
-        .inspect_err(|error| failure(Operation::Component, error))
-        .map_err(|error| format!("桌面连接准备失败 (Component): {error}"))?;
+        .map_err(|error| ConnectError::Attach(Operation::Component, format!("桌面连接准备失败 (Component): {error}")))?;
     diagnostics::completed(
         Operation::Component,
         format_args!("elapsed_ms={}", component_started.elapsed().as_millis()),
     );
     let attach_started = Instant::now();
     let (hook, timings) = FilterSession::connect_checked(view, controller.hwnd() as isize, &hook_dll.path)
-        .map_err(|error| {
-            let (operation, message) = match error {
-                luciddesk_explorer::filter::AttachError::ConflictingExtension =>
-                    (Operation::Conflict, crate::i18n::text("ui-close-other-desktop-organizers-first").into()),
-                luciddesk_explorer::filter::AttachError::Failed(message) => (Operation::AttachHook, message),
-            };
-            failure(operation, &message);
-            message
+        .map_err(|error| match error {
+            luciddesk_explorer::filter::AttachError::Occupied(details) => ConnectError::Occupied(details),
+            luciddesk_explorer::filter::AttachError::Failed(message) => ConnectError::Attach(Operation::AttachHook, message),
         })?;
     diagnostics::completed(
         Operation::AttachHook,
@@ -558,7 +559,7 @@ fn finish_connection(
         ),
     );
     let wake = state.borrow().wake.clone();
-    let audit = DesktopAudit::start(wake.clone())?;
+    let audit = DesktopAudit::start(wake.clone()).map_err(|error| ConnectError::Attach(Operation::StartAudit, error))?;
     let (sender, receiver) = mpsc::channel();
     let session = Session {
         wake,
@@ -611,8 +612,8 @@ fn finish_connection(
     // A fresh hook has no desired membership. Cached pane images may produce
     // no loading-completion event, so publish now rather than waiting for one.
     if let Err(error) = reconcile_inventory(&mut s)
-        .inspect_err(|error| failure(Operation::Reconcile, error))
-        .and_then(|()| sync(&mut s))
+        .map_err(|error| ConnectError::Attach(Operation::Reconcile, error))
+        .and_then(|()| sync(&mut s).map_err(|error| ConnectError::Attach(Operation::PublishMembership, error)))
     {
         let session = s.session.take();
         drop(s);
@@ -682,7 +683,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                         &items,
                         &path,
                     ) {
-                        window::error_for(hwnd.cast(), &error.to_string());
+                        crate::error_report::error_in(hwnd as isize, "shell.copy_to_folder", &error.to_string());
                     }
                 });
             }
@@ -769,7 +770,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                     crate::pane::render_trace(format_args!(
                         "collection rollback: save={error}; restored={}", restored.is_ok()
                     ));
-                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid", &format!("Desktop collection rejected: {error}"));
+                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid", &format!("Desktop collection rejected: {}", crate::error_report::diagnostic(&error)));
                 } else if let Some(undo) = &mut s.last_organize {
                     undo.forget_moves(&reordered);
                 }
@@ -916,7 +917,7 @@ fn flush_workspace(s: &mut PaneApp) -> bool {
         luciddesk_diagnostics::log(
             luciddesk_diagnostics::Level::Warn,
             "pane.hybrid.save",
-            &format!("Workspace save pending; retrying in 5s: {error}"),
+            &format!("Workspace save pending; retrying in 5s: {}", crate::error_report::diagnostic(&error)),
         );
         false
     })
@@ -1014,7 +1015,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             luciddesk_diagnostics::emit!(
                 luciddesk_diagnostics::Level::Warn,
                 "pane.hybrid",
-                "Sent desktop membership without drop positions: {reason}"
+                "Sent desktop membership without drop positions: {}", crate::error_report::diagnostic(&reason)
             );
         }
         h.desktop_drops.clear();
@@ -1163,7 +1164,7 @@ pub(super) fn tick(s: &mut PaneApp) {
                 luciddesk_diagnostics::log(
                     luciddesk_diagnostics::Level::Warn,
                     "pane.hybrid",
-                    &format!("Hybrid synchronization deferred: {error}"),
+                    &format!("Hybrid synchronization deferred: {}", crate::error_report::diagnostic(&error)),
                 );
                 h.last_failure = Some(error);
             }

@@ -25,6 +25,34 @@ pub(crate) fn bounded(value: &str, limit: usize) -> String {
     text
 }
 
+// Display strings from std::io and Windows COM inherit the machine's
+// language. Match the actual system description before replacing it, so
+// arbitrary user text, filenames and application-provided context survive.
+pub(crate) fn system_errors(mut text: String) -> String {
+    for (marker, radix) in [(" (os error ", 10), (" (0x", 16)] {
+        let mut end = text.len();
+        while let Some(index) = text[..end].rfind(marker) {
+            end = index;
+            let tail = &text[index + marker.len()..];
+            // A u32 needs at most 10 digits. Avoid scanning the entire
+            // remainder for every unterminated marker in a long message.
+            let Some(len) = tail.bytes().take(11).position(|b| b == b')') else { continue };
+            let Ok(code) = u32::from_str_radix(&tail[..len], radix) else { continue };
+            let native = if code >> 16 == 0x8007 { code & 0xffff } else { code };
+            let error = std::io::Error::from_raw_os_error(native.cast_signed());
+            let description = error.to_string();
+            let Some((description, _)) = description.rsplit_once(" (os error ") else { continue };
+            let description = description.trim();
+            if description.is_empty() { continue; }
+            let Some(prefix) = text[..index].strip_suffix(description) else { continue };
+            if prefix.ends_with(['\\', '/']) { continue; }
+            end = prefix.len();
+            text.replace_range(end..index, &format!("{:?}", error.kind()));
+        }
+    }
+    text
+}
+
 pub(crate) fn header(report: &str) -> String {
     let report = bounded(report, 16_384);
     let written_at = crate::local_timestamp();
@@ -51,7 +79,7 @@ impl Record {
         let timestamp = crate::local_timestamp();
         let location = Location::caller();
         let component = bounded(component, 128);
-        let message = bounded(message, 16_384);
+        let message = system_errors(bounded(message, 16_384));
         let version = bounded(version, 128);
         let build = bounded(build, 128);
         let thread = std::thread::current();

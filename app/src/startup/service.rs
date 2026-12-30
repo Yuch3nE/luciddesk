@@ -9,7 +9,7 @@ use std::{
 };
 
 fn log_error(message: &str) {
-    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "startup", message);
+    crate::error_report::log("startup", message);
 }
 
 #[derive(Clone, Default)]

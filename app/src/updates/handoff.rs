@@ -45,6 +45,8 @@ pub(super) struct Appearance {
     pub confirm: String,
     pub cancel: String,
     pub copy: String,
+    #[serde(default)]
+    pub retry_copy: Option<String>,
     pub dark: bool,
     pub failed: String,
     #[serde(default, serialize_with = "write_backdrop", deserialize_with = "read_backdrop")]
@@ -92,6 +94,8 @@ mod tests {
         .unwrap();
         assert_eq!(appearance.backdrop, None);
         assert_eq!(appearance.font, None);
+        assert_eq!(appearance.retry_copy, None);
+        appearance.retry_copy = Some("重试复制".into());
 
         for (kind, name) in [
             (BackdropKind::Mica, "mica"),
@@ -103,6 +107,7 @@ mod tests {
             appearance.backdrop = Some(kind);
             let json = serde_json::to_value(&appearance).unwrap();
             assert_eq!(json["backdrop"], name);
+            assert_eq!(json["retry_copy"], "重试复制");
             assert_eq!(serde_json::from_value::<Appearance>(json).unwrap().backdrop, Some(kind));
         }
 

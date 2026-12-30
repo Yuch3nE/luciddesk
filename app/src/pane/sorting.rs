@@ -408,8 +408,7 @@ pub(super) fn poll(state: &mut PaneApp) {
 }
 
 fn report_error(error: String) {
-    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.sort", &error);
-    window::defer_action(move || window::error(&error));
+    window::defer_error(0, "pane.sort", error);
 }
 
 #[cfg(test)]

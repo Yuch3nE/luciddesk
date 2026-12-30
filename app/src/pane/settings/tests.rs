@@ -915,11 +915,15 @@ fn close_errors_are_reported_after_borrows_and_callback_return() {
     let observed = reported.clone();
     let callback_state = state.clone();
     let owner = state.borrow_mut();
+    let localized = crate::i18n::with_locale(0, || crate::i18n::text("ui-desktop-read-failed"));
     report_close_errors(
-        vec!["material failed".into(), "grid failed".into()],
-        move |message| {
+        &[localized.into(), "grid failed".into()],
+        move |message, details| {
             assert!(callback_state.try_borrow_mut().is_ok());
-            assert_eq!(message, "material failed\ngrid failed");
+            assert_eq!(message, format!("{localized}\ngrid failed"));
+            assert!(details.contains("Could not read the Windows desktop."));
+            assert!(details.contains("grid failed"));
+            assert!(!details.contains(localized));
             observed.set(true);
         },
     );
@@ -937,7 +941,7 @@ fn close_errors_are_reported_after_borrows_and_callback_return() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(reported.get());
-    report_close_errors(Vec::new(), |_| panic!("no errors must not show a dialog"));
+    report_close_errors(&[], |_, _| panic!("no errors must not show a dialog"));
 }
 
 #[test]

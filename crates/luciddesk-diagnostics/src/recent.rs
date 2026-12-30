@@ -68,8 +68,9 @@ impl History {
         for entry in &self.entries {
             writeln!(
                 output,
-                "{} occurrences={} first_sequence={} first_time={:?}",
-                entry.record.line, entry.occurrences, entry.first_sequence, entry.first_timestamp
+                "{} occurrences={} first_sequence={} first_time={:?} first_event_id={}",
+                entry.record.line, entry.occurrences, entry.first_sequence, entry.first_timestamp,
+                super::format::event_id(entry.first_sequence)
             )
             .unwrap();
         }
@@ -137,7 +138,10 @@ mod tests {
     #[test]
     fn repeated_errors_do_not_evict_distinct_failures_and_success_keeps_errors() {
         let mut buffer = Buffer::default();
-        buffer.record(event(Level::Error, "hook.attach", "HRESULT=0x80070005"), false);
+        let first = event(Level::Error, "hook.attach", "HRESULT=0x80070005");
+        let id = crate::format::event_id(first.sequence);
+        buffer.record(first, false);
+        assert!(buffer.report().contains(&format!("first_event_id={id}")));
         for _ in 0..200 {
             buffer.record(event(Level::Error, "shell.read", "timeout"), false);
         }

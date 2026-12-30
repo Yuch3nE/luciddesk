@@ -9,6 +9,7 @@ thread_local! {
 
 // Dispatch in the subclass, outside the windows-window callback, so Shell can
 // pump messages without detaching the pane's normal event handler.
+#[track_caller]
 pub(in crate::pane) fn post_action(hwnd: HWND, action: impl FnOnce() + 'static) -> bool {
     let Some(token) = NEXT_ACTION.with(|next| {
         let token = next.get().checked_add(1)?;
@@ -20,8 +21,10 @@ pub(in crate::pane) fn post_action(hwnd: HWND, action: impl FnOnce() + 'static) 
     let key = (hwnd as isize, token);
     POSTED.with(|queue| queue.borrow_mut().insert(key, Box::new(action)));
     if unsafe { PostMessageW(hwnd, RUN_POSTED_ACTION, token, 0) } == 0 {
+        let error = std::io::Error::last_os_error();
         let action = POSTED.with(|queue| queue.borrow_mut().remove(&key));
         drop(action);
+        crate::error_report::log("ui.post_action", &format!("PostMessageW failed: {error}"));
         return false;
     }
     true
@@ -29,7 +32,16 @@ pub(in crate::pane) fn post_action(hwnd: HWND, action: impl FnOnce() + 'static) 
 
 // A thread timer runs after the current window callback has returned. Modal
 // menus then pump pane messages with its windows-window handler installed.
+#[track_caller]
 pub(in crate::pane) fn defer_action(action: impl FnOnce() + 'static) -> bool {
+    if let Err(error) = try_defer_action(action) {
+        crate::error_report::log("ui.defer_action", &format!("SetTimer failed: {error}"));
+        return false;
+    }
+    true
+}
+
+pub(in crate::pane) fn try_defer_action(action: impl FnOnce() + 'static) -> std::io::Result<()> {
     unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
         unsafe {
             KillTimer(std::ptr::null_mut(), timer);
@@ -41,12 +53,17 @@ pub(in crate::pane) fn defer_action(action: impl FnOnce() + 'static) -> bool {
     }
     let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, USER_TIMER_MINIMUM, Some(dispatch)) };
     if timer == 0 {
-        return false;
+        let error = std::io::Error::last_os_error();
+        return Err(if error.raw_os_error() == Some(0) {
+            std::io::Error::other("SetTimer returned 0")
+        } else {
+            error
+        });
     }
     DEFERRED.with(|queue| {
         queue.borrow_mut().insert(timer, Box::new(action));
     });
-    true
+    Ok(())
 }
 
 pub(super) fn run(hwnd: HWND, wparam: usize) {

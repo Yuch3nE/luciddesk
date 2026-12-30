@@ -8,7 +8,7 @@ pub(super) fn show_all(state: &std::rc::Rc<std::cell::RefCell<super::PaneApp>>) 
     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Info, "pane.desktop_state",
         "show_all requested; app_desktop_hidden={}", super::desktop_toggle::hidden());
     match super::desktop_toggle::restore(state) {
-        Err(error) => luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Reveal restore: {error}"),
+        Err(error) => luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Reveal restore: {}", crate::error_report::diagnostic(&error)),
         Ok(_) => {}
     }
     let mut windows = {

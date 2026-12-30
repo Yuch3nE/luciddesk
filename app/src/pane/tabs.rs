@@ -632,7 +632,7 @@ pub(super) fn finish_move(
                 unsafe {
                     PostMessageW(owner as _, window::RESTORE_MERGE, 0, 0);
                 }
-                window::error_for(owner as _, &error);
+                crate::error_report::error_in(owner, "pane.tabs.merge", &error);
             }
         }
     }) {

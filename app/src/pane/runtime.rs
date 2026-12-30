@@ -7,13 +7,15 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod connection;
+use connection::{ConnectionNotice, notify_connection};
+pub(super) use connection::{explain_unavailable, retry_desktop, status};
 mod memory;
 mod wallpaper;
 pub(super) use wallpaper::{listener as wallpaper_listener, wallpaper_dark};
 
 pub(super) struct State {
     pub path: PathBuf,
-    pub desktop_error: Option<String>,
     notice: ConnectionNotice,
     pub(super) last_attempt: Instant,
     pub(super) reconnect_failures: u8,
@@ -34,7 +36,6 @@ impl State {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
-            desktop_error: None,
             notice: ConnectionNotice::default(),
             last_attempt: Instant::now() - reconnect_delay(0),
             reconnect_failures: 0,
@@ -53,100 +54,13 @@ impl State {
     }
 }
 
-#[derive(Default)]
-struct ConnectionNotice {
-    unavailable: bool,
-    generation: u64,
-    last_error: Option<String>,
-}
-impl ConnectionNotice {
-    fn update(&mut self, unavailable: bool, warning_due: bool) -> bool {
-        // Do not consume the unavailable transition during the recovery grace
-        // period: a persistent failure must still notify once it expires.
-        if unavailable && !warning_due { return false; }
-        self.transition(unavailable)
-    }
-    fn error_changed(&mut self, error: Option<&str>) -> bool {
-        if self.last_error.as_deref() == error { return false; }
-        self.last_error = error.map(str::to_owned);
-        true
-    }
-    fn transition(&mut self, unavailable: bool) -> bool {
-        if self.unavailable == unavailable { return false; }
-        self.unavailable = unavailable;
-        self.generation += 1;
-        true
-    }
-}
-
-fn desktop_connection_log(database: &std::path::Path, error: Option<&str>) -> std::io::Result<PathBuf> {
-    crate::init_logging(database);
-    luciddesk_diagnostics::try_log(
-        if error.is_some() {
-            luciddesk_diagnostics::Level::Error
-        } else {
-            luciddesk_diagnostics::Level::Info
-        },
-        "desktop.connection",
-        error.unwrap_or("connection recovered"),
-    )?;
-    luciddesk_diagnostics::path().ok_or_else(|| std::io::Error::other("diagnostics not initialized"))
-}
-
-fn notify_connection(state: &Rc<RefCell<PaneApp>>) {
-    state.borrow().invalidate_organizer();
-    let (path, error, generation, notify) = {
-        let mut s = state.borrow_mut();
-        let Some(runtime) = &mut s.runtime else { return; };
-        // Readiness, attachment and post-attach synchronization can all race
-        // Explorer startup/restart. Apply the same grace period to every path.
-        let warning_due = runtime.readiness_since.elapsed() >= Duration::from_secs(30);
-        let notify = runtime.notice.update(runtime.desktop_error.is_some(), warning_due);
-        runtime.notice.error_changed(runtime.desktop_error.as_deref());
-        (runtime.path.clone(), runtime.desktop_error.clone(), runtime.notice.generation, notify)
-    };
-    let logged = desktop_connection_log(&path, error.as_deref());
-    // One log outside the app borrow; the sink coalesces retries independently of notices.
-    if !notify {
-        if let Err(error) = logged { luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "desktop.connection", &format!("Desktop connection log: {error}")); }
-        return;
-    }
-    let Some(error) = error else {
-        if let Err(error) = logged { luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "desktop.connection", &format!("Desktop connection log: {error}")); }
-        return;
-    };
-    let log = match logged {
-        Ok(path) => crate::i18n::format("ui-desktop-log-saved", &[("path",path.display().to_string())]),
-        Err(error) => crate::i18n::format("ui-desktop-log-failed", &[("error",error.to_string())]),
-    };
-    let message = crate::i18n::format("ui-desktop-connection-warning", &[("error",error),("log",log)]);
-    let weak = Rc::downgrade(state);
-    // Modal dialogs pump messages; release all app borrows before showing one.
-    window::defer_action(move || {
-        let still_unavailable = weak.upgrade().is_some_and(|state| {
-            state.borrow().runtime.as_ref().is_some_and(|r| r.notice.unavailable && r.notice.generation == generation)
-        });
-        if still_unavailable { crate::error_report::show(0, "desktop.connection", crate::i18n::text("error-connection-title"), &message, luciddesk_window::MessageKind::Warning); }
-    });
-}
-
-pub(super) fn status(s: &PaneApp) -> String {
-    if s.session.is_none() {
-        return crate::i18n::format(
-            "ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n",
-            &[("error", s.runtime.as_ref().and_then(|r| r.desktop_error.clone()).unwrap_or_default())],
-        ).trim_end().to_owned();
-    }
-    crate::i18n::text("ui-desktop-groups-connected").into()
-}
-
 pub(super) fn reconnect(state: &Rc<RefCell<PaneApp>>) {
     reconnect_with(state, hybrid::start_connection);
 }
 
 fn reconnect_with(
     state: &Rc<RefCell<PaneApp>>,
-    start: impl FnOnce(&Rc<RefCell<PaneApp>>, u64) -> Result<desktop_ready::Probe, String>,
+    start: impl FnOnce(&Rc<RefCell<PaneApp>>, u64) -> Result<desktop_ready::Probe, desktop_ready::ConnectError>,
 ) {
     let (ready, generation) = {
         let mut s = state.borrow_mut();
@@ -189,16 +103,16 @@ fn reconnect_with(
                 drop(stale_observer);
                 return;
             }
-            Err(error) => Err(ConnectError::Stale(error)),
+            Err(error) => Err(error),
         },
     };
-    let (waiting, error) = match result {
-        Ok(()) => (false, None),
-        Err(ConnectError::Stale(error)) => (true, Some(error)),
-        Err(ConnectError::Attach(error)) => (false, Some(error)),
-    };
+    let error = result.err();
 
     let mut s = state.borrow_mut();
+    // An attach can succeed while Explorer is still applying the first set.
+    // A failed acknowledgement belongs to the same outage, not a new alert.
+    let awaiting_sync = error.is_none() && s.runtime.as_ref().is_some_and(|r| r.notice.active())
+        && s.session.as_ref().is_some_and(|session| !session.sync_confirmed());
     if let Some(runtime) = &mut s.runtime {
         runtime.reconnecting = false;
         if runtime.desktop_generation != generation {
@@ -207,12 +121,13 @@ fn reconnect_with(
             s.wake.notify();
             return;
         }
-        runtime.waiting_for_desktop = waiting;
+        runtime.waiting_for_desktop = matches!(error, Some(ConnectError::Stale(_)));
         runtime.last_attempt = Instant::now();
-        runtime.reconnect_failures = if error.is_some() {
-            runtime.reconnect_failures.saturating_add(1)
-        } else { 0 };
-        runtime.desktop_error = error;
+        if error.is_some() {
+            runtime.reconnect_failures = runtime.reconnect_failures.saturating_add(1);
+        } else if !awaiting_sync {
+            runtime.reconnect_failures = 0;
+        }
     }
     if let Some(settings) = &s.settings {
         unsafe {
@@ -220,12 +135,16 @@ fn reconnect_with(
         }
     }
     drop(s);
-    notify_connection(state);
+    if !awaiting_sync {
+        notify_connection(state, error);
+    }
 }
 
 fn suspend(state: &Rc<RefCell<PaneApp>>) {
+    use desktop_ready::ConnectError;
+    let failure = state.borrow().session.as_ref().and_then(hybrid::Session::terminal_failure);
     if let Err(error) = desktop_toggle::restore(state) {
-        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Connection loss restore: {error}");
+        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Connection loss restore: {}", crate::error_report::diagnostic(&error));
     }
     // Detach can service sent Shell callbacks. As during normal shutdown,
     // release the app borrow before dropping the native filter session.
@@ -234,11 +153,15 @@ fn suspend(state: &Rc<RefCell<PaneApp>>) {
     let removed = {
         let mut s = state.borrow_mut();
         if let Some(runtime) = &mut s.runtime {
-            runtime.desktop_error = Some(crate::i18n::text("ui-explorer-disconnected-waiting-to-reconnect").into());
-            runtime.reconnect_failures = 0;
-            runtime.waiting_for_desktop = true;
+            runtime.waiting_for_desktop = failure.is_none();
             runtime.readiness_since = Instant::now();
-            runtime.last_attempt = Instant::now() - reconnect_delay(0);
+            if failure.is_some() {
+                runtime.reconnect_failures = runtime.reconnect_failures.saturating_add(1);
+                runtime.last_attempt = Instant::now();
+            } else {
+                runtime.reconnect_failures = 0;
+                runtime.last_attempt = Instant::now().checked_sub(reconnect_delay(0)).unwrap_or_else(Instant::now);
+            }
         }
         let mut removed = Vec::new();
         let mut at = 0;
@@ -257,7 +180,11 @@ fn suspend(state: &Rc<RefCell<PaneApp>>) {
         removed
     };
     drop(removed);
-    notify_connection(state);
+    let cause = match failure {
+        Some(details) => ConnectError::Sync(details),
+        None => ConnectError::Stale(crate::i18n::text("ui-explorer-disconnected-waiting-to-reconnect").into()),
+    };
+    notify_connection(state, Some(cause));
 }
 
 fn maintain_updates(state: &Rc<RefCell<PaneApp>>) {
@@ -290,6 +217,15 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>, force: bool) -> Result<(), 
         .is_some_and(|session| !session.is_alive())
     {
         suspend(state);
+    } else {
+        let recovered = {
+            let s = state.borrow();
+            s.runtime.as_ref().is_some_and(|r| !r.reconnecting && r.notice.active())
+                && s.session.as_ref().is_some_and(hybrid::Session::sync_confirmed)
+        };
+        if recovered {
+            notify_connection(state, None);
+        }
     }
     let due = state
         .borrow()
@@ -396,7 +332,7 @@ pub(super) fn backup_status(s: &PaneApp) -> recovery::Status {
 
 pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     if let Err(error) = desktop_toggle::restore(state) {
-        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Reload restore: {error}");
+        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Reload restore: {}", crate::error_report::diagnostic(&error));
     }
     load_log_level(&state.borrow().store)?;
     native_graphics::load(&state.borrow().store)?;
@@ -573,7 +509,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                                     // A font preference read failure must not swallow the
                                     // notification after the active language has changed.
                                     if let Err(error) = fonts::load(&s.store) {
-                                        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Language font refresh: {error}"));
+                                        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Language font refresh: {}", crate::error_report::diagnostic(&error)));
                                     }
                                 }
                                 changed
@@ -591,7 +527,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                             }
                             Ok(())
                         })();
-                        if let Err(error) = result { luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Language refresh: {error}")); }
+                        if let Err(error) = result { luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Language refresh: {}", crate::error_report::diagnostic(&error))); }
                     }
 
                     hybrid::rename_transaction::retry_pending(&state);
@@ -616,7 +552,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                     };
                     for (id, identity) in folder_renames {
                         if let Err(message) = events::handle(&state, id, Event::RenameItem(identity)) {
-                            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("New folder item rename: {message}"));
+                            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("New folder item rename: {}", crate::error_report::diagnostic(&message)));
                         }
                     }
                     let previous = {
@@ -625,7 +561,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                     };
                     let managed = state.borrow().runtime.is_some();
                     if managed && let Err(error) = maintain(&state, false) {
-                        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Runtime recovery: {error}"));
+                        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Runtime recovery: {}", crate::error_report::diagnostic(&error)));
                     }
                     if let Err(error) = monitor::process::start_when_due(&state) {
                         luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
@@ -666,66 +602,23 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
 #[cfg(test)]
 mod tests {
     #[test]
-    fn all_connection_failure_phases_share_the_recovery_grace_period() {
-        let mut notice = super::ConnectionNotice::default();
-        for error in ["Shell not ready", "Inventory changed", "Hook not ready", "Synchronization timeout"] {
-            assert!(notice.error_changed(Some(error)));
-            assert!(!notice.update(true, false));
-            assert!(!notice.unavailable);
-            assert_eq!(notice.generation, 0);
-        }
-        assert!(!notice.update(false, false), "recovery before the deadline must stay silent");
-        assert!(notice.update(true, true), "persistent failures must still warn");
-        let queued_generation = notice.generation;
-        assert!(!notice.update(true, true), "retries must not repeat the warning");
-        assert!(notice.update(false, false), "recovery must invalidate queued warnings");
-        assert_ne!(notice.generation, queued_generation);
-        assert!(!notice.unavailable);
-        assert!(!notice.update(true, false), "a new disconnect gets its own grace period");
-        assert!(notice.update(true, true));
-    }
-
-    #[test]
     fn connection_failure_capture_survives_recovery_and_notice_deduplication() {
         let mut app = super::super::tests::test_state();
         let directory = tempfile::tempdir().unwrap();
-        let mut runtime = super::State::new(directory.path().join("workspace.db"));
-        let error = "Hook load failed: 0x80070005";
-        runtime.desktop_error = Some(error.into());
-        runtime.notice.transition(true);
-        runtime.notice.error_changed(Some(error));
-        app.runtime = Some(runtime);
+        app.runtime = Some(super::State::new(directory.path().join("workspace.db")));
         let state = Rc::new(RefCell::new(app));
-        // An already displayed/recorded notice must not prevent diagnostic capture.
-        super::notify_connection(&state);
-        super::notify_connection(&state);
-        {
-            let mut s = state.borrow_mut();
-            let r = s.runtime.as_mut().unwrap();
-            r.desktop_error = None;
-            r.notice.transition(false);
-            r.notice.error_changed(None);
+        let error = "Hook load failed: 0x80070005";
+        for _ in 0..2 {
+            super::notify_connection(&state, Some(desktop_ready::ConnectError::Stale(error.into())));
         }
-        super::notify_connection(&state);
-        let snapshot = diagnostics::Snapshot::capture(&state.borrow());
-        let report = snapshot.report();
-        assert!(report.contains(error));
+        let active = diagnostics::Snapshot::capture(&state.borrow()).report();
+        assert!(active.contains("Active desktop failure: id="));
+        assert!(active.contains("attempts=2"));
+        super::notify_connection(&state, None);
+        let report = diagnostics::Snapshot::capture(&state.borrow()).report();
         assert!(report.matches(error).count() >= 2);
         assert!(report.contains("Current desktop connection error:\r\nNone"));
-    }
-
-    #[test]
-    fn changed_failure_is_logged_without_a_second_notification() {
-        let mut notice = super::ConnectionNotice::default();
-        assert!(notice.transition(true));
-        assert!(notice.error_changed(Some("snapshot")));
-        assert!(!notice.transition(true));
-        assert!(!notice.error_changed(Some("snapshot")));
-        assert!(notice.error_changed(Some("hook")));
-        assert_eq!(notice.generation, 1);
-        assert!(notice.transition(false));
-        assert!(notice.error_changed(None));
-        assert!(!notice.error_changed(None));
+        assert!(report.contains("Last desktop recovery:"));
     }
 
     #[test]
@@ -804,8 +697,8 @@ mod tests {
         assert!(runtime.readiness.is_none());
         assert!(runtime.waiting_for_desktop);
         assert_eq!(runtime.reconnect_failures, 1);
-        assert_eq!(runtime.desktop_error.as_deref(), Some("Shell not ready"));
-        assert!(!runtime.notice.unavailable, "transient startup errors must not open a warning");
+        assert_eq!(runtime.desktop_error(), Some("Shell not ready"));
+        assert!(runtime.connection_report().contains("notice=Silent"));
         assert!(s.session.is_none());
     }
 
@@ -1011,21 +904,5 @@ mod tests {
         for view in &s.views {
             window::prepare_close(view.window.hwnd().cast());
         }
-    }
-}
-
-#[cfg(test)]
-mod connection_notice_tests {
-    #[test]
-    fn retries_do_not_repeat_notice_but_new_outages_do() {
-        let mut notice = super::ConnectionNotice::default();
-        assert!(!notice.transition(false));
-        assert!(notice.transition(true));
-        let first = notice.generation;
-        for _ in 0..50 { assert!(!notice.transition(true)); }
-        assert_eq!(notice.generation,first);
-        assert!(notice.transition(false));
-        assert!(notice.transition(true));
-        assert_ne!(notice.generation,first);
     }
 }

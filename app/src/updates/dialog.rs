@@ -45,11 +45,16 @@ enum Action {
 }
 
 /// Returns whether the user chose to open the external release page.
+pub(crate) enum ShowError {
+    Create,
+    Action(String),
+}
+
 pub(crate) fn show(
     owner: isize,
     controller: &RefCell<Controller>,
     backdrop: luciddesk_core::BackdropKind,
-) -> Result<bool, String> {
+) -> Result<(), ShowError> {
     let (version, installable) = {
         let updates = controller.borrow();
         (
@@ -58,7 +63,7 @@ pub(crate) fn show(
         )
     };
     let Some(version) = version else {
-        return Ok(false);
+        return Ok(());
     };
     let title = i18n::format("update-available", &[("version", format!("v{version}"))]);
     let mut subtitle = i18n::format(
@@ -170,16 +175,17 @@ pub(crate) fn show(
     });
     // Window destruction and application shutdown may bypass the dialog's Cancel command.
     if controller.borrow().can_cancel_install() {
-        controller.borrow_mut().cancel_install()?;
+        controller.borrow_mut().cancel_install().map_err(ShowError::Action)?;
     }
-    if shown {
-        Ok(open_download)
-    } else {
-        Err(i18n::text("error-operation-title").into())
+    if !shown { return Err(ShowError::Create); }
+    if open_download {
+        let page = controller.borrow().release_page().to_owned();
+        open_release_page(owner, &page).map_err(ShowError::Action)?;
     }
+    Ok(())
 }
 
-pub(crate) fn open_release_page(owner: isize, page: &str) -> Result<(), String> {
+fn open_release_page(owner: isize, page: &str) -> Result<(), String> {
     luciddesk_shell::open_shell_identity(
         owner,
         &luciddesk_core::ShellIdentity::Namespace {

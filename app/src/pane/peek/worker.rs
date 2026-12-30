@@ -92,7 +92,7 @@ pub(in crate::pane) fn report_error() {
     if let Some((owner, cancelled, error)) = failure {
         window::defer_action(move || {
             if !cancelled.load(Ordering::Acquire) {
-                window::error_for(owner, &error);
+                crate::error_report::error_in(owner as isize, "shell.preview", &error);
             }
         });
     }

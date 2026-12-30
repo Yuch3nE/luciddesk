@@ -1,6 +1,26 @@
 //! Execute settings controls; local UI changes stay separate from app borrows.
 use super::*;
+use crate::error_report::{error_in, open_failed, with_cause};
+use crate::updates::dialog::{self, ShowError};
+use windows_sys::Win32::Foundation::HWND;
 use windows::{Win32::Foundation::HWND as WindowHandle, checked::copy_text};
+
+#[track_caller]
+fn setting_failure(
+    hwnd: HWND, component: &str, message: &'static str, cause: &(dyn std::error::Error + 'static),
+) {
+    with_cause(hwnd as isize, component, crate::i18n::text("error-operation-title"),
+        crate::i18n::text(message), cause);
+}
+
+#[track_caller]
+fn copy_setting(hwnd: HWND, component: &str, text: &str) -> bool {
+    if let Err(error) = copy_text(WindowHandle(hwnd), text) {
+        setting_failure(hwnd, component, "error-copy-clipboard", &error);
+        return false;
+    }
+    true
+}
 
 pub(super) struct Context<'a> {
     pub action_sender: &'a std::sync::mpsc::Sender<Action>,
@@ -55,12 +75,12 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
     match action {
         Action::OpenOrganizer => {
             if let Err(error) = classification::show_rules(state) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.organizer.open", &error);
             }
         }
         Action::ClassificationAuto(enabled) => {
             if let Err(error) = classification::set_auto_organize(state, *enabled) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.classification.auto", &error);
             }
             invalidate = true;
         }
@@ -71,7 +91,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::PluginEnabled(id, enabled) => {
-            if let Err(error) = plugin_page::set_enabled(state, id, *enabled) { window::error_for(hwnd, &error); }
+            if let Err(error) = plugin_page::set_enabled(state, id, *enabled) { error_in(hwnd as isize, "settings.plugin.enable", &error); }
             invalidate = true;
         }
         Action::PluginPage(id) => {
@@ -86,14 +106,16 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             invalidate = true;
         }
         Action::PluginAction(id, action) => {
-            if let Err(error) = plugin_content::execute(state, selected, id, action.clone()) { window::error_for(hwnd, &error); }
+            if let Err(error) = plugin_content::execute(state, selected, id, action.clone()) { error_in(hwnd as isize, "settings.plugin.action", &error); }
             invalidate = true;
         }
         Action::BackupStatus => {
             let message = backup_view.status.clone();
-            window::defer_action(move || {
+            if let Err(error) = window::try_defer_action(move || {
                 crate::error_report::show(hwnd as isize, "settings.backup", crate::i18n::text("ui-view-details"), &message.render(), luciddesk_window::MessageKind::Information);
-            });
+            }) {
+                setting_failure(hwnd, "settings.backup.status", "backup-request-not-scheduled", &error);
+            }
         }
         Action::Change(Event::ReloadConfig) => {
             context.reload_succeeded.set(false);
@@ -128,7 +150,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     *context.backup_policy = *value;
                     invalidate = true;
                 }
-                Err(error) => window::error_for(hwnd, &error),
+                Err(error) => error_in(hwnd as isize, "settings.backup.policy", &error),
             }
         }
         Action::BackupRecord(path) => {
@@ -143,7 +165,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 }
                 crate::pane::menu::Anchor::Point(point)
             };
-            window::defer_action(move || {
+            if let Err(error) = window::try_defer_action(move || {
                 if unsafe { IsWindow(hwnd) } == 0 {
                     return;
                 }
@@ -169,7 +191,9 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 if let Some(event) = event {
                     recovery::request(&state, &event);
                 }
-            });
+            }) {
+                setting_failure(hwnd, "settings.backup.menu", "backup-request-not-scheduled", &error);
+            }
         }
         Action::FolderEntryMode(value) => {
             let saved = value.save(&state.borrow().store);
@@ -179,7 +203,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     state.borrow().refresh_panel_settings();
                     invalidate = true;
                 }
-                Err(error) => window::error_for(hwnd, &error),
+                Err(error) => error_in(hwnd as isize, "settings.folder.entry", &error),
             }
         }
         Action::LayoutDefaults(value) => {
@@ -190,7 +214,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     *context.layout_defaults = *value;
                     invalidate = true;
                 }
-                Err(error) => window::error_for(hwnd, &error),
+                Err(error) => error_in(hwnd as isize, "settings.layout", &error),
             }
         }
         Action::FolderDefaults(value) => {
@@ -200,7 +224,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     *context.folder_defaults = *value;
                     invalidate = true;
                 }
-                Err(error) => window::error_for(hwnd, &error),
+                Err(error) => error_in(hwnd as isize, "settings.folder.defaults", &error),
             }
         }
         Action::StyleInput(percentage) => {
@@ -225,7 +249,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 selected,
                 Event::SetAccentColor(luciddesk_core::AccentColor::Custom(*color)),
             ) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.accent", &error);
             }
         }
         Action::AccentReset => {
@@ -240,7 +264,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     *context.hover = None;
                     invalidate = true;
                 }
-                Err(error) => window::error_for(hwnd, &error),
+                Err(error) => error_in(hwnd as isize, "settings.accent", &error),
             }
         }
         Action::ColorPreset(color) => {
@@ -253,25 +277,25 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                         opacity,
                     }),
                 ) {
-                    window::error_for(hwnd, &error);
+                    error_in(hwnd as isize, "settings.color", &error);
                 }
             }
         }
         Action::StrengthReset => {
             if let Err(error) = handle(&state, selected, Event::Material(appearance.1.base())) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.material.strength", &error);
             }
         }
         Action::SolidReset => {
             let value = Backdrop::solid_default(panel_dark());
             if let Err(error) = handle(&state, selected, Event::Material(value)) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.color", &error);
             }
         }
         Action::Change(Event::Material(Backdrop::Solid { .. })) => {
             let value = solid_style(&state.borrow().store, panel_dark());
             if let Err(error) = handle(&state, selected, Event::Material(value)) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.material", &error);
             }
         }
         Action::CliEnabled(enabled) => {
@@ -280,18 +304,18 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 .store
                 .save_preference("cli_enabled", &enabled.to_string());
             if let Err(error) = result {
-                window::error_for(hwnd, &error.to_string());
+                setting_failure(hwnd, "settings.cli", "error-save-setting", &error);
             }
             invalidate = true;
         }
         Action::CopySkillPrompt => {
-            let result = agent::installation_prompt().and_then(|prompt| {
-                copy_text(WindowHandle(hwnd), &prompt).map_err(|e| e.to_string())
-            });
-            match result {
-                Ok(()) => *context.skill_prompt_copied = true,
-                Err(error) => window::error_for(hwnd, &error),
-            }
+            *context.skill_prompt_copied = match agent::installation_prompt() {
+                Ok(prompt) => copy_setting(hwnd, "settings.skill.copy", &prompt),
+                Err(error) => {
+                    error_in(hwnd as isize, "settings.skill.prepare", &error);
+                    false
+                }
+            };
             invalidate = true;
         }
         Action::LogLevel(level) => {
@@ -301,26 +325,26 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 .save_preference("log_level", &level.label().to_ascii_lowercase());
             match result {
                 Ok(()) => luciddesk_diagnostics::set_level(*level),
-                Err(error) => window::error_for(hwnd, &error.to_string()),
+                Err(error) => setting_failure(hwnd, "settings.log_level", "error-save-setting", &error),
             }
             invalidate = true;
         }
         Action::GraphicsMode(mode) => {
             if let Err(error) = graphics::save(state, "graphics_mode", mode.as_str()) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.graphics.mode", &error);
             }
             invalidate = true;
         }
         Action::GraphicsAdapter(id) => {
             if let Err(error) = graphics::save(state, "graphics_adapter", id) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.graphics.adapter", &error);
             }
             invalidate = true;
         }
         Action::Language(code) => {
             let result = state.borrow().store.save_preference("language", code);
             if let Err(error) = result {
-                window::error_for(hwnd, &error.to_string());
+                setting_failure(hwnd, "settings.language", "error-save-setting", &error);
             }
             invalidate = true;
         }
@@ -330,7 +354,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 expected: context.startup.state().status,
             };
             if let Err(error) = start_login_operation(context.startup, hwnd, request) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "startup.set", &error);
             }
             invalidate = true;
         }
@@ -342,20 +366,20 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     report_error: *report_error,
                 },
             ) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "startup.refresh", &error);
             }
             invalidate = true;
         }
         Action::StartupTransfer => {
             let sender = context.action_sender.clone();
             let confirmation = context.startup.confirmation();
-            if !window::defer_action(move || {
+            if let Err(error) = window::try_defer_action(move || {
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 let transfer = match crate::startup::Transfer::preview() {
                     Ok(transfer) => transfer,
                     Err(error) => {
                         controls::post_setting_action(hwnd, &sender, Action::RefreshStartup(false));
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "startup.transfer.preview", &error);
                         return;
                     }
                 };
@@ -380,36 +404,32 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     crate::i18n::text("startup-transfer-action"),
                 ) && let Err(error) = confirmation.submit(transfer, || watch_startup(hwnd)) {
                     if unsafe { IsWindow(hwnd) != 0 } {
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "startup.transfer", &error);
                     } else {
                         crate::error_report::log("startup.transfer", &error);
                     }
                 }
             }) {
-                window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+                with_cause(hwnd as isize, "startup.transfer.schedule", crate::i18n::text("error-operation-title"),
+                    &open_failed(crate::i18n::text("startup-transfer-title")), &error);
             }
         }
         Action::CopyDiagnostics => {
             let snapshot = diagnostics::Snapshot::capture(&state.borrow());
             let report = snapshot.report();
-            match copy_text(WindowHandle(hwnd), &report) {
-                Ok(()) => {
-                    *context.diagnostics_copied = true;
-                    invalidate = true;
-                }
-                Err(error) => window::error_for(hwnd, &error.to_string()),
-            }
+            *context.diagnostics_copied = copy_setting(hwnd, "settings.diagnostics.copy", &report);
+            invalidate = true;
         }
         Action::Update => {
             if !context.updates.borrow().busy() {
                 if state.borrow().runtime.is_none()
                     && unsafe { SetTimer(hwnd, UPDATE_TIMER, 200, None) } == 0
                 {
-                    window::error_for(hwnd, crate::i18n::text("update-failed"));
+                    setting_failure(hwnd, "update.check.timer", "update-failed", &std::io::Error::last_os_error());
                 } else {
                     let result = context.updates.borrow_mut().check();
                     if let Err(error) = result {
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "update.check", &error);
                     }
                     state.borrow().wake.notify();
                 }
@@ -417,41 +437,47 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::CurrentReleaseNotes => {
-            if !window::defer_action(move || {
+            if let Err(error) = window::try_defer_action(move || {
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 if !crate::updates::dialog::show_current_notes(hwnd as isize, appearance.1.kind()) {
-                    window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+                    crate::error_report::with_detail(hwnd as isize, "update.notes.open", crate::i18n::text("error-operation-title"),
+                        &open_failed(crate::i18n::text("update-current-notes")), "Could not open current release notes");
                 }
             }) {
-                window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+                with_cause(hwnd as isize, "update.notes.schedule", crate::i18n::text("error-operation-title"),
+                    &open_failed(crate::i18n::text("update-current-notes")), &error);
             }
         }
         Action::ViewUpdate => {
             let updates = Rc::clone(context.updates);
             let state = Rc::clone(state);
-            if !window::defer_action(move || {
+            if let Err(error) = window::try_defer_action(move || {
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 let owner = hwnd as isize;
-                let result = crate::updates::dialog::show(owner, &updates, appearance.1.kind()).and_then(|open_download| {
-                    if open_download { crate::updates::dialog::open_release_page(owner, updates.borrow().release_page()) } else { Ok(()) }
-                });
+                let result = dialog::show(owner, &updates, appearance.1.kind());
                 if unsafe { IsWindow(hwnd) } == 0 { return; }
-                if let Err(error) = result {
-                    window::error_for(hwnd, &error);
+                match result {
+                    Err(ShowError::Create) => crate::error_report::with_detail(owner, "update.dialog", crate::i18n::text("error-operation-title"),
+                        &open_failed(crate::i18n::text("update-title")), "Could not open the update dialog"),
+                    Err(ShowError::Action(error)) => error_in(owner, "update.dialog", &error),
+                    Ok(()) => {}
                 }
-                if state.borrow().runtime.is_none() && updates.borrow().busy() {
-                    unsafe { SetTimer(hwnd, UPDATE_TIMER, 200, None); }
+                if state.borrow().runtime.is_none() && updates.borrow().busy()
+                    && unsafe { SetTimer(hwnd, UPDATE_TIMER, 200, None) } == 0
+                {
+                    setting_failure(hwnd, "update.dialog.timer", "update-failed", &std::io::Error::last_os_error());
                 }
                 state.borrow().wake.notify();
                 refresh_snapshot(hwnd);
             }) {
-                window::error_for(hwnd, crate::i18n::text("error-operation-title"));
+                with_cause(hwnd as isize, "update.dialog.schedule", crate::i18n::text("error-operation-title"),
+                    &open_failed(crate::i18n::text("update-title")), &error);
             }
         }
         Action::CancelUpdate => {
             let result = context.updates.borrow_mut().cancel_install();
             if let Err(error) = result {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "update.cancel", &error);
             }
             state.borrow().wake.notify();
             invalidate = true;
@@ -464,7 +490,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                         context.updates.borrow_mut().set_route(key);
                         state.borrow().wake.notify();
                     }
-                    Err(error) => window::error_for(hwnd, &error.to_string()),
+                    Err(error) => setting_failure(hwnd, "update.route", "error-save-setting", &error),
                 }
                 invalidate = true;
             }
@@ -476,7 +502,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     context.updates.borrow_mut().set_automatic_enabled(*enabled, std::time::Instant::now());
                     state.borrow().wake.notify();
                 }
-                Err(error) => window::error_for(hwnd, &error.to_string()),
+                Err(error) => setting_failure(hwnd, "update.automatic", "error-save-setting", &error),
             }
             invalidate = true;
         }
@@ -492,7 +518,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 result => result,
             };
             if let Err(error) = result {
-                window::error_for(hwnd, &error.to_string());
+                setting_failure(hwnd, "settings.link.open", "error-open-link", &error);
             }
         }
         Action::RefreshProgramStatus => {
@@ -503,7 +529,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             let result = state.borrow().store.save_preference(desktop_toggle::PREFERENCE,
                 if *enabled { "1" } else { "0" }).map_err(|error| error.to_string());
             if let Err(error) = result.and_then(|()| desktop_toggle::maintain(state)) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.desktop_gesture", &error);
             }
             invalidate = true;
         }
@@ -514,7 +540,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 show_hotkey::set_enabled(&s.store, enabled)
             };
             if let Err(error) = saved {
-                window::error_for(hwnd, &error.to_string());
+                error_in(hwnd as isize, "settings.hotkey", &error);
             }
             *context.recording_show_panels = false;
             invalidate = true;
@@ -527,7 +553,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::ShowPanelsReset => {
             let saved = show_hotkey::save(&state.borrow().store, show_hotkey::default_shortcut());
             if let Err(error) = saved {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.hotkey.reset", &error);
             }
             *context.recording_show_panels = false;
             invalidate = true;
@@ -567,7 +593,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 Ok(())
             })();
             if let Err(error) = result {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.preview", &error);
             }
             invalidate = true;
         }
@@ -590,7 +616,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 Ok(())
             })();
             if let Err(error) = result {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.font", &error);
             }
             invalidate = true;
         }
@@ -598,7 +624,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             *context.selected_plugin = None;
             if *value == 13 {
                 if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
-                    window::error_for(hwnd, &error);
+                    error_in(hwnd as isize, "startup.refresh", &error);
                 }
             }
             if *value == 11 {
@@ -630,18 +656,18 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::Change(Event::Material(value)) if value.strength().is_some() => {
             let backdrop = material_style(&state.borrow().store, *value);
             if let Err(error) = handle(&state, selected, Event::Material(backdrop)) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.material", &error);
             }
         }
         Action::ThemePreset(preset) => {
             if let Err(error) = preset.select(state, selected, context.editing_theme) {
-                window::error_for(hwnd, &error);
+                error_in(hwnd as isize, "settings.theme", &error);
             }
             invalidate = true;
         }
         Action::Change(event) => {
             if let Err(e) = handle(&state, selected, event.clone()) {
-                window::error_for(hwnd, &e);
+                error_in(hwnd as isize, "settings.change", &e);
             } else if matches!(event, Event::Theme(_) | Event::DefaultPanelTheme(_)) {
                 // Keep both controls visible even if an intermediate choice matches a preset.
                 *context.editing_theme = true;

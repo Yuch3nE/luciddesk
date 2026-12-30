@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "无法打开文件夹选择窗口。" }
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "请先退出其他桌面整理软件" }
+desktop-manager-guidance = 检测到 { $manager } 桌面组件，尚不能确定是否与本次故障有关。如果问题持续，请暂停其他软件的桌面图标管理。
+desktop-owner-busy = 桌面图标仍由已有连接管理，或正在恢复。
+desktop-sync-failed = 桌面图标未能同步。
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "将图标拖入此面板" }
 ui-desktop-groups-connected = { "桌面面板已连接" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "桌面面板暂不可用，文件夹与搜索仍可使用。\u000A" }{ $error }
+desktop-groups-unavailable = { "桌面面板暂不可用，文件夹与搜索仍可使用。" }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "与 Windows 资源管理器（Explorer）的连接已断开。" }
@@ -958,6 +959,7 @@ ui-operating-system = { "操作系统" }
 ui-desktop-connection = { "桌面连接" }
 desktop-status-connected = 已连接
 desktop-status-unavailable = 暂不可用
+desktop-status-reconnecting = 正在重连
 
 # 重新连接
 ui-reconnect = { "重新连接" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = { "彩色表情符号" }
 title-emoji-rendering-description = { "以彩色显示面板与标签页标题中的表情符号。" }
 
 ui-desktop-connection-warning = { "暂时无法使用桌面面板，文件夹面板和搜索仍可使用。\u000ALucidDesk 会自动尝试重新连接。\u000A\u000A连接详情：\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "诊断日志位置：\u000A" }{ $path }
+desktop-diagnostic-id = 诊断编号 { $id }
 ui-desktop-log-failed = { "未能写入诊断日志，请复制此提示以便排查。\u000A\u000A日志写入错误：\u000A" }{ $error }
 
 diagnostics-section = 诊断日志
@@ -1245,6 +1247,12 @@ plugins-empty = { "暂无已安装的插件。将插件 DLL 放入程序目录�
 plugins-manage = 插件管理
 
 # Shared error presentation
+error-open-action = 无法打开“{ $action }”，请稍后重试。
+copy-retry = 重试复制
+error-copy-clipboard = 无法复制到剪贴板。请关闭占用剪贴板的程序后重试。
+error-save-setting = 未能保存这项设置。请检查数据目录是否可写，然后重试。
+error-open-link = 无法打开链接。请检查默认浏览器设置后重试。
+input-check-title = 请检查输入
 error-operation-title = 操作未完成
 error-startup-title = 无法启动
 error-connection-title = { "桌面连接不可用" }

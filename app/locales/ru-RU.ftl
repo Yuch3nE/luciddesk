@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "Не удалось открыть окно
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "Сначала закройте другие программы для организации рабочего стола." }
+desktop-manager-guidance = Обнаружено расширение рабочего стола { $manager }. Связь со сбоем не установлена. Если проблема сохраняется, приостановите управление значками в других приложениях.
+desktop-owner-busy = Значки рабочего стола ещё управляются через существующее подключение или восстанавливаются.
+desktop-sync-failed = Не удалось синхронизировать значки рабочего стола.
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "Перетащите значки в эту �
 ui-desktop-groups-connected = { "Панели рабочего стола подключены" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать.\u000A" }{ $error }
+desktop-groups-unavailable = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать." }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Соединение с Проводником Windows потеряно." }
@@ -958,6 +959,7 @@ ui-operating-system = { "Операционная система" }
 ui-desktop-connection = { "Подключение к рабочему столу" }
 desktop-status-connected = Подключено
 desktop-status-unavailable = Недоступно
+desktop-status-reconnecting = Подключение
 
 # 重新连接
 ui-reconnect = { "Переподключить" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = Цветные эмодзи
 title-emoji-rendering-description = Цветные эмодзи в заголовках панелей и вкладок.
 
 ui-desktop-connection-warning = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать.\u000ALucidDesk автоматически попытается восстановить соединение.\u000A\u000AСведения о подключении:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "Расположение журнала диагностики:\u000A" }{ $path }
+desktop-diagnostic-id = Код диагностики { $id }
 ui-desktop-log-failed = { "Не удалось записать журнал диагностики. Скопируйте это сообщение для проверки ошибки.\u000A\u000AОшибка записи журнала:\u000A" }{ $error }
 
 diagnostics-section = Диагностические журналы
@@ -1245,6 +1247,12 @@ plugins-empty = Плагины не установлены. Поместите D
 plugins-manage = Управление плагинами
 
 # Shared error presentation
+error-open-action = Не удалось открыть «{ $action }». Повторите попытку позже.
+copy-retry = Повторить
+error-copy-clipboard = Не удалось скопировать в буфер обмена. Закройте приложения, использующие буфер обмена, и повторите попытку.
+error-save-setting = Не удалось сохранить настройку. Проверьте права на запись в папку данных и повторите попытку.
+error-open-link = Не удалось открыть ссылку. Проверьте настройки браузера по умолчанию и повторите попытку.
+input-check-title = Проверьте введённые данные
 error-operation-title = Не удалось завершить операцию
 error-startup-title = Не удалось запустить
 error-connection-title = { "Подключение к рабочему столу недоступно" }

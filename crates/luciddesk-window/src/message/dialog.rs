@@ -70,12 +70,12 @@ const PROGRESS_BAR_DURATION: Duration = Duration::from_millis(220);
 const COPIED_MOTION_DURATION: Duration = Duration::from_millis(160);
 static THEME: AtomicI8 = AtomicI8::new(-1);
 thread_local! {
-    static LABELS: RefCell<[String; 3]> = RefCell::new(["OK".into(), "Cancel".into(), "Copy".into()]);
+    static LABELS: RefCell<[String; 4]> = RefCell::new(["OK".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()]);
     static FONT_FAMILY: RefCell<Vec<u16>> = RefCell::new(wide("Segoe UI"));
     static BACKDROP: Cell<BackdropKind> = const { Cell::new(BackdropKind::Mica) };
 }
-pub fn set_message_labels(ok: &str, cancel: &str, copy: &str) {
-    LABELS.with(|labels| *labels.borrow_mut() = [ok.into(), cancel.into(), copy.into()]);
+pub fn set_message_labels(ok: &str, cancel: &str, copy: &str, retry_copy: &str) {
+    LABELS.with(|labels| *labels.borrow_mut() = [ok.into(), cancel.into(), copy.into(), retry_copy.into()]);
 }
 pub fn set_message_theme(dark: Option<bool>) {
     THEME.store(dark.map_or(-1, i8::from), Ordering::Relaxed);
@@ -101,6 +101,25 @@ pub fn message_is_dark() -> bool {
             }),
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CopyStatus {
+    Idle,
+    Copied,
+    Failed,
+}
+
+impl CopyStatus {
+    fn from_result(result: windows::core::Result<()>) -> Self {
+        match result {
+            Ok(()) => Self::Copied,
+            Err(error) => {
+                luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "ui.dialog.copy", &error.to_string());
+                Self::Failed
+            }
+        }
+    }
+}
+
 pub(super) enum Buttons<'a> {
     Dismiss(Option<&'a str>),
     Confirm,
@@ -162,7 +181,7 @@ struct Dialog<'a> {
     title: Vec<u16>,
     body: Vec<u16>,
     copy_text: Vec<u16>,
-    labels: [String; 3],
+    labels: [String; 4],
     family: Vec<u16>,
     confirmation: bool,
     compact: bool,
@@ -185,7 +204,7 @@ struct Dialog<'a> {
     footer_top: Cell<i32>,
     body_rect: Cell<RECT>,
     body_scrolls: Cell<bool>,
-    copied: Cell<bool>,
+    copy_status: Cell<CopyStatus>,
     copied_motion: RefCell<ScalarMotion>,
     scale: Cell<f32>,
     button_hovered: [Cell<bool>; 4],
@@ -439,6 +458,9 @@ impl Dialog<'_> {
                 1 => return state.cancel,
                 _ => {}
             }
+        }
+        if index == 2 && self.copy_status.get() == CopyStatus::Failed {
+            return &self.labels[3];
         }
         &self.labels[index]
     }
@@ -736,7 +758,7 @@ fn show_dialog(
         footer_top: Cell::new(0),
         body_rect: Cell::new(RECT::default()),
         body_scrolls: Cell::new(false),
-        copied: Cell::new(false),
+        copy_status: Cell::new(CopyStatus::Idle),
         copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
         scale: Cell::new(1.0),
         button_hovered: [const { Cell::new(false) }; 4],
@@ -780,7 +802,7 @@ fn show_dialog(
         return unsafe {
             MessageBoxW(
                 owner as HWND,
-                if details.is_some() { dialog.copy_text.as_ptr() } else { dialog.body.as_ptr() },
+                dialog.body.as_ptr(),
                 dialog.title.as_ptr(),
                 if confirmation {
                     MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING
@@ -795,7 +817,7 @@ fn show_dialog(
 
 fn copy_text(title: &str, body: &str, details: Option<&str>) -> String {
     match details {
-        Some(details) => format!("{title}\r\n\r\n{body}\r\n\r\n{}", normalized(details)),
+        Some(details) => normalized(details),
         None => format!("{title}\r\n\r\n{body}"),
     }
 }
@@ -1523,8 +1545,8 @@ unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) 
             (primary_w, cancel_w, 0)
         } else {
             let button_count = if dialog.confirmation && dialog.has_copy() { 3 } else { 2 };
-            let button_width = (0..3)
-                .filter(|index| (*index != 1 || dialog.confirmation) && (*index != 2 || dialog.has_copy()))
+            let button_width = (0..4)
+                .filter(|index| (*index != 1 || dialog.confirmation) && (*index < 2 || dialog.has_copy()))
                 .map(|index| measure_button(index, 96, style::BUTTON_PADDING * 2.0))
                 .max()
                 .unwrap_or(dialog.px(96))
@@ -2122,17 +2144,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     }
                     CLOSE => { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
                     COPY if dialog.has_copy() => {
-                        let copied = windows::checked::copy_wide_text(
+                        let status = CopyStatus::from_result(windows::checked::copy_wide_text(
                             windows::Win32::Foundation::HWND(hwnd),
                             &dialog.copy_text,
-                        )
-                        .is_ok();
-                        dialog.copied.set(copied);
-                        if copied {
-                            SetTimer(hwnd, COPIED_TIMER, COPIED_FEEDBACK_MS, None);
+                        ));
+                        dialog.copy_status.set(status);
+                        if status == CopyStatus::Failed {
+                            *dialog.copied_motion.borrow_mut() = ScalarMotion::settled(0.0);
                         }
+                        SetTimer(hwnd, COPIED_TIMER, COPIED_FEEDBACK_MS, None);
                         let copy_button = GetDlgItem(hwnd, COPY);
                         if !copy_button.is_null() {
+                            SetWindowTextW(copy_button, wide(dialog.label(2)).as_ptr());
                             InvalidateRect(copy_button, null(), 0);
                         }
                     }
@@ -2161,9 +2184,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             }
             WM_TIMER if wp == COPIED_TIMER => {
                 KillTimer(hwnd, COPIED_TIMER);
-                dialog.copied.set(false);
+                dialog.copy_status.set(CopyStatus::Idle);
                 let copy_button = GetDlgItem(hwnd, COPY);
                 if !copy_button.is_null() {
+                    SetWindowTextW(copy_button, wide(dialog.label(2)).as_ptr());
                     InvalidateRect(copy_button, null(), 0);
                 }
                 1
@@ -2416,7 +2440,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     .frame(pressed, false, now, animated);
                 let (mut copied_amount, copied_playing) = if index == 2 {
                     dialog.copied_motion.borrow_mut().retarget(
-                        f32::from(u8::from(dialog.copied.get())),
+                        f32::from(u8::from(dialog.copy_status.get() == CopyStatus::Copied)),
                         now,
                         animated,
                         COPIED_MOTION_DURATION,
@@ -2430,7 +2454,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     hover = dialog.button_motion.borrow_mut()[index].frame(hovered, pressed, now, false).0;
                     press = dialog.button_press.borrow_mut()[index].frame(pressed, false, now, false).0;
                     if index == 2 {
-                        copied_amount = f32::from(u8::from(dialog.copied.get()));
+                        copied_amount = f32::from(u8::from(dialog.copy_status.get() == CopyStatus::Copied));
                     }
                 }
                 if item.CtlID as i32 == CLOSE {
@@ -2489,7 +2513,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     } else {
                         kind.paint_animated(&mut canvas, bounds, label, state, hover, press);
                     }
-                    if index == 2 && copied_amount > 0.01 {
+                    if index == 2 && dialog.copy_status.get() == CopyStatus::Failed {
+                        canvas.stroke_rgba(bounds, style::RADIUS, 1.0, Palette::rgba(palette.danger, 0.85));
+                    } else if index == 2 && copied_amount > 0.01 {
                         let glow = (if dialog.dark { 0.55 } else { 0.65 }) * copied_amount;
                         canvas.stroke_rgba(
                             bounds,
@@ -2549,6 +2575,15 @@ mod tests {
         }
         assert!(left < right && top < bottom);
         (left + right - width).abs().max((top + bottom - height).abs())
+    }
+
+    #[test]
+    fn clipboard_failure_is_visible_and_a_later_retry_can_succeed() {
+        let denied = windows::core::Error::from_hresult(windows::Win32::Foundation::E_ACCESSDENIED);
+        let failed = CopyStatus::from_result(Err(denied));
+        assert_eq!(failed, CopyStatus::Failed);
+        assert!(luciddesk_diagnostics::recent_report().contains("ui.dialog.copy"));
+        assert_eq!(CopyStatus::from_result(Ok(())), CopyStatus::Copied);
     }
 
     #[test]
@@ -2646,7 +2681,7 @@ mod tests {
             title: wide("Switch startup version"),
             body: wide(""),
             copy_text: wide(""),
-            labels: ["Switch".into(), "Cancel".into(), "Copy".into()],
+            labels: ["Switch".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()],
             family: wide("Segoe UI"),
             confirmation: true,
             compact: false,
@@ -2669,7 +2704,7 @@ mod tests {
             footer_top: Cell::new(0),
             body_rect: Cell::new(RECT::default()),
             body_scrolls: Cell::new(false),
-            copied: Cell::new(false),
+            copy_status: Cell::new(CopyStatus::Idle),
             copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
             scale: Cell::new(1.0),
             button_hovered: [const { Cell::new(false) }; 4],
@@ -2715,7 +2750,7 @@ mod tests {
                 title: wide("Confirm"),
                 body: wide("Body"),
                 copy_text: wide("Body"),
-                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                labels: ["OK".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()],
                 family: wide("Segoe UI"),
                 confirmation: true,
                 compact: true,
@@ -2743,7 +2778,7 @@ mod tests {
                 footer_top: Cell::new(0),
                 body_rect: Cell::new(RECT::default()),
                 body_scrolls: Cell::new(false),
-                copied: Cell::new(false),
+                copy_status: Cell::new(CopyStatus::Idle),
                 copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
                 scale: Cell::new(1.0),
                 button_hovered: [const { Cell::new(false) }; 4],
@@ -2771,7 +2806,7 @@ mod tests {
                 title: wide(""),
                 body: wide(""),
                 copy_text: wide(""),
-                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                labels: ["OK".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()],
                 family: wide("Segoe UI"),
                 confirmation: true,
                 compact: true,
@@ -2794,7 +2829,7 @@ mod tests {
                 footer_top: Cell::new(0),
                 body_rect: Cell::new(RECT::default()),
                 body_scrolls: Cell::new(false),
-                copied: Cell::new(false),
+                copy_status: Cell::new(CopyStatus::Idle),
                 copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
                 scale: Cell::new(1.0),
                 button_hovered: [const { Cell::new(false) }; 4],
@@ -2830,7 +2865,7 @@ mod tests {
                 title: wide("Update"),
                 body: wide("Body"),
                 copy_text: wide("Body"),
-                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                labels: ["OK".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()],
                 family: wide("Segoe UI"),
                 confirmation: true,
                 compact: false,
@@ -2858,7 +2893,7 @@ mod tests {
                 footer_top: Cell::new(0),
                 body_rect: Cell::new(RECT::default()),
                 body_scrolls: Cell::new(false),
-                copied: Cell::new(false),
+                copy_status: Cell::new(CopyStatus::Idle),
                 copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
                 scale: Cell::new(1.0),
                 button_hovered: [const { Cell::new(false) }; 4],
@@ -2936,7 +2971,7 @@ mod tests {
                 title: wide("Switch startup"),
                 body: wide(""),
                 copy_text: wide(""),
-                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                labels: ["OK".into(), "Cancel".into(), "Copy".into(), "Retry copy".into()],
                 family: wide("Segoe UI"),
                 confirmation: true,
                 compact: false,
@@ -2964,7 +2999,7 @@ mod tests {
                 footer_top: Cell::new(0),
                 body_rect: Cell::new(RECT::default()),
                 body_scrolls: Cell::new(false),
-                copied: Cell::new(false),
+                copy_status: Cell::new(CopyStatus::Idle),
                 copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
                 scale: Cell::new(1.0),
                 button_hovered: [const { Cell::new(false) }; 4],
@@ -3091,11 +3126,11 @@ mod tests {
     }
 
     #[test]
-    fn error_details_are_appended_to_the_clipboard_payload_only() {
+    fn copying_diagnostics_excludes_localized_window_text() {
         assert_eq!(copy_text("Title", "Visible message", None), "Title\r\n\r\nVisible message");
         assert_eq!(
-            copy_text("Title", "Visible message", Some("Diagnostic ID: 100-9\nfirst\0second")),
-            "Title\r\n\r\nVisible message\r\n\r\nDiagnostic ID: 100-9\r\nfirst␀second",
+            copy_text("操作未完成", "请稍后重试", Some("Diagnostic ID: 100-9\nfirst\0second")),
+            "Diagnostic ID: 100-9\r\nfirst␀second",
         );
     }
     use std::cell::Cell;

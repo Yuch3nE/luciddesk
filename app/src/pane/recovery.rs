@@ -88,12 +88,27 @@ impl Message {
     }
 
     pub(super) fn render(&self) -> String {
+        self.render_with(false)
+    }
+
+    fn diagnostic(&self) -> String {
+        self.render_with(true)
+    }
+
+    fn render_with(&self, diagnostic: bool) -> String {
         match self {
             Self::Text(text) => text.clone(),
-            Self::Localized(key, args) if args.is_empty() => crate::i18n::text(key).into(),
             Self::Localized(key, args) => {
-                let args: Vec<_> = args.iter().map(|(name, value)| (*name, value.render())).collect();
-                crate::i18n::format(key, &args)
+                let args: Vec<_> = args.iter().map(|(name, value)| {
+                    // Reload and rollback can return a resolved error. File paths
+                    // and user data in the other arguments must remain verbatim.
+                    let text = match value {
+                        Self::Text(text) if diagnostic && matches!(*name, "error" | "e") => crate::error_report::diagnostic(text),
+                        _ => value.render_with(diagnostic),
+                    };
+                    (*name, text)
+                }).collect();
+                if diagnostic { crate::i18n::english(key, &args) } else { crate::i18n::format(key, &args) }
             }
         }
     }
@@ -175,7 +190,7 @@ enum Outcome {
 pub(super) struct Manager {
     pub view: View,
     receiver: Option<mpsc::Receiver<Completed>>,
-    history: Option<mpsc::Receiver<Vec<Record>>>,
+    history: Option<mpsc::Receiver<std::io::Result<Vec<Record>>>>,
     history_again: bool,
     observed: u64,
     checked: Option<u64>,
@@ -504,14 +519,23 @@ pub(super) fn refresh_history(state: &Rc<RefCell<PaneApp>>) {
         return;
     }
     let (sender, receiver) = mpsc::channel();
-    if std::thread::Builder::new().name("backup-history".into()).spawn(move || {
-        if let Ok(records) = records(&directory) {
-            let _ = sender.send(records);
-        }
-        drop(sender);
+    match std::thread::Builder::new().name("backup-history".into()).spawn(move || {
+        let _ = sender.send(records(&directory));
         wake.notify();
-    }).is_ok() {
-        manager.history = Some(receiver);
+    }) {
+        Ok(_) => manager.history = Some(receiver),
+        Err(error) => {
+            history_failed(&mut manager.view, &error);
+            repaint_settings(&state);
+        }
+    }
+}
+
+fn history_failed(view: &mut View, error: &dyn std::fmt::Display) {
+    crate::error_report::log("backup.history", &error.to_string());
+    // Keep the last good list, undo point and any more important task error.
+    if !matches!(view.status, Status::Failed(_)) {
+        view.status = Status::Failed(Message::key("backup-history-unavailable"));
     }
 }
 
@@ -539,11 +563,22 @@ fn poll_history(state: &Rc<RefCell<PaneApp>>) {
         }
         manager.history = None;
         let again = std::mem::take(&mut manager.history_again);
-        if let Ok(records) = result
-            && replace_records(&mut manager.view, records.into())
-        {
-            repaint_settings(&state);
-        }
+        let changed = match result {
+            Ok(Ok(records)) => {
+                let recovered = manager.view.status == Status::Failed(Message::key("backup-history-unavailable"));
+                if recovered { manager.view.status = Status::Pending; }
+                replace_records(&mut manager.view, records.into()) || recovered
+            }
+            Ok(Err(error)) => {
+                history_failed(&mut manager.view, &error);
+                true
+            }
+            Err(error) => {
+                history_failed(&mut manager.view, &error);
+                true
+            }
+        };
+        if changed { repaint_settings(&state); }
         again
     };
     if again {
@@ -702,7 +737,17 @@ pub(super) fn deadline(s: &PaneApp) -> Option<Instant> {
             .max(manager.attempted + Duration::from_secs(policy.minutes * 60))
     })
 }
+#[track_caller]
 fn set_status(state: &Rc<RefCell<PaneApp>>, status: Status) {
+    if let Status::Failed(message) = &status
+        && state.borrow().runtime.as_ref().is_none_or(|r| r.backup.view.status != status)
+    {
+        crate::error_report::log("backup.task", &message.diagnostic());
+    }
+    update_status(state, status);
+}
+
+fn update_status(state: &Rc<RefCell<PaneApp>>, status: Status) {
     let mut state = state.borrow_mut();
     if let Some(r) = state.runtime.as_mut() {
         r.backup.view.status = status;
@@ -940,8 +985,11 @@ pub(super) fn request_with_success(
                 Ok(()) => on_success(),
                 Err(e) => {
                     let detail = e.render();
-                    set_status(&state, Status::Failed(Message::format("configuration-operation-failed", [("e", e)])));
-                    window::error(&detail);
+                    let diagnostic = e.diagnostic();
+                    update_status(&state, Status::Failed(Message::format("configuration-operation-failed", [("e", e)])));
+                    let owner = state.borrow().settings.as_ref().map_or(0, |w| w.hwnd() as isize);
+                    crate::error_report::with_detail(owner, event.error_component(),
+                        crate::i18n::text("error-operation-title"), &detail, &diagnostic);
                 }
             }
         }
@@ -1130,6 +1178,22 @@ fn ensure_distinct_backup_destination(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn nested_backup_failures_render_separately_for_the_ui_and_the_log() {
+        let message = Message::format("configuration-operation-failed", [("e", Message::key("backup-config-missing"))]);
+        let english = crate::i18n::english("configuration-operation-failed",
+            &[("e", crate::i18n::english("backup-config-missing", &[]))]);
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                assert!(message.render().contains(crate::i18n::text("backup-config-missing")));
+                assert_eq!(message.diagnostic(), english);
+                let resolved = crate::i18n::text("backup-config-missing").to_owned().into();
+                let nested = Message::format("configuration-operation-failed", [("e", resolved)]);
+                assert_eq!(nested.diagnostic(), english);
+            });
+        }
+    }
+
+    #[test]
     fn committed_rollback_with_cleanup_error_depends_on_the_second_reload() {
         for reloaded in [true, false] {
             let cleanup = RestoreFailure {
@@ -1265,6 +1329,14 @@ mod tests {
         refresh_history(&state);
         wait();
         assert_eq!(view(&state.borrow()).records, refreshed.records);
+        assert_eq!(view(&state.borrow()).status, Status::Failed(Message::key("backup-history-unavailable")));
+        assert!(luciddesk_diagnostics::recent_report().contains("backup.history"));
+        std::fs::remove_file(&directory).unwrap();
+        std::fs::rename(root.path().join("renamed-backups"), &directory).unwrap();
+        refresh_history(&state);
+        wait();
+        assert_eq!(view(&state.borrow()).records, refreshed.records);
+        assert!(!matches!(view(&state.borrow()).status, Status::Failed(_)));
     }
 
     use super::*;

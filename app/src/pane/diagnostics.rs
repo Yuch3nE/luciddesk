@@ -11,6 +11,7 @@ pub(super) use stages::{Operation, completed, failure};
 pub(super) struct Snapshot {
     state: String,
     log: Option<PathBuf>,
+    blocked_filter: Option<String>,
 }
 impl Snapshot {
     /// No file I/O, Shell discovery or callbacks; the caller can release PaneApp immediately.
@@ -28,14 +29,16 @@ impl Snapshot {
         writeln!(state, "{}", folder::cache_report(s)).unwrap();
         let log = if let Some(runtime) = &s.runtime {
             writeln!(state, "Reconnecting: {}\nConsecutive reconnect failures: {}\nLast connection attempt elapsed (ms): {}\n\nCurrent desktop connection error:\n{}",
-                runtime.reconnecting, runtime.reconnect_failures, runtime.last_attempt.elapsed().as_millis(),
-                runtime.desktop_error.as_deref().unwrap_or("None")).unwrap();
+                runtime.connecting(), runtime.reconnect_failures, runtime.last_attempt.elapsed().as_millis(),
+                runtime.desktop_diagnostic().unwrap_or("None")).unwrap();
+            state.push_str(&runtime.connection_report());
             Some(runtime.path.with_file_name("logs").join("diagnostic.log"))
         } else {
             state.push_str("Desktop runtime: unavailable\n");
             None
         };
-        Self { state, log }
+        let blocked_filter = s.runtime.as_ref().and_then(runtime::State::blocked_filter);
+        Self { state, log, blocked_filter }
     }
 
     pub fn report(self) -> String {
@@ -56,7 +59,7 @@ impl Snapshot {
         writeln!(
             report,
             "\nNative desktop filter snapshot:\n{}",
-            luciddesk_explorer::filter::desktop_filter_diagnostics()
+            self.blocked_filter.or_else(luciddesk_explorer::filter::desktop_filter_diagnostics)
                 .as_deref()
                 .unwrap_or("Unavailable: desktop view could not be discovered")
         )
@@ -64,6 +67,7 @@ impl Snapshot {
         report.push_str(&luciddesk_diagnostics::storage_report());
         if let Some(log) = luciddesk_diagnostics::path().or(self.log) {
             writeln!(report, "Diagnostic log path: {}", log.display()).unwrap();
+            report.push_str("Raw log files follow. Older entries may use a different language.\n");
             logs::append(&mut report, &log.with_file_name("diagnostic.previous.log"));
             logs::append(&mut report, &log);
             let updater = log.with_file_name("updater.log");

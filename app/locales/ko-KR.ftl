@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "폴더 선택 창을 열 수 없습니다."
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로그램을 먼저 종료하세요." }
+desktop-manager-guidance = { $manager } 데스크톱 확장 프로그램이 감지되었습니다. 이번 오류와 관련이 있는지는 알 수 없습니다. 문제가 계속되면 다른 앱의 데스크톱 아이콘 관리를 일시 중지하세요.
+desktop-owner-busy = 기존 연결이 데스크톱 아이콘을 관리하거나 복원하고 있습니다.
+desktop-sync-failed = 데스크톱 아이콘을 동기화할 수 없습니다.
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "아이콘을 이 패널로 끌어오세요" }
 ui-desktop-groups-connected = { "바탕 화면 패널 연결됨" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "바탕 화면 패널을 사용할 수 없습니다. 폴더와 검색은 사용 가능합니다.\u000A" }{ $error }
+desktop-groups-unavailable = { "바탕 화면 패널을 사용할 수 없습니다. 폴더와 검색은 사용 가능합니다." }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Windows 파일 탐색기와의 연결이 끊어졌습니다." }
@@ -958,6 +959,7 @@ ui-operating-system = { "운영 체제" }
 ui-desktop-connection = { "바탕 화면 연결" }
 desktop-status-connected = 연결됨
 desktop-status-unavailable = 사용 불가
+desktop-status-reconnecting = 다시 연결 중
 
 # 重新连接
 ui-reconnect = { "다시 연결" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = 컬러 이모지 표시
 title-emoji-rendering-description = 패널 및 탭 제목의 이모지를 컬러로 표시합니다. 변경 사항은 즉시 적용됩니다.
 
 ui-desktop-connection-warning = { "바탕 화면 패널을 일시적으로 사용할 수 없습니다. 폴더 패널과 검색은 계속 사용할 수 있습니다.\u000ALucidDesk가 자동으로 다시 연결을 시도합니다.\u000A\u000A연결 세부 정보:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "진단 로그 위치:\u000A" }{ $path }
+desktop-diagnostic-id = 진단 ID { $id }
 ui-desktop-log-failed = { "진단 로그를 기록하지 못했습니다. 문제 확인을 위해 이 메시지를 복사하세요.\u000A\u000A로그 기록 오류:\u000A" }{ $error }
 
 diagnostics-section = 진단 로그
@@ -1245,6 +1247,12 @@ plugins-empty = 설치된 플러그인이 없습니다. 앱 옆의 plugins 폴�
 plugins-manage = 플러그인 관리
 
 # Shared error presentation
+error-open-action = ‘{ $action }’을(를) 열 수 없습니다. 잠시 후 다시 시도하세요.
+copy-retry = 다시 복사
+error-copy-clipboard = 클립보드에 복사할 수 없습니다. 클립보드를 사용 중인 앱을 닫고 다시 시도하세요.
+error-save-setting = 설정을 저장할 수 없습니다. 데이터 폴더에 쓰기 권한이 있는지 확인하고 다시 시도하세요.
+error-open-link = 링크를 열 수 없습니다. 기본 브라우저 설정을 확인하고 다시 시도하세요.
+input-check-title = 입력 내용 확인
 error-operation-title = 작업을 완료하지 못했습니다
 error-startup-title = 시작할 수 없습니다
 error-connection-title = { "바탕 화면 연결 사용 불가" }

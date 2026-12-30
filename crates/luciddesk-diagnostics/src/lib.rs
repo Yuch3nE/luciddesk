@@ -59,10 +59,10 @@ struct WriteFailure {
     os_error: Option<i32>,
     message: String,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Delivery {
     Written,
-    Coalesced(u64),
+    Coalesced(Arc<format::Record>),
     RateLimited,
     Filtered,
 }
@@ -182,7 +182,7 @@ impl Logger {
             {
                 recent.suppressed = recent.suppressed.saturating_add(1);
                 self.total_suppressed = self.total_suppressed.saturating_add(1);
-                return Ok(Delivery::Coalesced(recent.record.sequence));
+                return Ok(Delivery::Coalesced(Arc::clone(&recent.record)));
             }
             suppressed = recent.suppressed;
         }
@@ -376,7 +376,7 @@ pub fn storage_report() -> String {
                 || "None".into(),
                 |error| format!(
                     "{}; kind={:?}; os_error={:?}",
-                    error.message, error.kind, error.os_error
+                    format::system_errors(error.message.clone()), error.kind, error.os_error
                 )
             ),
         ),
@@ -437,27 +437,69 @@ fn submit(record: Arc<format::Record>, report: bool) -> io::Result<Delivery> {
     logger.write_record(record, Instant::now())
 }
 
-/// Record one operation failure and return details suitable for a local copy action.
-/// The same event ID is searchable in the file or in the retained diagnostics.
+/// A single failure can be presented by several UI paths without logging it again.
+#[derive(Clone)]
+pub struct FailureReport {
+    record: Arc<format::Record>,
+    delivery: Result<Delivery, String>,
+}
+
+impl FailureReport {
+    fn diagnostic_record(&self) -> &format::Record {
+        match &self.delivery {
+            Ok(Delivery::Coalesced(saved)) => saved,
+            _ => &self.record,
+        }
+    }
+
+    /// A repeated event points to the entry that actually reached the file.
+    #[must_use]
+    pub fn id(&self) -> String {
+        format::event_id(self.diagnostic_record().sequence)
+    }
+
+    /// The canonical diagnostic, including the original machine error codes.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.diagnostic_record().message
+    }
+
+    #[must_use]
+    pub fn write_error(&self) -> Option<&str> {
+        self.delivery.as_ref().err().map(String::as_str)
+    }
+
+    /// Self-contained diagnostic text, independent of the localized dialog.
+    #[must_use]
+    pub fn details(&self) -> String {
+        let destination = path().map_or_else(|| "Unavailable".into(), |path| path.display().to_string());
+        let id = self.id();
+        let status = match &self.delivery {
+            Ok(Delivery::Written) => "Written".into(),
+            Ok(Delivery::Coalesced(_)) => format!("Coalesced with {id}, last seen {}", self.record.timestamp),
+            Ok(Delivery::RateLimited) => "Retained in memory (file rate limit)".into(),
+            Ok(Delivery::Filtered) => "Retained in memory (file log level)".into(),
+            Err(error) => format!("File write failed: {}", format::system_errors(error.clone())),
+        };
+        let context = &self.diagnostic_record().line;
+        format!("Diagnostic ID: {id}\nLog file: {destination}\nLog status: {status}\n\n{context}")
+    }
+}
+
+/// Record a failure once and retain its identity and delivery result.
+#[must_use]
+#[track_caller]
+pub fn capture_failure(level: Level, component: &str, message: &str) -> FailureReport {
+    let record = new_record(level, component, message);
+    let delivery = submit(Arc::clone(&record), true).map_err(|error| error.to_string());
+    FailureReport { record, delivery }
+}
+
+/// Record a failure whose original cause is separate from the visible message.
 #[must_use]
 #[track_caller]
 pub fn report_failure(level: Level, component: &str, message: &str) -> String {
-    let record = new_record(level, component, message);
-    let delivery = submit(Arc::clone(&record), true);
-    let destination = path().map_or_else(|| "Unavailable".into(), |path| path.display().to_string());
-    failure_details(&record, delivery, &destination)
-}
-
-fn failure_details(record: &format::Record, delivery: io::Result<Delivery>, destination: &str) -> String {
-    let event_id = format::event_id(record.sequence);
-    let status = match delivery {
-        Ok(Delivery::Written) => "Written".into(),
-        Ok(Delivery::Coalesced(sequence)) => format!("Coalesced with {}", format::event_id(sequence)),
-        Ok(Delivery::RateLimited) => "Retained in memory (file rate limit)".into(),
-        Ok(Delivery::Filtered) => "Retained in memory (file log level)".into(),
-        Err(error) => format!("File write failed: {error}"),
-    };
-    format!("Diagnostic ID: {event_id}\nLog file: {destination}\nLog status: {status}\n\n{}\n\n{}", record.message, record.line)
+    capture_failure(level, component, message).details()
 }
 
 /// Copy typed causes while they are available, before an operation turns the failure into a string.
@@ -466,7 +508,7 @@ pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     let mut message = error.to_string();
     let mut cause = Some(error);
     for depth in 0..16 {
-        let Some(error) = cause else { return message; };
+        let Some(error) = cause else { break; };
         if depth != 0 {
             let _ = write!(message, "\nCaused by: {error}");
         }
@@ -480,7 +522,7 @@ pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     if cause.is_some() {
         message.push_str("\n[additional causes omitted]");
     }
-    message
+    format::system_errors(message)
 }
 /// Non-panicking fallback is safe at native callback boundaries. Never writes stdout.
 #[track_caller]
@@ -501,7 +543,8 @@ pub fn log(level: Level, component: &str, message: &str) {
             format::entry(
                 Level::Error,
                 "diagnostics",
-                &format!("{error}; component={component:?} original={message:?}"),
+                &format!("{}; component={component:?} original={:?}",
+                    format::system_errors(error.to_string()), format::system_errors(format::bounded(message, 16_384))),
                 "unknown",
                 "unknown"
             )
@@ -521,16 +564,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn system_messages_keep_codes_and_unicode_paths_in_english_diagnostics() {
+        let error = io::Error::from_raw_os_error(5);
+        let file = r"C:\资料\日本語.txt";
+        let message = format!("{file}: {error}");
+        let record = format::Record::new(Level::Error, "files.open", &message, "test", "test");
+        assert!(record.message.contains(file));
+        assert!(record.message.contains(&format!("{:?} (os error 5)", error.kind())));
+        let user_text = format!("{file} (0x80070005) format (os error 5)");
+        assert_eq!(format::system_errors(user_text.clone()), user_text);
+        let filename = format!(r"C:\{error}");
+        assert_eq!(format::system_errors(filename.clone()), filename);
+        let malformed = " (os error 未完成 (0x".repeat(500);
+        assert_eq!(format::system_errors(malformed.clone()), malformed);
+    }
+
+    #[test]
     fn failure_copy_and_file_share_the_same_event_and_original_cause() {
         let dir = tempfile::tempdir().unwrap();
         let mut logger = Logger::new(&dir.path().join("workspace.db"), Level::Error);
         let cause = error_chain(&io::Error::other(io::Error::from_raw_os_error(5)));
+        assert!(cause.is_ascii(), "{cause}");
         let new = || Arc::new(format::Record::new(Level::Error, "test.operation", &cause, "0.28.2", "test"));
         let now = Instant::now();
         let record = new();
         let delivery = logger.write_record(record.clone(), now);
-        let destination = logger.path.to_string_lossy();
-        let copy = failure_details(&record, delivery, &destination);
+        let report = FailureReport { record: record.clone(), delivery: delivery.map_err(|e| e.to_string()) };
+        let copy = report.details();
         let file = std::fs::read_to_string(&logger.path).unwrap();
         let id = format::event_id(record.sequence);
         assert!(file.contains(&format!("event_id={id}")));
@@ -541,7 +601,15 @@ mod tests {
 
         let duplicate = new();
         let delivery = logger.write_record(duplicate.clone(), now);
-        let copy = failure_details(&duplicate, delivery, &logger.path.to_string_lossy());
+        let repeated = FailureReport { record: duplicate, delivery: delivery.map_err(|e| e.to_string()) };
+        let copy = repeated.details();
+        assert_eq!(repeated.id(), id);
+        assert!(copy.contains(&format!("event_id={id}")));
+        assert!(!copy.contains(&format!("event_id={}", format::event_id(repeated.record.sequence))));
+        assert!(copy.contains(&format!("Diagnostic ID: {id}")));
+        assert_eq!(copy.matches(" message=").count(), 1);
+        assert!(copy.contains(&record.line));
+        assert!(copy.contains("source="));
         assert!(copy.contains(&format!("Coalesced with {id}")));
         assert_eq!(std::fs::read_to_string(&logger.path).unwrap(), file);
     }
@@ -553,7 +621,9 @@ mod tests {
         let mut logger = Logger::new(&dir.path().join("workspace.db"), Level::Error);
         let record = Arc::new(format::Record::new(Level::Error, "test.operation", "Original cause", "test", "test"));
         let delivery = logger.write_record(record.clone(), Instant::now());
-        let copy = failure_details(&record, delivery, &logger.path.to_string_lossy());
+        let report = FailureReport { record, delivery: delivery.map_err(|e| e.to_string()) };
+        assert!(report.write_error().is_some());
+        let copy = report.details();
         assert!(copy.contains("Log status: File write failed:"));
         assert!(copy.contains("Original cause"));
         assert!(!logger.path.exists());

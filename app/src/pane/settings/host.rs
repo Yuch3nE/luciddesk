@@ -5,6 +5,7 @@ use crate::pane::window::common;
 use windows_sys::Win32::Foundation::HWND;
 
 use super::*;
+use crate::error_report::error_in;
 
 pub(super) fn clamp_backup_offset(offset: usize, total: usize) -> usize {
     const PAGE_SIZE: usize = 6;
@@ -336,12 +337,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if msg == REFRESH_STARTUP {
                 if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
-                    window::error_for(hwnd, &error);
+                    error_in(hwnd as isize, "startup.refresh", &error);
                 }
                 return Some(0);
             }
             if msg == WM_TIMER && wp == STARTUP_TIMER {
-                if let Some(error) = startup.poll() { window::error_for(hwnd, &error); }
+                if let Some(error) = startup.poll() { error_in(hwnd as isize, "startup.apply", &error); }
                 if !startup.needs_poll() { unsafe { KillTimer(hwnd, STARTUP_TIMER); } }
                 scene_key = None;
                 common::invalidate(hwnd);
@@ -434,16 +435,16 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                                     selected,
                                     Event::SetAccentColor(color),
                                 ) {
-                                    window::error_for(hwnd, &error);
+                                    error_in(hwnd as isize, "settings.accent", &error);
                                 }
                                 style_input = None;
                             } else {
-                                window::error_for(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"));
+                                crate::error_report::input_hint(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"));
                             }
                         } else if let Some(value) = edited_solid(appearance.1, *percentage, text) {
-                            if let Err(error) = handle(&state, selected, Event::Material(value)) { window::error_for(hwnd, &error); }
+                            if let Err(error) = handle(&state, selected, Event::Material(value)) { error_in(hwnd as isize, "settings.material", &error); }
                             style_input = None;
-                        } else { window::error_for(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100")); }
+                        } else { crate::error_report::input_hint(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100")); }
                     } else { return Some(0); }
                     scene_key = None;
                     common::invalidate(hwnd);
@@ -499,7 +500,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     if msg == SELECT_PANEL && page == GENERAL_PAGE
                         && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH)
                     {
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "startup.refresh", &error);
                     }
                 }
                 common::invalidate(hwnd);
@@ -849,7 +850,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     // the application. Only an external application switch needs
                     // to recheck changes made in Windows startup settings.
                     if wp != 0 && page == GENERAL_PAGE {
-                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) { window::error_for(hwnd, &error); }
+                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) { error_in(hwnd as isize, "startup.refresh", &error); }
                         scene_key = None;
                     }
                 }
@@ -953,7 +954,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         if key != VK_ESCAPE {
                             let value = show_hotkey::Shortcut { key, modifiers: peek::modifier_bits(&keyboard::Modifiers::current()) };
                             let result = show_hotkey::save(&state.borrow().store, value);
-                            if let Err(error) = result { window::error_for(hwnd, &error); return Some(0); }
+                            if let Err(error) = result { error_in(hwnd as isize, "settings.hotkey", &error); return Some(0); }
                         }
                         recording_show_panels = false;
                         common::invalidate(hwnd);
@@ -966,12 +967,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         if key != VK_ESCAPE {
                             let bits = peek::modifier_bits(&keyboard::Modifiers::current());
                             if !peek::valid_shortcut(key, bits) {
-                                window::error_for(hwnd, crate::i18n::text("ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key"));
+                                crate::error_report::input_hint(hwnd, crate::i18n::text("ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key"));
                                 return Some(0);
                             }
                             let mut value = peek::settings(); value.key = key; value.modifiers = bits;
                             let saved = peek::save(&state.borrow().store, value);
-                            if let Err(error) = saved { window::error_for(hwnd, &error); }
+                            if let Err(error) = saved { error_in(hwnd as isize, "settings.preview.hotkey", &error); }
                         }
                         recording_peek = false;
                         common::invalidate(hwnd);
@@ -1040,7 +1041,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 events::preview_material(&mut state.borrow_mut(), backdrop);
                 if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) {
                     let result = events::commit_material(&mut state.borrow_mut(), appearance.1);
-                    if let Err(error) = result { window::error_for(hwnd, &error); }
+                    if let Err(error) = result { error_in(hwnd as isize, "settings.material", &error); }
                 } else {
                     pending_styles.material.get_or_insert(appearance.1);
                 }
@@ -1057,7 +1058,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 let next = luciddesk_core::AccentColor::Custom(color_channel(base, channel, value));
                 if msg == WM_KEYDOWN {
                     if let Err(error) = handle(&state, selected, Event::SetAccentColor(next)) {
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "settings.accent", &error);
                     }
                 } else {
                     pending_styles.accent.get_or_insert(current);
@@ -1076,7 +1077,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if let Some(value) = grid_change.filter(|_| available) {
                 if msg == WM_KEYDOWN {
-                    if let Err(error) = handle(&state, selected, Event::SetIconGrid(value)) { window::error_for(hwnd, &error); }
+                    if let Err(error) = handle(&state, selected, Event::SetIconGrid(value)) { error_in(hwnd as isize, "settings.grid", &error); }
                 } else {
                     let mut owner = state.borrow_mut();
                     let options = owner.workspace.pane_options();
@@ -1086,13 +1087,13 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if let Some(value) = snap_gap_change.filter(|value| available && *value != snap::gap()) {
                 if let Err(error) = snap::save_gap(&state.borrow().store, value) {
-                    window::error_for(hwnd, &error);
+                    error_in(hwnd as isize, "settings.snap_gap", &error);
                 }
             }
             if let Some(radius) = radius_change.filter(|_| available && !interface_flags::effective_panel_shadow()) {
                 if msg == WM_KEYDOWN {
                     if let Err(error) = handle(&state, selected, Event::SetCornerRadius(radius)) {
-                        window::error_for(hwnd, &error);
+                        error_in(hwnd as isize, "settings.radius", &error);
                     }
                 } else {
                     let mut owner = state.borrow_mut();

@@ -220,7 +220,11 @@ Search and choose a font supporting the active language in **Settings → Fonts*
 
 ### Common switches
 
-After sign-in, LucidDesk waits for the Windows desktop to become ready and retries automatically. Connection warnings are deferred for the first 30 seconds, so there is no need to launch the app repeatedly.
+After sign-in, LucidDesk connects to the Windows desktop automatically. If Explorer is still starting, LucidDesk retries silently for the first 30 seconds. If the desktop is busy, the component fails to connect or icon synchronization breaks, a warning appears once. Retries continue after you close the warning. Folder panels and search remain available.
+
+A mention of **Stardock Fences** means Explorer has loaded its desktop component. The cause of the failure is still unknown. If the problem persists, pause desktop icon management in other apps and choose **Settings → About → Status → Reconnect**.
+
+**Copy** in an error dialog copies a diagnostic record in English with its diagnostic ID. For a full report, choose **About → Copy diagnostics**. Reports preserve original filenames, paths and historical logs. Review them for personal information before sharing.
 
 - **Start at sign-in** is under **Settings → General → Startup**. The switch shows whether Windows allows this copy to start at sign-in. If Windows has disabled it, select **Manage Windows startup apps** to re-enable it. In EXE and ZIP builds, **Remove startup entry** removes this copy’s registration while preserving the Windows disabled state.
   - When switching installations, EXE and ZIP builds only take over entries that use the standard startup command. The Windows enabled or disabled state is preserved. Renamed portable copies must have verifiable version information on a local drive. Custom commands and unrecognized entries are left untouched.
@@ -341,7 +345,7 @@ Click a panel to focus it first. Common shortcuts:
 | Missing panels | Expand hidden tray icons and click the LucidDesk tray icon to show all panels |
 | Cannot collect desktop icons | Check **Desktop connection** in **Settings → About** and click **Reconnect**; avoid running multiple desktop organizers |
 | Slow updates after dragging | Desktop panels only update icon membership—check connection status in **About**; dropping large files into a folder panel copies real files and depends on disk speed |
-| Panels have not connected at startup | LucidDesk retries automatically and defers warnings for 30 seconds; copy diagnostics from **About** if it remains disconnected |
+| Desktop panels are unavailable | Wait for automatic recovery or select **Reconnect** in **About**. If the issue persists, copy diagnostics and note the diagnostic ID in the warning. |
 | Desktop and panel Recycle Bin icons disagree | Report the preceding file action—there is no need to empty the Recycle Bin |
 | Search or folder panel reports worker stopped | Reopen the panel as prompted; if it persists, copy diagnostics instead of repeatedly dropping files |
 | Search or preview unavailable | Confirm the tool is running and the feature toggle is enabled. Everything also needs IPC enabled. |

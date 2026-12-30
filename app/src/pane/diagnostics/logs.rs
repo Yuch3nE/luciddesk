@@ -51,7 +51,7 @@ pub(super) fn append(report: &mut String, path: &Path) {
         Err(error) => {
             writeln!(
                 report,
-                "[Unable to read log: {error}; kind={:?}; os_error={:?}]",
+                "[Unable to read log: kind={:?}; os_error={:?}]",
                 error.kind(),
                 error.raw_os_error()
             )

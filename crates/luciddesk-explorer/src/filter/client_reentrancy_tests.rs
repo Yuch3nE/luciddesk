@@ -77,8 +77,14 @@ fn nested_requests_preserve_outer_request_and_session_health() {
             let requests = context.requests.get();
             let completed = context.session.poll_hidden();
             let healthy = context.session.is_alive();
-            // An early transport error must also release the request guard.
+            assert!(context.session.terminal_failure().is_none());
+            SetPropW(hwnd, ERROR, 0x8007_04d5usize as _);
+            assert!(!context.session.is_alive());
+            assert!(context.session.terminal_failure().unwrap().contains("0x800704d5"));
             RemovePropW(hwnd, OWNER);
+            assert!(context.session.terminal_failure().is_none());
+            RemovePropW(hwnd, ERROR);
+            // An early transport error must also release the request guard.
             let disconnected = context.session.clear_selection();
             SetPropW(hwnd, OWNER, hwnd);
             let next = context.session.clear_selection();

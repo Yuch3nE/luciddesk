@@ -111,10 +111,13 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
             appearance
         } else {
             let (confirm, cancel, copy, dark) = serde_json::from_str(json)?;
-            Appearance { confirm, cancel, copy, dark, failed: failed.clone(), backdrop: None, font: None }
+            Appearance { confirm, cancel, copy, retry_copy: None, dark, failed: failed.clone(), backdrop: None, font: None }
         };
         *failed = appearance.failed;
-        luciddesk_window::set_message_labels(&appearance.confirm, &appearance.cancel, &appearance.copy);
+        luciddesk_window::set_message_labels(
+            &appearance.confirm, &appearance.cancel, &appearance.copy,
+            appearance.retry_copy.as_deref().unwrap_or(&appearance.copy),
+        );
         luciddesk_window::set_message_theme(Some(appearance.dark));
         if let Some(backdrop) = appearance.backdrop {
             luciddesk_window::set_message_backdrop(backdrop);

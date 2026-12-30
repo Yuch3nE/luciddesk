@@ -77,8 +77,9 @@ ui-could-not-open-folder-picker = { "フォルダー選択ウィンドウを開�
 
 # 该字体未安装，或不支持所需的中英文字符
 
-# 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "先に他のデスクトップ整理ソフトを終了してください。" }
+desktop-manager-guidance = { $manager } のデスクトップ拡張機能を検出しました。今回の問題との関連は不明です。問題が続く場合は、他のアプリによるデスクトップアイコンの管理を一時停止してください。
+desktop-owner-busy = 既存の接続がデスクトップアイコンを管理中、または復元中です。
+desktop-sync-failed = デスクトップアイコンを同期できませんでした。
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -388,7 +389,7 @@ ui-drag-icons-into-this-group = { "ここにアイコンをドラッグ" }
 ui-desktop-groups-connected = { "デスクトップパネルに接続済み" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "デスクトップパネルは現在利用できません。フォルダーパネルと検索は引き続き利用できます。\u000A" }{ $error }
+desktop-groups-unavailable = { "デスクトップパネルは現在利用できません。フォルダーパネルと検索は引き続き利用できます。" }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Windows エクスプローラーとの接続が切断されました。" }
@@ -958,6 +959,7 @@ ui-operating-system = { "オペレーティングシステム" }
 ui-desktop-connection = { "デスクトップ接続" }
 desktop-status-connected = 接続済み
 desktop-status-unavailable = 利用できません
+desktop-status-reconnecting = 再接続中
 
 # 重新连接
 ui-reconnect = { "再接続" }
@@ -1206,7 +1208,7 @@ title-emoji-rendering = カラー絵文字表示
 title-emoji-rendering-description = パネルとタブのタイトル内の絵文字をカラーで表示します。変更はすぐに反映されます。
 
 ui-desktop-connection-warning = { "デスクトップパネルは一時的に利用できません。フォルダーパネルと検索は引き続き利用できます。\u000ALucidDesk は自動的に再接続を試みます。\u000A\u000A接続の詳細：\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
-ui-desktop-log-saved = { "診断ログの保存先：\u000A" }{ $path }
+desktop-diagnostic-id = 診断 ID { $id }
 ui-desktop-log-failed = { "診断ログを書き込めませんでした。調査のため、このメッセージをコピーしてください。\u000A\u000Aログの書き込みエラー：\u000A" }{ $error }
 
 diagnostics-section = 診断ログ
@@ -1245,6 +1247,12 @@ plugins-empty = プラグインはありません。アプリと同じ場所の 
 plugins-manage = プラグイン管理
 
 # Shared error presentation
+error-open-action = 「{ $action }」を開けませんでした。しばらくしてから再試行してください。
+copy-retry = コピーを再試行
+error-copy-clipboard = クリップボードにコピーできませんでした。使用中のアプリを閉じてから再試行してください。
+error-save-setting = 設定を保存できませんでした。データフォルダーに書き込めることを確認して、再試行してください。
+error-open-link = リンクを開けませんでした。既定のブラウザーの設定を確認して、再試行してください。
+input-check-title = 入力内容を確認してください
 error-operation-title = 操作を完了できませんでした
 error-startup-title = 起動できません
 error-connection-title = { "デスクトップ接続を利用できません" }

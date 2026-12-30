@@ -185,7 +185,7 @@ pub(in crate::pane) fn retry_pending(state: &Rc<RefCell<PaneApp>>) {
 }
 
 fn log_recovery(stage: &str, error: &impl std::fmt::Display) {
-    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid.rename_transaction", &format!("Rename committed; {stage} recovery pending: {error}"));
+    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid.rename_transaction", &format!("Rename committed; {stage} recovery pending: {}", crate::error_report::diagnostic(&error.to_string())));
 }
 
 fn reconcile_committed(
