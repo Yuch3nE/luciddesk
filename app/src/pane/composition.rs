@@ -392,6 +392,20 @@ impl Surface {
         }
     }
 
+    /// Only touch a live surface. The pending paint still updates text and
+    /// contrast, and retries through `PaintRecovery` if this early apply fails.
+    pub(super) fn preview_pane(&mut self, model: &std::cell::RefCell<super::GroupModel>) {
+        if self.native
+            && self.is_current()
+            && super::visibility::drawable(self.hwnd.0)
+            && model.try_borrow_mut().is_ok_and(|m| {
+                m.show_background && m.material_preview == Some(m.backdrop)
+            })
+        {
+            let _ = self.apply_pane(self.hwnd, model);
+        }
+    }
+
     /// Apply the same material, preview and frame policy to every pane. Release
     /// the model borrow before calling DWM, which can dispatch window messages.
     pub(super) fn apply_pane(&mut self, hwnd: HWND, model: &std::cell::RefCell<super::GroupModel>) -> Result<()> {

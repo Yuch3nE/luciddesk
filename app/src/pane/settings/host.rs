@@ -1038,14 +1038,15 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 }
                 _ => return None,
             }
-            // Keyboard steps persist immediately; pointer gestures share one
-            // preview/commit path regardless of the material property edited.
+            // Both input paths update all pane brushes together. A keyboard
+            // step ends immediately, while a drag commits on release.
             let mut apply_material = |backdrop| {
-                if msg == WM_KEYDOWN {
-                    if let Err(error) = handle(&state, selected, Event::Material(backdrop)) { window::error_for(hwnd, &error); }
+                events::preview_material(&mut state.borrow_mut(), backdrop);
+                if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) {
+                    let result = events::commit_material(&mut state.borrow_mut(), appearance.1);
+                    if let Err(error) = result { window::error_for(hwnd, &error); }
                 } else {
                     pending_styles.material.get_or_insert(appearance.1);
-                    events::preview_material(&mut state.borrow_mut(), backdrop);
                 }
             };
             if let Some((channel, value)) = channel_change.filter(|_| available) {

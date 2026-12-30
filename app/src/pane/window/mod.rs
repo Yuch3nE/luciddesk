@@ -47,10 +47,11 @@ pub(super) use shape::WindowShape;
 pub(super) use input::{Viewport, drop_destination};
 use input::*;
 
-// A deferred popup and its nested message loop can outlive the owning window.
-pub(super) struct MenuOwner(HWND, isize);
+// Deferred callbacks and nested message loops can outlive the original HWND.
+pub(super) struct WindowToken(HWND, isize);
+pub(super) type MenuOwner = WindowToken;
 
-impl MenuOwner {
+impl WindowToken {
     pub(super) fn capture(hwnd: HWND) -> Self {
         Self(hwnd, unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) })
     }
@@ -62,6 +63,21 @@ impl MenuOwner {
     pub(super) fn is_current(&self) -> bool {
         unsafe { IsWindow(self.0) != 0 && GetWindowLongPtrW(self.0, GWLP_USERDATA) == self.1 }
     }
+}
+
+pub(super) const PREVIEW_MATERIAL: u32 = WM_APP + 207;
+
+// Apply all pending brushes in one dispatch before a pane's WM_PAINT can
+// delay its siblings. Post first to release the app borrow before DWM reenters.
+pub(super) fn post_material_preview(panes: Vec<WindowToken>) {
+    let Some(host) = panes.first() else { return; };
+    post_action(host.hwnd(), move || {
+        for pane in panes {
+            if pane.is_current() {
+                unsafe { SendMessageW(pane.hwnd(), PREVIEW_MATERIAL, 0, 0); }
+            }
+        }
+    });
 }
 
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
@@ -477,6 +493,12 @@ where
                     invalidate(hwnd);
                 }
                 gpu.visibility_changed(hwnd, visible, show_prepared.get());
+            }
+            if message == PREVIEW_MATERIAL {
+                if let Some(surface) = &mut surface {
+                    surface.preview_pane(&model);
+                }
+                return Some(0);
             }
             if gpu.message(hwnd, message, wparam, || {
                 control_redraw.sync(hwnd, false);

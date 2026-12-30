@@ -79,18 +79,23 @@ pub(in crate::pane) fn preview_material(state: &mut PaneApp, backdrop: luciddesk
     }
     let theme = state.workspace.appearance_or_default().0;
     state.workspace.set_appearance(theme, backdrop);
+    let mut previews = Vec::new();
     for view in &state.views {
         let mut model = view.model.borrow_mut();
         if !state.workspace.panel(model.active_tab).is_some_and(Panel::inherits_backdrop) {
             continue;
         }
+        let hwnd = view.window.hwnd().cast();
         model.backdrop = backdrop;
-        model.material_preview = Some(backdrop);
+        let queue = model.show_background && model.material_preview.is_none();
+        model.material_preview = model.show_background.then_some(backdrop);
         drop(model);
-        unsafe {
-            InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
+        if queue && visibility::drawable(hwnd) {
+            previews.push(window::WindowToken::capture(hwnd));
         }
+        window::common::invalidate(hwnd);
     }
+    window::post_material_preview(previews);
     if let Some(window) = &state.settings {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);

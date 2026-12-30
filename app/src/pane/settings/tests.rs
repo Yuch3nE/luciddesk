@@ -2670,6 +2670,30 @@ pub(in crate::pane) fn preference_pages_survive_reentry(
     }
 }
 
+fn assert_material_batch_before_paint(state: &RefCell<PaneApp>, latest: Backdrop) {
+    let pending = || state.borrow().views.iter()
+        .filter(|view| view.model.borrow().material_preview == Some(latest))
+        .count();
+    assert_eq!(pending(), 2);
+    let host = state.borrow().views[0].window.hwnd().cast();
+    let posted = window::RUN_POSTED_ACTION;
+    // Desktop layer checks use the same queue. Whichever action consumes
+    // the preview must update both panes before either WM_PAINT runs.
+    let mut message = MSG::default();
+    while pending() == 2 {
+        unsafe {
+            assert_ne!(PeekMessageW(&raw mut message, host, posted, posted, PM_REMOVE), 0);
+            DispatchMessageW(&raw const message);
+        }
+    }
+    for view in &state.borrow().views {
+        let model = view.model.borrow();
+        assert_eq!(model.backdrop, latest);
+        assert_eq!(model.material_preview, None, "{:?}", view.id);
+        assert_ne!(unsafe { GetUpdateRect(view.window.hwnd().cast(), std::ptr::null_mut(), 0) }, 0);
+    }
+}
+
 pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     host::show_at(&state, PanelId::new(1), 0).unwrap();
@@ -2780,37 +2804,47 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
         state.borrow().settings.is_some(),
         "Escape should leave the picker"
     );
-    let before = state.borrow().store.change_count();
-    let opacity = point(0, |a| matches!(a, Action::Opacity(_)), 0.5);
-    unsafe {
-        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, opacity);
+    // Use a search window as the batch host and leave both content paints
+    // pending while two successive slider positions are delivered.
+    let search = PanelId::new(2);
+    state.borrow_mut().workspace.panel_mut(search).unwrap().set_search(true);
+    for id in [search, PanelId::new(1)] {
+        create_view(&state, id).unwrap();
     }
+    let start = point(0, |a| matches!(a, Action::Opacity(_)), 0.25);
+    let opacity = point(0, |a| matches!(a, Action::Opacity(_)), 0.5);
+    let before = state.borrow().store.change_count();
+    unsafe {
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, start);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 1, opacity);
+    }
+    let solid = state.borrow().workspace.appearance().unwrap().1;
+    assert_material_batch_before_paint(&state, solid);
     assert_eq!(state.borrow().store.change_count(), before);
     unsafe {
         SendMessageW(hwnd, WM_LBUTTONUP, 0, opacity);
     }
-    let solid = state.borrow().workspace.appearance().unwrap().1;
+    assert_eq!(state.borrow().workspace.appearance().unwrap().1, solid);
     assert!(
         matches!(solid, Backdrop::Solid { color: 0x1234ab, opacity } if (opacity - 0.5).abs() < 0.02)
     );
-    assert_eq!(
-        state
-            .borrow()
-            .store
-            .load_workspace()
-            .unwrap()
-            .appearance()
-            .unwrap()
-            .1,
-        solid
-    );
+    let saved = || state.borrow().store.load_workspace().unwrap().appearance().unwrap().1;
+    assert_eq!(saved(), solid);
+    unsafe {
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        SendMessageW(hwnd, WM_KEYDOWN, usize::from(VK_RIGHT), 0);
+    }
+    let stepped = state.borrow().workspace.appearance().unwrap().1;
+    assert_ne!(stepped, solid);
+    assert_eq!(saved(), stepped);
+    assert_material_batch_before_paint(&state, stepped);
     click(point(0, alternate, 0.5));
     click(point(
         0,
         |a| matches!(a, Action::Change(Event::Material(Backdrop::Solid { .. }))),
         0.5,
     ));
-    assert_eq!(state.borrow().workspace.appearance().unwrap().1, solid);
+    assert_eq!(state.borrow().workspace.appearance().unwrap().1, stepped);
     unsafe {
         SendMessageW(hwnd, WM_CLOSE, 0, 0);
     }

@@ -1089,6 +1089,12 @@ pub(super) fn create(
                     unsafe { ShowWindow(edit(hwnd), SW_HIDE); }
                 }
             }
+            if msg == super::window::PREVIEW_MATERIAL {
+                if let Some(drawing) = &mut drawing {
+                    drawing.surface.preview_pane(&model);
+                }
+                return Some(0);
+            }
             if gpu.message(hwnd, msg, wp, || {
                 control_redraw.sync(hwnd, false);
                 paint_recovery.cancel(hwnd);
