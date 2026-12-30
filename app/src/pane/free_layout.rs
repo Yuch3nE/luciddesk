@@ -491,4 +491,19 @@ mod tests {
         assert!(s.workspace.desktop_items().iter().all(|i|i.pane_position().is_some()));
     }
 
+    #[test]
+    fn free_fill_uses_rescaled_rectangles_without_reserving_old_cells() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        let items = s.workspace.desktop_items_mut();
+        let added = items[2].identity().persistent_key();
+        items[2].set_placement(DesktopPlacement::default());
+        let mut options = s.workspace.pane_options();
+        options.grid_scale = 50.0;
+        s.workspace.set_pane_options(options);
+        fixed_grid::place(&mut s.workspace, id, &[added], GridPosition::new(0, 0));
+        let x: Vec<_> = s.workspace.desktop_items().iter()
+            .map(|item| item.pane_position().unwrap().x).collect();
+        assert_eq!(x, [0.0, 88.0, 44.0]);
+    }
 }

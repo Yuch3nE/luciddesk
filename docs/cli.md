@@ -526,7 +526,7 @@ Agent 用 `--agent` 预览单项修改。核对差异和授权范围后，若 `d
 
 `pane get/list` 返回 `content_layout`：支持范围、项目数、图标列数、单元格 DIP、内容所需高度与物理吸附间距。Agent 无需读取源码计算布局。
 
-- `pane fit --id ID --icon-columns 6 --dry-run --json`：按完整图标行适配，尽量保留原位置，必要时向工作区内移动。标签组按内容最多的成员适配。
+- `pane fit --id ID --icon-columns 6 --dry-run --json`：按完整图标行适配，尽量保留原位置，必要时向工作区内移动。标签组按各页所需的最大宽度和高度适配。从列表页发起时也会为其他图标页留足宽度。自由摆放时，`content_layout.content_rows` 计入图标之间的空行。
 - `pane arrange --input FILE|- --dry-run --json`：输入 `{"monitor_id":"查询所得 ID","columns":[["左上面板ID","左下面板ID"],["右上面板ID"]],"icon_columns":6}`。自动适配后靠右上排列；每列从上到下、列从左到右，保持 GUI 标准物理吸附间距。
 
 两者支持常规 preview/apply、原子保存、版本冲突及回执。icon_columns 范围 1..64，面板列 1..16，总面板最多 256。支持普通桌面面板及已加载的文件夹面板；锁定或手动折叠需先处理，同一标签窗口不可重复选择。空间不足或排列会覆盖未选面板时拒绝，不会偷偷缩放图标、截断内容或覆盖其他窗口。排列不是永久绑定；后续拖动吸附由 panel_defaults.snap 设置控制。

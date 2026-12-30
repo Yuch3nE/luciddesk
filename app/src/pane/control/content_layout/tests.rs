@@ -603,3 +603,31 @@ fn free_fit_uses_actual_right_edge_without_rounding_an_extra_column() {
     assert!(measurement::minimum(&s.workspace,id,width,&HashMap::new()).0 < expected);
     assert_eq!(super::super::super::create_model(&s,id).unwrap().content_width(),expected);
 }
+
+#[test]
+fn free_extents_apply_to_fit_from_either_tab_but_ignore_hidden_list_coordinates() {
+    let mut state = crate::pane::tests::test_state();
+    let (icons, list) = (PanelId::new(1), PanelId::new(2));
+    let w = &mut state.workspace;
+    free_layout::toggle(w, icons).unwrap();
+    free_layout::toggle(w, list).unwrap();
+    w.panel_mut(list).unwrap().set_list_view(true);
+    w.set_tab_groups(vec![luciddesk_core::PaneTabs {
+        members: vec![icons, list], active: list,
+    }]).unwrap();
+    let items = w.desktop_items_mut();
+    items[0].set_pane_position(Some(luciddesk_core::PointDip::new(710.0, 630.0)));
+    items[1].set_placement(DesktopPlacement::Pane {
+        pane_id: list, position: luciddesk_core::GridPosition::new(0, 0),
+    });
+    items[1].set_pane_position(Some(luciddesk_core::PointDip::new(1700.0, 500.0)));
+    let fitted = size(w, list, 1).unwrap();
+    assert_eq!(fitted.0, 822.0);
+    assert_eq!(size(w, icons, 1).unwrap(), fitted);
+    let query = measurement::query(w, icons);
+    let model = crate::pane::create_model(&state, icons).unwrap();
+    let grid = model.grid(fitted.0, fitted.1);
+    assert_eq!(grid.horizontal_limit, 0.0);
+    assert_eq!(grid.max_scroll(model.items.len()), 0);
+    assert_eq!(query["content_rows"], model.content_rows(grid));
+}

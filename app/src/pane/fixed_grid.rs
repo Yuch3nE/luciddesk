@@ -9,7 +9,14 @@ pub(super) fn visible_columns(w: &Workspace, id: PanelId) -> usize {
 }
 /// Coordinate stride for stable drops into a possibly scrolled grid.
 pub(super) fn columns(w: &Workspace, id: PanelId) -> usize {
-    visible_columns(w, id).max(if w.panel(id).is_some_and(Panel::fixed_grid) { extent(w, id).0 } else { 1 })
+    let visible = visible_columns(w, id);
+    match w.panel(id) {
+        Some(p) if p.free_layout() => visible.max(
+            (free_layout::width(w, id) / free_layout::grid(w, id).cell_width).ceil() as usize,
+        ),
+        Some(p) if p.fixed_grid() => visible.max(extent(w, id).0),
+        _ => visible,
+    }
 }
 pub(super) fn position(slot: usize, columns: usize) -> GridPosition {
     GridPosition::new((slot % columns.max(1)) as u32, (slot / columns.max(1)) as u32)
@@ -25,7 +32,7 @@ pub(super) fn extent(w: &Workspace, id: PanelId) -> (usize, usize) {
     }).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)))
 }
 pub(super) fn minimum_width(w: &Workspace, id: PanelId) -> f32 {
-    w.tab_members(&id).iter().copied().filter(|id| w.panel(*id).is_some_and(Panel::fixed_grid)).map(|id| {
+    w.tab_members(&id).iter().copied().filter(|id| w.panel(*id).is_some_and(|p| p.fixed_grid() && !p.list_view())).map(|id| {
         let width = if w.panel(id).is_some_and(Panel::free_layout) { free_layout::width(w,id) }
             else { extent(w,id).0 as f32 * free_layout::grid(w, id).cell_width };
         if width > 0.0 { width + layout::PADDING * 2.0 } else { 0.0 }
@@ -68,8 +75,8 @@ pub(super) fn place(w: &mut Workspace, id: PanelId, keys: &[String], start: Grid
         }
         let DesktopPlacement::Pane { pane_id, position } = item.placement() else { continue };
         if *pane_id != id { continue; }
-        occupied.insert((position.column, position.row));
         if free {
+            // A saved grid cell is only a fallback when there is no DIP position.
             let p = free_layout::point(item, grid);
             let height = layout::icon_row_height(grid, [item.display_name()].into_iter());
             let rows = (p.y / grid.cell_height).floor() as u32..((p.y + height) / grid.cell_height).ceil() as u32;
@@ -77,8 +84,11 @@ pub(super) fn place(w: &mut Workspace, id: PanelId, keys: &[String], start: Grid
             for row in rows {
                 occupied.extend(cols.clone().map(|col| (col, row)));
             }
-        } else if *position == start {
-            swap.get_or_insert(index);
+        } else {
+            occupied.insert((position.column, position.row));
+            if *position == start {
+                swap.get_or_insert(index);
+            }
         }
     }
 

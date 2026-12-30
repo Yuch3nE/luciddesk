@@ -104,8 +104,8 @@ pub(super) fn size_with_folders(
         panel.rect().width.max(list_minimum)
     } else {
         let columns = (columns as usize).max(fixed_columns).max(((list_minimum - layout::PADDING * 2.0) / g.cell_width).ceil().max(0.0) as usize);
-        layout::icon_width(columns, g, group.len() > 1).max(fixed_grid::minimum_width(w,id))
-    };
+        layout::icon_width(columns, g, group.len() > 1)
+    }.max(fixed_grid::minimum_width(w, id));
     let height = group.iter().try_fold(0.0_f32, |height, &member| {
         let actual = ((width - layout::PADDING * 2.0) / metrics(w, member).cell_width).floor().max(1.0) as usize;
         content_height(w, member, actual, folders, max_rows).map(|value| height.max(value))
@@ -193,10 +193,24 @@ pub(in crate::pane::control) fn query(w: &Workspace, id: PanelId) -> serde_json:
         .max()
         .unwrap_or(0);
     let minimum = minimum(w, id, p.rect().width, &HashMap::new());
-    json!({"supported":true,"item_count":n,"window_item_count":window_count,"icon_columns":columns,"fixed_icon_positions":p.fixed_grid(),"align_icons_to_grid":!p.free_layout(),"content_rows":if p.fixed_grid() && !p.free_layout() && !p.list_view(){fixed_grid::extent(w,id).1}else{n.div_ceil(columns)},
+    let mut rows = if p.list_view() { n } else if p.fixed_grid() && !p.free_layout() {
+        fixed_grid::extent(w, id).1
+    } else {
+        n.div_ceil(columns)
+    };
+    let height = group.iter().filter_map(|&member| {
+        let cells = ((p.rect().width - layout::PADDING * 2.0) / metrics(w, member).cell_width)
+            .floor().max(1.0) as usize;
+        let height = content_height(w, member, cells, &HashMap::new(), None).ok()?;
+        if member == id && p.free_layout() && !p.list_view() && n != 0 {
+            rows = ((height - layout::HEADER - layout::PADDING * 2.0) / g.cell_height).ceil() as usize;
+        }
+        Some(height)
+    }).fold(0.0, f32::max);
+    json!({"supported":true,"item_count":n,"window_item_count":window_count,"icon_columns":columns,"fixed_icon_positions":p.fixed_grid(),"align_icons_to_grid":!p.free_layout(),"content_rows":rows,
         "cell_dip":{"width":g.cell_width,"height":g.cell_height},"icon_size_dip":g.icon_size,
         "minimum_size_dip":{"width":minimum.0,"height":minimum.1},"gap_px":snap::gap_px(),
-        "required_height_dip":group.iter().filter_map(|&member|content_height(w,member,((p.rect().width-layout::PADDING*2.0)/metrics(w,member).cell_width).floor().max(1.0) as usize,&HashMap::new(),None).ok()).fold(0.0,f32::max)})
+        "required_height_dip":height})
 }
 pub(super) fn pixel_size(
     w: &Workspace,

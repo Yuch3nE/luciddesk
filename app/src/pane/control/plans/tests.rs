@@ -169,6 +169,27 @@ fn arrangement_and_position_preview_preserve_others_and_reject_ambiguous_input()
 }
 
 #[test]
+fn assign_after_free_position_fills_the_vacated_cell() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut state = crate::pane::tests::test_state();
+    let mut snapshot = Snapshot::new();
+    snapshot.respond(&mut state, &request("workspace.get"));
+    let items = state.workspace.desktop_items();
+    let [first, next] = [0, 1].map(|index| items[index].identity().clone());
+    let moved = snapshot.item_ids[&first.persistent_key()].clone();
+    let added = snapshot.item_ids[&next.persistent_key()].clone();
+    let plan = preview(&mut snapshot, &mut state, json!([
+        {"op":"pane.update","pane_id":"1","align_icons_to_grid":false},
+        {"op":"item.release","item_ids":[added]},
+        {"op":"item.position","pane_id":"1","item_id":moved,"x":212.0,"y":130.0},
+        {"op":"item.assign","pane_id":"1","item_ids":[added]}
+    ]));
+    assert!(plan.ok, "{plan:?}");
+    let result = &snapshot.plans.pending.back().unwrap().workspace().next;
+    assert_eq!(result.desktop_item(&next).unwrap().pane_position(), Some(luciddesk_core::PointDip::default()));
+}
+
+#[test]
 fn metadata_sort_preview_uses_file_properties_without_writing() {
     let _sta = crate::pane::test_support::apartment();
     let root = tempfile::tempdir().unwrap();
