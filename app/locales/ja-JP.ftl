@@ -868,9 +868,11 @@ ui-header-divider = { "タイトルの区切り線" }
 
 # 面板文字
 ui-panel-text = { "パネルの文字" }
+ui-panel-text-description = { "「全体」は文字色を統一し、「部分」は壁紙の明暗に応じて場所ごとに変えます。" }
+ui-panel-text-protected-description = { "「文字の背景補助」をオフにすると、壁紙に合わせて文字色を自動調整できます。" }
 
-ui-panel-text-adaptive-panel = { "壁紙連動（パネル）" }
-ui-panel-text-adaptive-local = { "壁紙連動（個別）" }
+ui-panel-text-adaptive-panel = { "自動 · 全体" }
+ui-panel-text-adaptive-local = { "自動 · 部分" }
 ui-follow-theme = { "テーマに従う" }
 
 # 浅色文字

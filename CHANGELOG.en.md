@@ -44,7 +44,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### Text that adapts to the wallpaper
 
-- **Wallpaper (Panel)** keeps a single text color across the panel. If one side of your wallpaper is bright and the other dark, try **Wallpaper (Local)**. A single filename can appear black over a bright area and white over a dark one.
+- **Auto · Panel** keeps a single text color across the panel. If one side of your wallpaper is bright and the other dark, try **Auto · Local**. A single filename can appear black over a bright area and white over a dark one.
 - For busy wallpapers, turn on **Text contrast backing** to keep a single text color and lighten or darken the background as needed. You can also follow the theme or choose light or dark text yourself.
 - **Text shadow** offers **Windows** and **Soft** styles. Automatic mode adds shadows only when light text needs them. Dark text has no white shadow or individual light background.
 - Descriptions and selections are easier to see in light mode. File name shadows are more consistent at 125% scaling.

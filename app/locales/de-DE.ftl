@@ -868,9 +868,11 @@ ui-header-divider = { "Titeltrennlinie" }
 
 # 面板文字
 ui-panel-text = { "Paneltext" }
+ui-panel-text-description = { "„Panel“ nutzt eine Textfarbe. „Lokal“ passt sie je nach Helligkeit des Hintergrunds an." }
+ui-panel-text-protected-description = { "Deaktivieren Sie „Kontrasthintergrund“, um die Textfarbe ans Hintergrundbild anzupassen." }
 
-ui-panel-text-adaptive-panel = { "Hintergrund (Panel)" }
-ui-panel-text-adaptive-local = { "Hintergrund (Lokal)" }
+ui-panel-text-adaptive-panel = { "Auto · Panel" }
+ui-panel-text-adaptive-local = { "Auto · Lokal" }
 ui-follow-theme = { "Wie Design" }
 
 # 浅色文字

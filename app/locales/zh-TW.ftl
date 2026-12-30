@@ -868,9 +868,11 @@ ui-header-divider = { "標題分隔線" }
 
 # 面板文字
 ui-panel-text = { "面板文字" }
+ui-panel-text-description = { "「整體」統一字色，「局部」依各處桌布明暗分別選色。" }
+ui-panel-text-protected-description = { "關閉「明暗底色保護」後，可依桌布明暗自動選色。" }
 
-ui-panel-text-adaptive-panel = { "依桌布自動（整面板）" }
-ui-panel-text-adaptive-local = { "依桌布自動（逐項）" }
+ui-panel-text-adaptive-panel = { "自動 · 整體" }
+ui-panel-text-adaptive-local = { "自動 · 局部" }
 ui-follow-theme = { "跟隨主題" }
 
 # 浅色文字

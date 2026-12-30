@@ -678,9 +678,16 @@ fn text_readability(
                 panel.pane_options().unwrap_or_default().inherits_text(),
             );
         }
+        let description = if panel.is_some() {
+            ""
+        } else if options.text_protection {
+            crate::i18n::text("ui-panel-text-protected-description")
+        } else {
+            crate::i18n::text("ui-panel-text-description")
+        };
         form.dropdown(
             crate::i18n::text("ui-panel-text"),
-            "",
+            description,
             color_choices,
         );
         text_effects(form, options, panel);

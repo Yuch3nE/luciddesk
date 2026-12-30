@@ -868,9 +868,11 @@ ui-header-divider = { "제목 구분선" }
 
 # 面板文字
 ui-panel-text = { "패널 텍스트" }
+ui-panel-text-description = { "‘전체’는 한 가지 글자색을 쓰고 ‘부분’은 배경 밝기에 따라 영역별로 색을 조정합니다." }
+ui-panel-text-protected-description = { "‘텍스트 배경 대비’를 끄면 배경 화면에 맞춰 글자색을 자동으로 조정할 수 있습니다." }
 
-ui-panel-text-adaptive-panel = { "배경 자동 (패널)" }
-ui-panel-text-adaptive-local = { "배경 자동 (개별)" }
+ui-panel-text-adaptive-panel = { "자동 · 전체" }
+ui-panel-text-adaptive-local = { "자동 · 부분" }
 ui-follow-theme = { "테마 따름" }
 
 # 浅色文字

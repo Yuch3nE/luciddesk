@@ -2204,6 +2204,11 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
     let off = build(PaneOptions { text_protection: false, ..Default::default() });
     let on = build(PaneOptions { text_protection: true, ..Default::default() });
     let forced = build(PaneOptions { text: PanelText::Light, text_protection: false, ..Default::default() });
+    let has_hint = |scene: &Scene, key| scene.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
+    assert!(has_hint(&off, "ui-panel-text-description"));
+    assert!(!has_hint(&on, "ui-panel-text-description"));
+    assert!(has_hint(&on, "ui-panel-text-protected-description"));
+    assert!(!has_hint(&off, "ui-panel-text-protected-description"));
     assert_eq!(off.cards.len(), on.cards.len());
     assert_eq!(off.cards.len(), forced.cards.len());
     assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);

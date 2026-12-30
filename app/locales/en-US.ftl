@@ -868,9 +868,11 @@ ui-header-divider = { "Header divider" }
 
 # 面板文字
 ui-panel-text = { "Panel text" }
+ui-panel-text-description = { "Panel uses one text color. Local adapts to each area of the wallpaper." }
+ui-panel-text-protected-description = { "Turn off Text contrast backing to adapt text color to the wallpaper." }
 
-ui-panel-text-adaptive-panel = { "Wallpaper (Panel)" }
-ui-panel-text-adaptive-local = { "Wallpaper (Local)" }
+ui-panel-text-adaptive-panel = { "Auto · Panel" }
+ui-panel-text-adaptive-local = { "Auto · Local" }
 ui-follow-theme = { "Follow theme" }
 
 # 浅色文字

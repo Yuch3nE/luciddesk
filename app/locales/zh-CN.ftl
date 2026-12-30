@@ -868,9 +868,11 @@ ui-header-divider = { "标题分隔线" }
 
 # 面板文字
 ui-panel-text = { "面板文字" }
+ui-panel-text-description = { "「整体」统一字色，「局部」按各处壁纸明暗分别选色。" }
+ui-panel-text-protected-description = { "关闭「增强文字对比度」后，可按壁纸明暗自动选色。" }
 
-ui-panel-text-adaptive-panel = { "按壁纸自动（整面板）" }
-ui-panel-text-adaptive-local = { "按壁纸自动（逐项）" }
+ui-panel-text-adaptive-panel = { "自动 · 整体" }
+ui-panel-text-adaptive-local = { "自动 · 局部" }
 ui-follow-theme = { "跟随主题" }
 
 # 浅色文字

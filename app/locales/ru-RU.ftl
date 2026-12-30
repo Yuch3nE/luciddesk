@@ -868,9 +868,11 @@ ui-header-divider = { "Разделитель заголовка" }
 
 # 面板文字
 ui-panel-text = { "Текст панели" }
+ui-panel-text-description = { "«Панель» задаёт один цвет текста. «Локально» учитывает яркость каждого участка обоев." }
+ui-panel-text-protected-description = { "Отключите «Подложка для текста», чтобы подбирать цвет текста по обоям." }
 
-ui-panel-text-adaptive-panel = { "По обоям (Панель)" }
-ui-panel-text-adaptive-local = { "По обоям (Локально)" }
+ui-panel-text-adaptive-panel = { "Авто · Панель" }
+ui-panel-text-adaptive-local = { "Авто · Локально" }
 ui-follow-theme = { "По теме" }
 
 # 浅色文字

@@ -109,7 +109,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Native materials & focus
 - **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom Solid colors—overridable per panel.
-- **Adaptive legibility:** Wallpaper-aware panel or per-item text colors, optional contrast backing, and **Standard** or **Immersive** context menu styles.
+- **Adaptive text** uses wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
 - **Focus & Windows integration:** Double-click to hide desktop, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11 menus, GPU acceleration, and startup management.
 
 ### Backups & lightweight design
