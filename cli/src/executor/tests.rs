@@ -12,8 +12,7 @@ fn parse_step(response: &Response) -> Options {
             .as_array()
             .unwrap()
             .iter()
-            .map(|arg| OsString::from(arg.as_str().unwrap()))
-            .collect(),
+            .map(|arg| OsString::from(arg.as_str().unwrap())),
     )
     .unwrap()
 }
@@ -53,8 +52,7 @@ fn dry_run_continuation_applies_once_then_queries_the_original_receipt_over_ipc(
     let options = parse(
         "pane update --id 1 --locked false --dry-run --request-id 任务-1 --json"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     let mut client = Some(transport::Client::at(&name));
@@ -84,8 +82,7 @@ fn malformed_preview_cannot_trigger_a_write_or_offer_an_invalid_token() {
         let options = parse(
             "pane remove --id 1"
                 .split_whitespace()
-                .map(OsString::from)
-                .collect(),
+                .map(OsString::from),
         )
         .unwrap();
         let result = run(&options, |request, _| {
@@ -109,8 +106,7 @@ fn disabled_control_does_not_recommend_an_inaccessible_verification_query() {
     let options = parse(
         "plan apply --token settings"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     for enabled in [false, true] {
@@ -147,7 +143,7 @@ fn invalid_shortcuts_fail_before_ipc() {
         "plan preview --request-id same --apply-request-id same --input -",
     ] {
         assert!(
-            parse(command.split_whitespace().map(OsString::from).collect()).is_err(),
+            parse(command.split_whitespace().map(OsString::from)).is_err(),
             "{command}"
         );
     }
@@ -164,7 +160,6 @@ fn invalid_shortcuts_fail_before_ipc() {
             ]
             .into_iter()
             .map(OsString::from)
-            .collect()
         )
         .is_err()
     );
@@ -223,8 +218,7 @@ fn continued_shortcut_preserves_both_ids_across_pending_and_timeout() {
     let mut options = parse(
         "pane sort --id 1 --sort-column size --dry-run --timeout-ms 1 --request-id job-42"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -265,8 +259,7 @@ fn continued_shortcut_preserves_both_ids_across_pending_and_timeout() {
                 .map(|v| match v.as_str().unwrap() {
                     "-" => input.clone().into_os_string(),
                     word => word.into(),
-                })
-                .collect(),
+                }),
         )
         .unwrap();
     }
@@ -277,8 +270,7 @@ fn expired_apply_requires_inspection_while_conflicts_allow_replanning() {
     let options = parse(
         "plan apply --token old --request-id original"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     for (code, outcome, action) in [
@@ -316,8 +308,7 @@ fn idle_gate_keeps_intent_but_requires_a_new_preview() {
     let opts = parse(
         "backup create --dry-run --request-id job-42"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     let busy = run(&opts, |request, _| {
@@ -412,8 +403,7 @@ fn restore_that_can_disable_control_keeps_lookup_denial_uncertain() {
     let options = parse(
         "plan apply --token restore --request-id original"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     let pending = run(&options, |req, _| {
@@ -450,7 +440,7 @@ fn invalid_folder_columns_fail_before_preflight() {
             "folder.update",
             Some("1".into()),
             None,
-            Default::default(),
+            std::collections::BTreeMap::new(),
             Some(input.to_string().into_bytes()),
         );
         assert!(result.is_err(), "{input}");
@@ -462,8 +452,7 @@ fn rejected_apply_replay_keeps_the_original_outcome_unknown() {
     let options = parse(
         "plan apply --token original --request-id reserved"
             .split_whitespace()
-            .map(OsString::from)
-            .collect(),
+            .map(OsString::from),
     )
     .unwrap();
     for (code, action) in [

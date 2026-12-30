@@ -141,19 +141,17 @@ No built-in LLM or API keys required—connect your external AI agent to inspect
 1. Open **Settings → General → Automation** and confirm **Allow CLI and Agent control** is enabled (on by default).
 2. Click **Copy prompt** under **Set up Agent skills** and send it to your agent to install or update the `luciddesk-control` skill (files are verified before copying; copying changes nothing on your desktop).
 
-You can also run the bundled CLI directly for read-only checks or `--dry-run` previews:
+Use the terminal to list panels or preview a change.
 
 ```powershell
-# Inspect connection status and existing panels (read-only)
-.\luciddesk-cli.exe status --json
-.\luciddesk-cli.exe pane list --json
-
-# Preview creating a panel without modifying your desktop
-.\luciddesk-cli.exe pane create --title "Work" --dry-run --json
+.\luciddesk-cli.exe status
+.\luciddesk-cli.exe pane list
+.\luciddesk-cli.exe pane create --title "Work" --agent
 ```
 
-- **Preview before applying:** `--dry-run` returns structured diffs without modifying your desktop; omitting it previews and applies right away. Backups and restores are also supported via CLI.
-- **Updating & manual setup:** Repeat **Copy prompt** after upgrading, [copy the skill directory manually](skills/luciddesk-control/references/installation.md), or preview with `skill install --dest <skills-parent> --dry-run --json` (compare and back up any locally modified copy first).
+- **Find commands.** Run `pane` to browse commands or `pane update --help` for arguments and examples.
+- **Preview changes.** `--agent` returns JSON with compact lists and stops at preview for shortcuts. Review the diff and follow the [CLI guide](docs/cli.md#english-quick-start) to submit. Scripts can still use `--json` for full output. Include `--dry-run` with `--json` to preview a shortcut without submitting it.
+- **Updating & manual setup** — Use **Copy prompt** again after upgrading, or preview the update offline with `skill install --dest <skills-parent> --agent`. Compare and back up copies with local edits or no manifest first. See the [installation guide](skills/luciddesk-control/references/installation.md).
 - **Docs & privacy:** See the [CLI quick start](docs/cli.md#english-quick-start) and [bundled skill](skills/luciddesk-control/SKILL.md). External agents may send queried filenames and paths to their provider; see the [privacy policy](PRIVACY.en.md).
 
 <a id="screenshots"></a>

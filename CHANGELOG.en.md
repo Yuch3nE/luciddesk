@@ -81,6 +81,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### Organizing your desktop with an AI assistant
 
+- List panels and icons directly in the terminal. Agents can use `--agent` for compact results and preview changes before submitting them.
 - The included command-line tool can now install or update the LucidDesk skill offline. Preview the installation and check the destination before making changes. See the [CLI and skill installation guide](docs/cli.md#cli-控制开关与-skill-安装) (Chinese).
 
 ### Upgrading

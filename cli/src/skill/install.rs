@@ -14,49 +14,28 @@ struct Options<'a> {
     dry_run: bool,
 }
 
-fn parse<'a>(args: &[Option<&'a str>]) -> Result<Options<'a>, &'static str> {
-    let mut args = args.iter().copied();
-    let mut dest = None;
-    let mut source = None;
-    let mut dry_run = false;
-    while let Some(flag) = args.next() {
-        let field = match flag.ok_or("Invalid Unicode path")? {
-            "--dry-run" if !dry_run => {
-                dry_run = true;
-                continue;
+fn parse<'a>(args: &crate::Args<'a>) -> Result<Options<'a>, String> {
+    args.only(&["--dest", "--source", "--dry-run"])?;
+    let path = |flag| {
+        args.get(flag).map(|value| {
+            if value.is_empty() {
+                return Err(format!("{flag} requires a path"));
             }
-            "--dest" if dest.is_none() => &mut dest,
-            "--source" if source.is_none() => &mut source,
-            _ => return Err("Unknown or duplicate skill install option"),
-        };
-        let raw = args.next()
-            .ok_or("Expected a path after --dest or --source")?
-            .ok_or("Invalid Unicode path")?;
-        if raw.is_empty() || crate::is_option(raw) {
-            return Err("Expected a path after --dest or --source");
-        }
-        *field = Some(Path::new(raw));
-    }
+            Ok(Path::new(value))
+        }).transpose()
+    };
     Ok(Options {
-        parent: dest.ok_or("--dest requires an existing Agent skills parent directory")?,
-        source,
-        dry_run,
+        parent: path("--dest")?.ok_or("--dest requires an existing Agent skills parent directory")?,
+        source: path("--source")?,
+        dry_run: args.dry_run(),
     })
 }
 
-pub(crate) fn dispatch(args: &crate::OfflineArgs<'_>) -> Option<Response> {
-    let [Some("skill"), Some("install"), rest @ ..] = args.words.as_slice() else {
-        return None;
-    };
-    if args.json_count > 1 {
-        return Some(crate::next_step::invalid_input("duplicate --json"));
-    }
-    Some(match parse(rest) {
-        Err(message) => crate::next_step::invalid_input(message),
-        Ok(options) => match install(&options) {
-            Ok(data) => Response::success("offline", Value::Null, data),
-            Err(error) => Response::failure("offline", "SKILL_INSTALL_FAILED", error.to_string()),
-        },
+pub(crate) fn dispatch(args: &crate::Args<'_>) -> Result<Response, String> {
+    let options = parse(args)?;
+    Ok(match install(&options) {
+        Ok(data) => Response::success("offline", Value::Null, data),
+        Err(error) => Response::failure("offline", "SKILL_INSTALL_FAILED", error.to_string()),
     })
 }
 

@@ -155,6 +155,53 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
         ],
         "backup.export" => vec![default(&["--path", r"C:\Backups\LucidDesk Export.db"])],
         "backup.restore" => vec![default(&["--path", r"C:\Backups\saved.db"])],
+        "pane.get" | "search.get" | "pane.remove" | "folder.back" | "folder.home" | "folder.refresh" | "search.refresh"
+        | "search.more" | "tab.select" | "tab.detach" => vec![default(&["--id", "1"])],
+        "folder.create" => vec![default(&[
+            "--title",
+            "Work Projects",
+            "--path",
+            r"C:\Work Projects",
+        ])],
+        "folder.update" => vec![default(&["--id", "1", "--list-view", "true"])],
+        "folder.navigate" => vec![default(&["--id", "1", "--path", r"C:\Work Projects"])],
+        "search.query" => vec![example(
+            "Pass the whole Everything expression as one argument",
+            &["--id", "1", "--query", r#"ext:pdf "quarterly report""#],
+        )],
+        "tab.merge" => vec![default(&["--id", "1", "--into", "2"])],
+        "tab.reorder" => vec![
+            example(
+                "Set the complete member order for the group containing pane 1",
+                &["--id", "1", "--input", "-"],
+            )
+            .with_input(json!({"pane_ids":["2","1"]})),
+        ],
+        "item.assign" | "item.reorder" => vec![default(&["--id", "1", "--ids", "ITEM_A,ITEM_B"])],
+        "item.release" => vec![default(&["--ids", "ITEM_A,ITEM_B"])],
+        "folder.get" => vec![
+            example(
+                "Read the first page on a pagination-capable app",
+                &["--id", "1", "--limit", "100"],
+            ),
+            example(
+                "Continue with the cursor returned by the previous page",
+                &["--id", "1", "--cursor", "NEXT_CURSOR"],
+            ),
+            example("Read a small folder in one legacy query", &["--id", "1"]),
+        ],
+        "item.list" => vec![
+            example("Find unassigned desktop icons", &["--unassigned"]),
+            example("Find icons assigned to one pane", &["--pane", "1"]),
+        ],
+        "request.get" => vec![default(&["--id", "APPLY_REQUEST_ID"])],
+        _ => action_examples(topic, example),
+    }
+}
+
+fn action_examples(topic: &str, example: impl Fn(&'static str, &[&str]) -> Example) -> Vec<Example> {
+    let default = |fields: &[&str]| example(summary(topic), fields);
+    match topic {
         "pane.create" => vec![default(&["--title", "Work Projects"])],
         "pane.update" => vec![
             example(
@@ -166,8 +213,6 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
                 &["--id", "1", "--icon-only", "true", "--icon-size", "large"],
             ),
         ],
-        "pane.remove" | "folder.back" | "folder.home" | "folder.refresh" | "search.refresh"
-        | "search.more" | "tab.select" | "tab.detach" => vec![default(&["--id", "1"])],
         "pane.sort" => vec![example(
             "Review newest-first ordering",
             &[
@@ -179,6 +224,59 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
                 "true",
             ],
         )],
+        "pane.fit" => vec![default(&["--id", "1", "--icon-columns", "6"])],
+        "pane.snap" => vec![default(&[
+            "--id", "1", "--target", "2", "--side", "left", "--align", "start",
+        ])],
+        "plan.preview" => vec![
+            example(
+                "Preview a batch after substituting the complete live context and pane ID",
+                &["--input", "-"],
+            )
+            .with_input(json!({
+                "protocol_version":luciddesk_api::VERSION,
+                "base":{"instance_id":"APP_INSTANCE_ID","state_version":"STATE_VERSION",
+                    "inventory_version":"INVENTORY_VERSION","topology_token":"TOPOLOGY_TOKEN"},
+                "operations":[{"op":"pane.update","pane_id":"1","title":"Work Projects"}]
+            })),
+        ],
+        "plan.apply" => vec![example(
+            "Use the reviewed preview's next_step.args and retain its request ID",
+            &[
+                "--token",
+                "PREVIEW_TOKEN",
+                "--request-id",
+                "APPLY_REQUEST_ID",
+            ],
+        )],
+        "settings.update" => vec![
+            example("Preview a settings map", &["--input", "-"])
+                .with_input(json!({"panel_defaults.icon_size":"medium"})),
+            example(
+                "Preview a complete classification string after merging live rules",
+                &["--input", "-"],
+            )
+            .with_input(classification_example()),
+        ],
+        "startup.set" => vec![example(
+            "Preview enabling startup when startup get reports off and editable",
+            &["--enabled", "true", "--expected-status", "off"],
+        )],
+        "skill.install" => vec![example("Check a skills parent before installation", &["--dest", "AGENT_SKILLS_DIRECTORY", "--dry-run"])],
+        "skill.show" => vec![
+            example("Read the entrypoint alone", &["--file", "SKILL.md"]),
+            example(
+                "Read only the recovery reference",
+                &["--file", "references/plans-and-recovery.md"],
+            ),
+            example("Export all files for installation", &[]),
+        ],
+        _ => layout_examples(topic, example),
+    }
+}
+
+fn layout_examples(topic: &str, example: impl Fn(&'static str, &[&str]) -> Example) -> Vec<Example> {
+    match topic {
         "pane.geometry" => vec![example(
             "Place a pane relative to the monitor work area in DIPs",
             &[
@@ -233,10 +331,6 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
                 ],
             ),
         ],
-        "pane.fit" => vec![default(&["--id", "1", "--icon-columns", "6"])],
-        "pane.snap" => vec![default(&[
-            "--id", "1", "--target", "2", "--side", "left", "--align", "start",
-        ])],
         "folder.fit" => vec![
             example(
                 "Fit an icon view with a five-row viewport",
@@ -247,89 +341,7 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
                 &["--id", "1", "--max-rows", "5"],
             ),
         ],
-        "folder.create" => vec![default(&[
-            "--title",
-            "Work Projects",
-            "--path",
-            r"C:\Work Projects",
-        ])],
-        "folder.update" => vec![default(&["--id", "1", "--list-view", "true"])],
-        "folder.navigate" => vec![default(&["--id", "1", "--path", r"C:\Work Projects"])],
-        "search.query" => vec![example(
-            "Pass the whole Everything expression as one argument",
-            &["--id", "1", "--query", r#"ext:pdf "quarterly report""#],
-        )],
-        "tab.merge" => vec![default(&["--id", "1", "--into", "2"])],
-        "tab.reorder" => vec![
-            example(
-                "Set the complete member order for the group containing pane 1",
-                &["--id", "1", "--input", "-"],
-            )
-            .with_input(json!({"pane_ids":["2","1"]})),
-        ],
-        "item.assign" | "item.reorder" => vec![default(&["--id", "1", "--ids", "ITEM_A,ITEM_B"])],
-        "item.release" => vec![default(&["--ids", "ITEM_A,ITEM_B"])],
-        "pane.get" | "search.get" => vec![default(&["--id", "1"])],
-        "folder.get" => vec![
-            example(
-                "Read the first page on a pagination-capable app",
-                &["--id", "1", "--limit", "100"],
-            ),
-            example(
-                "Continue with the cursor returned by the previous page",
-                &["--id", "1", "--cursor", "NEXT_CURSOR"],
-            ),
-            example("Read a small folder in one legacy query", &["--id", "1"]),
-        ],
-        "item.list" => vec![
-            example("Find unassigned desktop icons", &["--unassigned"]),
-            example("Find icons assigned to one pane", &["--pane", "1"]),
-        ],
-        "request.get" => vec![default(&["--id", "APPLY_REQUEST_ID"])],
-        "plan.preview" => vec![
-            example(
-                "Preview a batch after substituting the complete live context and pane ID",
-                &["--input", "-"],
-            )
-            .with_input(json!({
-                "protocol_version":luciddesk_api::VERSION,
-                "base":{"instance_id":"APP_INSTANCE_ID","state_version":"STATE_VERSION",
-                    "inventory_version":"INVENTORY_VERSION","topology_token":"TOPOLOGY_TOKEN"},
-                "operations":[{"op":"pane.update","pane_id":"1","title":"Work Projects"}]
-            })),
-        ],
-        "plan.apply" => vec![example(
-            "Use the reviewed preview's next_step.args and retain its request ID",
-            &[
-                "--token",
-                "PREVIEW_TOKEN",
-                "--request-id",
-                "APPLY_REQUEST_ID",
-            ],
-        )],
-        "settings.update" => vec![
-            example("Preview a settings map", &["--input", "-"])
-                .with_input(json!({"panel_defaults.icon_size":"medium"})),
-            example(
-                "Preview a complete classification string after merging live rules",
-                &["--input", "-"],
-            )
-            .with_input(classification_example()),
-        ],
-        "startup.set" => vec![example(
-            "Preview enabling startup when startup get reports off and editable",
-            &["--enabled", "true", "--expected-status", "off"],
-        )],
-        "skill.install" => vec![example("Check a skills parent before installation", &["--dest", "AGENT_SKILLS_DIRECTORY", "--dry-run"])],
-        "skill.show" => vec![
-            example("Read the entrypoint alone", &["--file", "SKILL.md"]),
-            example(
-                "Read only the recovery reference",
-                &["--file", "references/plans-and-recovery.md"],
-            ),
-            example("Export all files for installation", &[]),
-        ],
-        _ => vec![default(&[])],
+        _ => vec![example(summary(topic), &[])],
     }
 }
 
@@ -404,6 +416,12 @@ pub(super) fn output_fields(
             ("/data/page/next_cursor", "Continue through already loaded entries until null"),
             ("/data/has_more", "Check before previewing search more"),
         ],
+        _ => extension_fields(topic, mutation),
+    }
+}
+
+fn extension_fields(topic: &str, mutation: bool) -> &'static [(&'static str, &'static str)] {
+    match topic {
         "settings.get" => &[
             ("/data/values", "Application settings"),
             (

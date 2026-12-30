@@ -218,18 +218,18 @@ mod tests {
         assert!(matches!(parse_words(&["item","position","--pane","1","--item-id","abc","--column","2","--row","3"]).operation(),
             Some(Operation::Position { column: Some(2), row: Some(3), .. })));
         for words in ["pane sort --id 1 --sort-column unknown", "pane update --id 1 --auto-compact yes", "item position --pane 1 --item-id abc --column -1 --row 0"] {
-            assert!(parse(words.split_whitespace().map(OsString::from).collect()).is_err());
+            assert!(parse(words.split_whitespace().map(OsString::from)).is_err());
         }
     }
 
     fn parse_words(words: &[&str]) -> Options {
-        parse(words.iter().map(OsString::from).collect()).unwrap()
+        parse(words.iter().map(OsString::from)).unwrap()
     }
     #[test]
     fn folder_fit_and_refresh_preserve_typed_optional_fields() {
         assert!(matches!(parse_words(&["folder","fit","--id","1","--max-rows","5"]).operation(),Some(Operation::FolderFit{icon_columns:None,max_rows:Some(5),..})));
         assert!(matches!(parse_words(&["folder","refresh","--id","1"]).operation(),Some(Operation::FolderRefresh{..})));
-        assert!(parse("folder fit --id 1 --max-rows 0".split_whitespace().map(OsString::from).collect()).is_err());
+        assert!(parse("folder fit --id 1 --max-rows 0".split_whitespace().map(OsString::from)).is_err());
     }
     #[test]
     fn snap_flags_are_typed_and_do_not_accept_per_operation_gap() {
@@ -248,7 +248,7 @@ mod tests {
             "pane snap --id 1 --target 2 --side sideways",
             "pane snap --id 1 --target 2 --side left --gap-px 8",
         ] {
-            assert!(parse(command.split_whitespace().map(OsString::from).collect()).is_err());
+            assert!(parse(command.split_whitespace().map(OsString::from)).is_err());
         }
     }
     #[test]
@@ -281,7 +281,7 @@ mod tests {
             vec!["pane", "geometry", "--x", "NaN"],
         ] {
             assert!(
-                parse(words.iter().map(OsString::from).collect()).is_err(),
+                parse(words.iter().map(OsString::from)).is_err(),
                 "{words:?}"
             );
         }
@@ -326,11 +326,11 @@ mod tests {
                 let data = response.data.unwrap();
                 if !timed_out { assert_eq!(data["commit_status"], "committed"); }
                 let recovery = &data["recovery"];
-                let parse_recovery = |field: &str| parse(recovery[field].as_array().unwrap().iter().map(|v| OsString::from(v.as_str().unwrap())).collect()).unwrap();
+                let parse_recovery = |field: &str| parse(recovery[field].as_array().unwrap().iter().map(|v| OsString::from(v.as_str().unwrap()))).unwrap();
                 let replay = parse_recovery("retry_args");
                 assert_eq!(serde_json::to_value(replay.direct()).unwrap(), serde_json::to_value(submitted.unwrap()).unwrap());
                 assert_eq!(replay.timeout, options.timeout);
-                assert!(replay.json);
+                assert_eq!(replay.format, crate::Format::Json);
                 let query = parse_recovery("query_args");
                 assert_eq!(query.direct().command, "request.get");
                 assert_eq!(query.direct().id.as_deref(), Some("chosen"));

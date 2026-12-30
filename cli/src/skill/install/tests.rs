@@ -33,12 +33,12 @@ fn offline_install_verifies_source_and_is_idempotent() {
         "--json".into(),
         "--dry-run".into(),
     ];
-    let preview = dispatch(&crate::offline_args(&args)).unwrap();
+    let preview = dispatch(&crate::Args::parse(&args).unwrap()).unwrap();
     assert!(preview.ok, "{preview:?}");
     assert_eq!(preview.data.unwrap()["action"], "install");
     assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
     args.pop();
-    let result = dispatch(&crate::offline_args(&args)).unwrap().data.unwrap();
+    let result = dispatch(&crate::Args::parse(&args).unwrap()).unwrap().data.unwrap();
     assert_eq!(result["file_count"], FILES.len());
     assert_eq!(result["verified"], true);
     verify_bundled(&parent.join(NAME)).unwrap();
@@ -206,8 +206,9 @@ fn ambiguous_install_options_are_rejected() {
         "--dry-run --dry-run --dest a",
         "--force --dest a",
     ] {
+        let raw: Vec<_> = format!("skill install {args}").split_whitespace().map(std::ffi::OsString::from).collect();
         assert!(
-            parse(&args.split_whitespace().map(Some).collect::<Vec<_>>()).is_err(),
+            crate::Args::parse(&raw).and_then(|args| parse(&args)).is_err(),
             "{args}"
         );
     }

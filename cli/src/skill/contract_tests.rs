@@ -21,9 +21,13 @@ fn standalone_cli_commands_exist_in_the_catalog() {
     let word = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_lowercase());
     for example in examples() {
         if let Some((group, verb)) = example.split_once(' ')
-            && word(group) && word(verb)
+            && word(group)
+            && word(verb)
         {
-            assert!(catalog.contains_key(format!("{group}.{verb}").as_str()), "{example}");
+            assert!(
+                catalog.contains_key(format!("{group}.{verb}").as_str()),
+                "{example}"
+            );
         }
     }
 }
@@ -47,13 +51,14 @@ fn trigger_evaluation_cases_only_allow_read_only_first_steps() {
             "use" => {
                 let read = case["read"].as_str().unwrap();
                 let args: Vec<_> = read.split_whitespace().map(OsString::from).collect();
-                if let Some(help) = crate::help::output(&args) {
-                    assert!(help.is_ok(), "{read}");
+                let parsed = crate::Args::parse(&args).unwrap();
+                if parsed.help {
+                    assert!(crate::offline(&parsed).unwrap().is_ok(), "{read}");
                 } else {
                     let options =
-                        crate::parse_online(&args).unwrap_or_else(|err| panic!("{read}: {err}"));
+                        crate::online::build(&parsed).unwrap_or_else(|err| panic!("{read}: {err}"));
                     assert!(
-                        options.json && matches!(options.invocation, Invocation::Query(_)),
+                        options.format.json() && matches!(options.invocation, Invocation::Query(_)),
                         "{read}"
                     );
                 }
@@ -113,15 +118,14 @@ fn documented_json_and_commands_pass_cli_validation() {
             };
             args[index + 1] = dir.path().join(file).into();
         }
-        let offline = crate::offline_args(&args);
-        if let Some(output) = crate::help::output(&args).or_else(|| crate::offline_output(&offline))
-        {
+        let parsed = crate::Args::parse(&args).unwrap_or_else(|e| panic!("{example}: {e}"));
+        if let Some(output) = crate::offline(&parsed) {
             assert!(output.is_ok(), "{example}");
         } else if example.starts_with("skill install ") {
             assert!(args.iter().any(|arg| arg == "--dry-run"), "{example}");
-            assert!(super::install::dispatch(&offline).unwrap().ok, "{example}");
+            assert!(super::install::dispatch(&parsed).unwrap().ok, "{example}");
         } else {
-            let parsed = crate::parse(args).unwrap_or_else(|e| panic!("{example}: {e}"));
+            let parsed = crate::online::build(&parsed).unwrap_or_else(|e| panic!("{example}: {e}"));
             if let Invocation::Shortcut(change) = parsed.invocation {
                 assert!(change.dry_run, "{example}");
             }

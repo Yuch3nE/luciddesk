@@ -1,4 +1,5 @@
 //! Classify outcomes without changing the wire response or its exit code.
+use luciddesk_api::ResultStatus;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -27,7 +28,6 @@ pub(super) fn summarize(
     let field = |name: &str| data.and_then(|value| value.get(name));
     let flag = |name| field(name).and_then(Value::as_bool);
     let text = |name| field(name).and_then(Value::as_str);
-    use luciddesk_api::ResultStatus;
     let (outcome, issue) = match result.status {
         ResultStatus::Error(code, status) => {
             use luciddesk_api::ErrorOutcome;

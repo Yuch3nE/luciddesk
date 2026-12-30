@@ -1,4 +1,5 @@
 //! CLI-only continuation hints. Original server results and exit codes remain authoritative.
+use crate::feedback::Outcome;
 use luciddesk_api::{Operation, Recovery, Request, Response, ResultView};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -50,7 +51,7 @@ fn apply_recovery(request: &Request, timeout: Duration, token: &str) -> Value {
     })
 }
 
-fn read_args(request: &Request, timeout: Duration) -> Value {
+pub(super) fn read_args(request: &Request, timeout: Duration) -> Value {
     let mut words: Vec<_> = request.command.split('.').collect();
     if let Some(id) = request.id.as_deref() { words.extend(["--id", id]); }
     if let Some(pane) = request.pane.as_deref() { words.extend(["--pane", pane]); }
@@ -65,7 +66,12 @@ fn read_args(request: &Request, timeout: Duration) -> Value {
 }
 
 fn resource_query(operation: &Operation) -> Option<Vec<&str>> {
-    use Operation::*;
+    use Operation::{
+        Arrange, Assign, BackupCreate, BackupExport, Fit, FolderBack, FolderFit, FolderHome,
+        FolderNavigate, FolderRefresh, FolderUpdate, Geometry, Position, Release, Remove, Reorder,
+        SearchMore, SearchQuery, SearchRefresh, SettingsUpdate, Snap, Sort, StartupSet, TabDetach,
+        TabMerge, TabReorder, TabSelect, Update,
+    };
     Some(match operation {
         SettingsUpdate { .. } => vec!["settings", "get"],
         StartupSet { .. } => vec!["startup", "get"],
@@ -286,7 +292,6 @@ pub(super) fn attach(
     };
     let result = response.result_for(request);
     let data = result.data;
-    use crate::feedback::Outcome;
     let (outcome, summary) = crate::feedback::summarize(phase, &request.command, &result);
     let operation = shortcut.or_else(|| match request.plan.as_ref()?.operations.as_slice() {
         [operation] => Some(operation),
@@ -343,7 +348,7 @@ mod tests {
     }
 
     fn options(command: &str) -> TestRequest {
-        let parsed = crate::parse(command.split_whitespace().map(OsString::from).collect()).unwrap();
+        let parsed = crate::parse(command.split_whitespace().map(OsString::from)).unwrap();
         TestRequest { request: parsed.direct().clone(), timeout: parsed.timeout }
     }
 
@@ -686,13 +691,12 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|value| OsString::from(value.as_str().unwrap()))
-                .collect(),
+                .map(|value| OsString::from(value.as_str().unwrap())),
         )
         .unwrap();
         assert_eq!(parsed.direct().command, "plan.apply");
         assert_eq!(parsed.direct().token.as_deref(), Some("token with spaces"));
-        assert!(parsed.json);
+        assert_eq!(parsed.format, crate::Format::Json);
         assert_ne!(parsed.direct().request_id, "preview");
         assert_eq!(parsed.timeout, options.timeout);
         assert!(parsed.direct().data_dir.is_some());
@@ -741,9 +745,9 @@ mod tests {
                 let data = response.data.unwrap();
                 let step = &data["next_step"];
                 assert_eq!(step["action"], "inspect_state");
-                if let Some(command) = command {
-                    assert_eq!(step["args"][0], command[0]);
-                    assert_eq!(step["args"][1], command[1]);
+                if let Some([resource, verb]) = command {
+                    assert_eq!(step["args"][0], resource);
+                    assert_eq!(step["args"][1], verb);
                 } else {
                     assert!(step.get("args").is_none());
                 }

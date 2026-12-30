@@ -8,6 +8,18 @@
 
 适用于 LucidDesk 0.33.0。使用前可通过 `capabilities --json` 确认正在运行的程序支持哪些操作。
 
+## 选择用法
+
+| 目标 | 示例 | 行为 |
+| --- | --- | --- |
+| 在终端查面板 | `pane list`、`pane get 1` | 显示列表或详情。用 `--text` 在管道中也显示终端视图。 |
+| 浏览命令 | `pane`、`pane update --help` | 离线查看操作和示例。 |
+| 让 Agent 查 ID | `item list --unassigned --agent` | 返回精简 JSON。需要路径或坐标时，执行 `data.cli.full_args`。 |
+| 让 Agent 预览 | `pane update --id 1 --title "工作" --agent` | 只预览。检查 `data.diff` 后才使用返回的提交参数。 |
+| 在脚本中读取完整数据 | `workspace get --json` | 返回完整 JSON 信封。修改命令用 `--dry-run --json` 预览。 |
+
+每次只选一个输出参数。请把示例里的 `1` 换成实际面板 ID。只读的 `pane get`、`folder get`、`search get`、`request get` 可以直接写 ID，也保留 `--id ID` 写法。两种写法不能同时使用。修改命令仍需使用明确的字段参数或 JSON 输入。
+
 ## 先确认连接
 
 普通安装或便携版可在程序安装目录使用 PowerShell：
@@ -24,7 +36,7 @@ MSIX 版使用注册的执行别名 `luciddesk-cli.exe`（或打包时指定的�
 
 ## 诊断日志
 
-默认不写 CLI 日志文件。`--json` 的 stdout 只返回结果 JSON；普通文本错误写入 stderr，包含请求 ID 和与 JSON 一致的 `next_step`、忙碌状态及恢复信息，不再使用占位请求 ID 或统一的超时恢复提示。
+默认不写 CLI 日志文件。`--json` 和 `--agent` 的 stdout 只返回 JSON。普通文本错误写入 stderr，本地参数错误给出帮助命令，在线失败时附带可用的请求 ID、忙碌状态和恢复建议。
 
 排查 IPC 阶段与耗时时，可临时启用诊断：
 
@@ -46,12 +58,12 @@ try {
 下面以重命名面板为例，把 `1` 换成 `pane list` 返回的面板 ID：
 
 ```powershell
-$preview = .\luciddesk-cli.exe pane update --id 1 --title "工作" --dry-run --json | ConvertFrom-Json
+$preview = .\luciddesk-cli.exe pane update --id 1 --title "工作" --agent | ConvertFrom-Json
 $preview.data.diff_summary # 新版 CLI 的紧凑摘要；旧版可能没有此字段
 $preview.data.diff # 完整差异仍保留
 ```
 
-摘要最多列出 50 项变化，`truncated` 标记是否截断；`additional_sections` 列出仍需查看的几何、文件夹偏好或运行时操作等完整 diff 区段。路径是相对于 `diff.before` / `diff.after` 的 JSON Pointer，数组下标不是项目 ID；`change_count:0` 不代表没有运行时影响。此字段只辅助审阅，不改变提交令牌或完整 diff。
+摘要最多列出 50 项变化。`truncated` 标记是否截断，`additional_sections` 列出仍需查看的几何、文件夹偏好或运行时操作等完整 diff 区段。路径是相对于 `diff.before` / `diff.after` 的 JSON Pointer，数组下标不是项目 ID。`change_count:0` 仍可能有运行时影响。用 `--dry-run --text` 可在终端查看变化前后的字段值和额外区段。摘要被截断时终端回退到完整数据。
 
 检查改动符合预期，且 `ok` 为 `true`、`next_step.action` 为 `review_then_apply` 后，提交这份预览：
 
@@ -61,7 +73,7 @@ $result = .\luciddesk-cli.exe @applyArgs | ConvertFrom-Json
 $result
 ```
 
-若结果仍为 `pending`，用 `request get --id` 查询 `$result.request_id`。超时或连接中断也先查询原回执，不要重跑修改命令。**不带 `--dry-run` 的修改命令会直接预览并提交。**
+若结果仍为 `pending`，用 `request get --id` 查询 `$result.request_id`。超时或连接中断也先查询原回执，不要重跑修改命令。**未使用 `--agent` 或 `--dry-run` 的快捷修改命令会直接预览并提交。**
 
 | 想做什么 | 命令入口 |
 | --- | --- |
@@ -78,7 +90,9 @@ $result
 
 Use the CLI shipped with the intended LucidDesk installation. For MSIX, run `luciddesk-cli.exe status --json` through its registered execution alias, or use the alias selected when packaging. For a regular or portable installation, run `.\luciddesk-cli.exe status --json` from the application directory or use its full path. If connection fails, check that the app is running in the intended Windows session and Allow CLI and Agent control is on in Settings > General > Automation.
 
-Use `--dry-run --json` on a mutation, review its diff, then execute the returned `data.next_step.args` array to apply that exact preview. Without `--dry-run`, mutation shortcuts preview and submit immediately. Keep the returned request ID and use `request get --id ID --json` to check pending or uncertain results before retrying.
+Use `pane` for command discovery and `pane get 1` to read a panel by ID. Terminal lists are human-readable. Pipes retain the original formatted data unless you specify an output option. Use `--text` to force terminal output, `--json` for the full response, or `--agent` for compact JSON and preview-only shortcuts. For a summary, run `data.cli.full_args` to read omitted details.
+
+Preview a shortcut with `--agent` or `--dry-run --json`. Review `data.diff` and execute the exact `data.next_step.args` once for `review_then_apply`. Do not append `--agent` to that array. It blocks `plan apply`. Shortcuts with only `--json` submit immediately. Keep the original request ID and use `request get ID --json` to check pending or uncertain results.
 
 `data.diff_summary` helps locate preview changes before inspecting the relevant full diff sections. It lists up to 50 changes. Check `truncated` and `additional_sections`, and use `data.diff` when older CLIs omit the summary. Geometry and runtime effects can appear in the full diff even when the summary shows zero changes. Argument errors provide targeted help through `data.next_step.args`.
 
@@ -97,11 +111,11 @@ luciddesk-cli folder fit -h
 luciddesk-cli help pane snap --json
 ```
 
-参数错误的 `read_help.args` 优先指向对应命令；未知子命令退回已知资源组，无法识别时才返回总览。
+参数错误的 `read_help.args` 优先指向对应命令。拼写错误有唯一的相近命令时只建议查看该命令的帮助，其他情况退回已知资源组或总览。CLI 不会按猜测执行。
 
 总览按桌面操作、扩展功能、协议与离线工具分组。资源组列出子命令，具体命令显示在线/离线模式、读取/预览/执行行为、参数取值和必需字段。示例随命令变化，快捷修改示例默认带 `--dry-run`；示例中的 ID 与路径需要替换为实时查询结果。字段说明来自内置协议；复杂字段用 `--input` 提供。`help ... --json` 返回标准响应信封，`data` 含 `usage`、`commands`，修改命令还包含 `field_flags` 和 `operation_schema`，适合 Agent 读取。在线实际支持范围仍以 `capabilities --json` 为准。
 
-CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本和独立的控制协议版本。`--version` 查看版本，不连接主程序。
+CLI 与主程序使用同一发布版本，控制协议版本独立。`--version` 离线查看版本，`--version --json` 同时返回 `cli_version`、`protocol_version`、`skill_version` 和 `output_options`。同一版本号的不同构建可能支持不同参数。若旧版拒绝组合参数或未列出 `--agent`，请用 `help RESOURCE COMMAND --json` 查可用选项。
 
 面向 Agent，JSON 帮助保留原有字段并提供以下结构化信息，无需解析终端文本：
 
@@ -122,17 +136,21 @@ CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本�
 
 `category` 将命令分成 `desktop`（桌面、面板、标签和映射文件夹）、`extension`（搜索、设置、字体、备份与开机启动）、`protocol`（发现、快照、计划和回执）及 `offline`（本地工具）。`help --json` 列出当前 CLI 的全部命令。在线任务应以 `capabilities --json` 返回的 `commands` 和 `plan_operations` 为准。新版主程序还会返回仅包含在线操作的 `command_metadata`。旧版缺少该字段时继续使用原有列表。
 
-`effect_scope` 描述未加 `--dry-run` 时可能影响的对象。只读查询为 `read`，计划预览为 `preview`，`plan.apply` 为 `plan`，具体影响取决于计划中的每个操作。`desktop` 涉及桌面布局或成员，`runtime` 涉及临时导航和搜索，`settings`、`startup`、`backup`、`restore` 分别涉及应用设置、开机启动、写入备份和还原配置。`skill_install` 只写入指定的 Agent 技能目录，即使 `mutates_workspace` 为假也可能写文件。
+`effect_scope` 描述未加 `--agent` 或 `--dry-run` 时可能影响的对象。只读查询为 `read`，计划预览为 `preview`，`plan.apply` 为 `plan`，具体影响取决于计划中的每个操作。`desktop` 涉及桌面布局或成员，`runtime` 涉及临时导航和搜索，`settings`、`startup`、`backup`、`restore` 分别涉及应用设置、开机启动、写入备份和还原配置。`skill_install` 只写入指定的 Agent 技能目录，即使 `mutates_workspace` 为假也可能写文件。
 
 分类只用于发现和说明。现有控制开关、执行权限及预览提交规则保持不变。修改后仍需核对回执和最终状态。
 
-帮助只接受命令主题和可选的 `--json`，不要同时传入 `--input` 或修改参数。无参数、`--help` 和 `-h` 均显示总览。参数错误保留 `INVALID_REQUEST` 和原退出码，并提示帮助入口；普通文本模式下，连接失败、状态冲突和超时另附下一步操作建议。
+帮助只接受命令主题和可选的输出参数，不能同时传入 `--input` 或修改参数。无参数、`--help` 和 `-h` 均显示总览。单独输入资源组相当于使用 `help` 查看该组。参数错误保留 `INVALID_REQUEST` 和原退出码。
 
 ## 输出与后续操作
 
-普通输出为格式化 JSON 数据，`--json` 输出单行 JSON 响应信封，适合脚本；错误码同时反映在退出码中。`schema` 是离线本地命令，直接输出协议信封 JSON Schema。`--help`、`--version` 也不需要主程序。
+交互终端默认把常用查询显示为表格或摘要。可用 `--text` 强制使用同一视图。未指定输出参数时，在线命令重定向成功结果仍得到格式化的 `data`，可供旧脚本使用。`--json` 输出单行完整响应信封。退出码规则不变。`schema` 始终直接输出原始 JSON Schema。
 
-CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段处理结果，不解析普通提示或错误消息文本。`help --json` 的 `output_contract` 描述输出约定；新增字段应按向前兼容原则处理。
+Agent 可直接使用 `--agent`，在 stdout 读取一份 JSON。离线入口 `help --agent` 返回命令索引和调用流程，`help RESOURCE COMMAND --agent` 提供字段、示例参数数组和必要的标准输入模板。完整约定在 `help --json` 的 `output_contract` 中。脚本应忽略未知字段，避免解析终端提示。
+
+- `capabilities`、`pane list`、`item list` 和 `workspace get` 成功后可返回 `data.cli.view: "summary"`。保留原始上下文、ID、面板名称、类型、锁定状态及图标归属，省略重复的命令说明、路径和坐标等细节。`data.cli.full_args` 是不含可执行文件的完整查询参数数组，保留筛选、超时、协议和工作区断言。它会重新读取实时状态，使用结果前核对上下文。
+- 快捷修改与 `skill install` 自动预演，`plan apply --agent` 在本地被拒绝。预览差异、回执、失败和恢复信息不会精简。提交时原样使用审核通过的 `review_then_apply` 参数数组，其中已包含 `--json`。
+- `skill show --agent` 默认只读入口，`--file` 可选单个文件。导出完整技能包用 `skill show --json`。
 
 `data.cli.phase` 显示结果来自 `input`（本地输入检查）、`read`（读取）、`preflight`（快捷命令读取上下文）、`preview`（预览）、`apply`（提交尝试）还是 `receipt`（回执查询）。`preflight` 和 `preview` 失败时修改尚未提交。`apply` 超时需要按原 ID 查回执。`receipt` 的原始结果位于 `data.result`。
 
@@ -210,7 +228,7 @@ luciddesk-cli pane update --id 1 --list-view false --icon-only true --icon-size 
 
 面板的 `view_inheritance` 分别记录 `mode`、`icon_size` 和 `arrangement` 是否跟随全局。文件夹显示列的跟随状态见 `folder get` 的 `preferences.inherit_columns`。显式指定与当前全局值相同的值也会固定该项，预览会显示跟随状态的变化。
 
-Agent 默认使用 `--dry-run --json` 检查差异，再执行返回的 `next_step.args`；已有明确授权时无需重复询问用户。快捷命令内部会用轻量 `status` 获取新上下文，无需额外查询完整工作区来为它准备版本。目标不明确时仍应先查询；批量整理优先使用一次工作区快照和有序计划，完成后按目标资源验证，避免逐个图标反复查询和提交。
+Agent 可用 `--agent` 或 `--dry-run --json` 检查差异，再执行返回的 `next_step.args`；已有明确授权时无需重复询问用户。快捷命令内部会用轻量 `status` 获取新上下文，无需额外查询完整工作区来为它准备版本。目标不明确时仍应先查询；批量整理优先使用一次工作区快照和有序计划，完成后按目标资源验证，避免逐个图标反复查询和提交。
 
 ## 整理计划：查询 → 预览 → 应用
 
@@ -441,7 +459,7 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 
 ## 单项命令
 
-单项修改命令默认在内存中获取当前上下文、预览，然后只提交一次；加 `--dry-run` 只返回预览 token。不会自动重试冲突或重新规划。预览后可使用原有 `plan apply` 提交。复杂、多操作整理继续使用显式计划。
+单项修改命令默认在内存中获取当前上下文、预览，然后只提交一次；加 `--agent` 或 `--dry-run` 只预览并返回令牌和差异。不会自动重试冲突或重新规划。预览后可使用原有 `plan apply` 提交。复杂、多操作整理继续使用显式计划。
 
 | 命令 | 常用参数 |
 | --- | --- |
@@ -476,16 +494,16 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 
 所有单项命令支持 `--input FILE|-` 提供操作字段对象，不含 `op`（settings/reorder 的特殊形式见表）。命令行字段与输入对象中重复的字段、重复 JSON 键、未知字段均会拒绝。输入文件为 UTF-8、无 BOM、最大 4 MiB。ID 保持字符串，不使用标题替代。
 
-Agent 可以先使用 `--dry-run --json` 查看差异，再按既有用户授权提交，无需额外人为确认。默认直接执行仅适用于用户已明确授权的操作。开机启动和搜索等异步操作仍需要核对最终状态。
+Agent 用 `--agent` 预览单项修改。核对差异和授权范围后，若 `data.next_step.action` 为 `review_then_apply`，原样执行一次 `data.next_step.args`。旧版 CLI 可用 `--dry-run --json` 预览。开机启动和搜索等异步操作仍需核对最终状态。
 
 单项命令在提交响应的 `data.recovery` 中提供原 `plan_token` 和 `request_id`；发生提交传输错误时该字段仍返回，因此此时错误信封的 data 不为 null。超时先查 `request get --id`，必要时使用原 token/request ID 调用 `plan apply`。不要通过重新运行单项命令来恢复超时：它会产生新预览；回执过期或应用重启后须核对实际状态。CLI 不写临时计划文件或回执日志。
 
 
 ## 获取配套 Skill
 
-离线安装前运行 `skill install --dest PARENT --dry-run --json`，确认目标后去掉 `--dry-run`。可加 `--source DIRECTORY` 校验随包目录。若 `ok:true`、`data.verified:true` 且 `data.cleanup_pending:true`，新版本已生效。检查 `data.work_directory` 和 `data.cleanup_error`，保留残留文件，勿重复安装。
+用 `skill install --dest PARENT --agent` 离线预览。可加 `--source DIRECTORY` 校验随包目录。旧版先用 `help skill install --json` 确认 `data.supports_dry_run:true`，再用 `--dry-run --json` 预览。核实目标、版本和操作后，按[安装步骤](#cli-控制开关与-skill-安装)执行。若 `ok:true`、`data.verified:true` 且 `data.cleanup_pending:true`，新版本已生效。检查 `data.work_directory` 和 `data.cleanup_error`，保留残留文件，勿重复安装。
 
-`luciddesk-cli skill show --json` 离线返回完整技能包，`data.files` 为相对路径到 UTF-8 内容的映射，入口为 `SKILL.md`。安装时可复制发行包内完整的 `skills/luciddesk-control/`，并保留 `references/` 目录。执行任务时，可用 `skill show --file SKILL.md --json` 或 `skill show --file references/plans-and-recovery.md --json` 读取单个文件的 `data.content`。`help skill show --json` 列出可读的内嵌路径。纯文本 `skill show` 返回入口 Markdown。
+`skill show --agent` 只返回入口 `SKILL.md`。用 `help skill show --agent` 查可读路径，按需执行 `skill show --file references/plans-and-recovery.md --agent` 读取 `data.content`。完整导出请用 `skill show --json`，其中 `data.files` 包含所有相对路径和 UTF-8 内容。手动安装时复制完整的 `skills/luciddesk-control/`，保留 `references/` 目录。
 
 
 ### 桌面呈现确认与重启恢复
@@ -547,11 +565,12 @@ luciddesk-cli pane snap --id 7 --target 4 --side bottom --align start --dry-run 
 复制安装提示词时，设置页先检查随包分发的 `skills/luciddesk-control/` 和内容清单，验证失败会显示具体路径。复制本身不会启动 CLI、安装技能或更改桌面。Agent 按自身环境确定已有的技能父目录。
 
 ```powershell
-& $cli skill install --source $source --dest $skillsParent --dry-run --json
-& $cli skill install --source $source --dest $skillsParent --json
+& $cli skill install --source $source --dest $skillsParent --agent
 ```
 
-`$source` 指向随包分发的整个 `luciddesk-control` 目录。省略 `--source` 时使用 CLI 内嵌副本，指定时会先验证它与当前版本一致。`--dest` 是已有的父目录，最终路径为其下的 `luciddesk-control`。命令离线运行，无需开启应用控制。预览只检查，实际操作返回 `install`、`upgrade` 或 `unchanged`。已有同名目录须有完整清单且无额外文件，拒绝静默降级和覆盖定制。无清单的旧副本请先比较并另存，确认后再安装。
+`$source` 指向随包分发的整个 `luciddesk-control` 目录。省略 `--source` 时使用 CLI 内嵌副本，指定时会先验证它与当前版本一致。`--dest` 是已有的父目录，最终路径为其下的 `luciddesk-control`。命令离线运行，无需开启应用控制。
+
+预览应返回 `ok:true` 和 `data.dry_run:true`。核对目标、版本和 `data.action`。遇到 `unchanged` 即可结束。仅在已授权的 `install` 或 `upgrade` 操作中，将预览选项替换为 `--json` 执行安装，随后检查 `data.verified:true`。已有同名目录须有完整清单且无额外文件，安装器拒绝降级或覆盖定制。无清单的旧副本请先比较并另存，确认后再安装。
 
 安装程序在父目录下的 `.luciddesk-control.install` 暂存并校验，切换失败会尝试恢复旧目录。若进程中断，请先确认没有其他安装任务，检查其中的 `previous` 和当前目标，保留已有文件再决定恢复，避免直接删除工作目录。仍可手动复制完整目录并按 `references/installation.md` 验证。应用升级或卸载不会改动外部 Agent 副本。安装后若未发现技能，请按 Agent 的方式重新加载。
 

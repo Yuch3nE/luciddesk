@@ -12,6 +12,10 @@ CLI 和主程序保持相同发布版本；控制协议版本另行维护。CLI 
 
 ## 协议与执行边界
 
+`cli/src/args.rs` 对在线、离线和帮助共用一套参数解析。先校验选项、值与输出模式，再由 `online.rs` 构造类型化请求。`--agent` 在这个阶段阻止直接提交，并使快捷修改和技能安装进入预览。增加写入入口时，同步检查这条边界及 `help/agent.rs` 的行为标记。只读的四个 ID 查询支持位置参数，拼写建议只参与错误帮助。
+
+执行与展示分离。`executor.rs` 继续使用原有 v1 请求、恢复建议与回执判定。`output.rs` 在响应完成后精简指定的成功读取，保留上下文和资源 ID，并用原筛选条件生成 `data.cli.full_args`。它减少 stdout 和 Agent 上下文用量，IPC 帧和服务端负载保持原状。预览、回执和错误保留完整语义。终端视图只影响交互输出和 `--text`，未指定格式的管道继续返回原有数据。
+
 v1 保留原有 `Request` 和 `Response` JSON 结构。App 在权限和版本检查后用 `Command::try_from(&request)` 校验参数并分发请求。CLI 在连接前复用 `Operation::validate` 和 `Plan::validate`，App 仍负责独立校验、工作区版本、资源存在性和锁状态。在线命令由 `Invocation` 区分查询、预览、提交和快捷操作，只有快捷操作会在执行时构造状态查询和单操作计划。
 
 Rust 客户端可通过 `response.context()` 和 `response.preview()` 读取有效上下文及令牌。对 `Client::call_tracked` 返回的本地错误，使用 `stage.failure(&request, &error)` 构造同一格式的响应。随后调用 `response.result_for(&request)` 获取原始回执、执行状态及 `Recovery` 建议。遇到 `QueryReceipt` 时使用返回的 `receipt_id` 查询原提交，不能把回执查询本身的 ID 用于下一轮查询。CLI 保留原 JSON 字段并将建议渲染为参数数组。

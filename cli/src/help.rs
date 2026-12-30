@@ -1,7 +1,10 @@
 //! Offline command discovery backed by the same protocol as execution.
 use serde_json::{Value, json};
 use std::ffi::OsString;
+use std::fmt::Write as _;
 mod topics;
+mod agent;
+mod text;
 
 // Offline tools are local to this executable. Never advertise them over IPC.
 const OFFLINE: [(&str, &str); 3] = [
@@ -26,37 +29,80 @@ pub(super) fn catalog() -> std::collections::BTreeMap<&'static str, luciddesk_ap
     catalog
 }
 
+fn names() -> impl Iterator<Item = &'static str> {
+    luciddesk_api::discovery::online_commands().chain(OFFLINE.iter().map(|&(name, _)| name))
+}
+
+#[cfg(test)]
 fn commands() -> Vec<&'static str> {
-    luciddesk_api::discovery::online_commands()
-        .chain(OFFLINE.iter().map(|&(name, _)| name))
-        .collect()
+    names().collect()
+}
+
+pub(super) fn is_group(topic: &str) -> bool {
+    !topic.contains('.') && names().any(|name| name.split_once('.').is_some_and(|(group, _)| group == topic))
+}
+
+// Suggest only a unique one-edit match from the catalog. Never use it for dispatch.
+fn nearby(input: &str) -> Option<&'static str> {
+    fn close(a: &[u8], b: &[u8]) -> bool {
+        if a.len().abs_diff(b.len()) > 1 {
+            return false;
+        }
+        let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let (a, b) = (&a[prefix..], &b[prefix..]);
+        match (a, b) {
+            ([_, rest @ ..], other) if rest == other => true,
+            (other, [_, rest @ ..]) if rest == other => true,
+            ([_, x @ ..], [_, y @ ..]) if x == y => true,
+            ([first, second, rest @ ..], [left, right, tail @ ..]) => first == right && second == left && rest == tail,
+            _ => false,
+        }
+    }
+    let mut matches = names().filter(|name| close(input.as_bytes(), name.as_bytes()));
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
+pub(super) fn unknown_command(topic: &str) -> String {
+    if let Some(name) = nearby(topic) {
+        return format!("Unknown command. Did you mean '{}'?", name.replace('.', " "));
+    }
+    let group = topic.split('.').next().unwrap_or("");
+    if is_group(group) {
+        format!("Unknown command in '{group}'.")
+    } else {
+        "Unknown command.".into()
+    }
 }
 
 // Infer only command words, never option values or input contents.
-pub(super) fn error_args(args: &[OsString]) -> Value {
+pub(super) fn error_args(raw: &[OsString]) -> Value {
     let mut words = Vec::new();
-    let mut args = args.iter();
+    let mut args = raw.iter();
     while let Some(arg) = args.next() {
         let Some(arg) = arg.to_str() else { break };
         match arg {
             "help" if words.is_empty() => {},
-            flag if flag.starts_with('-') => match crate::takes_value(flag) {
+            flag if flag.starts_with('-') => match crate::args::takes_value(flag) {
                 Some(true) => { args.next(); }
                 Some(false) => {}
                 None => break,
             },
-            word => words.push(word),
+            word => {
+                words.push(word);
+                if words.len() == 2 { break; }
+            }
         }
     }
-    let commands = commands();
-    while !words.is_empty() {
-        let topic = words.join(".");
-        if commands.contains(&topic.as_str()) || commands.iter().any(|c| c.starts_with(&format!("{topic}."))) { break; }
-        words.pop();
-    }
+    let name = words.join(".");
+    let group = name.split('.').next().unwrap_or("");
+    let topic = names()
+        .find(|cmd| *cmd == name || name.strip_prefix(cmd).is_some_and(|suffix| suffix.starts_with('.')))
+        .or_else(|| nearby(&name))
+        .unwrap_or_else(|| if is_group(group) { group } else { "" });
     let mut result = vec!["help"];
-    result.extend(words);
-    result.push("--json");
+    result.extend(topic.split('.').filter(|word| !word.is_empty()));
+    result.push(if crate::Format::on_error(raw) == crate::Format::Agent { "--agent" } else { "--json" });
     json!(result)
 }
 
@@ -70,32 +116,28 @@ fn constraint(schema: &Value) -> String {
     let kind = schema["type"].as_str().unwrap_or(if schema["$ref"].is_string() { "JSON (see --json schema)" } else { "JSON" });
     let mut result = if kind == "boolean" { "true|false".into() } else { kind.to_owned() };
     for (key, label) in [("minimum", "min"), ("maximum", "max"), ("minLength", "min length"), ("maxLength", "max length"), ("minItems", "min items"), ("maxItems", "max items"), ("default", "default")] {
-        if let Some(value) = schema.get(key) { result.push_str(&format!("; {label}={value}")); }
+        if let Some(value) = schema.get(key) { write!(result, "; {label}={value}").unwrap(); }
     }
-    if let Some(pattern) = schema["pattern"].as_str() { result.push_str(&format!("; pattern={pattern}")); }
+    if let Some(pattern) = schema["pattern"].as_str() { write!(result, "; pattern={pattern}").unwrap(); }
     result
 }
 
 fn document(topic: &str) -> Result<Value, String> {
-    let commands = commands();
-    let children: Vec<_> = commands
-        .iter()
-        .filter(|name| topic.is_empty() || name.starts_with(&format!("{topic}.")))
+    use luciddesk_api::Arguments;
+    let prefix = format!("{topic}.");
+    let children: Vec<_> = names()
+        .filter(|name| topic.is_empty() || name.starts_with(&prefix))
         .map(|name| name.replace('.', " "))
         .collect();
-    if !topic.is_empty() && !commands.contains(&topic) && children.is_empty() {
-        let parent = topic.split('.').next().unwrap_or("");
-        let hint = if commands.iter().any(|name| name.starts_with(&format!("{parent}."))) {
-            format!("help {parent}")
-        } else { "help".into() };
-        return Err(format!("Unknown help topic '{topic}'. Run 'luciddesk-cli {hint}' to list valid commands."));
+    let group = !children.is_empty();
+    if !group && !names().any(|name| name == topic) {
+        let parent = topic.split('.').next().unwrap_or_default();
+        let hint = if is_group(parent) { format!("help {parent}") } else { "help".into() };
+        return Err(format!("Unknown help topic. Run 'luciddesk-cli {hint}' to list valid commands."));
     }
     let mutation = crate::shortcuts::supported(topic);
-    let metadata = catalog();
     let offline = category(topic) == Some("offline");
-    let group = !children.is_empty();
     let command = topic.replace('.', " ");
-    use luciddesk_api::Arguments;
     let (arguments, required, optional): (&str, &[&str], &[&str]) = match luciddesk_api::arguments(topic) {
         Some(Arguments::Preview) => (" --input FILE|- [--apply-request-id ID]", &["input"], &["apply-request-id"]),
         Some(Arguments::Apply) => (" --token TOKEN [--request-id ID]", &["token"], &[]),
@@ -103,12 +145,11 @@ fn document(topic: &str) -> Result<Value, String> {
             (" --id ID [--limit N] [--cursor CURSOR]", &["id"], &["limit", "cursor"]),
         Some(Arguments::Pane | Arguments::Receipt) => (" --id ID", &["id"], &[]),
         Some(Arguments::Items) => (" [--pane ID | --unassigned]", &[], &["pane", "unassigned"]),
-        Some(Arguments::Empty) => ("", &[], &[]),
         None if topic == "skill.install" => (" --dest PARENT [--source DIRECTORY] [--dry-run]", &["dest"], &["source", "dry-run"]),
         None if topic == "skill.show" => (" [--file BUNDLED_PATH]", &[], &["file"]),
         None if mutation => (" [--input FILE|-] [FIELD_FLAGS] [--dry-run]", &[], &[]),
         None if group => (" <command>", &[], &[]),
-        None => ("", &[], &[]),
+        Some(Arguments::Empty) | None => ("", &[], &[]),
     };
     let mut doc = json!({
         "topic": if topic.is_empty() {"overview"} else {topic},
@@ -126,26 +167,64 @@ fn document(topic: &str) -> Result<Value, String> {
         "availability": if topic.is_empty() { "mixed; see command help" } else if offline { "offline" } else { "online" },
         "behavior": if topic == "skill.install" { "Install or upgrade only luciddesk-control in the existing --dest skills parent. --dry-run checks without writing." } else if mutation { "Preview then apply; pass --dry-run to preview only." } else if topic == "plan.apply" { "Apply a reviewed preview token." } else if topic == "plan.preview" { "Validate and preview only; never saves." } else if group { "Run help RESOURCE COMMAND --json for fields and examples." } else { "Read-only; never mutates the workspace." },
         "commands": children,
-        "options": ["--json: single-line JSON response envelope", "--data-dir PATH: assert the connected workspace directory", "--timeout-ms 1..60000: per-IPC-phase timeout (default 10000)", "--protocol-version N: require protocol version", "--request-id ID: set direct request ID or shortcut apply ID (also reserved by --dry-run)", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: emit payload-free IPC JSONL diagnostics on stderr"],
+        "options": ["--json: single-line JSON response envelope", "--data-dir PATH: assert the connected workspace directory", "--timeout-ms 1..60000: per-IPC-phase timeout (default 10000)", "--protocol-version N: require protocol version", "--request-id ID: set direct request ID or shortcut apply ID (also reserved by --dry-run)", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version [--json]: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: emit payload-free IPC JSONL diagnostics on stderr"],
         "notes": []
     });
     if topic.is_empty() {
-        doc["command_metadata"] = json!(metadata);
+        overview(&mut doc);
     } else {
+        doc["overview_help_args"] = json!(["help", "--json"]);
         doc["category"] = json!(category(topic));
-        if let Some(info) = metadata.get(topic) {
-            doc["effect_scope"] = json!(info.effect_scope);
+        if let Some(scope) = scope(topic) {
+            doc["effect_scope"] = json!(scope);
         }
     }
     if group && !topic.is_empty() {
         doc["command_details"] = Value::Array(children.iter().map(|name| json!({
             "command": name, "summary": topics::summary(&name.replace(' ', ".")),
             "category": category(topic),
-            "effect_scope": metadata.get(name.replace(' ', ".").as_str()).map(|info| info.effect_scope),
+            "effect_scope": scope(&name.replace(' ', ".")),
             "help_args": (["help"].into_iter().chain(name.split(' ')).chain(["--json"]).collect::<Vec<_>>()),
         })).collect());
     }
-    let examples = if group && !topic.is_empty() {
+    add_examples(&mut doc, topic, &children, mutation);
+    add_notes(&mut doc, topic, group, mutation, offline);
+    if offline {
+        doc["options"] = json!(["--json: single-line JSON response envelope", "help, -h, --help: offline help"]);
+    }
+    doc["options"].as_array_mut().unwrap().extend([
+        json!("--text: terminal view, including when piped"),
+        json!("--agent: compact JSON, preview changes only, block plan apply"),
+    ]);
+    if required.contains(&"id") {
+        doc["positional_args"] = json!(["id"]);
+    }
+    if topic == "settings.update" {
+        doc["classification_input_example"] = topics::classification_example();
+    }
+    if topic == "plan.preview" {
+        doc["input"] = json!("--input FILE|- contains a complete plan with protocol_version, base and operations; UTF-8 without BOM. FILE=- reads stdin.");
+    }
+    let output_fields = topics::output_fields(topic, mutation);
+    if !output_fields.is_empty() {
+        doc["output_fields"] = json!(output_fields.iter().map(|(path, meaning)|
+            json!({"path":path,"meaning":meaning})).collect::<Vec<_>>());
+    }
+    if mutation {
+        operation_fields(&mut doc, topic)?;
+    } else {
+        read_fields(&mut doc, topic, required, optional);
+    }
+    Ok(doc)
+}
+
+fn scope(topic: &str) -> Option<&'static str> {
+    luciddesk_api::discovery::command_info(topic).map(|info| info.effect_scope)
+        .or_else(|| OFFLINE.iter().find_map(|&(name, scope)| (name == topic).then_some(scope)))
+}
+
+fn add_examples(doc: &mut Value, topic: &str, children: &[String], mutation: bool) {
+    let examples = if !children.is_empty() && !topic.is_empty() {
         vec![topics::Example::new("Read the first command's help",
             ["help"].into_iter().chain(children[0].split(' ')).chain(["--json"]))]
     } else { topics::examples(topic, mutation) };
@@ -156,62 +235,67 @@ fn document(topic: &str) -> Result<Value, String> {
         if let Some(input) = &example.stdin_json { detail["stdin_json"] = input.clone(); }
         detail
     }).collect());
-    if topic.is_empty() {
-        doc["output_contract"] = json!({
-            "recommended_args": ["--json"],
-            "format": "single_json_value",
-            "stdout": "response", "stderr": "not_for_parsing",
-            "schema_command_returns": "raw_json_schema",
-            "ok_means": "request_succeeded_not_necessarily_effect_applied",
-            "receipt_status_fields": ["commit_status", "presentation_status", "operation_status"],
-            "receipt_lookup_result_path": "data.result",
-            "phase_path": "data.cli.phase",
-            "outcome_path": "data.cli.outcome",
-            "result_pointer_path": "data.cli.result_path",
-            "issue_path": "data.cli.issue",
-            "outcomes": {
-                "read": "Read completed",
-                "preview_ready": "Review data.diff, then run review_then_apply next_step.args",
-                "pending": "Follow next_step within a bounded deadline",
-                "applied": "Effect handled; run verify_state or query the target resource",
-                "unchanged": "No-op confirmed; verify the intended state",
-                "partial": "Saved, but a later effect failed; inspect issue.path and target state first",
-                "failed": "Read data.cli.issue and data.next_step",
-                "unavailable": "Target resource has no active source",
-                "superseded": "Later state replaced this effect; preserve current state",
-                "rolled_back": "Operation failed and rolled back; inspect before retrying",
-                "unknown": "Do not repeat with a new ID; query original receipt or inspect state first"
-            },
-            "pointer_format": "JSON Pointer from response root; empty string points to response root",
-            "phases": {
-                "input": "CLI rejected local input",
-                "read": "Read-only app request",
-                "preflight": "Shortcut failed while reading context",
-                "preview": "Validation or preview result",
-                "apply": "Reply or transport outcome for an apply submission",
-                "receipt": "Lookup of an earlier apply request"
-            },
-            "next_step_path": "data.next_step",
-            "next_step_args": "argument_array_without_executable; absent_when_manual_action_is_required",
-            "stdin_json": "Write UTF-8 JSON without BOM to stdin and close stdin",
-            "retry_rule": "Never repeat an uncertain mutation with a new request ID; query the original receipt and inspect state first.",
-            "unknown_fields": "ignore_for_forward_compatibility"
-        });
-        let groups: std::collections::BTreeSet<_> = commands.iter().map(|name| name.split('.').next().unwrap()).collect();
-        doc["groups"] = Value::Array(groups.into_iter().map(|name| json!({
-            "command": name, "category": category(name), "summary": topics::summary(name), "help_args":["help",name,"--json"]
-        })).collect());
-        doc["agent_workflow"] = json!({
-            "discover_args": [["status","--json"],["capabilities","--json"]],
-            "find_panes_args": ["pane","list","--json"],
-            "skill_entrypoint_args": ["skill","show","--file","SKILL.md","--json"],
-            "mutation_preview_flags": ["--dry-run","--json"],
-            "submit_when": "Review relevant data.diff sections (using diff_summary as an index), then run review_then_apply next_step.args",
-            "verify_when": "Check data.cli.outcome and original receipt status fields, then follow verify_state args or its manual note"
-        });
-    } else {
-        doc["overview_help_args"] = json!(["help", "--json"]);
-    }
+}
+
+fn overview(doc: &mut Value) {
+    doc["command_metadata"] = json!(catalog());
+    doc["output_contract"] = json!({
+        "recommended_args": ["--json"],
+        "format": "single_json_value",
+        "stdout": "response", "stderr": "not_for_parsing",
+        "schema_command_returns": "raw_json_schema",
+        "ok_means": "request_succeeded_not_necessarily_effect_applied",
+        "receipt_status_fields": ["commit_status", "presentation_status", "operation_status"],
+        "receipt_lookup_result_path": "data.result",
+        "phase_path": "data.cli.phase",
+        "outcome_path": "data.cli.outcome",
+        "result_pointer_path": "data.cli.result_path",
+        "issue_path": "data.cli.issue",
+        "outcomes": {
+            "read": "Read completed",
+            "preview_ready": "Review data.diff, then run review_then_apply next_step.args",
+            "pending": "Follow next_step within a bounded deadline",
+            "applied": "Effect handled; run verify_state or query the target resource",
+            "unchanged": "No-op confirmed; verify the intended state",
+            "partial": "Saved, but a later effect failed; inspect issue.path and target state first",
+            "failed": "Read data.cli.issue and data.next_step",
+            "unavailable": "Target resource has no active source",
+            "superseded": "Later state replaced this effect; preserve current state",
+            "rolled_back": "Operation failed and rolled back; inspect before retrying",
+            "unknown": "Do not repeat with a new ID; query original receipt or inspect state first"
+        },
+        "pointer_format": "JSON Pointer from response root; empty string points to response root",
+        "phases": {
+            "input": "CLI rejected local input",
+            "read": "Read-only app request",
+            "preflight": "Shortcut failed while reading context",
+            "preview": "Validation or preview result",
+            "apply": "Reply or transport outcome for an apply submission",
+            "receipt": "Lookup of an earlier apply request"
+        },
+        "next_step_path": "data.next_step",
+        "next_step_args": "argument_array_without_executable; absent_when_manual_action_is_required",
+        "stdin_json": "Write UTF-8 JSON without BOM to stdin and close stdin",
+        "retry_rule": "Never repeat an uncertain mutation with a new request ID; query the original receipt and inspect state first.",
+        "unknown_fields": "ignore_for_forward_compatibility"
+    });
+    let groups: std::collections::BTreeSet<_> = names().map(|name| name.split('.').next().unwrap()).collect();
+    doc["groups"] = Value::Array(groups.into_iter().map(|name| json!({
+        "command": name, "category": category(name), "summary": topics::summary(name), "help_args":["help",name,"--json"]
+    })).collect());
+    doc["agent_workflow"] = json!({
+        "agent_help_args": ["help", "--agent"],
+        "agent_mode": agent::GUIDE,
+        "discover_args": [["status","--json"],["capabilities","--json"]],
+        "find_panes_args": ["pane","list","--json"],
+        "skill_entrypoint_args": ["skill","show","--file","SKILL.md","--json"],
+        "mutation_preview_flags": ["--dry-run","--json"],
+        "submit_when": "Review relevant data.diff sections (using diff_summary as an index), then run review_then_apply next_step.args",
+        "verify_when": "Check data.cli.outcome and original receipt status fields, then follow verify_state args or its manual note"
+    });
+}
+
+fn add_notes(doc: &mut Value, topic: &str, group: bool, mutation: bool, offline: bool) {
     doc["notes"] = json!(if topic.is_empty() {
         vec!["Use desktop commands for panes and items. Check the scope of extensions before applying changes.",
             "Online commands require the matching GUI. Offline tools work with CLI control disabled.",
@@ -228,10 +312,13 @@ fn document(topic: &str) -> Result<Value, String> {
             else if topic == "request.get" { "Read-only timeouts can be retried within a deadline (no apply receipt created). A failed lookup leaves the original outcome unknown. Query the original operation ID or verify in the app if access is disabled." }
             else { "Read-only timeouts can be retried within a deadline; reads create no apply receipt." }]
     });
-    if offline {
-        doc["options"] = json!(["--json: single-line JSON response envelope", "help, -h, --help: offline help"]);
+    if let Some(detail) = detail(topic) {
+        doc["notes"].as_array_mut().unwrap().push(json!(detail));
     }
-    let detail = match topic {
+}
+
+fn detail(topic: &str) -> Option<&'static str> {
+    match topic {
         "skill.install" => Some("Uses the embedded Skill. Optional --source checks the packaged directory against this CLI. Local changes, unversioned copies, interrupted installs and downgrades require manual review. If cleanup_pending is true, the verified destination is live. Inspect work_directory before another install. Reload the Agent to discover a new skill if needed."),
         "backup.create" | "backup.export" | "backup.restore" => Some("Single-operation plan. Preview BUSY with operation_submitted:false returns wait_for_idle. Poll until idle within a deadline, then preview operations with fresh context and preserve apply_request_id via --apply-request-id. Apply is async. Poll request get until operation_status is terminal. Export never overwrites. Backup size depends on available disk space. Restore freezes the source at preview, saves rollback_path, and rejects concurrent edits. A rolled_back result means restore failed. Never rerun an uncertain restore with a new request ID."),
         "pane.sort" => Some("One-time sort (default: name ascending; pass --descending true for newest-first modified). Keeps arrangement mode and repacks using visible columns. Metadata loads off the UI thread during preview; apply uses the measured order without rescanning."),
@@ -245,204 +332,97 @@ fn document(topic: &str) -> Result<Value, String> {
         "font.list" => Some("Follow poll_resource within a deadline while busy:true. Read families once busy:false and error:null; compare generation across polls."),
         "startup.set" => Some("Run startup get first and wait for busy:false. Require editable:true, pass its exact status as expected_status, then verify effective_enabled after completion."),
         _ => None,
-    };
-    if let Some(detail) = detail { doc["notes"].as_array_mut().unwrap().push(json!(detail)); }
-    if topic == "settings.update" {
-        doc["classification_input_example"] = topics::classification_example();
     }
-    if topic == "plan.preview" {
-        doc["input"] = json!("--input FILE|- contains a complete plan with protocol_version, base and operations; UTF-8 without BOM. FILE=- reads stdin.");
-    }
-    let output_fields = topics::output_fields(topic, mutation);
-    if !output_fields.is_empty() {
-        doc["output_fields"] = json!(output_fields.iter().map(|(path, meaning)|
-            json!({"path":path,"meaning":meaning})).collect::<Vec<_>>());
-    }
-    if !mutation {
-        doc["fields"] = json!(required.iter().chain(optional).map(|name| json!({
-            "name": name, "flags": [format!("--{name}")],
-            "schema": match *name {
-                "pane" | "id" if topic != "request.get" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":19}),
-                "unassigned" | "dry-run" => json!({"type":"boolean"}),
-                "limit" => json!({"type":"integer","minimum":if topic == "search.get" {0} else {1},"maximum":luciddesk_api::MAX_PAGE_LIMIT}),
-                "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_CURSOR_LENGTH}),
-                "file" => json!({"type":"string","enum":crate::skill::FILES.iter().map(|(path, _)| path).collect::<Vec<_>>()}),
-                _ => json!({"type":"string"}),
-            },
-            "required": required.contains(name), "input_only": false,
-            "flag_takes_value": !matches!(*name, "unassigned" | "dry-run"),
-        })).collect::<Vec<_>>());
-        doc["required_fields"] = json!(required);
-        if topic == "item.list" { doc["exclusive_fields"] = json!([["pane", "unassigned"]]); }
-    }
-    if mutation {
-        doc["operation_schema"] = luciddesk_api::operation_schema(topic)
-            .ok_or_else(|| format!("Missing schema for {topic}"))?
-            .clone();
-        doc["input"] = json!(match topic {
-            "settings.update" => "--input contains the plain settings map (not a values wrapper).",
-            "item.reorder" =>
-                "--input accepts a complete item-ID array or an operation-fields object without op.",
-            _ =>
-                "--input contains an operation-fields object without op; use UTF-8 without BOM. FILE=- reads stdin. Do not duplicate fields in input and flags. Creation ref defaults to created.",
-        });
-        let flags = crate::shortcuts::FLAGS;
-        let properties = doc["operation_schema"]["properties"].as_object().unwrap();
-        let mut supported = Vec::new();
-        for &(flag, field, kind) in flags {
-            let Some(property) = properties.get(field) else { continue };
-            if kind == crate::shortcuts::Kind::Switch {
-                supported.push(format!("{flag} -> {field}:true"));
-                continue;
-            }
-            let mut aliases = flags.iter().filter_map(|&(name, key, _)| (key == field).then_some(name));
-            if aliases.next() != Some(flag) { continue; }
-            let mut label = flag.to_owned();
-            for alias in aliases {
-                label.push_str(" (or ");
-                label.push_str(alias);
-                label.push(')');
-            }
-            let required = doc["operation_schema"]["required"].as_array().unwrap().contains(&json!(field));
-            supported.push(format!("{label} {} -> {field}{}", constraint(property),
-                if required { " (required via flag or input)" } else { "" }));
-        }
-        let fields: Vec<_> = properties.iter().filter(|(name, _)| name.as_str() != "op").map(|(name, schema)| {
-            let aliases: Vec<_> = flags.iter()
-                .filter_map(|&(flag, field, _)| (field == name.as_str()).then_some(flag))
-                .collect();
-            let switch = flags.iter().any(|&(_, field, kind)|
-                field == name.as_str() && kind == crate::shortcuts::Kind::Switch);
-            json!({"name": name, "flags": aliases, "schema": schema,
-                "required": name != "ref" && doc["operation_schema"]["required"].as_array().unwrap().contains(&json!(name)),
-                "default": if name == "ref" { json!("created") } else { schema.get("default").cloned().unwrap_or(Value::Null) },
-                "input_only": aliases.is_empty(), "flag_takes_value": !switch})
-        }).collect();
-        doc["fields"] = json!(fields);
-        doc["field_flags"] = json!(supported);
-        doc["required_fields"] = json!(doc["operation_schema"]["required"].as_array().unwrap().iter()
-            .filter(|field| field.as_str() != Some("op") && field.as_str() != Some("ref")).cloned().collect::<Vec<_>>());
-        doc["options"].as_array_mut().unwrap().push(json!("--dry-run: preview only; without it the shortcut applies immediately after preview"));
-        doc["notes"].as_array_mut().unwrap().push(json!("Fields can be provided using flags, --input, or both without duplicates. Schema required fields apply to the combined payload. Settings, startup and transient actions require separate plans."));
-    }
-    Ok(doc)
 }
 
-pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
-    let command_index = args.iter().position(|arg| arg != "--json");
-    let requested = args.is_empty()
-        || command_index.is_some_and(|index| args[index] == "help")
-        || args.iter().any(|a| a == "--help" || a == "-h");
-    if !requested {
-        return None;
+fn read_fields(doc: &mut Value, topic: &str, required: &[&str], optional: &[&str]) {
+    doc["fields"] = json!(required.iter().chain(optional).map(|name| json!({
+        "name": name, "flags": [format!("--{name}")],
+        "schema": match *name {
+            "pane" | "id" if topic != "request.get" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":19}),
+            "unassigned" | "dry-run" => json!({"type":"boolean"}),
+            "limit" => json!({"type":"integer","minimum":u32::from(topic != "search.get"),"maximum":luciddesk_api::MAX_PAGE_LIMIT}),
+            "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_CURSOR_LENGTH}),
+            "file" => json!({"type":"string","enum":crate::skill::FILES.iter().map(|(path, _)| path).collect::<Vec<_>>()}),
+            _ => json!({"type":"string"}),
+        },
+        "required": required.contains(name), "input_only": false,
+        "flag_takes_value": !matches!(*name, "unassigned" | "dry-run"),
+    })).collect::<Vec<_>>());
+    doc["required_fields"] = json!(required);
+    if topic == "item.list" { doc["exclusive_fields"] = json!([["pane", "unassigned"]]); }
+}
+
+fn operation_fields(doc: &mut Value, topic: &str) -> Result<(), String> {
+    doc["operation_schema"] = luciddesk_api::operation_schema(topic)
+        .ok_or_else(|| format!("Missing schema for {topic}"))?
+        .clone();
+    doc["input"] = json!(match topic {
+        "settings.update" => "--input contains the plain settings map (not a values wrapper).",
+        "item.reorder" =>
+            "--input accepts a complete item-ID array or an operation-fields object without op.",
+        _ =>
+            "--input contains an operation-fields object without op; use UTF-8 without BOM. FILE=- reads stdin. Do not duplicate fields in input and flags. Creation ref defaults to created.",
+    });
+    let flags = crate::shortcuts::FLAGS;
+    let properties = doc["operation_schema"]["properties"].as_object().unwrap();
+    let mut supported = Vec::new();
+    for &(flag, field, kind) in flags {
+        let Some(property) = properties.get(field) else { continue };
+        if kind == crate::shortcuts::Kind::Switch {
+            supported.push(format!("{flag} -> {field}:true"));
+            continue;
+        }
+        let mut aliases = flags.iter().filter_map(|&(name, key, _)| (key == field).then_some(name));
+        if aliases.next() != Some(flag) { continue; }
+        let mut label = flag.to_owned();
+        for alias in aliases {
+            label.push_str(" (or ");
+            label.push_str(alias);
+            label.push(')');
+        }
+        let required = doc["operation_schema"]["required"].as_array().unwrap().contains(&json!(field));
+        supported.push(format!("{label} {} -> {field}{}", constraint(property),
+            if required { " (required via flag or input)" } else { "" }));
     }
-    Some((|| {
-        let mut words = Vec::new();
-        let mut json = false;
-        let mut help = false;
-        for (index, arg) in args.iter().enumerate() {
-            let arg = arg.to_str().ok_or("Help arguments must be valid Unicode")?;
-            match arg {
-                "--json" if !json => json = true,
-                "help" if Some(index) == command_index && !help => help = true,
-                "--help" | "-h" if !help => help = true,
-                option if option.starts_with('-') => {
-                    return Err(format!(
-                        "Unexpected help option '{option}'. Use 'luciddesk-cli help RESOURCE COMMAND [--json]'."
-                    ));
-                }
-                word => words.push(word),
-            }
-        }
-        let doc = document(&words.join("."))?;
-        if json {
-            return Ok(serde_json::to_string(&luciddesk_api::Response::success(
-                "offline",
-                Value::Null,
-                doc,
-            ))
-            .unwrap());
-        }
-        let mut text = format!(
-            "LucidDesk CLI {} (protocol {})\n{}\n\nUsage: {}\nMode: {}\n{}\n",
-            env!("CARGO_PKG_VERSION"), luciddesk_api::VERSION,
-            doc["summary"].as_str().unwrap(), doc["usage"].as_str().unwrap(),
-            doc["availability"].as_str().unwrap(), doc["behavior"].as_str().unwrap()
-        );
-        if let Some(category) = doc["category"].as_str() {
-            text.push_str(&format!("Category: {category}"));
-            if let Some(scope) = doc["effect_scope"].as_str() {
-                text.push_str(&format!("  Effect scope: {scope}"));
-            }
-            text.push('\n');
-        }
-        if let Some(entries) = doc
-            .get(if doc["groups"].is_array() { "groups" } else { "command_details" })
-            .and_then(Value::as_array)
-            .filter(|entries| !entries.is_empty())
-        {
-            text.push_str("\nCommands (use help RESOURCE COMMAND for details):\n");
-            if doc["groups"].is_array() {
-                for (category, title) in [
-                    ("desktop", "Desktop and panes"), ("extension", "LucidDesk extensions"),
-                    ("protocol", "Discovery, plans and receipts"), ("offline", "Offline tools"),
-                ] {
-                    text.push_str(&format!("\n{title}\n"));
-                    for entry in entries.iter().filter(|entry| entry["category"] == category) {
-                        text.push_str(&format!("  {:<22} {}\n", entry["command"].as_str().unwrap(), entry["summary"].as_str().unwrap()));
-                    }
-                }
-            } else {
-                for entry in entries {
-                    text.push_str(&format!("  {:<22} {:<14} {}\n", entry["command"].as_str().unwrap(),
-                        entry["effect_scope"].as_str().unwrap_or(""), entry["summary"].as_str().unwrap()));
-                }
-            }
-        }
-        for (key, label) in [
-            ("field_flags", "Field flags"),
-            ("options", "Options"),
-            ("notes", "Notes"),
-        ] {
-            if let Some(values) = doc[key].as_array().filter(|v| !v.is_empty()) {
-                text.push_str(&format!("\n{label}:\n"));
-                for value in values {
-                    text.push_str(&format!("  {}\n", value.as_str().unwrap()));
-                }
-            }
-        }
-        text.push_str("\nExamples:\n");
-        for (command, detail) in doc["examples"].as_array().unwrap().iter()
-            .zip(doc["example_details"].as_array().unwrap())
-        {
-            text.push_str(&format!("  {}\n    {}\n", detail["purpose"].as_str().unwrap(), command.as_str().unwrap()));
-            if let Some(input) = detail.get("stdin_json") {
-                text.push_str(&format!("    Send UTF-8 JSON to stdin: {input}\n"));
-            }
-        }
-        if let Some(input) = doc["input"].as_str() {
-            text.push_str(&format!("\nInput: {input}\n"));
-        }
-        if let Some(example) = doc.get("classification_input_example") {
-            text.push_str(&format!("\nExample classification.json\n{}\n", serde_json::to_string_pretty(example).unwrap()));
-        }
-        if let Some(fields) = doc["fields"].as_array() {
-            let input_only: Vec<_> = fields.iter().filter(|field| field["input_only"] == true).collect();
-            if !input_only.is_empty() {
-                text.push_str("\nJSON input fields (no direct flag):\n");
-                for field in input_only {
-                    let name = field["name"].as_str().unwrap();
-                    text.push_str(&format!("  {name}{}: {}\n",
-                        if name == "ref" { " (default: created)" } else if field["required"] == true { " (required)" } else { " (optional)" },
-                        constraint(&field["schema"])));
-                }
-            }
-        }
-        if doc["operation_schema"].is_object() {
-            text.push_str("\nFull JSON constraints: add --json to this help command.\n");
-        }
-        Ok(text)
-    })())
+    let fields: Vec<_> = properties.iter().filter(|(name, _)| name.as_str() != "op").map(|(name, schema)| {
+        let aliases: Vec<_> = flags.iter()
+            .filter_map(|&(flag, field, _)| (field == name.as_str()).then_some(flag))
+            .collect();
+        let switch = flags.iter().any(|&(_, field, kind)|
+            field == name.as_str() && kind == crate::shortcuts::Kind::Switch);
+        json!({"name": name, "flags": aliases, "schema": schema,
+            "required": name != "ref" && doc["operation_schema"]["required"].as_array().unwrap().contains(&json!(name)),
+            "default": if name == "ref" { json!("created") } else { schema.get("default").cloned().unwrap_or(Value::Null) },
+            "input_only": aliases.is_empty(), "flag_takes_value": !switch})
+    }).collect();
+    doc["fields"] = json!(fields);
+    doc["field_flags"] = json!(supported);
+    doc["required_fields"] = json!(doc["operation_schema"]["required"].as_array().unwrap().iter()
+        .filter(|field| field.as_str() != Some("op") && field.as_str() != Some("ref")).cloned().collect::<Vec<_>>());
+    doc["options"].as_array_mut().unwrap().push(json!("--dry-run: preview only; without it the shortcut applies immediately after preview"));
+    doc["notes"].as_array_mut().unwrap().push(json!("Fields can be provided using flags, --input, or both without duplicates. Schema required fields apply to the combined payload. Settings, startup and transient actions require separate plans."));
+    Ok(())
+}
+
+pub(super) fn render(topic: &str, format: crate::Format) -> Result<String, String> {
+    if !format.json() {
+        return Ok(text::render(&document(topic)?));
+    }
+    let data = if format == crate::Format::Agent {
+        agent::document(topic)?
+    } else {
+        document(topic)?
+    };
+    Ok(serde_json::to_string(&luciddesk_api::Response::success("offline", Value::Null, data)).unwrap())
+}
+
+#[cfg(test)]
+fn output(raw: &[OsString]) -> Option<Result<String, String>> {
+    match crate::Args::parse(raw) {
+        Ok(args) => args.help.then(|| render(&args.command, args.format)),
+        Err(message) => Some(Err(message)),
+    }
 }
 
 #[cfg(test)]
@@ -465,7 +445,7 @@ mod tests {
     fn classification_help_example_parses_as_a_settings_update() {
         let help = document("settings.update").unwrap();
         let setting = serde_json::to_vec(&help["classification_input_example"]).unwrap();
-        let operation = crate::shortcuts::operation("settings.update", None, None, Default::default(), Some(setting)).unwrap();
+        let operation = crate::shortcuts::operation("settings.update", None, None, std::collections::BTreeMap::new(), Some(setting)).unwrap();
         let wire = serde_json::to_value(operation).unwrap();
         let rules: Value = serde_json::from_str(wire["values"]["desktop.classification"].as_str().unwrap()).unwrap();
         assert_eq!(rules["enabled"], false);
@@ -499,12 +479,12 @@ mod tests {
                     let parent = tempfile::tempdir().unwrap();
                     let index = example_args.iter().position(|arg| arg == "--dest").unwrap();
                     example_args[index + 1] = parent.path().into();
-                    assert!(crate::skill::install::dispatch(&crate::offline_args(&example_args)).unwrap().ok);
+                    assert!(crate::skill::install::dispatch(&crate::Args::parse(&example_args).unwrap()).unwrap().ok);
                     assert_eq!(parent.path().read_dir().unwrap().count(), 0);
                     continue;
                 }
                 if doc["availability"] == "offline" {
-                    assert!(crate::offline_output(&crate::offline_args(&example_args)).unwrap().is_ok(), "{example}");
+                    assert!(crate::offline(&crate::Args::parse(&example_args).unwrap()).unwrap().is_ok(), "{example}");
                     continue;
                 }
                 let parsed = if let Some(input) = example.get("stdin_json") {
@@ -530,9 +510,9 @@ mod tests {
         assert!(overview["output_contract"].is_object());
         assert!(overview.get("overview_help_args").is_none());
         assert!(overview.get("command_details").is_none());
-        assert!(!overview["commands"].as_array().unwrap().is_empty());
+        assert_eq!(overview["commands"].as_array().unwrap().len(), commands().len());
         for entry in overview["groups"].as_array().unwrap() {
-            assert!(!entry["summary"].as_str().unwrap().is_empty());
+            assert_eq!(entry["summary"], topics::summary(entry["command"].as_str().unwrap()));
         }
         for topic in ["schema", "skill", "skill.show"] {
             let doc = document(topic).unwrap();
@@ -549,7 +529,7 @@ mod tests {
         let group = document("folder").unwrap();
         assert!(group.get("output_contract").is_none());
         assert_eq!(group["overview_help_args"], json!(["help", "--json"]));
-        assert!(!group["command_details"].as_array().unwrap().is_empty());
+        assert_eq!(group["command_details"].as_array().unwrap().len(), group["commands"].as_array().unwrap().len());
         let example = group["examples"][0].as_str().unwrap().strip_prefix("luciddesk-cli ").unwrap();
         assert!(output(&args(example)).unwrap().is_ok());
     }
@@ -650,7 +630,7 @@ mod tests {
         let mut names = std::collections::HashSet::new();
         for &(name, key, kind) in FLAGS {
             assert!(names.insert(name), "duplicate flag {name}");
-            assert_eq!(crate::takes_value(name), Some(kind != Kind::Switch));
+            assert_eq!(crate::args::takes_value(name), Some(kind != Kind::Switch));
             let mut found = false;
             for &op in luciddesk_api::OPERATIONS {
                 let schema = luciddesk_api::operation_schema(op).unwrap();
@@ -701,12 +681,7 @@ mod tests {
             assert!(output(&args(command)).unwrap().is_err(), "{command}");
         }
         assert!(output(&[]).unwrap().is_ok());
-        assert!(
-            !document("pane").unwrap()["commands"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
+        assert!(document("pane").unwrap()["commands"].as_array().unwrap().contains(&json!("pane list")));
     }
 }
 

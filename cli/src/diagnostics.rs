@@ -1,7 +1,7 @@
 //! Opt-in transport diagnostics stay on stderr and exclude request/response payloads.
 use luciddesk_api::{Request, Response};
 use serde_json::{Value, json};
-use std::{io::Write, time::Duration};
+use std::{fmt::Write as _, io::Write, time::Duration};
 
 fn event(request: &Request, response: &Response, elapsed: Duration) -> Value {
     json!({
@@ -23,34 +23,46 @@ pub(super) fn trace(request: &Request, response: &Response, elapsed: Duration) {
     let _ = writeln!(std::io::stderr().lock(), "{}", event(request, response, elapsed));
 }
 
+// Escape untrusted terminal values without changing machine-readable output.
+pub(super) fn single_line(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+            result.extend(ch.escape_default());
+        } else {
+            result.push(ch);
+        }
+    }
+    result
+}
+
 pub(super) fn error_text(response: &Response) -> String {
     let Some(error) = &response.error else { return String::new() };
-    // Escape control characters in untrusted messages/IDs without changing JSON output.
-    let single_line = |text: &str| text.chars().flat_map(|c| {
-        if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }
-    }).collect::<String>();
     let mut text = format!("{}: {}\n", single_line(&error.code), single_line(&error.message));
     if !response.request_id.is_empty() {
-        text.push_str(&format!("Request ID: {}\n", single_line(&response.request_id)));
+        writeln!(text, "Request ID: {}", single_line(&response.request_id)).unwrap();
     }
     if let Some(data) = &response.data {
+        if data.pointer("/cli/phase").and_then(Value::as_str) == Some("input")
+            && data.pointer("/next_step/action").and_then(Value::as_str) == Some("read_help")
+            && let Some(help_args) = data.pointer("/next_step/args").and_then(Value::as_array)
+        {
+            let words: Vec<_> = help_args.iter().filter_map(Value::as_str)
+                .filter(|arg| *arg != "--json" && *arg != "--agent").map(single_line).collect();
+            if !words.is_empty() {
+                writeln!(text, "Help: luciddesk-cli {}", words.join(" ")).unwrap();
+                return text;
+            }
+        }
         if let Some(phase) = data.pointer("/cli/phase").and_then(Value::as_str) {
-            text.push_str(&format!("Phase: {}\n", single_line(phase)));
+            writeln!(text, "Phase: {}", single_line(phase)).unwrap();
         }
         if let Some(outcome) = data.pointer("/cli/outcome").and_then(Value::as_str) {
-            text.push_str(&format!("Outcome: {}\n", single_line(outcome)));
+            writeln!(text, "Outcome: {}", single_line(outcome)).unwrap();
         }
         for (field, label) in [("busy", "Busy"), ("next_step", "Next step"), ("recovery", "Recovery")] {
             if let Some(value) = data.get(field) {
-                text.push_str(&format!("{label}: {value}\n"));
-            }
-        }
-        if data.pointer("/next_step/action").and_then(Value::as_str) == Some("read_help") {
-            if let Some(help_args) = data.pointer("/next_step/args").and_then(Value::as_array) {
-                let words: Vec<_> = help_args.iter().filter_map(Value::as_str).filter(|arg| *arg != "--json").map(single_line).collect();
-                if !words.is_empty() {
-                    text.push_str(&format!("Help: luciddesk-cli {}\n", words.join(" ")));
-                }
+                writeln!(text, "{label}: {value}").unwrap();
             }
         }
     }

@@ -53,7 +53,7 @@ pub(super) fn attach(response: &mut Response) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn preview(diff: Value) -> Response {
+    fn preview(diff: &Value) -> Response {
         Response::success("preview", Value::Null, json!({"plan_token":"unchanged-token","diff":diff}))
     }
     #[test]
@@ -61,7 +61,7 @@ mod tests {
         let placements = json!({"a":null,"b":{"pane_id":"1"}});
         let diff = json!({"before":{"panes":[{"id":"1"}],"placements":placements},
             "after":{"panes":[{"id":"1"},{"id":"2","title":"New"}],"placements":placements},"geometry":{"2":{}}});
-        let mut response = preview(diff.clone());
+        let mut response = preview(&diff);
         attach(&mut response);
         let data = response.data.unwrap();
         assert_eq!(data["diff"], diff);
@@ -72,7 +72,7 @@ mod tests {
     }
     #[test]
     fn distinguishes_missing_and_null_and_escapes_pointer_keys() {
-        let mut response = preview(json!({"before":{"removed":null,"a/b~c":1},"after":{"added":null,"a/b~c":2}}));
+        let mut response = preview(&json!({"before":{"removed":null,"a/b~c":1},"after":{"added":null,"a/b~c":2}}));
         attach(&mut response);
         let summary = &response.data.as_ref().unwrap()["diff_summary"];
         assert_eq!(summary["change_count"], 3);
@@ -83,13 +83,13 @@ mod tests {
     #[test]
     fn bounds_summary_and_keeps_runtime_only_sections_visible() {
         let after: Vec<_> = (0..100).collect();
-        let mut response = preview(json!({"before":[],"after":after}));
+        let mut response = preview(&json!({"before":[],"after":after}));
         attach(&mut response);
         let summary = &response.data.as_ref().unwrap()["diff_summary"];
         assert_eq!(summary["change_count"], 100);
         assert_eq!(summary["changes"].as_array().unwrap().len(), LIMIT);
         assert_eq!(summary["truncated"], true);
-        let mut runtime = preview(json!({"runtime_action":{"op":"search.refresh"},"persistence":"none"}));
+        let mut runtime = preview(&json!({"runtime_action":{"op":"search.refresh"},"persistence":"none"}));
         attach(&mut runtime);
         assert_eq!(runtime.data.unwrap()["diff_summary"]["additional_sections"], json!(["persistence","runtime_action"]));
     }

@@ -141,19 +141,17 @@ Everything 搜索与空格预览默认关闭，需单独安装对应工具并满
 1. 打开 **设置 → 通用 → 自动化**，确认 **允许 CLI 与 Agent 控制** 已开启（默认开启）。
 2. 在 **配置 Agent 技能** 中点击 **复制提示词** 并发送给 Agent，按提示安装或更新 `luciddesk-control` 技能目录（复制前会校验配套文件，不会改动桌面）。
 
-也可直接在终端调用内置 CLI 查询状态，或用 `--dry-run` 预演改动：
+也可以在终端直接查看面板，或用 `--agent` 预览一次修改。
 
 ```powershell
-# 只读查询连接状态与现有面板
-.\luciddesk-cli.exe status --json
-.\luciddesk-cli.exe pane list --json
-
-# 预览新建面板的变更摘要与差异（不改动桌面）
-.\luciddesk-cli.exe pane create --title "工作" --dry-run --json
+.\luciddesk-cli.exe status
+.\luciddesk-cli.exe pane list
+.\luciddesk-cli.exe pane create --title "工作" --agent
 ```
 
-- **先预览再执行**：带 `--dry-run` 仅返回结构化差异；省略时预览并应用。同样支持通过 CLI 列出、创建、导出与恢复备份。
-- **升级与手动安装**：应用更新后再次复制提示词即可同步技能，也可按 [安装指南](docs/cli.md#cli-控制开关与-skill-安装) 手动复制，或执行 `skill install --dest <技能父目录> --dry-run --json` 预演（旧副本有本地修改时请先对比备份）。
+- **查找命令**　输入 `pane` 浏览子命令，输入 `pane update --help` 查看参数与示例。
+- **预览修改**　`--agent` 返回 JSON，常用列表只显示关键字段，快捷修改只做预览。审核完整差异后，按 [CLI 使用指南](docs/cli.md#预览一次修改) 提交。脚本仍可用 `--json` 读取完整结果，快捷修改需加 `--dry-run` 才会停在预览。
+- **升级与手动安装**　应用更新后可再次复制提示词，或用 `skill install --dest <技能父目录> --agent` 离线预览。旧副本无清单或有本地修改时，请先对比并备份。详见[安装指南](docs/cli.md#cli-控制开关与-skill-安装)。
 - **文档与隐私**：完整命令见 [CLI 指南](docs/cli.md)，技能说明见 [luciddesk-control](skills/luciddesk-control/SKILL.md)。外部 Agent 可能将查询到的文件名与路径发送给其服务商，详见 [隐私政策](PRIVACY.md)。
 
 <a id="界面截图"></a>
