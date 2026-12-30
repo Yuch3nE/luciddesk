@@ -412,7 +412,24 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
     assert_eq!(state.views[0].model.borrow().folder_navigation, [true, true]);
     navigate(&mut state, ids[0], Navigation::Home).unwrap();
     assert_eq!(state.views[0].model.borrow().folder_navigation, [false, false]);
+    refresh_view(&state, &state.views[1], true);
     check_sibling();
+
+    // A thumbnail received alongside a no-op scan still reaches the model.
+    let sibling = state.folders.get_mut(&ids[1]).unwrap();
+    let (tx, rx) = mpsc::channel();
+    sibling.updates = rx;
+    let mut row = sibling.items[0].clone();
+    row.details.kind = Arc::default();
+    row.image = None;
+    tx.send(Ok(Scan { items: vec![row.clone()], sort: sibling.sort })).unwrap();
+    row.image = Some(Arc::new(assets::Pixels { width: 1, height: 1, data: vec![127; 4] }));
+    senders[1].send(Patch::Images(generation, vec![row])).unwrap();
+    poll(&mut state);
+    let model = model.borrow();
+    assert_eq!(model.items_revision, items_revision);
+    assert_eq!(model.hovered_item, Some(0));
+    assert_eq!(model.items[0].image.as_ref().unwrap().data, [127; 4]);
 }
 
 #[test]
@@ -442,6 +459,23 @@ fn offscreen_file_types_complete_type_sort_without_loading_pixels() {
         assert!(Instant::now() < deadline, "offscreen types did not arrive");
         std::thread::sleep(Duration::from_millis(5));
     }
+    let source = app.folders.get_mut(&id).unwrap();
+    let revision = source.content_revision;
+    source.refresh();
+    while !source.poll_scan() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(source.content_revision, revision);
+    assert!(source.types_requested.get());
+    std::fs::write(root.path().join("more.TXT"), b"fixture").unwrap();
+    while source.items.len() != 4 {
+        source.poll_scan();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(source.items.iter().all(|item| !item.details.kind.is_empty()));
+    assert!(!sort_items(&mut source.items, source.sort));
 }
 
 #[test]
@@ -560,7 +594,7 @@ fn type_jobs_group_extensions_without_merging_folders_or_lossy_paths() {
         rows.push(row);
     }
     let mut jobs = TypeJobs::default();
-    jobs.enqueue(&rows);
+    jobs.enqueue(&rows, false);
     assert_eq!(jobs.items.len(), 5);
     let types = HashMap::from([
         (TypeKey::of(&rows[0].identity), Arc::from("Text")),
@@ -779,6 +813,18 @@ fn name_type_and_size_match_explorer_view_order() {
         let mut items = original.clone();
         sort_items(&mut items, sort);
         assert_eq!(items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), expected, "sort={sort:?}");
+    }
+    let mut rows = original;
+    let mut other = make("a.zip", "ZIP 压缩文件", Some(3));
+    other.identity = ShellIdentity::from_path(r"C:\a.7z");
+    rows.extend([other, make("item", "—", Some(0))]);
+    sort_items(&mut rows, (0, false));
+    for order in [(1, false), (1, true)] {
+        let mut full = rows.clone();
+        let mut grouped = rows.clone();
+        sort_items(&mut full, order);
+        sort_rows(&mut grouped, order, true);
+        assert!(full.iter().zip(grouped).all(|(a, b)| a.identity == b.identity));
     }
 }
 
@@ -1452,4 +1498,229 @@ fn folder_model_loads_saved_sort_immediately_and_worker_tracks_sort_updates() {
     let rescanned = app.folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     assert_eq!(rescanned.sort, (3, false));
     assert_eq!(rescanned.items.iter().map(file_name).collect::<Vec<_>>(), ["small.txt", "large.txt"]);
+}
+
+#[test]
+fn unchanged_rescan_keeps_enriched_rows_and_visible_pixels() {
+    let request = Arc::new(Commands::new().unwrap());
+    let (scans, updates) = mpsc::channel();
+    let (_images, patches) = mpsc::channel();
+    let mut source = Source::with_receivers(
+        PathBuf::from(r"C:\test"), request.clone(), Arc::default(), updates, patches,
+    );
+    let item = patch_item();
+    let mut row = item.clone();
+    row.image = None;
+    row.details.kind = Arc::default();
+    source.apply_scan(Ok(vec![item.clone()]));
+    source.viewport = Some((128, HashMap::from([(item.identity.clone(), 0)])));
+    source.loaded_resolutions.insert(item.identity.clone(), 128);
+    let revision = source.content_revision;
+    let generation = request.image_generation.load(std::sync::atomic::Ordering::Acquire);
+    source.loading = true;
+    scans.send(Ok(Scan { items: vec![row.clone()], sort: (0, false) })).unwrap();
+    assert!(source.poll_scan());
+    assert!(!source.loading && source.status.is_none());
+    assert!(source.items[0].image.is_some());
+    assert_eq!(source.items[0].details.kind, item.details.kind);
+    assert_eq!(source.content_revision, revision);
+    assert_eq!(request.image_generation.load(std::sync::atomic::Ordering::Acquire), generation);
+    assert_eq!(source.loaded_resolutions.get(&item.identity), Some(&128));
+
+    row.details.hidden = true;
+    source.apply_scan(Ok(vec![row.clone()]));
+    assert!(source.items[0].details.hidden);
+    assert_ne!(source.content_revision, revision);
+    row.details.size = Some(42);
+    source.apply_scan(Ok(vec![row]));
+    assert_eq!(source.items[0].details.size, Some(42));
+    assert!(source.items[0].image.is_none());
+}
+
+fn folder_state(root: &Path) -> (Rc<RefCell<PaneApp>>, PanelId) {
+    let id = PanelId::new(1);
+    let mut app = super::super::tests::test_state();
+    let panel = app.workspace.panel_mut(id).unwrap();
+    panel.set_folder(Some(root.into()));
+    panel.set_list_view(true);
+    app.store.save_workspace(&app.workspace).unwrap();
+    let state = Rc::new(RefCell::new(app));
+    create_view(&state, id).unwrap();
+    (state, id)
+}
+
+fn wait_for_folder(state: &RefCell<PaneApp>, id: PanelId, ready: impl Fn(&Source) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !ready(&state.borrow().folders[&id]) {
+        assert!(Instant::now() < deadline, "folder snapshot did not arrive");
+        poll(&mut state.borrow_mut());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn wait_for_scan(state: &RefCell<PaneApp>, id: PanelId) {
+    wait_for_folder(state, id, |s| !s.loading);
+    assert!(state.borrow().folders[&id].status.is_none());
+}
+
+#[test]
+fn hidden_type_column_waits_until_shown_or_requested() {
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("sample.txt"), b"test").unwrap();
+    let (state, id) = folder_state(root.path());
+    state.borrow().views[0].model.borrow_mut().folder_visible_columns = 1;
+    wait_for_scan(&state, id);
+    assert!(!state.borrow().folders[&id].types_requested.get());
+    toggle_column(&state.borrow(), id, columns::index(FolderColumn::Type)).unwrap();
+    assert!(state.borrow().folders[&id].types_requested.get());
+    wait_for_folder(&state, id, |s| !s.items[0].details.kind.is_empty());
+    let kind = state.borrow().folders[&id].items[0].details.kind.clone();
+    assert_eq!(state.borrow().views[0].model.borrow().items[0].details.kind, kind);
+
+    // An association change should refresh cached labels on demand, even
+    // though no directory entry or timestamp changed.
+    toggle_column(&state.borrow(), id, columns::index(FolderColumn::Type)).unwrap();
+    state.borrow_mut().folders.get_mut(&id).unwrap().items[0].details.kind = "outdated".into();
+    invalidate_types();
+    poll(&mut state.borrow_mut());
+    assert!(state.borrow().folders[&id].needs_types());
+    toggle_column(&state.borrow(), id, columns::index(FolderColumn::Type)).unwrap();
+    wait_for_folder(&state, id, |s| s.items[0].details.kind == kind);
+}
+
+#[test]
+fn back_restores_the_child_by_identity_and_the_parent_scroll() {
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    for i in 0..40 {
+        std::fs::create_dir(root.path().join(format!("item-{i:02}"))).unwrap();
+    }
+    let (state, id) = folder_state(root.path());
+    wait_for_scan(&state, id);
+    let model = state.borrow().views[0].model.clone();
+    let child = model.borrow().items[18].identity.file_system_path().unwrap().to_owned();
+    model.borrow_mut().scroll = 18;
+    model.borrow_mut().select_item(18, false, false);
+    navigate(&mut state.borrow_mut(), id, Navigation::Open(child.clone())).unwrap();
+    wait_for_scan(&state, id);
+    std::fs::create_dir(root.path().join("aaa")).unwrap();
+    navigate(&mut state.borrow_mut(), id, Navigation::Back).unwrap();
+    wait_for_scan(&state, id);
+    let view = model.borrow();
+    assert_eq!(view.scroll, 18);
+    assert_eq!(view.selected, Some(19));
+    assert_eq!(view.items[19].identity.file_system_path(), Some(child.as_path()));
+    assert_eq!(view.selection.len(), 1);
+}
+
+#[test]
+fn inline_navigation_uses_scanned_attributes_even_if_the_entry_has_disappeared() {
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let (state, id) = folder_state(root.path());
+    wait_for_scan(&state, id);
+    std::fs::remove_dir(&child).unwrap();
+    assert_eq!(entry_mode::navigation_target(&state.borrow(), id, 0).unwrap(), Some(child.clone()));
+    navigate(&mut state.borrow_mut(), id, Navigation::Open(child.clone())).unwrap();
+    wait_for_folder(&state, id, |s| !s.loading);
+    let model = state.borrow().views[0].model.clone();
+    assert!(model.borrow().folder_status.is_some());
+    assert_eq!(model.borrow().folder_navigation, [true, true]);
+    let reopened = create_model(&state.borrow(), id).unwrap();
+    assert_eq!(reopened.folder.as_deref(), Some(child.as_path()));
+    assert!(!reopened.loading && reopened.folder_status.is_some());
+    assert_eq!(reopened.folder_navigation, [true, true]);
+    // A file with the same path must not inherit the deleted folder's focus.
+    std::fs::write(child, b"replacement").unwrap();
+    navigate(&mut state.borrow_mut(), id, Navigation::Back).unwrap();
+    wait_for_scan(&state, id);
+    let view = model.borrow();
+    assert!(view.folder_status.is_none());
+    assert_eq!(view.items.len(), 1);
+    assert!(view.selected.is_none() && view.selection.is_empty());
+}
+
+#[test]
+fn directory_changes_preempt_queued_type_lookups() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = images::SharedCache::default();
+    let guard = cache.lock().unwrap();
+    let source = Source::start_with(root.path().into(), wake::Wake::default(), cache.clone(), (0, false)).unwrap();
+    // Pause the worker after its first scan, before it can service any jobs.
+    let images = source.request.image_request.lock().unwrap();
+    drop(guard);
+    let timeout = Duration::from_secs(8);
+    assert!(source.updates.recv_timeout(timeout).unwrap().unwrap().items.is_empty());
+    // Three batches would block on the two-slot patch channel if the watcher
+    // were checked only after the entire queue had drained.
+    let identity = ShellIdentity::from_path(root.path().join("sample.txt"));
+    source.request.type_jobs.lock().unwrap().items = vec![identity; TYPE_CHUNK_SIZE * 3].into();
+    std::fs::write(root.path().join("new.txt"), b"data").unwrap();
+    drop(images);
+    let snapshot = source.updates.recv_timeout(timeout).unwrap().unwrap();
+    assert_eq!(snapshot.items.len(), 1);
+    assert_eq!(file_name(&snapshot.items[0]), "new.txt");
+    assert!(source.request.type_jobs.lock().unwrap().items.is_empty());
+}
+
+#[test]
+fn rescan_retains_only_types_still_used_by_files() {
+    let mut names = TypeNames::new();
+    for index in 0..1024 {
+        let id = ShellIdentity::from_path(format!("file.ext{index}"));
+        names.insert(TypeKey::of(&id), ("temporary".into(), false));
+    }
+    let mut row = patch_item();
+    names.insert(TypeKey::of(&row.identity), ("PNG".into(), false));
+    reuse_types(std::slice::from_mut(&mut row), &mut names);
+    assert_eq!(&*row.details.kind, "PNG");
+    assert_eq!(names.len(), 1);
+    assert!(names.capacity() < TYPE_CHUNK_SIZE);
+    row.details.folder = true;
+    reuse_types(std::slice::from_mut(&mut row), &mut names);
+    assert!(names.is_empty());
+}
+
+#[test]
+fn retired_snapshots_are_bounded_and_released_by_idle_worker() {
+    let commands = Commands::new().unwrap();
+    commands.retire(vec![patch_item(); 1024]);
+    commands.retire(vec![patch_item(); 2048]);
+    assert_eq!(commands.retired.lock().unwrap().len(), 1024);
+    let root = tempfile::tempdir().unwrap();
+    let source = Source::start(root.path().into(), wake::Wake::default()).unwrap();
+    source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    let rows = vec![patch_item(); 1024];
+    let image = Arc::downgrade(rows[0].image.as_ref().unwrap());
+    source.request.retire(rows);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while image.strong_count() != 0 {
+        assert!(Instant::now() < deadline, "retired rows held by idle worker");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(source.request.retired.lock().unwrap().is_empty());
+    assert!(source.updates.try_recv().is_err());
+}
+
+#[test]
+fn long_folder_paths_are_watched_without_rewriting_child_identities() {
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("项目 空格".repeat(24)).join("子目录".repeat(60));
+    std::fs::create_dir_all(&path).unwrap();
+    let watcher = Watch::new(&path).expect("long path watch");
+    let file = path.join("记录.txt");
+    std::fs::write(&file, b"test").unwrap();
+    let result = unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(watcher.0, 3000) };
+    assert_eq!(result, windows_sys::Win32::Foundation::WAIT_OBJECT_0);
+    let items = scan_folder(&path, visibility::Visibility::default(), || false).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].identity.file_system_path(), Some(file.as_path()));
+    let kind = file_type(&ShellIdentity::from_path(r"C:\记录.txt"));
+    assert_ne!(kind, "—");
+    assert_eq!(file_type(&items[0].identity), kind);
+    assert_eq!(file_type(&ShellIdentity::from_path(file.canonicalize().unwrap())), kind);
 }

@@ -69,7 +69,6 @@ ui-group-not-found = { "Эта панель не найдена. Продолж�
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "Не удалось открыть папку. Проверьте путь и права доступа.\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "Папка недоступна" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "Выберите папку для отображения" }

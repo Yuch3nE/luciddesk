@@ -132,20 +132,6 @@ impl ItemDetails {
     }
 }
 
-fn same_items(left: &[Item], right: &[Item]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(a, b)| {
-            a.identity == b.identity
-                && a.details == b.details
-                && a.label == b.label
-                && match (&a.image, &b.image) {
-                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                    (None, None) => true,
-                    _ => false,
-                }
-        })
-}
-
 mod model;
 use model::GroupModel;
 
@@ -488,6 +474,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         .panel(id)
         .ok_or(crate::i18n::text("panel-or-tab-unavailable"))?;
     let items = items_for(state, id);
+    let source = panel.folder().and_then(|_| state.folders.get(&id));
     let (folder_visible_columns, folder_columns_inherited) = if panel.folder().is_some() {
         folder::column_selection(&state.store, id)?
     } else {
@@ -503,10 +490,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         tabs: Vec::new(),
         active_tab: id,
         sort_orders: state.sorting.orders.clone(),
-        folder_sort: state
-            .folders
-            .get(&id)
-            .map_or((0, false), |source| source.sort),
+        folder_sort: source.map_or((0, false), |source| source.sort),
         folder_columns: if panel.folder().is_some() {
             folder::saved_columns(&state.store, id)?
         } else {
@@ -514,13 +498,14 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         },
         folder_visible_columns,
         folder_columns_inherited,
-        folder_navigation: [false; 2],
+        folder_navigation: source.map_or([false; 2], folder::Source::navigation),
         list_view: panel.list_view(),
         fixed_grid: panel.fixed_grid(),
         icon_display: panel.icon_display(),
         free_layout: panel.free_layout(),
-        folder: panel.folder().map(Path::to_path_buf),
-        folder_status: None,
+        folder: source.map(|source| source.path.clone()).or_else(|| panel.folder().map(Path::to_path_buf)),
+        folder_status: source.and_then(|source| source.status.clone()),
+        folder_revision: source.map_or(0, |source| source.content_revision),
         options: state.workspace.panel_options(panel.id()),
         tab_style: interface_flags::panel_tab_style(panel.tab_style()),
         tab_underline_accent: interface_flags::TAB_UNDERLINE_ACCENT.get(),
@@ -562,7 +547,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         collapsed: panel.collapsed(),
         // Desktop membership is available before creating the view. Only folder
         // sources have an asynchronous inventory to wait for; icons load separately.
-        loading: panel.folder().is_some(),
+        loading: panel.folder().is_some() && source.is_none_or(|source| source.loading),
     })
 }
 
@@ -732,20 +717,20 @@ fn refresh_view(state: &PaneApp, view: &View, force: bool) {
         }
     }
     let items = if let Some(source) = source {
-        // Compare the borrowed snapshot before cloning names, metadata and pixel Arcs.
-        if !force && same_items(&model.items, &source.items) && !model.loading {
-            return;
-        }
-        source.items.clone()
+        // A forced layout refresh still needs scroll clamping and a repaint,
+        // but an unchanged folder never needs to clone or remap its rows.
+        (model.folder_revision != source.content_revision).then(|| source.items.clone())
     } else {
         let current = (!force && !model.loading).then_some(model.items.as_slice());
-        let Some(items) = desktop_items_for(state, view.id, current) else {
-            return;
-        };
-        items
+        desktop_items_for(state, view.id, current)
     };
-    model.replace_items(items);
-    model.hovered_item = None;
+    if let Some(items) = items {
+        model.replace_items(items);
+        model.folder_revision = source.map_or(0, |source| source.content_revision);
+        model.hovered_item = None;
+    } else if !force {
+        return;
+    }
     let hwnd = view.window.hwnd().cast();
     let mut bounds = RECT::default();
     unsafe {

@@ -69,7 +69,6 @@ ui-group-not-found = { "找不到此面板，无法继续操作。" }
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "无法读取此文件夹的内容。\u000A\u000A错误详情：\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "文件夹不可访问" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "选择要显示的文件夹" }

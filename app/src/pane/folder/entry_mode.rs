@@ -47,8 +47,8 @@ pub(in crate::pane) fn navigation_target(
     let target = model
         .items
         .get(index)
-        .and_then(|item| item.identity.file_system_path())
-        .filter(|path| path.is_dir());
+        .filter(|item| item.details.folder)
+        .and_then(|item| item.identity.file_system_path());
     // Read only on folder activation: settings take effect immediately without
     // per-view copies or additional work in the rendering and polling paths.
     if target.is_some() && EntryMode::load(&state.store)? == EntryMode::Inline {

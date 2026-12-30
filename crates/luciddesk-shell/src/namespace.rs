@@ -195,7 +195,7 @@ pub fn visit_folder(
     }
     // Find data contains type/hidden attributes and timestamps in the same read.
     // No per-child metadata fallback can turn an unknown directory into a file.
-    let pattern = windows_sys::wide(path.join("*"));
+    let pattern = windows_sys::wide_file_path(path.join("*"));
     let mut data = WIN32_FIND_DATAW::default();
     let handle = unsafe { FindFirstFileW(pattern.as_ptr(), &raw mut data) };
     if handle == INVALID_HANDLE_VALUE {

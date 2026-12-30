@@ -327,7 +327,9 @@ impl TypeCache {
 /// Ask for the file's own registered type via attributes; never touches disk or resolves shortcuts.
 pub(super) fn query_file_type(path: &Path) -> String {
     use windows_sys::Win32::{Storage::FileSystem::FILE_ATTRIBUTE_NORMAL, UI::Shell::*};
-    let wide = windows_sys::wide(path);
+    // SHGFI_USEFILEATTRIBUTES needs only the file name. Shell rejects verbatim
+    // prefixes even when the underlying file is well within MAX_PATH.
+    let wide = windows_sys::wide(path.file_name().unwrap_or(path.as_os_str()));
     let mut info = SHFILEINFOW::default();
     if unsafe {
         SHGetFileInfoW(

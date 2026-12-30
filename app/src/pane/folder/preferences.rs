@@ -56,6 +56,9 @@ pub(in crate::pane) fn toggle_column(
     let mut model = view.model.borrow_mut();
     model.folder_visible_columns = visible;
     model.folder_columns_inherited = false;
+    if let Some(source) = state.folders.get(&id) {
+        source.request_visible_types(&model);
+    }
     drop(model);
     state.invalidate_panel_settings(id);
     unsafe {

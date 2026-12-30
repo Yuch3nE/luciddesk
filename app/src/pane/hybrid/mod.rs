@@ -426,6 +426,7 @@ pub(super) fn start_connection(
                 notify.set(true);
                 if (lparam as u32 & windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED.0) != 0 {
                     shortcut::invalidate();
+                    folder::invalidate_types();
                 }
                 work_ready.notify();
                 if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Debug) {

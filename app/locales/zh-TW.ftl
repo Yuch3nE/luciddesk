@@ -69,7 +69,6 @@ ui-group-not-found = { "找不到此面板，無法繼續操作。" }
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "無法讀取資料夾，請檢查路徑或存取權限。\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "資料夾無法存取" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "選擇要對應的資料夾" }

@@ -69,7 +69,6 @@ ui-group-not-found = { "Dieses Panel wurde nicht gefunden. Der Vorgang kann nich
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "Ordner konnte nicht gelesen werden. Pfad und Berechtigungen prüfen.\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "Ordner nicht zugänglich" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "Anzuzeigenden Ordner auswählen" }

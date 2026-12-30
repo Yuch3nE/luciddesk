@@ -25,6 +25,16 @@ fn next_content_revision() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+// Shell association notifications arrive on the pane thread. Hidden type
+// columns pick up the new names on demand, without rescanning the directory.
+thread_local! {
+    static TYPE_REVISION: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(super) fn invalidate_types() {
+    TYPE_REVISION.set(TYPE_REVISION.get().wrapping_add(1));
+}
+
 struct Scan {
     items: Vec<Item>,
     sort: (u8, bool),
@@ -85,7 +95,8 @@ fn scan_folder(
 pub(super) struct Source {
     pub path: PathBuf,
     root: PathBuf,
-    history: Vec<PathBuf>,
+    history: Vec<(PathBuf, usize)>,
+    pending_return: Option<(PathBuf, usize)>,
     pub sort: (u8, bool),
     request: Arc<Commands>,
     cache: images::SharedCache,
@@ -97,6 +108,7 @@ pub(super) struct Source {
     pub content_revision: u64,
     scan_generation: u64,
     types_requested: Cell<bool>,
+    type_revision: Cell<u64>,
     types_queried: Cell<bool>,
     pub status: Option<String>,
     pub loading: bool,
@@ -137,6 +149,16 @@ impl Source {
         }
     }
 
+    fn needs_types(&self) -> bool {
+        !self.types_requested.get() || self.type_revision.get() != TYPE_REVISION.get()
+    }
+
+    pub(super) fn request_visible_types(&self, model: &GroupModel) {
+        if self.needs_types() && shows_types(model) {
+            self.request_types();
+        }
+    }
+
     fn request_types(&self) {
         use std::sync::atomic::Ordering;
         if self.loading || self.worker_stopped || !self.request.active.load(Ordering::Acquire) {
@@ -149,10 +171,12 @@ impl Source {
             return;
         }
         self.types_queried.set(false);
-        if self.types_requested.replace(true) {
+        let revision = TYPE_REVISION.get();
+        let recheck = self.type_revision.replace(revision) != revision;
+        if self.types_requested.replace(true) && !recheck {
             return;
         }
-        jobs.enqueue(&self.items);
+        jobs.enqueue(&self.items, recheck);
         if !jobs.items.is_empty() {
             self.request.signal();
         }
@@ -279,16 +303,33 @@ impl Source {
     }
 
     fn apply_scan_with(&mut self, result: Result<Vec<Item>, String>, applied_sort: Option<(u8, bool)>) {
-        self.content_revision = next_content_revision();
         self.loading = false;
         match result {
-            Ok(items) => {
-                self.cancel_images();
-                self.items = items;
-                if applied_sort != Some(self.sort) {
-                    sort_items(&mut self.items, self.sort);
-                }
+            Ok(mut items) => {
                 self.status = None;
+                if applied_sort != Some(self.sort) {
+                    sort_items(&mut items, self.sort);
+                }
+                // A scan may lack type names and pixels already present on screen.
+                // Neither absence makes an otherwise identical snapshot stale.
+                let mut complete = true;
+                if self.items.len() == items.len() && self.items.iter().zip(&items).all(|(old, new)| {
+                    complete &= old.details.folder || !old.details.kind.is_empty();
+                    same_revision(old, new)
+                        && old.label == new.label
+                        && old.details.modified == new.details.modified
+                        && old.details.hidden == new.details.hidden
+                        && old.details.shortcut == new.details.shortcut
+                        && (new.details.kind.is_empty() || old.details.kind == new.details.kind)
+                }) {
+                    self.types_requested.set(complete);
+                } else {
+                    self.types_requested.set(items.iter().all(|row| row.details.folder || !row.details.kind.is_empty()));
+                    self.cancel_images();
+                    std::mem::swap(&mut self.items, &mut items);
+                    self.content_revision = next_content_revision();
+                }
+                if !self.worker_stopped { self.request.retire(items); }
             }
             Err(error) => {
                 crate::error_report::log("folder.scan", &error);
@@ -308,7 +349,7 @@ fn decode_sort(bits: u8) -> (u8, bool) {
 
 // SHGFI_USEFILEATTRIBUTES returns a type name for the extension. Send one
 // representative path per key, even when thousands of rows share that key.
-#[derive(Eq, Hash, PartialEq)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 enum TypeKey {
     File(Option<std::ffi::OsString>),
     Namespace,
@@ -323,6 +364,24 @@ impl TypeKey {
     }
 }
 
+// A directory worker remembers one shared Shell label per live extension.
+// Mark entries used by the next snapshot and release obsolete names immediately.
+type TypeNames = HashMap<TypeKey, (Arc<str>, bool)>;
+
+fn reuse_types(items: &mut [Item], names: &mut TypeNames) {
+    if names.is_empty() { return; }
+    for item in items {
+        if !item.details.folder && let Some((kind, used)) = names.get_mut(&TypeKey::of(&item.identity)) {
+            item.details.kind.clone_from(kind);
+            *used = true;
+        }
+    }
+    names.retain(|_, (_, used)| std::mem::take(used));
+    if names.capacity() > TYPE_CHUNK_SIZE && names.len() < names.capacity() / 4 {
+        names.shrink_to_fit();
+    }
+}
+
 #[derive(Default)]
 struct TypeJobs {
     scan_generation: u64,
@@ -330,10 +389,11 @@ struct TypeJobs {
 }
 
 impl TypeJobs {
-    fn enqueue(&mut self, items: &[Item]) {
+    fn enqueue(&mut self, items: &[Item], recheck: bool) {
+        if recheck { self.items.clear(); }
         let mut seen = HashSet::new();
         for item in items {
-            if !item.details.folder && item.details.kind.is_empty()
+            if !item.details.folder && (recheck || item.details.kind.is_empty())
                 && seen.insert(TypeKey::of(&item.identity))
             {
                 self.items.push_back(item.identity.clone());
@@ -360,6 +420,7 @@ struct Commands {
     image_generation: std::sync::atomic::AtomicU64,
     image_request: Mutex<Option<ImageRequest>>,
     type_jobs: Mutex<TypeJobs>,
+    retired: Mutex<Vec<Item>>,
 }
 impl Commands {
     #[cfg(test)]
@@ -388,6 +449,7 @@ impl Commands {
             image_generation: 0.into(),
             image_request: Mutex::new(None),
             type_jobs: Mutex::default(),
+            retired: Mutex::default(),
         })
     }
     fn current_sort(&self) -> (u8, bool) {
@@ -453,6 +515,15 @@ impl Commands {
         self.signal();
     }
 
+    // A large snapshot owns thousands of path and label allocations. Let the
+    // existing worker free at most one batch without blocking the UI on a lock.
+    fn retire(&self, items: Vec<Item>) {
+        if items.len() >= 1024 && let Ok(mut slot) = self.retired.try_lock() && slot.is_empty() {
+            *slot = items;
+            self.signal();
+        }
+    }
+
     fn finish_images(&self, generation: u64) {
         use std::sync::atomic::Ordering;
         let _pending = self.image_request.lock().unwrap();
@@ -510,7 +581,7 @@ fn wait_for_change(handles: &[windows_sys::Win32::Foundation::HANDLE], timeout: 
 impl Watch {
     fn new(path: &Path) -> Option<Self> {
         use windows_sys::Win32::Storage::FileSystem::*;
-        let path = windows_sys::wide(path);
+        let path = windows_sys::wide_file_path(path);
         let handle = unsafe {
             FindFirstChangeNotificationW(
                 path.as_ptr(),
@@ -522,7 +593,7 @@ impl Watch {
                     | FILE_NOTIFY_CHANGE_LAST_WRITE,
             )
         };
-        (handle != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE).then_some(Self(handle))
+        (handle != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE).then(|| Self(handle))
     }
 }
 impl Drop for Watch {
@@ -583,9 +654,13 @@ impl Source {
                 let mut visibility = visibility::Visibility::default();
                 let cache = worker_cache;
                 let mut completed_types = Vec::new();
+                let mut known_types = TypeNames::new();
                 let mut scan_failed = false;
                 loop {
                     if commands.stop.load(Ordering::Acquire) { break; }
+                    let retired = std::mem::take(&mut *commands.retired.lock().unwrap());
+                    drop(retired);
+                    let mut busy = false;
                     if commands.active.load(Ordering::Acquire) {
                         if commands.rescan.swap(false, Ordering::AcqRel) {
                             let applied_sort = commands.current_sort();
@@ -596,6 +671,7 @@ impl Source {
                             let result = result
                                 .map(|mut items| {
                                     images::reconcile_folder(&cache, &root, &items, &commands);
+                                    reuse_types(&mut items, &mut known_types);
                                     sort_items(&mut items, applied_sort);
                                     Scan { items, sort: applied_sort }
                                 })
@@ -618,37 +694,48 @@ impl Source {
                             images::enrich(request, &commands, &cache, &image_sender, &wake);
                             commands.finish_images(generation);
                             wake.notify();
-                            continue;
-                        }
-                        match commands.read_type_chunk(&mut completed_types, file_type) {
-                            TypeProgress::Idle => {}
-                            TypeProgress::Continue => continue,
-                            TypeProgress::Ready(patch) => {
-                                if image_sender.send(patch).is_err() { break; }
-                                wake.notify();
-                                continue;
+                            busy = true;
+                        } else {
+                            match commands.read_type_chunk(&mut completed_types, file_type) {
+                                TypeProgress::Idle => {}
+                                TypeProgress::Continue => busy = true,
+                                TypeProgress::Ready(update) => {
+                                    if let Patch::Types(_, labels) = &update {
+                                        known_types.extend(labels.iter().map(|(key, kind)| (key.clone(), (kind.clone(), false))));
+                                    }
+                                    if image_sender.send(update).is_err() { break; }
+                                    wake.notify();
+                                    busy = true;
+                                }
                             }
                         }
                     } else {
                         completed_types = Vec::new();
                     }
                     use windows_sys::Win32::System::Threading::*;
-                    let mut handles = [commands.event.as_raw_handle(), std::ptr::null_mut(), std::ptr::null_mut()];
-                    let settings_index = if let Some(watch) = &watch {
-                        handles[1] = watch.0;
-                        2
-                    } else {
-                        1
-                    };
-                    let mut count = settings_index;
+                    // Check notifications between batches. Directory changes take
+                    // priority over a stream of new viewport requests.
+                    let mut handles = [std::ptr::null_mut(); 3];
+                    let mut count = 0;
+                    if let Some(watch) = &watch {
+                        handles[count] = watch.0;
+                        count += 1;
+                    }
+                    let settings_index = count;
                     if let Some(settings_watch) = &settings_watch {
                         handles[count] = settings_watch.event();
                         count += 1;
                     }
-                    let result = wait_for_change(
-                        &handles[..count],
-                        if (watch.is_some() && !scan_failed) || !commands.active.load(std::sync::atomic::Ordering::Acquire) { INFINITE } else { 2000 },
-                    );
+                    handles[count] = commands.event.as_raw_handle();
+                    let timeout = if busy {
+                        0
+                    } else if (watch.is_some() && !scan_failed) || !commands.active.load(Ordering::Acquire) {
+                        INFINITE
+                    } else {
+                        2000
+                    };
+                    let result = wait_for_change(&handles[..=count], timeout);
+                    if busy && result == windows_sys::Win32::Foundation::WAIT_TIMEOUT { continue; }
                     if commands.stop.load(std::sync::atomic::Ordering::Acquire) {
                         break;
                     }
@@ -664,13 +751,14 @@ impl Source {
                         }
                         continue;
                     }
-                    if result == 1 || result == windows_sys::Win32::Foundation::WAIT_TIMEOUT {
+                    let directory_changed = result == 0 && watch.is_some();
+                    if directory_changed || result == windows_sys::Win32::Foundation::WAIT_TIMEOUT {
                         commands.rescan.store(true, Ordering::Release);
                     }
-                    if result == 1 {
+                    if directory_changed {
                         if unsafe {
                             windows_sys::Win32::Storage::FileSystem::FindNextChangeNotification(
-                                handles[1],
+                                handles[0],
                             )
                         } == 0
                         {
@@ -704,6 +792,7 @@ impl Source {
         Self {
             root: path.clone(),
             history: Vec::new(),
+            pending_return: None,
             sort: request.current_sort(),
             path,
             request,
@@ -716,6 +805,7 @@ impl Source {
             content_revision: next_content_revision(),
             scan_generation: 0,
             types_requested: Cell::new(false),
+            type_revision: Cell::new(TYPE_REVISION.get()),
             types_queried: Cell::new(false),
             status: None,
             loading: true,
@@ -759,12 +849,6 @@ pub(super) fn ensure(state: &mut PaneApp, id: PanelId) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Default)]
-struct ViewPatch {
-    types: HashMap<TypeKey, Arc<str>>,
-    images: Vec<(usize, ShellIdentity, Arc<assets::Pixels>)>,
-}
-
 fn apply_type(item: &mut Item, types: &HashMap<TypeKey, Arc<str>>) -> bool {
     if types.is_empty() || item.details.folder { return false; }
     let Some(kind) = types.get(&TypeKey::of(&item.identity)) else { return false; };
@@ -774,10 +858,16 @@ fn apply_type(item: &mut Item, types: &HashMap<TypeKey, Arc<str>>) -> bool {
 }
 
 impl Source {
-    fn poll_patches(&mut self) -> (ViewPatch, bool) {
+    /// Patch matching snapshots in place. A replaced or reordered snapshot is
+    /// copied once by `refresh_view`, including any images that arrived with it.
+    fn poll_patches(&mut self, view: Option<&View>) -> bool {
+        let Ok(first) = self.images.try_recv() else { return false; };
+        let mut model = view.map(|v| v.model.borrow_mut())
+            .filter(|m| m.folder_revision == self.content_revision);
         let generation = self.request.image_generation.load(std::sync::atomic::Ordering::Acquire);
-        let mut patch = ViewPatch::default();
-        while let Ok(batch) = self.images.try_recv() {
+        let mut images_changed = false;
+        let mut types = HashMap::new();
+        for batch in std::iter::once(first).chain(self.images.try_iter()) {
             match batch {
                 Patch::Images(request, batch) if request == generation => {
                     let Some((size, wanted)) = &self.viewport else { continue; };
@@ -787,107 +877,123 @@ impl Source {
                         let item = &mut self.items[index];
                         if !same_revision(item, &update) { continue; }
                         let Some(image) = update.image else { continue; };
-                        self.loaded_resolutions.insert(update.identity.clone(), *size);
-                        if replace_image(item, image) && let Some(image) = &item.image {
-                            patch.images.push((index, update.identity, Arc::clone(image)));
+                        self.loaded_resolutions.insert(update.identity, *size);
+                        if replace_image(item, image) && let Some(model) = &mut model {
+                            model.items[index].image.clone_from(&item.image);
+                            images_changed = true;
                         }
                     }
                 }
-                Patch::Types(scan, batch) if scan == self.scan_generation => patch.types.extend(batch),
+                Patch::Types(scan, batch) if scan == self.scan_generation => types.extend(batch),
                 Patch::Images(..) | Patch::Types(..) => {}
             }
         }
-        let mut reordered = false;
-        if !patch.types.is_empty() {
-            let mut changed = false;
-            for item in &mut self.items {
-                changed |= apply_type(item, &patch.types);
-            }
-            if changed {
-                self.content_revision = next_content_revision();
-                if self.sort.0 == columns::index(FolderColumn::Type) {
-                    reordered = sort_items(&mut self.items, self.sort);
+        let mut types_changed = false;
+        if !types.is_empty() {
+            // Before the first type lookup the entire file group is already
+            // name-sorted. Later, partial updates may cross existing groups.
+            let mut name_ordered = true;
+            for (index, item) in self.items.iter_mut().enumerate() {
+                name_ordered &= item.details.folder || item.details.kind.is_empty();
+                if apply_type(item, &types) {
+                    types_changed = true;
+                    if let Some(model) = &mut model {
+                        model.items[index].details.kind.clone_from(&item.details.kind);
+                    }
                 }
-            } else {
-                patch.types.clear();
+            }
+            if types_changed {
+                self.content_revision = next_content_revision();
+                if self.sort.0 == columns::index(FolderColumn::Type)
+                    && sort_rows(&mut self.items, self.sort, name_ordered)
+                {
+                    return true;
+                }
             }
         }
-        (patch, reordered)
+        if let Some(mut model) = model && (images_changed || types_changed) {
+            model.folder_revision = self.content_revision;
+            if images_changed { model.image_revision = model.image_revision.wrapping_add(1); }
+            drop(model);
+            if let Some(view) = view {
+                window::common::invalidate(view.window.hwnd().cast());
+            }
+        }
+        false
     }
 }
 
 pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
-    let mut refresh = HashMap::new();
-    let mut repaint = HashMap::<PanelId, ViewPatch>::new();
+    let mut refresh = Vec::new();
     for (&id, source) in &mut state.folders {
-        // Each update is a complete snapshot. Sort and publish only the newest
-        // one when the UI was busy while several scans completed.
+        let view = state.views.iter().find(|view| view.id == id);
+        let revision = source.content_revision;
         let scanned = source.poll_scan();
-        if !source.types_requested.get()
-            && (source.sort.0 == columns::index(FolderColumn::Type) || source.types_queried.get()
-                || state.workspace.panel(id).is_some_and(Panel::list_view))
+        let changed = revision != source.content_revision;
+        let visible_types = || view.map_or_else(
+            || state.workspace.panel(id).is_some_and(Panel::list_view),
+            |v| shows_types(&v.model.borrow()),
+        );
+        if source.types_queried.get() || (source.needs_types()
+            && (source.sort.0 == columns::index(FolderColumn::Type) || visible_types()))
         {
             source.request_types();
         }
-        let (patch, reordered) = source.poll_patches();
-        if scanned || reordered {
-            refresh.insert(id, reordered && !scanned);
-        } else if !patch.types.is_empty() || !patch.images.is_empty() {
-            repaint.insert(id, patch);
+        let reordered = source.poll_patches(view);
+        let returning = source.pending_return.is_some() && !source.loading && source.status.is_none();
+        if let Some(view) = view && (scanned || reordered || returning) {
+            refresh.push((view, changed || returning, reordered));
         }
-    }
-    for view in &state.views {
-        let hwnd = view.window.hwnd().cast();
-        if let Some(&reordered) = refresh.get(&view.id) {
-            refresh_view(state, view, false);
-            if reordered {
-                unsafe { PostMessageW(hwnd, window::SYNC_POINTER, 0, 0); }
-            }
-            continue;
-        }
-        let Some(patch) = repaint.remove(&view.id) else { continue; };
-        let mut model = view.model.borrow_mut();
-        if !patch.types.is_empty() {
-            for item in &mut model.items {
-                apply_type(item, &patch.types);
-            }
-        }
-        let mut images_changed = false;
-        for (hint, identity, image) in patch.images {
-            if let Some(index) = row_index(&model.items, &identity, hint) {
-                model.items[index].image = Some(image);
-                images_changed = true;
-            }
-        }
-        if images_changed { model.image_revision = model.image_revision.wrapping_add(1); }
-        drop(model);
-        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
     }
     let mut renames = Vec::new();
-    for view in &state.views {
+    for (view, changed, reordered) in refresh {
+        refresh_view(state, view, false);
+        if reordered {
+            unsafe { PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0); }
+        }
         let Some(source) = state.folders.get_mut(&view.id) else { continue; };
-        let Some(path) = &source.pending_rename else { continue; };
-        let mut model = view.model.borrow_mut();
-        if let Some(index) = model.items.iter().position(|item| item.identity.file_system_path() == Some(path.as_path())) {
-            let identity = model.items[index].identity.clone();
-            model.select_item(index, false, false);
-            let mut bounds = RECT::default();
-            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(view.window.hwnd().cast(), &raw mut bounds); }
-            let scale = crate::pane::window::common::scale(view.window.hwnd().cast());
-            let grid = model.grid(bounds.right as f32 / scale, bounds.bottom as f32 / scale);
-            model.scroll = (index / grid.columns.max(1)).min(grid.max_scroll(model.items.len()));
-            source.pending_rename = None;
+        let rename = pending_selection(source, view);
+        if changed || reordered || rename.is_some() {
+            sync_viewport(source, view);
+        }
+        if let Some(identity) = rename {
             renames.push((view.id, identity));
         }
     }
-    for view in &state.views {
-        if (refresh.contains_key(&view.id) || renames.iter().any(|(id, _)| *id == view.id))
-            && let Some(source) = state.folders.get_mut(&view.id)
-        {
-            sync_viewport(source, view);
-        }
-    }
     renames
+}
+
+fn pending_selection(source: &mut Source, view: &View) -> Option<ShellIdentity> {
+    if source.loading || source.status.is_some()
+        || (source.pending_return.is_none() && source.pending_rename.is_none())
+    {
+        return None;
+    }
+    let viewport = window::Viewport::read(view.window.hwnd().cast());
+    let mut model = view.model.borrow_mut();
+    let grid = viewport.grid(&model);
+    if let Some((child, scroll)) = source.pending_return.take() {
+        model.scroll = scroll.min(grid.max_scroll(model.items.len()));
+        // The parent may have changed while we were inside the child.
+        if let Some(index) = model.items.iter().position(|item| item.details.folder
+            && item.identity.file_system_path() == Some(child.as_path()))
+        {
+            model.select_item(index, false, false);
+            model.ensure_visible(grid, index, viewport.scale);
+        }
+        model.scrollbar.presented = None;
+    }
+    let path = source.pending_rename.as_deref()?;
+    let index = model.items.iter().position(|item| item.identity.file_system_path() == Some(path))?;
+    model.select_item(index, false, false);
+    model.scroll = (index / grid.columns.max(1)).min(grid.max_scroll(model.items.len()));
+    model.scrollbar.presented = None;
+    source.pending_rename = None;
+    Some(model.items[index].identity.clone())
+}
+
+fn shows_types(model: &GroupModel) -> bool {
+    model.is_list() && model.folder_visible_columns & columns::bit(FolderColumn::Type) != 0
 }
 
 pub(super) fn update_viewport(state: &mut PaneApp, id: PanelId) {
@@ -1018,8 +1124,16 @@ pub(super) fn item_created(state: &mut PaneApp, id: PanelId, path: PathBuf) {
 }
 
 fn same_revision(item: &Item, update: &Item) -> bool {
-    item.identity == update.identity
-        && item.details.modified_time == update.details.modified_time
+    // Directory enumeration produces paths with a consistent spelling. Compare
+    // their native strings without iterating over every parent component.
+    let same_identity = match (&item.identity, &update.identity) {
+        (ShellIdentity::FileSystem { path: a, volume_id: av, file_id: ai },
+         ShellIdentity::FileSystem { path: b, volume_id: bv, file_id: bi }) => {
+            a.as_os_str() == b.as_os_str() && av == bv && ai == bi
+        }
+        (a, b) => a == b,
+    };
+    same_identity && item.details.modified_time == update.details.modified_time
         && item.details.folder == update.details.folder
         && item.details.size == update.details.size
 }
@@ -1034,6 +1148,10 @@ fn replace_image(item: &mut Item, image: Arc<assets::Pixels>) -> bool {
 }
 
 pub(super) fn sort_items(items: &mut [Item], sort: (u8, bool)) -> bool {
+    sort_rows(items, sort, false)
+}
+
+fn sort_rows(items: &mut [Item], sort: (u8, bool), name_ordered: bool) -> bool {
     struct Key {
         source: usize,
         name: std::ops::Range<usize>,
@@ -1048,7 +1166,9 @@ pub(super) fn sort_items(items: &mut [Item], sort: (u8, bool)) -> bool {
     let mut sorted = Vec::with_capacity(items.len());
     for (source, item) in items.iter().enumerate() {
         let start = text.len();
-        text.extend(item.label.encode_utf16().chain([0]));
+        if !name_ordered {
+            text.extend(item.label.encode_utf16().chain([0]));
+        }
         let name = start..text.len();
         if by_type {
             text.extend(item.details.kind.encode_utf16().chain([0]));
@@ -1064,7 +1184,12 @@ pub(super) fn sort_items(items: &mut [Item], sort: (u8, bool)) -> bool {
         let (a, b) = (&items[left.source], &items[right.source]);
         let (af, bf) = (&a.details.folder, &b.details.folder);
         let (an, bn) = (&text[left.name.clone()], &text[right.name.clone()]);
-        let name = || text_order(an, bn).then_with(|| an.cmp(bn)).then_with(|| a.identity.persistent_key().cmp(&b.identity.persistent_key()));
+        let name = || if name_ordered {
+            left.source.cmp(&right.source)
+        } else {
+            text_order(an, bn).then_with(|| an.cmp(bn))
+                .then_with(|| a.identity.persistent_key().cmp(&b.identity.persistent_key()))
+        };
         match column {
             // Explorer reverses the complete name order, including folder grouping.
             Some(FolderColumn::Name) => direction(bf.cmp(af).then_with(name)),
@@ -1135,6 +1260,7 @@ pub(super) fn apply_saved_preferences(state: &mut PaneApp, id: PanelId) -> Resul
         model.folder_columns=preferences.column_widths;
         model.folder_visible_columns=preferences.visible_columns;
         model.folder_columns_inherited=preferences.inherit_columns;
+        source.request_visible_types(&model);
         if changed || path_changed {model.scroll=0;model.clear_selection();}
     }
     Ok(())
@@ -1176,33 +1302,44 @@ pub(super) enum Navigation {
 }
 
 pub(super) fn navigate(state: &mut PaneApp, id: PanelId, target: Navigation) -> Result<(), String> {
-    let Some(old) = state.folders.get(&id) else { return Ok(()); };
-    let going_back = matches!(target, Navigation::Back);
-    let (path, history) = match target {
+    let Some(old) = state.folders.get_mut(&id) else { return Ok(()); };
+    let path = match &target {
         Navigation::Back => {
-            let Some((last, rest)) = old.history.split_last() else { return Ok(()); };
-            (last.clone(), rest.to_vec())
+            let Some((last, _)) = old.history.last() else { return Ok(()); };
+            last
         }
-        Navigation::Home if old.path == old.root => return Ok(()),
-        Navigation::Home => (old.root.clone(), Vec::new()),
-        Navigation::Open(path) => {
-            let mut history = old.history.clone();
-            history.push(old.path.clone());
-            (path, history)
-        }
+        Navigation::Home => &old.root,
+        Navigation::Open(path) => path,
     };
-    if !going_back && !path.is_dir() {
-        return Err(crate::i18n::text("ui-folder-inaccessible").into());
-    }
+    if path == &old.path { return Ok(()); }
+    let view = state.views.iter().find(|v| v.id == id);
+    // Inline activation uses scanned attributes. The CLI validates its own paths.
+    // Missing or disconnected directories are reported by the worker.
     let mut source = Source::start_with(path.clone(), state.wake.clone(), Arc::clone(&old.cache), old.sort)?;
     source.root = old.root.clone();
-    source.history = history;
-    state.folders.insert(id, source);
-    if let Some(view) = state.views.iter().find(|v| v.id == id) {
+    // Only move history once the replacement worker has started.
+    let path = match target {
+        Navigation::Back => {
+            source.history = std::mem::take(&mut old.history);
+            let (path, scroll) = source.history.pop().expect("checked back history");
+            source.pending_return = Some((old.path.clone(), scroll));
+            path
+        }
+        Navigation::Open(path) => {
+            let scroll = view.map_or(0, |v| v.model.borrow().scroll);
+            source.history = std::mem::take(&mut old.history);
+            source.history.push((old.path.clone(), scroll));
+            path
+        }
+        Navigation::Home => old.root.clone(),
+    };
+    *old = source;
+    if let Some(view) = view {
         let mut model = view.model.borrow_mut();
         model.folder = Some(path);
         model.clear_selection();
         model.scroll = 0;
+        model.scrollbar.presented = None;
         drop(model);
         refresh_view(state, view, true);
     }

@@ -69,7 +69,6 @@ ui-group-not-found = { "이 패널을 찾을 수 없어 작업을 계속할 수 
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "폴더를 읽을 수 없습니다. 경로와 권한을 확인하세요.\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "폴더에 접근할 수 없습니다." }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "표시할 폴더 선택" }

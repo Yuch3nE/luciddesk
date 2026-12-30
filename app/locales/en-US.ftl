@@ -69,7 +69,6 @@ ui-group-not-found = { "This panel could not be found. The operation cannot cont
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "Cannot read folder. Check the path and permissions.\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "Folder inaccessible" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "Select a folder to display" }

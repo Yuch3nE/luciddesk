@@ -69,7 +69,6 @@ ui-group-not-found = { "このパネルが見つからないため、操作を�
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "フォルダーを読み込めません。パスと権限を確認してください。\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "フォルダーにアクセスできません。" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "表示するフォルダーを選択" }

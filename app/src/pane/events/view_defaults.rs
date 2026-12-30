@@ -68,6 +68,9 @@ pub(in crate::pane) fn sync(state: &PaneApp, folders: Option<folder::Defaults>) 
         if !reflow && !columns_changed {
             continue;
         }
+        if let Some(source) = state.folders.get(&view.id) {
+            source.request_visible_types(&model);
+        }
         if reflow {
             model.scroll = 0;
         }

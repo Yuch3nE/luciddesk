@@ -64,6 +64,8 @@ pub struct GroupModel {
     pub folder_navigation: [bool; 2],
     pub folder: Option<std::path::PathBuf>,
     pub folder_status: Option<String>,
+    /// Last folder snapshot copied or patched into this view.
+    pub(super) folder_revision: u64,
     pub options: luciddesk_core::PaneOptions,
     pub app_theme: luciddesk_core::PanelTheme,
     pub theme: luciddesk_core::PanelTheme,
@@ -293,6 +295,7 @@ impl GroupModel {
             if let Some(key) = &mut cache.key { key.items_address = items.as_ptr() as usize; }
         } else { cache.key = None; }
         self.items = items;
+        self.folder_revision = 0;
         self.items_revision = self.items_revision.wrapping_add(1);
         self.selected =
             focus.and_then(|identity| self.items.iter().position(|i| i.identity == identity));
