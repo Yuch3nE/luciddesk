@@ -34,10 +34,6 @@ ui-panel-settings = { "Settings for this panel" }
 
 ui-panel-background = { "Show background" }
 ui-panel-background-description = { "Turn off to hide the panel material and show the desktop directly." }
-ui-fixed-grid = { "Fixed grid" }
-ui-fixed-grid-description = { "Lock icons to the panel grid." }
-ui-free-layout = { "Free arrangement" }
-ui-free-layout-description = { "Drag icons freely inside the panel." }
 ui-reset-panel-settings = { "Reset this panel" }
 ui-reset-panel-confirm = Reset “{ $panel }” to its defaults? This will clear its custom layout, view, and appearance settings.
 ui-reset-panel-shared = All tabs in this window will also use the global settings for tab style, tab alignment, and expand on hover.
@@ -885,13 +881,6 @@ ui-light-text = { "Light text" }
 # 深色文字
 ui-dark-text = { "Dark text" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "Dynamic wallpaper ink" }
-ui-adaptive-text-description = { "Adapt text color to the wallpaper. Panel keeps one cohesive tone; Local adapts each item." }
-ui-adaptive-text-off = { "Off" }
-ui-adaptive-text-panel = { "Panel" }
-ui-adaptive-text-local = { "Local" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "Text contrast backing" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = Sort by
 desktop-default-align-description = Turn off to place icons freely and disable auto arrange.
 desktop-default-arrange-description = Pack icons without gaps and enable grid alignment.
 monitor-title = System monitor
-monitor-cpu = CPU
-monitor-memory = Memory
-monitor-gpu = GPU
-monitor-network = Network
-monitor-disk = Disk
-monitor-compact = Compact layout
-monitor-pause = Pause sampling
-monitor-metrics = Visible metrics
-monitor-interval = Refresh interval
-monitor-one-second = 1 second
-monitor-two-seconds = 2 seconds
-monitor-five-seconds = 5 seconds
-monitor-select-network = Select network…
-monitor-select-disk = Select disk…
-monitor-select-gpu = Select GPU…
-monitor-auto = Automatic
-monitor-unavailable = Unavailable
-monitor-collecting = Collecting
-monitor-total-cpu = Total utilization
-monitor-read = Read
-monitor-write = Write
-monitor-paused = Paused
-monitor-live = Live
-monitor-history = Last 60 seconds
-monitor-used = Used
 
 monitor-settings = System monitor settings
-monitor-settings-description = { "Choose the monitoring metrics and devices to display." }
-monitor-enable = Enable monitor panel
-monitor-enable-description = Turning this off keeps your layout and settings for when you re-enable it.
-
-monitor-display-settings = Display and refresh
-monitor-device-settings = Device sources
 
 plugins-title = Plugins
 plugins-description = Enable or disable plugins immediately while keeping their settings. Restart LucidDesk after adding or updating plugin DLLs.
@@ -1325,7 +1283,6 @@ update-canceling = Canceling update…
 update-manifest-unavailable = In-app update verification failed
 update-recovery-required = The previous update did not finish. Reinstall the program files from a full package (your user data will be kept), move the recovery folder { $folder } out of the app directory, and restart.
 update-restart = Version { $version } is verified and ready. Restart LucidDesk now to install the update?
-update-download = Download update
 
 
 ui-snap-gap = Snap gap
@@ -1393,7 +1350,6 @@ font-list-hint = Only fonts supporting the current interface language are shown.
 
 backup-restore-state-changed = Configuration changed while preparing the restore. Restore canceled; select the backup again. Your current configuration is unchanged.
 
-ui-search-copy-path = Copy full path
 ui-search-more-actions = More actions
 
 # Desktop classification

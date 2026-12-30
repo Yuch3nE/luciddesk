@@ -34,10 +34,6 @@ ui-panel-settings = { "이 패널 설정" }
 
 ui-panel-background = { "배경 표시" }
 ui-panel-background-description = { "끄면 패널 재질을 숨기고 바탕 화면을 바로 표시합니다." }
-ui-fixed-grid = { "고정 그리드" }
-ui-fixed-grid-description = { "아이콘을 패널 그리드에 고정합니다." }
-ui-free-layout = { "자유 배치" }
-ui-free-layout-description = { "패널 안에서 아이콘을 자유롭게 드래그할 수 있습니다." }
 ui-reset-panel-settings = { "이 패널 초기화" }
 ui-reset-panel-confirm = ‘{ $panel }’ 패널을 기본값으로 복원할까요? 이 패널의 사용자 지정 레이아웃, 보기 및 모양 설정이 삭제됩니다.
 ui-reset-panel-shared = 이 창의 모든 탭에서 탭 스타일, 탭 정렬, 마우스 오버 시 펼치기도 전역 설정으로 돌아갑니다.
@@ -885,13 +881,6 @@ ui-light-text = { "밝은 텍스트" }
 # 深色文字
 ui-dark-text = { "어두운 텍스트" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "배경 화면 연동 글자색" }
-ui-adaptive-text-description = { "배경 밝기에 맞춰 글자색을 자동 전환합니다. ‘패널’은 통일·절전, ‘개별’은 항목별 적용." }
-ui-adaptive-text-off = { "끄기" }
-ui-adaptive-text-panel = { "패널" }
-ui-adaptive-text-local = { "개별" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = 정렬 기준
 desktop-default-align-description = 끄면 자유롭게 배치할 수 있으며 자동 정렬도 꺼집니다.
 desktop-default-arrange-description = 아이콘을 빈틈없이 배치하고 격자에 맞춥니다.
 monitor-title = 시스템 모니터
-monitor-cpu = CPU
-monitor-memory = 메모리
-monitor-gpu = GPU
-monitor-network = 네트워크
-monitor-disk = 디스크
-monitor-compact = 간결한 레이아웃
-monitor-pause = 측정 일시 중지
-monitor-metrics = 표시할 지표
-monitor-interval = 새로 고침 간격
-monitor-one-second = 1초
-monitor-two-seconds = 2초
-monitor-five-seconds = 5초
-monitor-select-network = 네트워크 선택…
-monitor-select-disk = 디스크 선택…
-monitor-select-gpu = GPU 선택…
-monitor-auto = 자동 선택
-monitor-unavailable = 사용할 수 없음
-monitor-collecting = 측정 중
-monitor-total-cpu = 전체 사용률
-monitor-read = 읽기
-monitor-write = 쓰기
-monitor-paused = 일시 중지됨
-monitor-live = 실시간
-monitor-history = 최근 60초
-monitor-used = 사용됨
 
 monitor-settings = 시스템 모니터 설정
-monitor-settings-description = { "표시할 모니터링 지표와 장치를 선택합니다." }
-monitor-enable = 모니터 패널 사용
-monitor-enable-description = 끄더라도 레이아웃과 설정이 유지됩니다.
-
-monitor-display-settings = 표시 및 새로 고침
-monitor-device-settings = 장치 선택
 
 plugins-title = 플러그인
 plugins-description = 설치된 플러그인을 관리합니다. 변경 사항은 즉시 적용되며 설정은 유지됩니다. DLL을 추가하거나 업데이트한 후에는 앱을 다시 시작하세요.
@@ -1325,7 +1283,6 @@ update-canceling = 업데이트 취소 중…
 update-manifest-unavailable = 앱 내 업데이트 검증에 실패했습니다.
 update-recovery-required = 이전 업데이트가 완료되지 않았습니다. 전체 설치 패키지로 프로그램 파일을 덮어써 복원한 뒤(사용자 데이터는 유지됩니다), 복구 폴더 { $folder }를 앱 폴더 밖으로 옮기고 다시 시작하세요.
 update-restart = 새 버전 { $version } 검증이 완료되었습니다. 지금 LucidDesk를 다시 시작해 업데이트를 설치하시겠습니까?
-update-download = 업데이트 다운로드
 
 
 ui-snap-gap = 스냅 간격
@@ -1393,7 +1350,6 @@ font-list-hint = 현재 인터페이스 언어를 지원하는 글꼴만 표시�
 
 backup-restore-state-changed = 복원 준비 중 설정이 변경되어 복원을 취소했습니다. 백업을 다시 선택하세요. 현재 설정은 유지됩니다.
 
-ui-search-copy-path = 전체 경로 복사
 ui-search-more-actions = 추가 작업
 
 # Desktop classification

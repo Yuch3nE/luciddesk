@@ -34,10 +34,6 @@ ui-panel-settings = { "このパネルの設定" }
 
 ui-panel-background = { "背景を表示" }
 ui-panel-background-description = { "オフにするとパネルの素材を非表示にし、デスクトップを直接表示します。" }
-ui-fixed-grid = { "固定グリッド" }
-ui-fixed-grid-description = { "アイコンをパネルのグリッドに固定します。" }
-ui-free-layout = { "自由配置" }
-ui-free-layout-description = { "パネル内でアイコンの位置を自由にドラッグできます。" }
 ui-reset-panel-settings = { "このパネルをリセット" }
 ui-reset-panel-confirm = 「{ $panel }」を既定の設定に戻しますか？ このパネルのレイアウト、表示、外観のカスタム設定が消去されます。
 ui-reset-panel-shared = このウィンドウのすべてのタブで、タブのスタイルと配置、ホバーで展開の設定も全体設定に戻ります。
@@ -885,13 +881,6 @@ ui-light-text = { "明るい文字" }
 # 深色文字
 ui-dark-text = { "暗い文字" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "壁紙連動の文字色" }
-ui-adaptive-text-description = { "壁紙の明るさに合わせて文字色を調整。「パネル」は統一省電力、「個別」は項目ごとに調整。" }
-ui-adaptive-text-off = { "オフ" }
-ui-adaptive-text-panel = { "パネル" }
-ui-adaptive-text-local = { "個別" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "文字の背景補助" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = 並べ替え
 desktop-default-align-description = オフにすると自由に配置でき、自動整列もオフになります。
 desktop-default-arrange-description = アイコンを隙間なく並べ、グリッドに合わせます。
 monitor-title = システムモニター
-monitor-cpu = CPU
-monitor-memory = メモリ
-monitor-gpu = GPU
-monitor-network = ネットワーク
-monitor-disk = ディスク
-monitor-compact = コンパクト表示
-monitor-pause = 計測を一時停止
-monitor-metrics = 表示する項目
-monitor-interval = 更新間隔
-monitor-one-second = 1 秒
-monitor-two-seconds = 2 秒
-monitor-five-seconds = 5 秒
-monitor-select-network = ネットワークを選択…
-monitor-select-disk = ディスクを選択…
-monitor-select-gpu = GPU を選択…
-monitor-auto = 自動選択
-monitor-unavailable = 取得できません
-monitor-collecting = 計測中
-monitor-total-cpu = 全体の使用率
-monitor-read = 読込
-monitor-write = 書込
-monitor-paused = 一時停止中
-monitor-live = リアルタイム
-monitor-history = 直近 60 秒
-monitor-used = 使用済み
 
 monitor-settings = システムモニター設定
-monitor-settings-description = { "表示する監視項目とデバイスを選択します。" }
-monitor-enable = モニターパネルを有効にする
-monitor-enable-description = 無効にしてもレイアウトと設定は保持されます。
-
-monitor-display-settings = 表示と更新
-monitor-device-settings = デバイスの選択
 
 plugins-title = プラグイン
 plugins-description = インストール済みプラグインを管理します。変更はすぐに反映され、設定は保持されます。DLL を追加・更新した後はアプリを再起動してください。
@@ -1325,7 +1283,6 @@ update-canceling = 更新をキャンセル中…
 update-manifest-unavailable = アプリ内更新の検証に失敗しました。
 update-recovery-required = 前回の更新が完了しませんでした。完全なインストールパッケージでプログラムファイルを上書き復元し（ユーザーデータは保持されます）、復旧フォルダー { $folder } をアプリ外へ移動してから再起動してください。
 update-restart = 新バージョン { $version } の検証が完了しました。今すぐ LucidDesk を再起動して更新を適用しますか？
-update-download = 更新をダウンロード
 
 
 ui-snap-gap = スナップ間隔
@@ -1393,7 +1350,6 @@ font-list-hint = 現在の表示言語に対応するフォントのみ表示し
 
 backup-restore-state-changed = 復元の準備中に設定が変更されたため、復元を中止しました。バックアップを再度選択してください。現在の設定は変更されていません。
 
-ui-search-copy-path = フルパスをコピー
 ui-search-more-actions = その他の操作
 
 # Desktop classification

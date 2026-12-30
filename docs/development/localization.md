@@ -106,6 +106,8 @@ rg -n 'LANGUAGES|SOURCES|CATALOGS|validate_language|font_sample|default_font|0\.
 
 ## 验证
 
+资源检查脚本分别扫描主程序和系统监控插件，列出各自源码中找不到字面量引用的消息 ID。删除前先核对是否存在动态拼接或间接引用。插件中使用的文案不需要在主程序中重复保留，除非主程序也会展示它。
+
 ```powershell
 python tools/validation/check-locales.py
 cargo test -p luciddesk --bin luciddesk i18n::tests --locked

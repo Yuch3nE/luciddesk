@@ -34,10 +34,6 @@ ui-panel-settings = { "Einstellungen für dieses Panel" }
 
 ui-panel-background = { "Hintergrund anzeigen" }
 ui-panel-background-description = { "Deaktivieren blendet das Panelmaterial aus und zeigt direkt den Desktop." }
-ui-fixed-grid = { "Festes Raster" }
-ui-fixed-grid-description = { "Symbole am Panelraster ausrichten." }
-ui-free-layout = { "Freie Anordnung" }
-ui-free-layout-description = { "Symbole im Panel frei verschieben." }
 ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
 ui-reset-panel-confirm = „{ $panel }“ auf die Standardwerte zurücksetzen? Die benutzerdefinierten Einstellungen für Layout, Ansicht und Darstellung dieses Panels werden gelöscht.
 ui-reset-panel-shared = Für alle Tabs in diesem Fenster gelten dann auch wieder die globalen Einstellungen für Tab-Stil, Tab-Ausrichtung und Aufklappen beim Zeigen.
@@ -885,13 +881,6 @@ ui-light-text = { "Heller Text" }
 # 深色文字
 ui-dark-text = { "Dunkler Text" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "Dynamische Textfarbe" }
-ui-adaptive-text-description = { "Passt die Textfarbe an den Hintergrund an: „Panel“ einheitlich, „Lokal“ je Element." }
-ui-adaptive-text-off = { "Aus" }
-ui-adaptive-text-panel = { "Panel" }
-ui-adaptive-text-local = { "Lokal" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "Kontrasthintergrund" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = Sortieren nach
 desktop-default-align-description = Ausschalten erlaubt freie Symbolpositionen und deaktiviert die automatische Anordnung.
 desktop-default-arrange-description = Symbole lückenlos anordnen und am Raster ausrichten.
 monitor-title = Systemmonitor
-monitor-cpu = CPU
-monitor-memory = Arbeitsspeicher
-monitor-gpu = GPU
-monitor-network = Netzwerk
-monitor-disk = Datenträger
-monitor-compact = Kompaktes Layout
-monitor-pause = Messung pausieren
-monitor-metrics = Sichtbare Messwerte
-monitor-interval = Aktualisierungsintervall
-monitor-one-second = 1 Sekunde
-monitor-two-seconds = 2 Sekunden
-monitor-five-seconds = 5 Sekunden
-monitor-select-network = Netzwerk auswählen…
-monitor-select-disk = Datenträger auswählen…
-monitor-select-gpu = GPU auswählen…
-monitor-auto = Automatisch
-monitor-unavailable = Nicht verfügbar
-monitor-collecting = Wird erfasst
-monitor-total-cpu = Gesamtauslastung
-monitor-read = Lesen
-monitor-write = Schreiben
-monitor-paused = Pausiert
-monitor-live = Live
-monitor-history = Letzte 60 Sekunden
-monitor-used = Belegt
 
 monitor-settings = Systemmonitor-Einstellungen
-monitor-settings-description = { "Anzuzeigende Messwerte und Geräte auswählen." }
-monitor-enable = Systemmonitor-Panel aktivieren
-monitor-enable-description = Layout und Einstellungen bleiben beim Deaktivieren erhalten.
-
-monitor-display-settings = Anzeige und Aktualisierung
-monitor-device-settings = Gerätequellen
 
 plugins-title = Plugins
 plugins-description = Installierte Plugins verwalten. Änderungen gelten sofort; nach Plugin-Updates neu starten.
@@ -1325,7 +1283,6 @@ update-canceling = Update wird abgebrochen…
 update-manifest-unavailable = Prüfung des integrierten Updates fehlgeschlagen
 update-recovery-required = Das letzte Update wurde nicht abgeschlossen. Programmdateien mit dem vollständigen Installationspaket überschreiben (Benutzerdaten bleiben erhalten), anschließend den Wiederherstellungsordner { $folder } entfernen und LucidDesk neu starten.
 update-restart = Version { $version } wurde überprüft. LucidDesk jetzt neu starten und das Update installieren?
-update-download = Update herunterladen
 
 
 ui-snap-gap = Einrastabstand
@@ -1393,7 +1350,6 @@ font-list-hint = Nur Schriftarten für die aktuelle Oberflächensprache werden a
 
 backup-restore-state-changed = Die Konfiguration wurde während der Vorbereitung geändert. Die Wiederherstellung wurde abgebrochen; bitte die Sicherung erneut auswählen. Die aktuelle Konfiguration bleibt unverändert.
 
-ui-search-copy-path = Vollständigen Pfad kopieren
 ui-search-more-actions = Weitere Aktionen
 
 # Desktop classification

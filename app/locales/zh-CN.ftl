@@ -34,10 +34,6 @@ ui-panel-settings = { "此面板的设置" }
 
 ui-panel-background = { "显示背景" }
 ui-panel-background-description = { "关闭后隐藏面板材质，直接透出桌面。" }
-ui-fixed-grid = { "固定网格" }
-ui-fixed-grid-description = { "将图标锁定在面板网格中。" }
-ui-free-layout = { "自由排列" }
-ui-free-layout-description = { "可在面板内自由拖动图标位置。" }
 ui-reset-panel-settings = { "恢复此面板默认" }
 ui-reset-panel-confirm = 将“{ $panel }”恢复为默认设置吗？此面板的自定义布局、视图和外观设置将被清除。
 ui-reset-panel-shared = 此窗口中所有标签页的标签样式、标签栏对齐和悬停展开也将恢复为全局设置。
@@ -885,13 +881,6 @@ ui-light-text = { "浅色文字" }
 # 深色文字
 ui-dark-text = { "深色文字" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "按壁纸动态变色" }
-ui-adaptive-text-description = { "随壁纸明暗自动切换字色。「整面板」统一省电，「逐项」按局部适配。" }
-ui-adaptive-text-off = { "关闭" }
-ui-adaptive-text-panel = { "整面板" }
-ui-adaptive-text-local = { "逐项" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "增强文字对比度" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = 排序方式
 desktop-default-align-description = 关闭后可自由放置图标，同时关闭自动排列。
 desktop-default-arrange-description = 紧凑排列图标，同时开启网格对齐。
 monitor-title = 系统监控
-monitor-cpu = CPU
-monitor-memory = 内存
-monitor-gpu = GPU
-monitor-network = 网络
-monitor-disk = 磁盘
-monitor-compact = 紧凑布局
-monitor-pause = { "暂停监控" }
-monitor-metrics = 显示指标
-monitor-interval = 刷新间隔
-monitor-one-second = 1 秒
-monitor-two-seconds = 2 秒
-monitor-five-seconds = 5 秒
-monitor-select-network = 选择网卡…
-monitor-select-disk = 选择磁盘…
-monitor-select-gpu = 选择显卡…
-monitor-auto = 自动选择
-monitor-unavailable = 暂不可用
-monitor-collecting = { "正在采集…" }
-monitor-total-cpu = 总占用率
-monitor-read = 读取
-monitor-write = 写入
-monitor-paused = 已暂停
-monitor-live = 实时
-monitor-history = 最近 60 秒
-monitor-used = 已用
 
 monitor-settings = 系统监控设置
-monitor-settings-description = { "选择要显示的监控指标和设备。" }
-monitor-enable = 启用监控面板
-monitor-enable-description = 关闭后保留布局与设置，再次开启即可恢复。
-
-monitor-display-settings = 显示与刷新
-monitor-device-settings = { "监控设备" }
 
 plugins-title = 插件
 plugins-description = { "启用或关闭插件后立即生效，已有配置保留。添加或更新插件 DLL 后需重启 LucidDesk。" }
@@ -1325,7 +1283,6 @@ update-canceling = 正在取消更新…
 update-manifest-unavailable = 应用内更新校验失败
 update-recovery-required = 上次更新未能完成。请使用完整安装包覆盖程序文件（用户数据会保留），随后移出恢复目录 { $folder } 并重新启动。
 update-restart = 新版本 { $version } 已校验完成。是否立即重启 LucidDesk 并完成安装？
-update-download = 下载新版本
 
 
 ui-snap-gap = 吸附间距
@@ -1393,7 +1350,6 @@ font-list-hint = 仅显示支持当前界面语言的字体。
 
 backup-restore-state-changed = 恢复准备期间配置已变化，已取消恢复。请重新选择备份，当前配置保持不变。
 
-ui-search-copy-path = 复制完整路径
 ui-search-more-actions = 更多操作
 
 # Desktop classification

@@ -34,10 +34,6 @@ ui-panel-settings = { "Настройки этой панели" }
 
 ui-panel-background = { "Показывать фон" }
 ui-panel-background-description = { "Отключите, чтобы скрыть материал панели и показать рабочий стол." }
-ui-fixed-grid = { "Фиксированная сетка" }
-ui-fixed-grid-description = { "Закрепить значки по сетке панели." }
-ui-free-layout = { "Свободное размещение" }
-ui-free-layout-description = { "Перетаскивайте значки свободно внутри панели." }
 ui-reset-panel-settings = { "Сбросить настройки панели" }
 ui-reset-panel-confirm = Восстановить настройки по умолчанию для панели «{ $panel }»? Пользовательские настройки разметки, вида и оформления этой панели будут удалены.
 ui-reset-panel-shared = Для всех вкладок этого окна также будут восстановлены общие настройки стиля и выравнивания вкладок и разворачивания при наведении.
@@ -885,13 +881,6 @@ ui-light-text = { "Светлый текст" }
 # 深色文字
 ui-dark-text = { "Тёмный текст" }
 
-# 按壁纸动态变色
-ui-adaptive-text = { "Адаптивный цвет текста" }
-ui-adaptive-text-description = { "Подбирает цвет текста под обои: «Панель» — единый цвет, «Локально» — для каждого элемента." }
-ui-adaptive-text-off = { "Выкл." }
-ui-adaptive-text-panel = { "Панель" }
-ui-adaptive-text-local = { "Локально" }
-
 # 明暗底色保护
 ui-text-contrast-backing = { "Подложка для текста" }
 
@@ -1245,39 +1234,8 @@ ui-sort-by = Сортировать по
 desktop-default-align-description = Отключение разрешает свободное размещение и отключает авторасстановку.
 desktop-default-arrange-description = Расставлять значки без промежутков и выравнивать по сетке.
 monitor-title = Системный монитор
-monitor-cpu = ЦП
-monitor-memory = Память
-monitor-gpu = GPU
-monitor-network = Сеть
-monitor-disk = Диск
-monitor-compact = Компактный вид
-monitor-pause = Приостановить измерение
-monitor-metrics = Показатели
-monitor-interval = Интервал обновления
-monitor-one-second = 1 секунда
-monitor-two-seconds = 2 секунды
-monitor-five-seconds = 5 секунд
-monitor-select-network = Выбрать сеть…
-monitor-select-disk = Выбрать диск…
-monitor-select-gpu = Выбрать GPU…
-monitor-auto = Автоматически
-monitor-unavailable = Недоступно
-monitor-collecting = Сбор данных
-monitor-total-cpu = Общая загрузка
-monitor-read = Чтение
-monitor-write = Запись
-monitor-paused = Приостановлено
-monitor-live = В реальном времени
-monitor-history = Последние 60 секунд
-monitor-used = Занято
 
 monitor-settings = Настройки системного монитора
-monitor-settings-description = { "Выберите показатели и устройства для отображения." }
-monitor-enable = Включить панель монитора
-monitor-enable-description = При отключении расположение и настройки сохраняются.
-
-monitor-display-settings = Отображение и обновление
-monitor-device-settings = Источники данных
 
 plugins-title = Плагины
 plugins-description = Управление установленными плагинами. Изменения применяются сразу; после обновления файлов плагинов перезапустите приложение.
@@ -1325,7 +1283,6 @@ update-canceling = Отмена обновления…
 update-manifest-unavailable = Не удалось проверить обновление в приложении
 update-recovery-required = Предыдущее обновление не завершилось. Переустановите файлы программы из полного дистрибутива (пользовательские данные сохранятся), затем переместите папку восстановления { $folder } за пределы папки приложения и перезапустите LucidDesk.
 update-restart = Версия { $version } проверена. Перезапустить LucidDesk и установить обновление сейчас?
-update-download = Скачать обновление
 
 
 ui-snap-gap = Зазор при привязке
@@ -1393,7 +1350,6 @@ font-list-hint = Показаны только шрифты, поддержив�
 
 backup-restore-state-changed = Во время подготовки к восстановлению настройки изменились. Восстановление отменено — выберите копию повторно. Текущие настройки сохранены.
 
-ui-search-copy-path = Копировать полный путь
 ui-search-more-actions = Другие действия
 
 # Desktop classification
