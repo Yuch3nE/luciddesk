@@ -14,8 +14,8 @@ use crate::{
                 CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW,
                 SetClipboardData,
             },
-            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-            Ole::CF_UNICODETEXT,
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
+            Ole::{CF_UNICODETEXT, ReleaseStgMedium},
         },
         UI::WindowsAndMessaging::{CreatePopupMenu, HMENU},
     },
@@ -103,6 +103,30 @@ pub unsafe fn global_format(name: PCWSTR) -> Result<FORMATETC> {
     })
 }
 
+/// Copy a fixed-size prefix of a Shell data object, releasing the medium on every path.
+///
+/// # Safety
+/// `name` must be NUL-terminated. The requested format must contain initialized
+/// bytes and every bit pattern must be valid for the pointer-free type `T`.
+pub unsafe fn read_global_data<T: Copy>(data: &IDataObject, name: PCWSTR, out: &mut [T]) -> Option<()> {
+    let format = unsafe { global_format(name) }.ok()?;
+    let mut medium = unsafe { data.GetData(&raw const format) }.ok()?;
+    let bytes = std::mem::size_of_val(out);
+    let mut copied = None;
+    unsafe {
+        if medium.tymed == format.tymed && GlobalSize(medium.u.hGlobal) >= bytes {
+            let source = GlobalLock(medium.u.hGlobal);
+            if !source.is_null() {
+                std::ptr::copy_nonoverlapping(source.cast::<u8>(), out.as_mut_ptr().cast(), bytes);
+                let _ = GlobalUnlock(medium.u.hGlobal);
+                copied = Some(());
+            }
+        }
+        ReleaseStgMedium(&raw mut medium);
+    }
+    copied
+}
+
 /// # Errors
 /// Propagates failures from format registration, memory allocation and `IDataObject::SetData`.
 ///
@@ -126,7 +150,6 @@ pub unsafe fn set_global_data<T: Copy>(data: &IDataObject, name: PCWSTR, value: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Win32::System::Memory::GlobalSize;
 
     #[test]
     fn movable_memory_contains_the_full_utf16_buffer() {

@@ -664,6 +664,7 @@ Windows.Win32.UI.Shell.BHID_SFUIObject
 Windows.Win32.UI.Shell.BHID_SFViewObject
 Windows.Win32.UI.Shell.CFSTR_DROPDESCRIPTION
 Windows.Win32.UI.Shell.CFSTR_PREFERREDDROPEFFECT
+Windows.Win32.UI.Shell.CFSTR_SHELLIDLISTOFFSET
 Windows.Win32.UI.Shell.CLSID_DragDropHelper
 Windows.Win32.UI.Shell.CMF_ASYNCVERBSTATE
 Windows.Win32.UI.Shell.CMF_CANRENAME

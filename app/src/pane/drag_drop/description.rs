@@ -1,37 +1,18 @@
 //! Hide the Shell's action badge while retaining its icon-and-label drag image.
 use windows::{
     Win32::{
-        System::{
-            Com::{IDataObject, TYMED_HGLOBAL},
-            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
-            Ole::ReleaseStgMedium,
-        },
+        System::Com::IDataObject,
         UI::Shell::{CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_INVALID, DROPIMAGE_NOIMAGE},
     },
     core::Result,
 };
 
 fn read(data: &IDataObject) -> Option<DROPDESCRIPTION> {
+    let mut description = DROPDESCRIPTION::default();
     unsafe {
-        let format = windows::checked::global_format(CFSTR_DROPDESCRIPTION).ok()?;
-        let mut medium = data.GetData(&raw const format).ok()?;
-        let description = if medium.tymed == TYMED_HGLOBAL.0 as u32
-            && GlobalSize(medium.u.hGlobal) >= size_of::<DROPDESCRIPTION>()
-        {
-            let pointer = GlobalLock(medium.u.hGlobal).cast::<DROPDESCRIPTION>();
-            if pointer.is_null() {
-                None
-            } else {
-                let value = pointer.read();
-                let _ = GlobalUnlock(medium.u.hGlobal);
-                Some(value)
-            }
-        } else {
-            None
-        };
-        ReleaseStgMedium(&mut medium);
-        description
+        windows::checked::read_global_data(data, CFSTR_DROPDESCRIPTION, std::slice::from_mut(&mut description))?;
     }
+    Some(description)
 }
 
 fn write(data: &IDataObject, description: DROPDESCRIPTION) -> Result<()> {

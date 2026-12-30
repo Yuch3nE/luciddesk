@@ -52123,6 +52123,8 @@ pub mod Windows {
                     windows_core::w!("DropDescription");
                 pub const CFSTR_PREFERREDDROPEFFECT: windows_core::PCWSTR =
                     windows_core::w!("Preferred DropEffect");
+                pub const CFSTR_SHELLIDLISTOFFSET: windows_core::PCWSTR =
+                    windows_core::w!("Shell Object Offsets");
                 pub const CLSID_DragDropHelper: windows_core::GUID =
                     windows_core::GUID::from_u128(0x4657278a_411b_11d2_839a_00c04fd918d0);
                 pub const CMF_ASYNCVERBSTATE: u32 = 1024;

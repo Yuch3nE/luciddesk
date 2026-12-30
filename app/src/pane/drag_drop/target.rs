@@ -1,5 +1,5 @@
 //! OLE link-style collection drops. A successful drop never requests a source file move.
-use luciddesk_core::ShellIdentity;
+use luciddesk_core::{PointDip, ShellIdentity};
 use std::{cell::RefCell, rc::Rc};
 use windows::{
     Win32::{
@@ -9,14 +9,41 @@ use windows::{
             Ole::*,
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::Shell::{CLSID_DragDropHelper, IDropTargetHelper},
+        UI::Shell::{CFSTR_SHELLIDLISTOFFSET, CLSID_DragDropHelper, IDropTargetHelper},
     },
     core::{Ref, Result, implement},
 };
 
 use super::PaneDrag;
 
-type Accept = Rc<dyn Fn(&[ShellIdentity], Option<&PaneDrag>, Option<POINTL>) -> bool>;
+/// Borrow the source only for the synchronous part of `Drop`. `GetData` may pump
+/// messages, so read optional offsets after releasing any pane state borrow.
+pub(in crate::pane) struct DropPoint<'a> {
+    pub screen: POINTL,
+    data: Option<&'a IDataObject>,
+}
+
+impl DropPoint<'_> {
+    pub fn offsets(&self, count: usize, scale: f32) -> Option<Vec<PointDip>> {
+        if count < 2 { return None; }
+        // drag_shell_identities already bounds the number of Shell items.
+        let mut points = vec![POINT::default(); count + 1];
+        unsafe { windows::checked::read_global_data(self.data?, CFSTR_SHELLIDLISTOFFSET, &mut points)? };
+        // POINT[0] is the source group's screen origin. Anchor the first item
+        // at the pointer and retain only differences in the target's DIPs.
+        let anchor = points[1];
+        let delta = |value: i32, base: i32| {
+            let diff = value.checked_sub(base)?;
+            (diff.unsigned_abs() <= 1_000_000).then_some(diff as f32 / scale)
+        };
+        let offsets: Vec<_> = points[1..].iter().map(|p| {
+            Some(PointDip::new(delta(p.x, anchor.x)?, delta(p.y, anchor.y)?))
+        }).collect::<Option<_>>()?;
+        offsets.iter().any(|p| *p != PointDip::default()).then_some(offsets)
+    }
+}
+
+type Accept = Rc<dyn Fn(&[ShellIdentity], Option<&PaneDrag>, Option<DropPoint<'_>>) -> bool>;
 
 enum DraggedItems {
     Shell(Vec<ShellIdentity>),
@@ -24,7 +51,7 @@ enum DraggedItems {
 }
 
 impl DraggedItems {
-    fn accepted(&self, accept: &Accept, drop_point: Option<POINTL>) -> bool {
+    fn accepted(&self, accept: &Accept, drop_point: Option<DropPoint<'_>>) -> bool {
         match self {
             Self::Shell(items) => !items.is_empty() && accept(items, None, drop_point),
             Self::Pane(drag) => accept(&drag.items, Some(drag), drop_point),
@@ -184,9 +211,10 @@ impl Target {
         // Queue the membership change only after both have finished, otherwise
         // our posted action can run while Explorer is still waiting for Drop.
         // Do not make any more outgoing COM calls after committing.
+        let drop_point = DropPoint { screen: *point, data: data.as_ref() };
         unsafe {
             if *effect != DROPEFFECT_NONE
-                && !items.as_ref().is_some_and(|items| items.accepted(&self.accept, Some(*point)))
+                && !items.as_ref().is_some_and(|items| items.accepted(&self.accept, Some(drop_point)))
             {
                 *effect = DROPEFFECT_NONE;
             }
@@ -219,7 +247,7 @@ impl Registration {
     pub fn new(
         hwnd: HWND,
         effect: DROPEFFECT,
-        accept: impl Fn(&[ShellIdentity], Option<&PaneDrag>, Option<POINTL>) -> bool + 'static,
+        accept: impl Fn(&[ShellIdentity], Option<&PaneDrag>, Option<DropPoint<'_>>) -> bool + 'static,
     ) -> Result<Self> {
         let target: IDropTarget = Target {
             effect,
@@ -251,6 +279,11 @@ impl Drop for Registration {
 mod tests {
     use super::*;
     use windows::Win32::UI::Shell::{IDropTargetHelper_Impl, SHCreateDataObject};
+
+    fn registered_target(app: &crate::pane::PaneApp) -> IDropTarget {
+        let Registration { _target: target, .. } = &app.drops[0];
+        target.clone()
+    }
 
     type HelperEvents = Rc<RefCell<Vec<(&'static str, i32, i32)>>>;
 
@@ -333,7 +366,7 @@ mod tests {
                 x: ((x + 8.0) * dpi).round() as i32,
                 y: ((y + 8.0) * dpi).round() as i32,
             };
-            (app.drops[0]._target.clone(), hwnd, point)
+            (registered_target(&app), hwnd, point)
         };
         assert_ne!(unsafe { ClientToScreen(hwnd, &raw mut first_cell) }, 0);
         let point = POINTL { x: first_cell.x, y: first_cell.y };
@@ -382,7 +415,7 @@ mod tests {
                 helper: Some(Helper(windows::apartment::ApartmentState::new(events.clone())).into()),
                 accept: Rc::new(move |_, _, drop_point| {
                     if let Some(point) = drop_point {
-                        observed.borrow_mut().push(("commit", point.x, point.y));
+                        observed.borrow_mut().push(("commit", point.screen.x, point.screen.y));
                         accepted
                     } else { true }
                 }),
@@ -448,5 +481,84 @@ mod tests {
                 ("drop", -640, 230)
             ]
         );
+    }
+
+    #[test]
+    fn shell_offsets_ignore_absent_truncated_and_degenerate_groups() {
+        let _sta = crate::pane::test_support::apartment();
+        let data: IDataObject = unsafe { SHCreateDataObject(None, None, None).unwrap() };
+        let drop = DropPoint { screen: POINTL::default(), data: Some(&data) };
+        assert!(drop.offsets(2, 1.5).is_none());
+        let points = [POINT::default(); 3];
+        unsafe { windows::checked::set_global_data(&data, CFSTR_SHELLIDLISTOFFSET, points) }.unwrap();
+        assert!(drop.offsets(2, 1.5).is_none());
+        assert!(drop.offsets(5, 1.5).is_none());
+        let points = [POINT { x: -2048, y: 48 }, POINT { x: 150, y: 75 }, POINT { x: 0, y: 225 }];
+        unsafe { windows::checked::set_global_data(&data, CFSTR_SHELLIDLISTOFFSET, points) }.unwrap();
+        assert_eq!(drop.offsets(2, 1.5).unwrap(), [PointDip::default(), PointDip::new(-100.0, 100.0)]);
+    }
+
+    #[test]
+    fn external_free_drop_anchors_the_icon_at_the_pointer_after_scrolling() {
+        use crate::pane::{create_view, free_layout, hybrid, tests::test_state};
+        use luciddesk_core::{DesktopItem, PanelId};
+        use windows_sys::Win32::{
+            Foundation::POINT as ClientPoint, Graphics::Gdi::ClientToScreen,
+            UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+        };
+        let _sta = crate::pane::test_support::apartment();
+        let dir = tempfile::tempdir().unwrap();
+        let ids = ["first.txt", "second.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, []).unwrap();
+            ShellIdentity::from_path(path)
+        });
+        let pane = PanelId::new(1);
+        let mut app = test_state();
+        let mut items = app.workspace.desktop_items().to_vec();
+        items.extend(ids.iter().map(|id| DesktopItem::new(id.clone(), "Drop")));
+        app.workspace.reconcile_desktop_items(items);
+        free_layout::toggle(&mut app.workspace, pane).unwrap();
+        app.workspace.desktop_items_mut()[0].set_pane_position(Some(PointDip::new(850.0, 900.0)));
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, pane).unwrap();
+        hybrid::register_drop(&state, pane).unwrap();
+        let (target, hwnd, mut at, scale) = {
+            let app = state.borrow();
+            let view = &app.views[0];
+            let mut model = view.model.borrow_mut();
+            model.scroll_x = 20.0;
+            model.scroll = 80;
+            // During a smooth scroll the rendered frame is still at 60 DIP.
+            model.scrollbar.presented = Some(60.0);
+            let hwnd = view.window.hwnd().cast();
+            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+            let at = ClientPoint { x: (208.0 * scale).round() as i32, y: (162.0 * scale).round() as i32 };
+            (registered_target(&app), hwnd, at, scale)
+        };
+        assert_ne!(unsafe { ClientToScreen(hwnd, &raw mut at) }, 0);
+        let pt = POINTL { x: at.x, y: at.y };
+        let drag = luciddesk_shell::FileDrag::new(&ids).unwrap();
+        let offsets = [
+            POINT { x: -2000, y: 350 },
+            POINT { x: (120.0 * scale).round() as i32, y: 0 },
+            POINT { x: 0, y: (100.0 * scale).round() as i32 },
+        ];
+        unsafe { windows::checked::set_global_data(drag.data(), CFSTR_SHELLIDLISTOFFSET, offsets) }.unwrap();
+        let mut effect = DROPEFFECT_LINK;
+        unsafe {
+            target.DragEnter(drag.data(), MODIFIERKEYS_FLAGS::default(), pt, &raw mut effect).unwrap();
+            assert_eq!(effect, DROPEFFECT_LINK);
+            target.Drop(drag.data(), MODIFIERKEYS_FLAGS::default(), pt, &raw mut effect).unwrap();
+            assert_eq!(effect, DROPEFFECT_LINK);
+            let mut msg = MSG::default();
+            while PeekMessageW(&raw mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
+                DispatchMessageW(&raw const msg);
+            }
+        }
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let [first, second] = ids.map(|id| saved.desktop_item(&id).unwrap().pane_position().unwrap());
+        assert!((first.x - 172.0).abs() < 1.0 && (first.y - 144.0).abs() < 1.0, "{first:?}");
+        assert!((second.x - 52.0).abs() < 1.0 && (second.y - 244.0).abs() < 1.0, "{second:?}");
     }
 }

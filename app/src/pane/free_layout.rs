@@ -122,6 +122,32 @@ pub(super) fn move_items(
     Ok(())
 }
 
+/// Anchor at the first Shell item. Without relative positions, wrap the
+/// selection in Shell order starting at the pointer.
+pub(super) fn drop_desktop(
+    w: &mut Workspace,
+    id: PanelId,
+    keys: &[String],
+    at: PointDip,
+    offsets: Option<&[PointDip]>,
+) {
+    if keys.is_empty() { return; }
+    let g = grid(w, id);
+    let offsets = offsets.filter(|points| points.len() == keys.len());
+    let columns = fixed_grid::visible_columns(w, id)
+        .saturating_sub((at.x / g.cell_width).floor() as usize).max(1);
+    let mut slots: HashMap<_, _> = keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+    let positions = w.desktop_items().iter().enumerate().filter_map(|(i, item)| {
+        let slot = slots.remove(item.identity().persistent_key().as_str())?;
+        let offset = offsets.map_or_else(
+            || PointDip::new((slot % columns) as f32 * g.cell_width, (slot / columns) as f32 * g.cell_height),
+            |points| points[slot],
+        );
+        Some((i, offset))
+    }).collect();
+    place_dragged(w, id, positions, at);
+}
+
 fn place_dragged(w: &mut Workspace, id: PanelId, positions: Vec<(usize, PointDip)>, delta: PointDip) {
     // Clamp the whole group to the content origin without compressing gaps.
     let dx = positions.iter().fold(delta.x, |dx, (_, p)| dx.max(-p.x));
@@ -529,6 +555,26 @@ mod tests {
         model.list_view = true;
         let grid = model.grid(480.0, 300.0);
         assert_eq!(model.visible_indices(grid, 0.0, 300.0).next(), Some(0));
+    }
+
+    #[test]
+    fn shell_group_uses_source_order_and_keeps_spacing_at_the_content_edge() {
+        let mut state = fixture();
+        let id = PanelId::new(1);
+        let items = state.workspace.desktop_items_mut();
+        let keys = [1, 0].map(|index| items[index].identity().persistent_key());
+        let untouched = items[2].clone();
+        let at = PointDip::new(22.0, 13.0);
+        let offsets = [PointDip::default(), PointDip::new(-100.0, 123.0)];
+        drop_desktop(&mut state.workspace, id, &keys, at, Some(&offsets));
+        let items = state.workspace.desktop_items();
+        assert_eq!(items[0].pane_position(), Some(PointDip::new(0.0, 136.0)));
+        assert_eq!(items[1].pane_position(), Some(PointDip::new(100.0, 13.0)));
+        assert_eq!(items[2], untouched);
+        drop_desktop(&mut state.workspace, id, &keys, at, None);
+        let items = state.workspace.desktop_items();
+        assert_eq!(items[1].pane_position(), Some(at));
+        assert_eq!(items[0].pane_position(), Some(PointDip::new(110.0, 13.0)));
     }
 
     #[test]

@@ -687,9 +687,9 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
             if let Some(drag) = pane_drag {
                 let Some(point) = drop_point else { return true };
                 let drag = drag.clone();
+                let point = POINT { x: point.screen.x, y: point.screen.y };
                 drop(s);
                 return window::post_action(hwnd.cast(), move || {
-                    let point = POINT { x: point.x, y: point.y };
                     if let Err(error) = events::drop_from_ole(&mut state.borrow_mut(), Some((id, hwnd.cast())), &drag, point) {
                         window::defer_error(hwnd as isize, "desktop.operation", error);
                     }
@@ -708,12 +708,17 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
             let Some(keys) = keys else {
                 return false;
             };
-            if drop_point.is_none() {
-                return true;
-            }
+            let Some(point) = drop_point else { return true; };
+            let destination = s.views.iter().find(|view| view.id == id).and_then(|view| {
+                let model = view.model.borrow();
+                if !model.free_layout || model.is_list() { return None; }
+                let screen = POINT { x: point.screen.x, y: point.screen.y };
+                window::drop_destination(hwnd.cast(), &model, screen, None)?.1
+            });
+            drop(s);
+            let offsets = destination.and_then(|_| point.offsets(keys.len(), window::common::scale(hwnd.cast())));
             // Explorer is the OLE caller. Apply membership only after returning
             // from Drop, so its desktop STA can process our asynchronous request.
-            drop(s);
             window::post_action(hwnd.cast(), move || {
                 let mut s = state.borrow_mut();
                 if s.workspace.panel(id).is_none()
@@ -729,7 +734,13 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                 if s.workspace.panel(id).is_some_and(Panel::fixed_grid) {
                     let keys: Vec<_> = keys.iter().filter(|key| !matches!(s.workspace.desktop_item(key).unwrap().placement(), DesktopPlacement::Pane { pane_id, .. } if *pane_id == id))
                         .map(ShellIdentity::persistent_key).collect();
-                    fixed_grid::place(&mut s.workspace, id, &keys, GridPosition::new(0, 0));
+                    if let Some(position) = destination
+                        && s.workspace.panel(id).is_some_and(|p| p.free_layout() && !p.list_view())
+                    {
+                        free_layout::drop_desktop(&mut s.workspace, id, &keys, position, offsets.as_deref());
+                    } else {
+                        fixed_grid::place(&mut s.workspace, id, &keys, GridPosition::new(0, 0));
+                    }
                 } else {
                     let before = items_for(&s, id);
                     let mut at = before.len();

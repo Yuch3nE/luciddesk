@@ -214,6 +214,25 @@ pub(super) fn update_marquee(
     marquee.update(model, client.grid(model), client.scale, point, viewport);
 }
 
+/// Both pane drags and Shell drops must use the same live scroll and DPI transform.
+pub(in crate::pane) fn drop_destination(
+    hwnd: HWND, model: &GroupModel, mut point: POINT, offset: Option<luciddesk_core::PointDip>,
+) -> Option<(usize, Option<luciddesk_core::PointDip>)> {
+    if model.collapsed || unsafe { windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut point) } == 0 {
+        return None;
+    }
+    let view = Viewport::read(hwnd);
+    let (x, y) = view.point(point);
+    if !(0.0..view.width).contains(&x) || !(0.0..view.height).contains(&y) {
+        return None;
+    }
+    let grid = view.grid(model);
+    let grab = offset.unwrap_or_else(|| luciddesk_core::PointDip::new(
+        grid.cell_width * 0.5, grid.icon_top() + grid.icon_size * 0.5,
+    ));
+    Some(model.drop_destination(grid, x, y, grab))
+}
+
 /// One client-coordinate snapshot per operation; never cached across DPI changes.
 #[derive(Clone, Copy)]
 pub(in crate::pane) struct Viewport {

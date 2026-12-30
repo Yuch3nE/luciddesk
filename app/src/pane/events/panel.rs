@@ -341,23 +341,9 @@ fn drop_items(
         if unsafe { IsWindow(hwnd) } == 0 {
             return None;
         }
-        let model = view.model.borrow();
-        if model.collapsed { return None; }
-        let mut local = location.point;
-        let mut bounds = RECT::default();
-        unsafe {
-            if ScreenToClient(hwnd, &raw mut local) == 0
-                || windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &raw mut bounds) == 0 { return None; }
-        }
-        if local.x < bounds.left || local.x >= bounds.right
-            || local.y < bounds.top || local.y >= bounds.bottom { return None; }
-        let scale = crate::pane::window::common::scale(hwnd);
-        let (x, y) = (local.x as f32 / scale, local.y as f32 / scale);
-        let grid = model.grid(
-            (bounds.right - bounds.left) as f32 / scale,
-            (bounds.bottom - bounds.top) as f32 / scale,
-        );
-        let (at, free) = model.drop_destination(grid, x, y, location.offset);
+        let (at, free) = window::drop_destination(
+            hwnd, &view.model.borrow(), location.point, Some(location.offset),
+        )?;
         Some((view.id, at, free))
     });
     if let Some((target, at, free)) = target {

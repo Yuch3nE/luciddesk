@@ -44,7 +44,7 @@ pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
 pub(super) use desktop_owner::{attach as attach_desktop, following_desktop, start as start_desktop, window_order};
 pub(super) use scheduling::{post_action, defer_action};
 pub(super) use shape::WindowShape;
-pub(super) use input::Viewport;
+pub(super) use input::{Viewport, drop_destination};
 use input::*;
 
 // A deferred popup and its nested message loop can outlive the owning window.
