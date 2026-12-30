@@ -1319,6 +1319,7 @@ icon-size-medium = Средний
 icon-size-large = Большой
 
 panel-icons-section = Отображение значков
+shortcut-arrows-title = Показывать стрелки ярлыков
 
 panel-snapping-section = { "Перемещение и привязка" }
 

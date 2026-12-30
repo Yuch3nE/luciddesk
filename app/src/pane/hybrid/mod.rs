@@ -78,6 +78,11 @@ pub(super) struct Session {
 }
 
 impl Session {
+    // Reconciliation keeps inventory order. Verify the identity during pending renames.
+    pub(super) fn desktop_entry(&self, index: usize, identity: &ShellIdentity) -> Option<&luciddesk_shell::ShellEntry> {
+        self.snapshot.items.get(index).filter(|entry| &entry.identity == identity)
+    }
+
     pub(super) fn is_alive(&self) -> bool {
         self.hook.is_alive()
     }

@@ -5,8 +5,9 @@ use SettingValue::{Boolean, Number, Text};
 
 const MENU_MODE: &str = "interface.menu_appearance";
 const LEGACY_FOLLOW: &str = "interface.menu_follows_strength";
-const FLAGS: [(&str, &str, bool); 7] = [
+const FLAGS: [(&str, &str, bool); 8] = [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
+    ("interface.shortcut_arrows", "pane_shortcut_arrows", false),
     ("interface.compact_menu", "pane_compact_menu", true),
     ("panel_defaults.icon_only", "pane_icon_only", false),
     ("interface.header_divider", "pane_header_divider", true),
@@ -278,6 +279,7 @@ mod tests {
         let before = read(&store).unwrap();
         assert_eq!(before["interface.tab_left_aligned"], Boolean(false));
         assert_eq!(before["interface.panel_shadow"], Boolean(false));
+        assert_eq!(before["interface.shortcut_arrows"], Boolean(false));
         assert_eq!(before["interface.menu_follows_strength"], Boolean(false));
         assert_eq!(before["interface.system_corners"], Text("round".into()));
         assert_eq!(before["interface.snap_gap"], Number(5.0));
@@ -287,6 +289,7 @@ mod tests {
             ("interface.header_divider".into(), Boolean(false)),
             ("panel_defaults.icon_size".into(), Text("small".into())),
             ("interface.panel_shadow".into(), Boolean(true)),
+            ("interface.shortcut_arrows".into(), Boolean(true)),
             (MENU_MODE.into(), Text("immersive".into())),
             ("interface.snap_gap".into(), Number(32.0)),
             ("interface.system_corners".into(), Text("square".into())),
@@ -295,6 +298,7 @@ mod tests {
             ("backup.interval_minutes".into(), Number(30.0)),
         ]);
         let (_, after) = super::super::preview(&store, &updates).unwrap();
+        assert_eq!(after["interface.shortcut_arrows"], Boolean(true));
         assert_eq!(read(&store).unwrap(), before);
         assert_eq!(store.change_count(), count);
         super::super::save(&store, &updates).unwrap();

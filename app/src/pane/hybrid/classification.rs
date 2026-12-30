@@ -226,13 +226,7 @@ impl<'a> InventoryMetadata<'a> {
                 let directory = entry.attributes.filesystem_directory?;
                 let item_type = if directory {
                     ClassificationItemType::Folder
-                } else if entry.attributes.link
-                    || path.extension().is_some_and(|extension| {
-                        ["lnk", "url", "website"]
-                            .iter()
-                            .any(|suffix| extension.eq_ignore_ascii_case(suffix))
-                    })
-                {
+                } else if crate::pane::shortcut::is_shortcut(entry) {
                     ClassificationItemType::Shortcut
                 } else {
                     ClassificationItemType::File

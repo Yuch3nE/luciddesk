@@ -1319,6 +1319,7 @@ icon-size-medium = 中
 icon-size-large = 大
 
 panel-icons-section = アイコン表示
+shortcut-arrows-title = ショートカットの矢印を表示
 
 panel-snapping-section = { "移動とスナップ" }
 

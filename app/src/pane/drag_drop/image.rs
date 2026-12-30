@@ -99,22 +99,27 @@ pub fn item_pixels(
         data[start..start + (iw * 4) as usize]
             .copy_from_slice(&icon[source..source + (iw * 4) as usize]);
     }
+    let mut cell = Pixels { width, height, data };
     if let Some(label) = label {
-        for (source, destination) in label.pixels.data.chunks_exact(4)
-            .zip(data[(label_y * width * 4) as usize..].chunks_exact_mut(4))
-        {
-            let remaining = 255 - u16::from(source[3]);
-            for c in 0..4 {
-                destination[c] =
-                    (u16::from(source[c]) + (u16::from(destination[c]) * remaining + 127) / 255) as u8;
-            }
-        }
+        overlay(&mut cell, &label.pixels, 0, label_y);
     }
-    Some(Pixels {
-        width,
-        height,
-        data,
-    })
+    Some(cell)
+}
+
+// Drag previews use premultiplied CPU pixels. Rasterize the shared arrow only
+// once per selection, including when multiple shortcuts are dragged together.
+pub fn drag_arrow(extent: f32, scale: f32) -> Option<Pixels> {
+    use crate::pane::{canvas, native_graphics::gpu_device, shortcut};
+    use windows::canvas::{ColorF, Rect};
+    let side = shortcut::arrow_size(extent, scale);
+    let width = (side * scale).round() as u32;
+    let device = gpu_device().ok()?;
+    let bitmap = canvas::Offscreen::new(&device, width, width).ok()?;
+    canvas::draw(&bitmap.target, scale, |frame| {
+        frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+        shortcut::paint(frame, Rect::from_xywh(0.0, 0.0, side, side), scale, false)
+    }).ok()?;
+    Some(Pixels { width, height: width, data: bitmap.pixels().ok()? })
 }
 
 /// Merge selected cells in client-pixel coordinates, including gaps and rows.
@@ -139,32 +144,32 @@ pub fn selection_pixels(cells: &[(Pixels, POINT)]) -> Option<(Pixels, POINT)> {
     let mut data = Vec::new();
     data.try_reserve_exact(size).ok()?;
     data.resize(size, 0);
+    let mut selection = Pixels { width, height, data };
     for (image, point) in cells {
-        let x = (i64::from(point.x) - i64::from(left)) as usize;
-        let y = (i64::from(point.y) - i64::from(top)) as usize;
-        for row in 0..image.height as usize {
-            let source = row * image.width as usize * 4;
-            let destination = ((y + row) * width as usize + x) * 4;
-            for (src, dst) in image.data[source..source + image.width as usize * 4]
-                .chunks_exact(4)
-                .zip(data[destination..destination + image.width as usize * 4].chunks_exact_mut(4))
-            {
-                let remaining = 255 - u16::from(src[3]);
-                for c in 0..4 {
-                    dst[c] =
-                        (u16::from(src[c]) + (u16::from(dst[c]) * remaining + 127) / 255) as u8;
-                }
+        let x = point.x.abs_diff(left);
+        let y = point.y.abs_diff(top);
+        overlay(&mut selection, image, x, y);
+    }
+    Some((selection, POINT { x: left, y: top }))
+}
+
+pub fn overlay(base: &mut Pixels, image: &Pixels, x: u32, y: u32) {
+    if x.saturating_add(image.width) > base.width || y.saturating_add(image.height) > base.height {
+        return;
+    }
+    let stride = image.width as usize * 4;
+    for row in 0..image.height as usize {
+        let source = row * stride;
+        let destination = ((y as usize + row) * base.width as usize + x as usize) * 4;
+        let src_row = image.data[source..source + stride].as_chunks::<4>().0;
+        let dst_row = base.data[destination..destination + stride].as_chunks_mut::<4>().0;
+        for (src, dst) in src_row.iter().zip(dst_row) {
+            let remaining = 255 - u16::from(src[3]);
+            for c in 0..4 {
+                dst[c] = (u16::from(src[c]) + (u16::from(dst[c]) * remaining + 127) / 255) as u8;
             }
         }
     }
-    Some((
-        Pixels {
-            width,
-            height,
-            data,
-        },
-        POINT { x: left, y: top },
-    ))
 }
 
 // Interpolate premultiplied BGRA without losing edge alpha.
@@ -319,6 +324,19 @@ impl Drop for DragImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_arrows_keep_transparent_edges_in_drag_previews() {
+        let _sta = crate::pane::test_support::apartment();
+        for (size, scale) in [(20.0, 1.0), (48.0, 1.25), (48.0, 2.0)] {
+            let arrow = drag_arrow(size, scale).unwrap();
+            assert!(arrow.width as f32 <= size * scale / 2.0);
+            let mut pixels = arrow.data.as_chunks::<4>().0.iter();
+            assert!(pixels.next().unwrap()[3] < 255);
+            assert!(pixels.any(|p| p[0] > p[2].saturating_add(80) && p[3] == 255));
+        }
+    }
+
     #[test]
     fn drag_preview_includes_label_at_each_dpi() {
         for scale in [1.0, 1.5, 2.0] {

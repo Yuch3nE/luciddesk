@@ -1319,6 +1319,7 @@ icon-size-medium = 中
 icon-size-large = 大
 
 panel-icons-section = 圖示顯示
+shortcut-arrows-title = 顯示捷徑箭頭
 
 panel-snapping-section = { "移動與吸附" }
 

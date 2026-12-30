@@ -76,30 +76,28 @@ impl Frame<'_, '_> {
         let scale = self.scale;
         let snap = |value: f32| (value * scale).round() / scale;
         let hidden = item.details.hidden;
-        if let Some(image) = &item.image
+        let slot = if let Some(image) = &item.image
             && let Some((bitmap, (width, height))) = self.bitmap(view, image)?
         {
             let (iw, ih) = (width as f32 / scale, height as f32 / scale);
             let (left, top) = origin(iw, ih);
-            self.target.draw_bitmap(
-                bitmap,
-                &Rect::from_xywh(snap(left), snap(top), iw, ih),
-                if hidden { 0.5 } else { 1.0 },
-            );
+            let slot = Rect::from_xywh(snap(left), snap(top), iw, ih);
+            self.target.draw_bitmap(bitmap, &slot, if hidden { 0.5 } else { 1.0 });
+            slot
         } else if !item.details.defer_placeholder {
             let (fill, edge) = if hidden {
                 (self.colors.hidden_fill, self.colors.hidden_edge)
             } else {
                 (self.colors.placeholder_fill, self.colors.placeholder_edge)
             };
-            draw_placeholder(
-                self.target,
-                Rect::from_xywh(snap(left), snap(top), grid.icon_size, grid.icon_size),
-                item.details.folder,
-                fill,
-                edge,
-                scale,
-            );
+            let slot = Rect::from_xywh(snap(left), snap(top), grid.icon_size, grid.icon_size);
+            draw_placeholder(self.target, slot, item.details.folder, fill, edge, scale);
+            slot
+        } else {
+            return Ok(());
+        };
+        if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
+            crate::pane::shortcut::draw_arrow(self.target, slot, scale, hidden)?;
         }
         Ok(())
     }

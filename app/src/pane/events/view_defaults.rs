@@ -106,6 +106,7 @@ pub(super) fn reset_layout(state: &mut PaneApp) -> Result<(), String> {
         Some(icons),
         &[
             ("pane_title_emoji_color", "true"),
+            ("pane_shortcut_arrows", "false"),
             ("pane_title_bold", "true"),
             ("pane_compact_menu", "true"),
             ("pane_header_divider", "true"),

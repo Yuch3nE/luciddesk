@@ -155,8 +155,8 @@ fn recycle_state_icon(full: bool, size: i32) -> windows::core::Result<Pixels> {
     }
 }
 
-// Request the shortcut's own base icon, without an overlay. This preserves custom
-// shortcut icons while hiding the arrow in LucidDesk only.
+// Cache the shortcut's own icon. The optional arrow is drawn separately so
+// changing the preference never requires extracting custom icons again.
 #[allow(clippy::wildcard_imports)]
 fn link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
     if let Ok(pixels) = extract_link_icon(item, size) {

@@ -1319,6 +1319,7 @@ icon-size-medium = Medium
 icon-size-large = Large
 
 panel-icons-section = Icon display
+shortcut-arrows-title = Show shortcut arrows
 
 panel-snapping-section = { "Moving and snapping" }
 

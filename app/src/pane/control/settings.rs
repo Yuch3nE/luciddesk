@@ -85,6 +85,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
     json!({
         "font_family":fonts::family(),
         "title_emoji_color":interface_flags::TITLE_EMOJI.get(),
+        "shortcut_arrows":interface_flags::SHORTCUT_ARROWS.get(),
         "desktop_double_click_hide":desktop_toggle::enabled(&state.store),
         "desktop_hidden":desktop_toggle::hidden(),
         "compact_menu":interface_flags::COMPACT_MENU.get(),

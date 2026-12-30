@@ -894,6 +894,11 @@ impl Drawing {
                             if entry.folder { folder_icon } else { accent },
                         );
                     }
+                    if crate::pane::interface_flags::SHORTCUT_ARROWS.get()
+                        && !entry.folder && crate::pane::shortcut::has_extension(&entry.path)
+                    {
+                        crate::pane::shortcut::draw_arrow(target, slot, s, false)?;
+                    }
                     let right_pad = if show_actions {
                         if w >= 400.0 { 84.0 } else { 50.0 }
                     } else if has_scrollbar {

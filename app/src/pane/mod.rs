@@ -64,6 +64,7 @@ mod native_editor;
 mod native_graphics;
 mod scaled_icons;
 mod shell_menu;
+mod shortcut;
 pub(crate) use shell_menu::run_menu_host;
 mod theme;
 
@@ -112,6 +113,7 @@ pub struct ItemDetails {
     pub kind: Arc<str>,
     pub modified: Arc<str>,
     pub folder: bool,
+    pub shortcut: bool,
     pub hidden: bool,
     pub modified_time: Option<std::time::SystemTime>,
     pub size: Option<u64>,
@@ -268,6 +270,7 @@ enum Event {
     ToggleWallpaperRefraction,
     ToggleLiveRefraction,
     SetTitleEmojiColor(bool),
+    SetShortcutArrows(bool),
     SetTitleBold { folder: bool, bold: bool },
     SetFolderTitleIconColor(bool),
     PaneItemFocus,
@@ -398,13 +401,21 @@ fn desktop_items_for(state: &PaneApp, id: PanelId, current: Option<&[Item]>) -> 
         },
         ..Default::default()
     };
-    let items: Vec<_> = ordered_desktop_items(&state.workspace, id)
-        .into_iter()
-        .filter(|item| !hybrid::rename_transaction::awaiting_identity(state, item.identity()))
-        .map(|item| {
+    let items: Vec<_> = ordered_desktop_indices(&state.workspace, id)
+        .map(|index| (index, &state.workspace.desktop_items()[index]))
+        .filter(|(_, item)| !hybrid::rename_transaction::awaiting_identity(state, item.identity()))
+        .map(|(index, item)| {
             let key = item.identity().persistent_key();
             let image = state.images.get(&key);
             let mut details = details(item);
+            details.shortcut = state
+                .session
+                .as_ref()
+                .and_then(|session| session.desktop_entry(index, item.identity()))
+                .map_or_else(
+                    || item.identity().file_system_path().is_some_and(shortcut::has_extension),
+                    shortcut::is_shortcut,
+                );
             details.defer_placeholder = image.is_none() && hybrid::drop_icon_pending(state, &key);
             (item, details, image)
         })

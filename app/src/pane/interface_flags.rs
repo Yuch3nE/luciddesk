@@ -5,6 +5,7 @@ use luciddesk_window::control_style::accent_color;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
+pub(super) static SHORTCUT_ARROWS: Flag = Flag::new("pane_shortcut_arrows", false);
 static PANE_TITLE_BOLD: Flag = Flag::new("pane_title_bold", true);
 static FOLDER_TITLE_BOLD: Flag = Flag::new("folder_title_bold", true);
 pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
@@ -148,6 +149,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     WALLPAPER_REFRACTION.load(store)?;
     LIVE_REFRACTION.load(store)?;
     TITLE_EMOJI.load(store)?;
+    SHORTCUT_ARROWS.load(store)?;
     FOLDER_TITLE_ICON_COLOR.load(store)
 }
 
@@ -209,6 +211,7 @@ pub(super) struct DisplayPreferences {
     pane_title_bold: bool,
     folder_title_bold: bool,
     folder_title_icon_color: bool,
+    shortcut_arrows: bool,
     compact_menu: bool,
     immersive_menu: bool,
     header_divider: bool,
@@ -227,6 +230,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         pane_title_bold: PANE_TITLE_BOLD.get(),
         folder_title_bold: FOLDER_TITLE_BOLD.get(),
         folder_title_icon_color: FOLDER_TITLE_ICON_COLOR.get(),
+        shortcut_arrows: SHORTCUT_ARROWS.get(),
         compact_menu: COMPACT_MENU.get(),
         immersive_menu: immersive_menu(),
         header_divider: HEADER_DIVIDER.get(),
@@ -288,6 +292,68 @@ mod event_tests {
     use super::*;
     use crate::pane::{Event, PanelId, events, tests::test_state};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn shortcut_arrows_are_opt_in_and_only_change_the_lower_left_of_links() {
+        use crate::pane::{GroupModel, Item, ItemDetails, assets::Pixels, render::Renderer, tests::test_model};
+        use std::sync::Arc;
+
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SHORTCUT_ARROWS.value.store(self.0, Ordering::Relaxed);
+            }
+        }
+        let _sta = crate::pane::test_support::apartment();
+        let _restore = Restore(SHORTCUT_ARROWS.get());
+        let state = Rc::new(RefCell::new(test_state()));
+        let apply = |event| events::handle(&state, PanelId::new(1), event).unwrap();
+        SHORTCUT_ARROWS.load(&state.borrow().store).unwrap();
+        assert!(!SHORTCUT_ARROWS.get());
+        let mut model = test_model("Links");
+        model.options.text_protection = false;
+        model.items.push(Item {
+            identity: luciddesk_core::ShellIdentity::from_path(r"C:\App.lnk"),
+            label: "App".into(),
+            details: ItemDetails::default(),
+            image: Some(Arc::new(Pixels {
+                width: 16, height: 16, data: [80, 100, 200, 255].repeat(16 * 16),
+            })),
+        });
+        let mut renderer = Renderer::new().unwrap();
+        for (list, scale) in [(false, 1.0), (false, 1.25), (true, 1.5), (true, 2.0)] {
+            model.list_view = list;
+            model.folder = list.then(|| r"C:\Apps".into());
+            model.items[0].details.shortcut = true;
+            let mut pixels = |model: &GroupModel| renderer.pixels(640, 420, scale, model).unwrap();
+            let before = pixels(&model);
+            apply(Event::SetShortcutArrows(true));
+            SHORTCUT_ARROWS.value.store(false, Ordering::Relaxed);
+            SHORTCUT_ARROWS.load(&state.borrow().store).unwrap();
+            let after = pixels(&model);
+            let mut changed = 0;
+            let original = before.as_chunks::<4>().0;
+            let mut base = original.iter().enumerate()
+                .filter(|(_, p)| **p == [80, 100, 200, 255]).map(|(i, _)| i);
+            let left = base.next().unwrap() % 640;
+            let bottom = base.next_back().unwrap() / 640;
+            let side = (model.grid(640.0 / scale, 420.0 / scale).icon_size * scale).round() as usize;
+            for (i, (a, b)) in original.iter().zip(after.as_chunks::<4>().0).enumerate() {
+                if a != b {
+                    assert!((left..=left + side / 2).contains(&(i % 640)));
+                    assert!((bottom - side / 2..=bottom).contains(&(i / 640)));
+                    changed += 1;
+                }
+            }
+            assert!(changed > 20);
+            model.items[0].details.shortcut = false;
+            assert!(pixels(&model) == before, "the same icon on a non-link must be unchanged");
+            apply(Event::SetShortcutArrows(false));
+        }
+        apply(Event::SetShortcutArrows(true));
+        apply(Event::ResetPaneOptions);
+        assert!(!SHORTCUT_ARROWS.get());
+    }
 
     #[test]
     fn folder_title_icon_uses_color_emoji_independently_of_title_emoji_setting() {

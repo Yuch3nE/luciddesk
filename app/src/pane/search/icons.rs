@@ -8,7 +8,7 @@ struct Key { extension: String, folder: bool, size: i32, path: Option<std::path:
 impl Key {
     fn new(entry: &Entry, size: i32) -> Self {
         let extension = entry.path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let specific = entry.folder || matches!(extension.as_str(), "exe" | "lnk" | "url");
+        let specific = entry.folder || extension == "exe" || crate::pane::shortcut::has_extension(&entry.path);
         Self { path: specific.then(||entry.path.clone()),
             extension: if entry.folder {String::new()} else {extension},
             folder: entry.folder, size: if size<=16 {16} else {32} }

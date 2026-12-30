@@ -2528,6 +2528,20 @@ fn normal_interactions_do_not_write_diagnostic_log() {
 }
 
 #[test]
+fn desktop_shortcut_arrows_use_paths_before_the_first_shell_snapshot() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut state = test_state();
+    let link = DesktopItem::new(ShellIdentity::from_path(r"C:\Tools.LNK"), "Tools");
+    let document = DesktopItem::new(ShellIdentity::from_path(r"C:\Notes.txt"), "Notes.lnk");
+    reconcile(&mut state.workspace, vec![link, document]);
+    let items = items_for(&state, PanelId::new(1));
+    assert_eq!(items.len(), 2);
+    for item in items {
+        assert_eq!(item.details.shortcut, item.label == "Tools");
+    }
+}
+
+#[test]
 fn desktop_refresh_skips_unchanged_items_but_detects_label_position_and_image() {
     let _sta = crate::pane::test_support::apartment();
     let mut state = test_state();

@@ -58,13 +58,16 @@ pub(super) fn handle(
             }
             appearance::options(state, appearance::OptionChange::Reset)
         }
-        Event::SetTitleEmojiColor(color) => {
+        Event::SetTitleEmojiColor(enabled) | Event::SetShortcutArrows(enabled) => {
             let s = state.borrow();
-            interface_flags::TITLE_EMOJI.save(&s.store, color)?;
+            let flag = if matches!(event, Event::SetShortcutArrows(_)) {
+                &interface_flags::SHORTCUT_ARROWS
+            } else {
+                &interface_flags::TITLE_EMOJI
+            };
+            flag.save(&s.store, enabled)?;
             for view in &s.views {
-                unsafe {
-                    InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-                }
+                window::common::invalidate(view.window.hwnd().cast());
             }
             Ok(false)
         }

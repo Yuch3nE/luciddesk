@@ -1231,6 +1231,13 @@ pub(super) fn scene_with_mica(
         });
         form.section(crate::i18n::text("panel-icons-section"));
         form.group(|form| {
+            let arrows = interface_flags::SHORTCUT_ARROWS.get();
+            form.toggle(
+                crate::i18n::text("shortcut-arrows-title"),
+                "",
+                arrows,
+                Action::Change(Event::SetShortcutArrows(!arrows)),
+            );
             form.slider(
                 crate::i18n::text("ui-icon-grid-scale"),
                 crate::i18n::text("ui-adjust-icon-size-and-spacing-together"),

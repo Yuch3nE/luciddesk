@@ -415,6 +415,7 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 | --- | --- |
 | `font.family` | 字符串；空字符串跟随语言默认字体，否则须为支持当前语言的已安装字体 |
 | `interface.title_emoji_color` | 布尔，标题彩色表情 |
+| `interface.shortcut_arrows` | 布尔，在快捷方式图标左下角显示箭头，默认关闭 |
 | `interface.compact_menu` | 布尔，紧凑菜单 |
 | `interface.menu_appearance` | 右键菜单外观，`standard`（默认）或 `immersive`（沉浸式）。旧值 `follow` 按 `standard` 处理。 |
 | `interface.menu_follows_strength` | 兼容旧脚本。读取时仅沉浸式返回 `true`。单独写入旧布尔值均切回标准外观。要开启沉浸式，请写入 `interface.menu_appearance=immersive`。 |

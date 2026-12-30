@@ -1319,6 +1319,7 @@ icon-size-medium = 중간
 icon-size-large = 크게
 
 panel-icons-section = 아이콘 표시
+shortcut-arrows-title = 바로 가기 화살표 표시
 
 panel-snapping-section = { "이동 및 맞춤" }
 

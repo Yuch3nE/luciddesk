@@ -62,6 +62,7 @@ fn scan_folder(
             details: ItemDetails {
                 modified,
                 folder: entry.attributes.folder,
+                shortcut: shortcut::is_shortcut(&entry),
                 hidden: entry.attributes.hidden,
                 modified_time: entry.modified,
                 size: entry.size,

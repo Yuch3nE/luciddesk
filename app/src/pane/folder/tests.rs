@@ -962,6 +962,22 @@ fn file_name(item: &Item) -> &str {
 }
 
 #[test]
+fn shortcut_arrows_follow_file_identity_even_when_extensions_are_hidden() {
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    for name in ["app.LnK", "site.URL", "pinned.website", "notes.lnk.txt"] {
+        std::fs::write(root.path().join(name), b"file").unwrap();
+    }
+    std::fs::create_dir(root.path().join("folder.lnk")).unwrap();
+    let items = scan_folder(root.path(), visibility::Visibility::current(), || false).unwrap();
+    assert_eq!(items.len(), 5);
+    for item in items {
+        let name = item.identity.file_system_path().unwrap().file_name().unwrap().to_str().unwrap();
+        assert_eq!(item.details.shortcut, matches!(name, "app.LnK" | "site.URL" | "pinned.website"), "{name}");
+    }
+}
+
+#[test]
 fn folder_scan_matches_shell_file_names_and_keeps_directory_suffixes() {
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
 

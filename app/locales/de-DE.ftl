@@ -1319,6 +1319,7 @@ icon-size-medium = Mittel
 icon-size-large = Groß
 
 panel-icons-section = Symboldarstellung
+shortcut-arrows-title = Verknüpfungspfeile anzeigen
 
 panel-snapping-section = { "Verschieben und Einrasten" }
 

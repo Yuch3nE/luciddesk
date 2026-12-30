@@ -854,6 +854,9 @@ fn desktop_layout_defaults_show_both_toggles_and_their_linked_actions() {
             luciddesk_core::PaneOptions::default(),
         );
         layout::desktop_defaults(&mut body, 900.0, mode);
+        assert!(body.controls.iter().any(|control| {
+            matches!(control.action, Action::Change(Event::SetShortcutArrows(next)) if next != control.selected)
+        }));
         let controls: Vec<_> = body
             .controls
             .iter()
