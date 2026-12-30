@@ -1314,13 +1314,31 @@ pub mod Windows {
                 pub const LOAD_LIBRARY_SEARCH_SYSTEM32: LOAD_LIBRARY_FLAGS = 2048;
             }
             pub mod Memory {
+                windows_link::link!("kernel32.dll" "system" fn CreateFileMappingW(hfile : super::super::Foundation::HANDLE, lpfilemappingattributes : *const super::super::Security::SECURITY_ATTRIBUTES, flprotect : PAGE_PROTECTION_FLAGS, dwmaximumsizehigh : u32, dwmaximumsizelow : u32, lpname : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn CreateMemoryResourceNotification(notificationtype : MEMORY_RESOURCE_NOTIFICATION_TYPE) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn HeapSetInformation(heaphandle : super::super::Foundation::HANDLE, heapinformationclass : HEAP_INFORMATION_CLASS, heapinformation : *const core::ffi::c_void, heapinformationlength : usize) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn MapViewOfFile(hfilemappingobject : super::super::Foundation::HANDLE, dwdesiredaccess : FILE_MAP, dwfileoffsethigh : u32, dwfileoffsetlow : u32, dwnumberofbytestomap : usize) -> MEMORY_MAPPED_VIEW_ADDRESS);
+                windows_link::link!("kernel32.dll" "system" fn OpenFileMappingW(dwdesiredaccess : u32, binherithandle : crate::core::BOOL, lpname : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn QueryMemoryResourceNotification(resourcenotificationhandle : super::super::Foundation::HANDLE, resourcestate : *mut crate::core::BOOL) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn UnmapViewOfFile(lpbaseaddress : MEMORY_MAPPED_VIEW_ADDRESS) -> crate::core::BOOL);
+                pub type FILE_MAP = u32;
+                pub const FILE_MAP_WRITE: FILE_MAP = 2;
                 pub type HEAP_INFORMATION_CLASS = i32;
                 pub const HeapOptimizeResources: HEAP_INFORMATION_CLASS = 3;
                 pub const LowMemoryResourceNotification: MEMORY_RESOURCE_NOTIFICATION_TYPE = 0;
+                #[repr(C)]
+                #[derive(Clone, Copy)]
+                pub struct MEMORY_MAPPED_VIEW_ADDRESS {
+                    pub Value: *mut core::ffi::c_void,
+                }
+                impl Default for MEMORY_MAPPED_VIEW_ADDRESS {
+                    fn default() -> Self {
+                        unsafe { core::mem::zeroed() }
+                    }
+                }
                 pub type MEMORY_RESOURCE_NOTIFICATION_TYPE = i32;
+                pub type PAGE_PROTECTION_FLAGS = u32;
+                pub const PAGE_READWRITE: PAGE_PROTECTION_FLAGS = 4;
             }
             pub mod Ole {
                 windows_link::link!("ole32.dll" "system" fn OleFlushClipboard() -> crate::core::HRESULT);

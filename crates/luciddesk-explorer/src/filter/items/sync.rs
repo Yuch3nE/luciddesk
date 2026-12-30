@@ -155,6 +155,9 @@ impl Membership {
             self.target.desired.clear();
             self.target.desktop_drops.clear();
         }
+        if goal != Goal::Filter {
+            self.target.origins = None;
+        }
         let managed_layout = self.has_baseline() || self.recovery.manual_restore_slots.is_some();
         if self.target.desired.is_empty()
             && self.recovery.hidden.is_empty()
@@ -368,9 +371,10 @@ impl Membership {
             if let Some(slots) = &mut self.recovery.manual_restore_slots {
                 slots.retain(|name, _| self.target.desired.contains(name));
             }
-            let remaining = current
+            let mut remaining: Vec<_> = current
                 .extract_if(.., |row| self.target.desired.contains(&row.name))
                 .collect();
+            self.seed_origins(view, layout.mode, &mut remaining);
             batch.step = Step::Hide {
                 remaining,
                 removed: Vec::new(),
@@ -422,6 +426,16 @@ impl Membership {
             }
         }
 
+        if let Some((exchange, names)) = self.target.origins.take()
+            && batch.layout.unchanged(view)
+        {
+            // Publish only after verifying the removals. The application
+            // consumes this result only after it sees the matching ACK.
+            exchange.reply(names.iter().map(|name| {
+                let point = self.recovery.hidden.get(name)?.saved_position()?;
+                Some([point.x, point.y])
+            }));
+        }
         if self.target.desired.is_empty() {
             self.clear_layout();
         } else {
@@ -429,6 +443,31 @@ impl Membership {
             self.clean_view = current.iter().map(row_revision).collect::<Result<_>>().ok();
         }
         Ok(None)
+    }
+
+    // Apply hints only after the release plan has used the unmodified desktop
+    // snapshot. Existing records reappearing after a refresh keep their slot.
+    fn seed_origins(&mut self, view: &impl View, mode: LayoutMode, remaining: &mut [Item]) {
+        let Some((exchange, names)) = &self.target.origins else { return; };
+        let size = match mode {
+            LayoutMode::Manual(size) if exchange.matches_size(size) => size,
+            _ => {
+                self.target.origins = None;
+                return;
+            }
+        };
+        if remaining.is_empty() { return; }
+        let saved: HashMap<_, _> = names.iter().zip(exchange.points())
+            .filter_map(|(name, point)| Some((name, point?))).collect();
+        for row in remaining {
+            if let Some(&[x, y]) = saved.get(&row.name)
+                && !self.recovery.hidden.contains_key(&row.name)
+                && view.contains_icon(POINT { x, y }, size)
+            {
+                row.position = POINT { x, y };
+                row.position_known = true;
+            }
+        }
     }
 
     fn clear_layout(&mut self) {

@@ -198,6 +198,7 @@ fn reconcile_committed(
 ) {
     // The filesystem operation is committed already. Preserve its actual result
     // before fallible IPC so a recovery/retry cannot resurrect the old path.
+    let key_changed = old.persistent_key() != renamed.identity.persistent_key();
     let new_name = renamed
         .identity
         .activation_name()
@@ -221,7 +222,8 @@ fn reconcile_committed(
     // Publishing the complete set also repairs a failed identity handoff.
     let published = publish(&names);
     if let Some(h) = &state.borrow().session {
-        if published.is_ok() {
+        // A path-only identity needs a fresh capture under its new key.
+        if published.is_ok() && !key_changed {
             *h.published.borrow_mut() = Some(names);
         } else {
             *h.published.borrow_mut() = None;

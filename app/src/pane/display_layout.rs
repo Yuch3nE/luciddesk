@@ -36,6 +36,18 @@ impl Default for Layouts {
     }
 }
 impl Layouts {
+    pub(super) fn desktop_key(&self) -> Option<String> {
+        if self.monitors.is_empty() || self.pending.is_some() {
+            return None;
+        }
+        // WM_SETTINGCHANGE also fires for unrelated settings. The membership
+        // tick can precede the scheduled monitor check by one message turn.
+        if self.next_check.is_some() && self.monitors != luciddesk_window::enumerate_monitors() {
+            return None;
+        }
+        Some(key(&self.monitors))
+    }
+
     pub(super) fn max_scale(&self) -> f32 {
         self.monitors.iter().map(|monitor| monitor.dpi).max().unwrap_or(96) as f32 / 96.0
     }

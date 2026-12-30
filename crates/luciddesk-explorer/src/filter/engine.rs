@@ -331,6 +331,11 @@ impl State {
             wire::UPDATE_END => return Ok(()), // A live update is completed by the batch driver.
             wire::SET | wire::SET_WITH_DROPS => {
                 self.membership.set_desired(&request.names, request.drops.clone());
+                if self.phase == Phase::Active
+                    && let Some(exchange) = OriginExchange::open(self.owner, request.sequence, request.names.len())
+                {
+                    self.membership.exchange_origins(&request.names, exchange);
+                }
             }
             wire::CLEAR_SELECTION => {
                 unsafe {

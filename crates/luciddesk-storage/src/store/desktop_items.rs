@@ -1,10 +1,85 @@
 //! Persistence of desktop identities and placement.
-use crate::StoreError;
+use crate::{StoreError, WorkspaceStore};
 use luciddesk_core::{
     DesktopItem, DesktopPlacement, GridPosition, MonitorId, PanelId, PointDip, ShellIdentity,
 };
 use rusqlite::{Connection, Transaction, params};
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::{HashMap, HashSet}, path::PathBuf};
+
+// Keep native pixels separate from the panel's own x/y and grid cells. The
+// optional metadata also works with pre-existing v1 databases and backups.
+const LAYOUT: &str = "desktop_origin_layout_v1";
+const ORIGIN: &str = "desktop_origin:";
+
+impl WorkspaceStore {
+    /// Original Explorer slots for the current monitor and icon geometry.
+    /// # Errors
+    /// Reports database errors. Malformed individual slots are ignored.
+    pub fn desktop_origins(&self, layout: &str) -> Result<HashMap<String, [i32; 2]>, StoreError> {
+        let mut result = HashMap::new();
+        if self.preference(LAYOUT)?.as_deref() != Some(layout) {
+            return Ok(result);
+        }
+        let mut query = self.connection.prepare_cached(
+            "SELECT key,value FROM metadata WHERE key GLOB 'desktop_origin:*'",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            let value: String = row.get(1)?;
+            if let Some((x, y)) = value.split_once(',')
+                && let (Ok(x), Ok(y)) = (x.parse(), y.parse())
+                && x != i32::MAX && y != i32::MAX
+            {
+                result.insert(key[ORIGIN.len()..].to_owned(), [x, y]);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Merge a confirmed subset. Other panel items may still be loading.
+    /// # Errors
+    /// Reports database failures without committing a partial update.
+    pub fn save_desktop_origins(
+        &self,
+        layout: &str,
+        points: &[(String, [i32; 2])],
+    ) -> Result<(), StoreError> {
+        if points.is_empty() || layout.is_empty() {
+            return Ok(());
+        }
+        let previous = self.raw_change_count();
+        let tx = self.connection.unchecked_transaction()?;
+        let replacing = self.preference(LAYOUT)?.as_deref() != Some(layout);
+        if replacing {
+            tx.execute("DELETE FROM metadata WHERE key GLOB 'desktop_origin:*'", [])?;
+        }
+        // A release or deletion may have committed while the ACK was in flight.
+        let mut write = tx.prepare_cached(
+            "INSERT INTO metadata(key,value)
+             SELECT ?1 || identity_key, ?2 FROM desktop_items
+             WHERE identity_key=?3 AND placement_kind='pane'
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value",
+        )?;
+        let mut changed = 0;
+        for (key, [x, y]) in points {
+            if *x != i32::MAX && *y != i32::MAX {
+                changed += write.execute(params![ORIGIN, format!("{x},{y}"), key])?;
+            }
+        }
+        drop(write);
+        if replacing {
+            if changed == 0 {
+                // All the submitted members have gone. Keep the previous layout.
+                return Ok(());
+            }
+            Self::write_metadata_preferences(&tx, &[(LAYOUT, layout)])?;
+        }
+        tx.commit()?;
+        self.notify_change(previous);
+        Ok(())
+    }
+}
 
 pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopItem>, StoreError> {
     let mut statement = connection.prepare(
@@ -59,6 +134,7 @@ pub(super) fn write_desktop_items(
                  identity_key, identity_kind, identity_value, volume_id, file_id, display_name,
                  placement_kind, monitor_id, x, y, pane_id, grid_column, grid_row
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(identity_key) DO UPDATE SET identity_kind=excluded.identity_kind,identity_value=excluded.identity_value,volume_id=excluded.volume_id,file_id=excluded.file_id,display_name=excluded.display_name,placement_kind=excluded.placement_kind,monitor_id=excluded.monitor_id,x=excluded.x,y=excluded.y,pane_id=excluded.pane_id,grid_column=excluded.grid_column,grid_row=excluded.grid_row WHERE (identity_kind,identity_value,volume_id,file_id,display_name,placement_kind,monitor_id,x,y,pane_id,grid_column,grid_row) IS NOT (excluded.identity_kind,excluded.identity_value,excluded.volume_id,excluded.file_id,excluded.display_name,excluded.placement_kind,excluded.monitor_id,excluded.x,excluded.y,excluded.pane_id,excluded.grid_column,excluded.grid_row)")?;
+    let mut prune_origins = false;
     for item in items {
         let key = item.identity().persistent_key();
         obsolete.remove(&key);
@@ -100,7 +176,7 @@ pub(super) fn write_desktop_items(
                     Some(i64::from(position.row)),
                 ),
             };
-        statement.execute(
+        let changed = statement.execute(
             params![
                 key,
                 identity_kind,
@@ -117,12 +193,21 @@ pub(super) fn write_desktop_items(
                 grid_row,
             ],
         )?;
+        prune_origins |= changed != 0 && placement_kind == "free";
     }
     if !obsolete.is_empty() {
+        prune_origins = true;
         let mut delete = transaction.prepare_cached("DELETE FROM desktop_items WHERE identity_key=?1")?;
         for key in obsolete {
             delete.execute([key])?;
         }
+    }
+    if prune_origins {
+        transaction.prepare_cached(
+            "DELETE FROM metadata WHERE key GLOB 'desktop_origin:*'
+             AND NOT EXISTS (SELECT 1 FROM desktop_items
+                WHERE identity_key=substr(metadata.key,?1) AND placement_kind='pane')",
+        )?.execute([ORIGIN.len() + 1])?;
     }
     Ok(())
 }

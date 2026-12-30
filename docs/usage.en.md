@@ -17,6 +17,10 @@ For LucidDesk 0.33.0. Requires **Windows 10 1809 (build 17763), x64, or later**.
 
 Closing Settings does not exit the app. Use **Exit LucidDesk** in the tray menu to quit. Need to install it first? See [installation and updates](installer.md).
 
+With **Auto arrange icons** turned off on the Windows desktop, LucidDesk remembers where each icon was before it entered a panel. When you quit or use the menu to return an icon, LucidDesk tries its original spot, even after a restart, provided the display layout, scaling, and icon settings still match. If another icon occupies that spot, it stays put. Dragging an icon back to the desktop uses the drop location. With auto arrange on, Windows controls the order.
+
+Earlier versions did not save desktop coordinates. After an upgrade, LucidDesk starts with the desktop positions it sees when it first collects those icons.
+
 ## Desktop panels
 
 Click **…** in the panel header or right-click empty panel space to open the panel menu:

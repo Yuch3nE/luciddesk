@@ -290,6 +290,20 @@ impl FilterSession {
         names: &[String],
         drops: &[wire::DesktopDrop],
     ) -> Result<Option<String>, String> {
+        self.submit_hidden_with_origins(names, drops, 0, &[]).map(|(fallback, _)| fallback)
+    }
+
+    /// Send optional manual desktop slots in the same order as `names`. Even if
+    /// the optional exchange is unavailable, submit the regular membership.
+    /// # Errors
+    /// Returns an error if the session is busy, disconnected or cannot submit the set.
+    pub fn submit_hidden_with_origins(
+        &self,
+        names: &[String],
+        drops: &[wire::DesktopDrop],
+        icon_size: i32,
+        origins: &[Option<[i32; 2]>],
+    ) -> Result<(Option<String>, Option<OriginExchange>), String> {
         let _request = self.enter_request()?;
         if self.retired.get() {
             return Err("桌面过滤连接已超时，等待重新连接".into());
@@ -305,9 +319,14 @@ impl FilterSession {
             }
             Err(error) => return Err(error),
         };
+        let exchange = if names.len() == origins.len() {
+            OriginExchange::publish(self.owner, sequence, icon_size, origins)
+        } else {
+            None
+        };
         self.transmit(&bytes)?;
         self.pending_hidden.set(Some(PendingHidden { sequence, started: Instant::now() }));
-        Ok(fallback)
+        Ok((fallback, exchange))
     }
 
     /// Returns false while Explorer is still processing the submitted set.
@@ -925,11 +944,12 @@ mod update_tests {
             window.owner(hwnd);
             let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
             let names: Vec<_> = (0..100).map(|i| format!("test:{i}")).collect();
-            let fallback = session.submit_hidden_with_drops(&names, &[wire::DesktopDrop {
+            let slots: Vec<_> = (0..100).map(|i| Some([i, 320])).collect();
+            let (fallback, exchange) = session.submit_hidden_with_origins(&names, &[wire::DesktopDrop {
                 x: -420,
                 y: 151,
                 items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
-            }]).unwrap();
+            }], 32, &slots).unwrap();
             assert!(fallback.is_none());
             let sequence = session.pending_hidden.get().unwrap().sequence;
             assert_eq!(GetWindowLongPtrW(hwnd, GWLP_USERDATA), sequence as isize);
@@ -941,8 +961,12 @@ mod update_tests {
             assert!(session.update.get().is_none(), "busy rejection must not create a freeze token");
             assert_eq!(session.sequence.get(), next_sequence);
             assert!(GetPropW(hwnd, UPDATE_RELEASE).is_null());
+            let peer = OriginExchange::open(hwnd, sequence, names.len()).unwrap();
+            assert_eq!(peer.points().collect::<Vec<_>>(), slots);
+            peer.reply(slots.iter().copied().rev());
             SetPropW(hwnd, ACK, sequence as usize as _);
             assert!(session.poll_hidden().unwrap());
+            assert_eq!(exchange.unwrap().confirmed().unwrap(), slots.into_iter().rev().collect::<Vec<_>>());
             session.submit_hidden(&[]).unwrap();
             let sequence = session.pending_hidden.get().unwrap().sequence;
             SetPropW(hwnd, REQUEST_ERROR, 123usize as _);

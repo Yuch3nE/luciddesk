@@ -4,6 +4,7 @@ pub(super) use sync::{Batch, Goal};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::diagnostics::Stage;
+use super::OriginExchange;
 use super::wire::DesktopDrop;
 use windows::{
     Win32::{
@@ -59,6 +60,7 @@ trait View {
     fn remove(&mut self, row: &Item) -> Result<()>;
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()>;
     fn layout_mode(&mut self) -> LayoutMode;
+    fn contains_icon(&self, point: POINT, size: u32) -> bool;
     fn sort_columns(&self) -> Vec<SORTCOLUMN>;
     fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()>;
     fn layout_warning(&self, _error: windows::core::Error) {}
@@ -104,6 +106,28 @@ impl<'a> PresenceIndex<'a> {
     }
 }
 impl View for ShellView<'_> {
+    fn contains_icon(&self, point: POINT, size: u32) -> bool {
+        use windows_sys::Win32::{
+            Foundation::{POINT as WinPoint, RECT as WinRect},
+            Graphics::Gdi::{ClientToScreen, MonitorFromPoint, MONITOR_DEFAULTTONULL},
+            UI::WindowsAndMessaging::GetClientRect,
+        };
+        // Stored coordinates are untrusted view pixels. Check the current
+        // client and reject gaps between monitors, even with matching metrics.
+        let mut bounds = WinRect::default();
+        let radius = (size / 2).cast_signed();
+        let mut center = WinPoint {
+            x: point.x.saturating_add(radius),
+            y: point.y.saturating_add(radius),
+        };
+        unsafe {
+            GetClientRect(self.hwnd, &raw mut bounds) != 0
+                && (bounds.left..bounds.right).contains(&center.x)
+                && (bounds.top..bounds.bottom).contains(&center.y)
+                && ClientToScreen(self.hwnd, &raw mut center) != 0
+                && !MonitorFromPoint(center, MONITOR_DEFAULTTONULL).is_null()
+        }
+    }
     fn layout_warning(&self, error: windows::core::Error) {
         super::diagnostics::failure(self.hwnd, Stage::Position, error.code());
     }
@@ -714,6 +738,7 @@ pub struct Membership {
 struct FilterTarget {
     desired: BTreeSet<String>,
     desktop_drops: Vec<DesktopDrop>,
+    origins: Option<(OriginExchange, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -754,6 +779,7 @@ impl Membership {
 
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
         self.clean_view = None;
+        self.target.origins = None;
         self.target.desired = names.iter().map(|name| name.to_lowercase()).collect();
         let mut seen = BTreeSet::new();
         // A newer drop takes precedence for an item. Keep the other offsets
@@ -769,6 +795,12 @@ impl Membership {
             !drop.items.is_empty()
         });
         self.target.desktop_drops.extend(drops.into_iter().filter(|drop| !drop.items.is_empty()));
+    }
+
+    pub(super) fn exchange_origins(&mut self, names: &[String], exchange: OriginExchange) {
+        if names.len() == self.target.desired.len() {
+            self.target.origins = Some((exchange, names.iter().map(|name| name.to_lowercase()).collect()));
+        }
     }
 
     pub fn paint_is_clean(&mut self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
@@ -936,6 +968,7 @@ impl Membership {
     pub fn display_changed(&mut self) {
         // Old pixel coordinates may no longer be on a connected display.
         self.user_changed_layout();
+        self.target.origins = None;
         self.layout.stale_snapshot = true;
         self.layout.manual_icon_size = None;
         self.layout.baseline.clear();
@@ -1026,6 +1059,9 @@ mod tests {
         }
     }
     impl View for FaultView {
+        fn contains_icon(&self, point: POINT, _: u32) -> bool {
+            (0..1920).contains(&point.x) && (0..1080).contains(&point.y)
+        }
         fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>> {
             self.last_known = known.iter().map(|item| item.name.clone()).collect();
             self.verify_reads += 1;
@@ -1459,6 +1495,73 @@ mod tests {
         assert!(membership.recovery.hidden.contains_key("b"));
         assert_eq!(view.visible, ["a".into(), "unrelated".into()].into());
     }
+    #[test]
+    fn persistent_slots_require_a_manual_matching_view_and_never_override_a_live_record() {
+        use crate::filter::client::test_windows::Window;
+        let controller = Window::new();
+        let names = ["b".to_owned(), "A".to_owned()];
+        let saved = [Some([i32::MAX, 50]), Some([125, 50])];
+        for size in [None, Some(48), Some(32)] {
+            let mut membership = Membership::default();
+            let mut view = FaultView {
+                manual_icon_size: size,
+                visible: ["a".into(), "b".into(), "other".into()].into(),
+                positions: [("a".into(), POINT { x: 225, y: 50 }), ("b".into(), POINT { x: 325, y: 50 })].into(),
+                ..Default::default()
+            };
+            let attach = |members: &mut Membership, seq, points: &[Option<[i32; 2]>]| {
+                let client = OriginExchange::publish(controller.hwnd, seq, 32, points).unwrap();
+                members.set_desired(&names, vec![]);
+                members.exchange_origins(&names, OriginExchange::open(controller.hwnd, seq, 2).unwrap());
+                client
+            };
+            let client = attach(&mut membership, 1, &saved);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(view.visible, ["other".into()].into());
+            assert_eq!(view.position_batches.len(), 0);
+            if size != Some(32) {
+                assert!(client.confirmed().is_none());
+                assert_eq!(membership.recovery.hidden["a"].position.x, 225);
+                continue;
+            }
+            let actual = vec![Some([325, 50]), Some([125, 50])];
+            assert_eq!(client.confirmed().unwrap(), actual);
+            // Even an explicit repeat with a different hint cannot redefine a
+            // position that was captured before the Shell refreshed its rows.
+            view.visible.insert("a".into());
+            let client = attach(&mut membership, 2, &[None, Some([825, 50])]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(client.confirmed().unwrap(), actual);
+            view.manual_icon_size = Some(64);
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.position_batches.len(), 0);
+        }
+    }
+
+    #[test]
+    fn display_change_mid_batch_discards_both_hidden_and_pending_slots() {
+        use crate::filter::client::test_windows::Window;
+        let owner = Window::new();
+        let mut members = Membership::default();
+        let names = ["a".to_owned(), "b".to_owned()];
+        let mut view = FaultView {
+            manual_icon_size: Some(32), visible: names.clone().into(), ..Default::default()
+        };
+        let exchange = OriginExchange::publish(owner.hwnd, 1, 32, &[Some([125, 50]), Some([225, 50])]).unwrap();
+        members.set_desired(&names, vec![]);
+        members.exchange_origins(&names, OriginExchange::open(owner.hwnd, 1, 2).unwrap());
+        let batch = members.advance(&mut view, Goal::Filter, None, || {}, || true).unwrap();
+        assert!(batch.is_some());
+        assert_eq!(members.recovery.hidden.len(), 1);
+        members.display_changed();
+        members.advance(&mut view, Goal::Filter, batch, || {}, || false).unwrap();
+        assert!(exchange.confirmed().is_none());
+        assert!(members.recovery.hidden.values().all(|item| item.saved_position().is_none()));
+        members.restore_view(&mut view).unwrap();
+        assert_eq!(view.visible, names.into());
+        assert_eq!(view.position_batches.len(), 0);
+    }
+
     #[test]
     fn manual_exit_keeps_free_slots_after_desktop_gestures_and_never_moves_bystanders() {
         let slot = |x| POINT { x, y: 50 };

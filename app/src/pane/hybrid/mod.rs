@@ -8,6 +8,7 @@ mod image_retention;
 mod shortcut_retention;
 pub(super) mod inventory;
 mod organize;
+mod origins;
 pub(in crate::pane) mod rename_transaction;
 use super::assets::RECYCLE_BIN_PARSING_NAME;
 use super::search::everything_settings;
@@ -39,6 +40,7 @@ pub(super) struct Session {
     wake: wake::Wake,
     // Drop the Hook before its owner HWND and before the pane windows.
     hook: Rc<FilterSession>,
+    pending_origins: Option<(origins::Request, luciddesk_explorer::filter::OriginExchange)>,
     _icon_subscription: luciddesk_shell::DesktopChangeSubscription,
     recycle_subscription: Option<luciddesk_shell::DesktopChangeSubscription>,
     recycle_retry: Instant,
@@ -575,6 +577,7 @@ fn finish_connection(
         last_icon_scan: Instant::now() - Duration::from_secs(1),
         published: RefCell::new(Some(Vec::new())),
         membership_pending: None,
+        pending_origins: None,
         desktop_drops: Vec::new(),
         sender,
         requested: Default::default(),
@@ -938,6 +941,9 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             Ok(false) => return Ok(()),
             Ok(true) => {
                 h.membership_pending = None;
+                if let Some((request, exchange)) = h.pending_origins.take() {
+                    request.confirm(&s.store, s.runtime.as_ref(), &h.snapshot, exchange);
+                }
                 h.audit.invalidate();
                 crate::pane::render_trace(format_args!(
                     "membership confirmed elapsed={}ms",
@@ -946,6 +952,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             }
             Err(error) => {
                 h.membership_pending = None;
+                h.pending_origins = None;
                 h.published.replace(None);
                 h.dirty.set(true);
                 return Err(error);
@@ -980,7 +987,13 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
         }
     }
     if let Err(error) = publish_membership(&h.published, names, |names| {
-        if let Some(reason) = h.hook.submit_hidden_with_drops(names, &h.desktop_drops)? {
+        let request = origins::Request::prepare(&s.store, &s.workspace, s.runtime.as_ref(), &h.snapshot, names);
+        let (fallback, exchange) = h.hook.submit_hidden_with_origins(
+            names, &h.desktop_drops, h.snapshot.icon_size,
+            request.as_ref().map_or(&[], |request| request.points.as_slice()),
+        )?;
+        h.pending_origins = request.zip(exchange);
+        if let Some(reason) = fallback {
             luciddesk_diagnostics::emit!(
                 luciddesk_diagnostics::Level::Warn,
                 "pane.hybrid",

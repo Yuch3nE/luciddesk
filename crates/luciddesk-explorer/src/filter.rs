@@ -6,12 +6,14 @@ mod desktop_visibility;
 mod explorer;
 mod items;
 mod library;
+mod origins;
 mod owner;
 mod retry;
 mod recovery;
 mod schedule;
 mod wire;
 pub use client::{AttachError, AttachTimings, FilterSession};
+pub use origins::OriginExchange;
 pub use wire::{DesktopDrop, DesktopDropItem};
 
 /// Read the current or most recent native view failure, including pending recovery.

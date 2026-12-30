@@ -266,6 +266,91 @@ fn native_manual_exit_restores_placements_without_moving_bystanders() {
 
 #[test]
 #[ignore = "requires an interactive Windows Shell session"]
+fn native_manual_folders_survive_fresh_shell_processes() {
+    use crate::filter::client::test_windows::Window;
+    const COUNT: usize = 47;
+    const OWNER: &str = "LUCIDDESK_TEST_ORIGIN_OWNER";
+    let slot = |index: usize| POINT {
+        x: 60 + i32::try_from(index % 7).unwrap() * 145,
+        y: 40 + i32::try_from(index / 7).unwrap() * 105,
+    };
+    let folder = |index| format!("文件夹-{index:02}");
+    let Ok(owner) = std::env::var(OWNER) else {
+        let root = tempfile::tempdir().unwrap();
+        for index in 0..=COUNT {
+            std::fs::create_dir(root.path().join(folder(index))).unwrap();
+        }
+        let controller = Window::new();
+        let mut saved = vec![None; COUNT];
+        // Keep only coordinates across fresh processes and native views.
+        // The third launch has a bystander on the first folder's original slot.
+        for sequence in 1..=3 {
+            let exchange = OriginExchange::publish(controller.hwnd, sequence, 32, &saved).unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "native_manual_folders_survive_fresh_shell_processes", "--nocapture"])
+                .env(OWNER, (controller.hwnd as usize).to_string())
+                .env("LUCIDDESK_TEST_ORIGIN_ROOT", root.path())
+                .env("LUCIDDESK_TEST_ORIGIN_SEQ", sequence.to_string())
+                .output().unwrap();
+            assert!(output.status.success(), "launch {sequence}: {}", String::from_utf8_lossy(&output.stderr));
+            saved = exchange.confirmed().unwrap();
+            for (index, position) in saved.iter().rev().enumerate() {
+                let point = slot(index);
+                assert_eq!(*position, Some([point.x, point.y]));
+            }
+        }
+        return;
+    };
+
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let owner = owner.parse::<usize>().unwrap() as _;
+    let sequence = std::env::var("LUCIDDESK_TEST_ORIGIN_SEQ").unwrap().parse().unwrap();
+    let root = std::path::PathBuf::from(std::env::var_os("LUCIDDESK_TEST_ORIGIN_ROOT").unwrap());
+    let names: Vec<_> = (0..=COUNT).map(|index| root.join(folder(index)).to_string_lossy().to_lowercase()).collect();
+    let targets: Vec<_> = names[..COUNT].iter().rev().cloned().collect();
+    let (_host, view, objects, hwnd) = open_view(&root, names.len(), 0);
+    let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+    assert!(matches!(shell.layout_mode(), LayoutMode::Manual(32)));
+    let rows = snapshot(&view).unwrap();
+    let shifted = |index| {
+        let i = match (sequence, index) {
+            (1, _) | (_, COUNT) => index,
+            _ => (index + 13) % COUNT,
+        };
+        slot(match (sequence, i) {
+            (3, COUNT) => 0,
+            (3, 0) => COUNT,
+            _ => i,
+        })
+    };
+    let places: Vec<_> = rows.iter().map(|row| {
+        (row.pidl(), shifted(names.iter().position(|name| name == &row.name).unwrap()))
+    }).collect();
+    shell.position(&places).unwrap();
+    let positions = || snapshot(&view).unwrap().into_iter()
+        .map(|row| (row.name, row.position)).collect::<BTreeMap<_, _>>();
+    let before = positions();
+    assert!(names.iter().enumerate().all(|(i, name)| before[name] == shifted(i)));
+    let mut membership = Membership::default();
+    membership.set_desired(&targets, vec![]);
+    membership.exchange_origins(&targets, OriginExchange::open(owner, sequence, COUNT).unwrap());
+    membership.apply_view(&mut shell, false, || {}).unwrap();
+    assert_eq!(positions(), [(names[COUNT].clone(), shifted(COUNT))].into());
+    membership.restore_view(&mut shell).unwrap();
+    wait_for("original folders without moving the bystander", || {
+        let current = positions();
+        current.len() == names.len()
+            && current[&names[COUNT]] == shifted(COUNT)
+            && (0..COUNT).all(|i| {
+                let here = current[&names[i]];
+                if i == 0 && sequence == 3 { here.x != i32::MAX && here != slot(0) } else { here == slot(i) }
+            })
+            && current.values().map(|p| (p.x, p.y)).collect::<BTreeSet<_>>().len() == names.len()
+    });
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
 fn native_sorted_batch_release_and_detach() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
     let root = tempfile::tempdir().unwrap();

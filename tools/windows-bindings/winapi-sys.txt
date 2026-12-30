@@ -391,11 +391,17 @@ Windows.Win32.System.LibraryLoader.GetProcAddress
 Windows.Win32.System.LibraryLoader.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
 Windows.Win32.System.LibraryLoader.LOAD_LIBRARY_SEARCH_SYSTEM32
 Windows.Win32.System.LibraryLoader.LoadLibraryExW
+Windows.Win32.System.Memory.CreateFileMappingW
 Windows.Win32.System.Memory.CreateMemoryResourceNotification
+Windows.Win32.System.Memory.FILE_MAP_WRITE
 Windows.Win32.System.Memory.HeapOptimizeResources
 Windows.Win32.System.Memory.HeapSetInformation
 Windows.Win32.System.Memory.LowMemoryResourceNotification
+Windows.Win32.System.Memory.MapViewOfFile
+Windows.Win32.System.Memory.OpenFileMappingW
+Windows.Win32.System.Memory.PAGE_READWRITE
 Windows.Win32.System.Memory.QueryMemoryResourceNotification
+Windows.Win32.System.Memory.UnmapViewOfFile
 Windows.Win32.System.Ole.CF_HDROP
 Windows.Win32.System.Ole.DROPEFFECT
 Windows.Win32.System.Ole.DROPEFFECT_COPY

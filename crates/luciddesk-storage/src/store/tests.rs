@@ -245,6 +245,64 @@ use luciddesk_core::{
 use rusqlite::Connection;
 
 #[test]
+fn desktop_origins_survive_reopen_but_not_release_deletion_or_display_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("workspace.db");
+    let pane_id = PanelId::new(1);
+    let mut workspace = Workspace::from_panels(vec![
+        Panel::new(pane_id, "Group", RectDip::default()),
+    ]).unwrap();
+    let member = |path: &str, id: u128| {
+        let mut item = DesktopItem::new(ShellIdentity::FileSystem {
+            path: path.into(), volume_id: Some(1), file_id: Some(id),
+        }, path);
+        item.set_placement(DesktopPlacement::Pane {
+            pane_id, position: GridPosition::new(u32::try_from(id).unwrap(), 0),
+        });
+        item
+    };
+    let a = member("A", 1);
+    let b = member("B", 2);
+    let first = (a.identity().persistent_key(), [250, 75]);
+    let second = (b.identity().persistent_key(), [0, 0]);
+    workspace.reconcile_desktop_items([a.clone(), b.clone()]);
+    {
+        let mut store = WorkspaceStore::open(&path).unwrap();
+        store.save_workspace(&workspace).unwrap();
+        assert!(store.desktop_origins("original").unwrap().is_empty());
+        // A first partial batch must not erase other slots as icons become ready.
+        for point in [&second, &first] {
+            store.save_desktop_origins("original", std::slice::from_ref(point)).unwrap();
+        }
+        let count = store.change_count();
+        store.save_desktop_origins("original", &[first.clone(), second.clone()]).unwrap();
+        assert_eq!(store.change_count(), count);
+    }
+    let mut store = WorkspaceStore::open(&path).unwrap();
+    assert_eq!(store.desktop_origins("original").unwrap(), [first.clone(), second.clone()].into());
+    assert!(store.desktop_origins("different").unwrap().is_empty());
+    let renamed = member("Renamed", 1);
+    workspace.reconcile_desktop_items([renamed.clone(), b.clone()]);
+    store.save_workspace(&workspace).unwrap();
+    assert_eq!(store.desktop_origins("original").unwrap()[&renamed.identity().persistent_key()], first.1);
+    let mut released = renamed;
+    released.set_placement(DesktopPlacement::default());
+    store.save_desktop_items(&[released]).unwrap();
+    // Late confirmations must not resurrect the old slot.
+    store.save_desktop_origins("original", std::slice::from_ref(&first)).unwrap();
+    store.save_desktop_origins("different", std::slice::from_ref(&first)).unwrap();
+    assert_eq!(store.desktop_origins("original").unwrap(), [second.clone()].into());
+    store.save_desktop_items(&[a]).unwrap();
+    assert!(!store.desktop_origins("original").unwrap().contains_key(&first.0));
+    store.save_desktop_origins("different", std::slice::from_ref(&first)).unwrap();
+    assert_eq!(store.desktop_origins("different").unwrap(), [first].into());
+    assert!(store.desktop_origins("original").unwrap().is_empty());
+    let empty = Workspace::from_panels(workspace.panels().to_vec()).unwrap();
+    store.save_workspace(&empty).unwrap();
+    assert!(store.desktop_origins("different").unwrap().is_empty());
+}
+
+#[test]
 fn saving_released_desktop_items_updates_only_those_rows_and_rolls_back_on_error() {
     let mut store = WorkspaceStore::open_in_memory().unwrap();
     let pane_id = PanelId::new(1);
