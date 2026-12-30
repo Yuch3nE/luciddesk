@@ -1344,6 +1344,7 @@ ui-system-corner-style-description = Выберите стиль системн�
 ui-corners-square = Прямые углы
 
 ui-homepage = Официальный сайт
+update-last-checked = Последняя проверка { $time }
 
 icon-only-title = Только значки
 icon-only-description = Скрывать подписи файлов и показывать их при наведении.

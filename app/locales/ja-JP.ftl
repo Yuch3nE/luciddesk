@@ -1344,6 +1344,7 @@ ui-system-corner-style-description = システムの角丸スタイルを選択�
 ui-corners-square = 角丸なし
 
 ui-homepage = 公式サイト
+update-last-checked = 前回の確認 { $time }
 
 icon-only-title = アイコンのみ
 icon-only-description = ファイル名を非表示にし、ホバーで表示します。

@@ -1344,6 +1344,7 @@ ui-system-corner-style-description = Choose a system corner style; shadows follo
 ui-corners-square = Square corners
 
 ui-homepage = Homepage
+update-last-checked = Last checked { $time }
 
 icon-only-title = Icons only
 icon-only-description = Hide file names; hover to see full names.

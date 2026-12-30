@@ -654,6 +654,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             let maximized = unsafe { IsZoomed(hwnd) } != 0;
             let startup_state = startup.state();
             let startup_busy = startup.busy();
+            let update_available = updates.borrow().has_update();
             let key = (
                 w.to_bits(),
                 h.to_bits(),
@@ -668,7 +669,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 maximized,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
-                    (page == 5).then(|| (updates.borrow().status(), updates.borrow().route_key(), updates.borrow().release_page())), startup_state, startup_busy,
+                    update_available, (page == 5).then(|| {
+                        let updates = updates.borrow();
+                        (updates.status(), updates.route_key(), updates.release_page(), updates.last_checked().map(str::to_owned))
+                    }), startup_state, startup_busy,
                     classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
             );
             if scroll_page != page {
@@ -739,6 +743,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     }
                     if page == 5 {
                         layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
+                    } else {
+                        body.update_available = update_available;
                     }
                     body
                 });

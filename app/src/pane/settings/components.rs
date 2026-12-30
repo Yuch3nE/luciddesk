@@ -721,6 +721,7 @@ impl<'a> SettingsForm<'a> {
         &mut self,
         title: &str,
         description: &str,
+        last_checked: Option<String>,
         description_style: usize,
         badge_icon: &'static str,
         badge_tone: luciddesk_window::controls::BadgeTone,
@@ -852,7 +853,19 @@ impl<'a> SettingsForm<'a> {
         let footer_top = top + top_height;
         let label_width = (inner - 46.0 - 12.0 - 24.0 - route_width).max(1.0).min(toggle_width + 2.0);
         let label_height = text_height(toggle.0, 14.0, label_width).max(20.0);
-        let footer_height = (label_height + 20.0).max(44.0);
+        let controls_height = (label_height + 20.0).max(44.0);
+        let time_left = left + label_width + 12.0 + 46.0 + 16.0;
+        let time_width = left + inner - route_width - 12.0 - time_left;
+        let mut footer_height = controls_height;
+        if let Some(time) = last_checked {
+            let bounds = if super::components::text_width(&time, 12.0).ceil() <= time_width {
+                Rect::from_xywh(time_left, footer_top + (controls_height - 20.0) / 2.0, time_width, 20.0)
+            } else {
+                footer_height += 24.0;
+                Rect::from_xywh(left, footer_top + controls_height - 4.0, inner, 20.0)
+            };
+            self.scene.inline_description(bounds, &time, Tokens::INLINE_DESCRIPTION);
+        }
         self.scene.cards.push(Rect::from_xywh(
             self.x,
             top,
@@ -868,7 +881,7 @@ impl<'a> SettingsForm<'a> {
         self.scene.text(
             Rect::from_xywh(
                 self.x + Tokens::INSET,
-                footer_top + (footer_height - label_height) / 2.0,
+                footer_top + (controls_height - label_height) / 2.0,
                 label_width,
                 label_height,
             ),
@@ -878,7 +891,7 @@ impl<'a> SettingsForm<'a> {
         self.scene.toggle(
             Rect::from_xywh(
                 left + label_width + 12.0,
-                footer_top + (footer_height - 24.0) / 2.0,
+                footer_top + (controls_height - 24.0) / 2.0,
                 46.0,
                 24.0,
             ),
@@ -887,7 +900,7 @@ impl<'a> SettingsForm<'a> {
             true,
         );
         let combo = Rect::from_xywh(left + inner - route_width,
-            footer_top + (footer_height - Tokens::CONTROL_HEIGHT) / 2.0, route_width, Tokens::CONTROL_HEIGHT);
+            footer_top + (controls_height - Tokens::CONTROL_HEIGHT) / 2.0, route_width, Tokens::CONTROL_HEIGHT);
         self.scene.control(ControlKind::Combo, combo, route.0, route.1, false);
         self.scene.controls.last_mut().unwrap().enabled = route.2;
         self.y = footer_top + footer_height + self.row_gap();

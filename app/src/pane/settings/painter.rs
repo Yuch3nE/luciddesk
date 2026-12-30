@@ -718,6 +718,10 @@ impl Painter {
                                 state,
                                 motion.nav_indicator.is_none(),
                             );
+                            if s.update_available && matches!(c.action, Action::Page(5)) {
+                                let center = Vector2::new(c.bounds.right - 16.0, c.bounds.top.midpoint(c.bounds.bottom));
+                                t.fill_ellipse(&Ellipse::circle(center, 4.0), accent);
+                            }
                         } else {
                             item.paint(&mut navigation, bounds, &c.label, state);
                         }

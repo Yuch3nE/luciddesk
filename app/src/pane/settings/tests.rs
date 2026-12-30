@@ -3633,6 +3633,12 @@ fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 let updates = crate::updates::Controller::with_available_version("99.1.2");
                 layout::about_updates(&mut body, width, true, false, &updates, true);
+                assert!(body.update_available);
+                let time = body.text.iter().find(|(_, text, _)| text.contains(updates.last_checked().unwrap())).unwrap().0;
+                for control in body.controls.iter().filter(|c| matches!(c.action, Action::AutoCheckUpdates(_) | Action::Dropdown(_))) {
+                    let b = control.bounds;
+                    assert!(time.top >= b.bottom || time.right <= b.left || time.left >= b.right);
+                }
                 let title = body.text.iter().find(|(_, text, _)| text == crate::i18n::text("update-title")).unwrap().0;
                 let status = body.text.iter().find(|(_, text, _)| text.contains("99.1.2")).unwrap().0;
                 assert!(title.bottom <= status.top);
@@ -3817,6 +3823,7 @@ fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
                 scene.scroll_to(width, 620.0, &mut 0.0);
 
                 let hero = scene.hero_banner.expect("about page must include hero banner");
+                assert!(!scene.update_available);
                 assert!(hero.left >= Tokens::content_x() && hero.right <= width);
                 let notes = scene.controls.iter().find(|c| matches!(c.action, Action::CurrentReleaseNotes)).unwrap();
                 assert!(notes.enabled && matches!(notes.kind, ControlKind::Button));

@@ -261,7 +261,7 @@ pub struct Controller {
     install_failed: bool,
     work: Option<Work>,
     available: Option<AvailableRelease>,
-    checked: bool,
+    last_checked: Option<String>,
     error: Option<String>,
     next_check: Option<Instant>,
     automatic_enabled: Option<bool>,
@@ -299,7 +299,7 @@ impl Controller {
         self.work = None;
         self.automatic = false;
         self.available = None;
-        self.checked = false;
+        self.last_checked = None;
         self.install_failed = false;
         self.error = None;
         self.next_check = Some(Instant::now() + FIRST_CHECK_DELAY);
@@ -307,6 +307,15 @@ impl Controller {
 
     pub(crate) fn channel(&self) -> Channel {
         self.channel
+    }
+
+    pub(crate) fn last_checked(&self) -> Option<&str> {
+        self.last_checked.as_deref()
+    }
+
+    pub(crate) fn has_update(&self) -> bool {
+        // Keep the indicator steady while refreshing an existing result.
+        self.available.is_some()
     }
 
     #[cfg(test)]
@@ -354,7 +363,7 @@ impl Controller {
         self.work.is_some() || self.installer.is_some()
     }
     pub fn is_up_to_date(&self) -> bool {
-        self.checked && self.available.is_none() && self.error.is_none() && !self.busy()
+        self.last_checked.is_some() && self.available.is_none() && self.error.is_none() && !self.busy()
     }
     pub fn available_version(&self) -> Option<&str> {
         if self.busy() {
@@ -381,7 +390,7 @@ impl Controller {
                     InstallAvailability::Manual
                 },
             }),
-            checked: true,
+            last_checked: Some("2026-12-30 14:08".into()),
             ..Self::default()
         }
     }
@@ -501,7 +510,7 @@ impl Controller {
             }
             return available;
         }
-        if self.checked {
+        if self.last_checked.is_some() {
             i18n::text("update-current").into()
         } else {
             String::new()
@@ -614,7 +623,10 @@ impl Controller {
                 }
                 self.available = available;
                 self.install_failed = false;
-                self.checked = true;
+                let mut time = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+                unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&raw mut time); }
+                self.last_checked = Some(format!("{:04}-{:02}-{:02} {:02}:{:02}",
+                    time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute));
                 self.error = None;
             }
             Err(error) => self.check_failed(automatic, now, error),
@@ -731,6 +743,8 @@ mod tests {
         let now = std::time::Instant::now();
         let mut controller = Controller::default();
         assert!(controller.status().is_empty());
+        assert!(controller.last_checked().is_none());
+        assert!(!controller.has_update());
         for automatic in [true, false] {
             for version in ["1.0.0", "1.1.0"] {
                 completed(
@@ -747,14 +761,18 @@ mod tests {
                 );
                 controller.maintain(true, now);
                 assert!(!controller.busy());
-                assert!(controller.checked);
+                assert_eq!(controller.last_checked().unwrap().len(), 16);
+                assert!(controller.has_update());
                 assert_eq!(controller.available_version(), Some(version));
                 assert_eq!(controller.can_install(), automatic);
                 assert_eq!(controller.status(), i18n::format("update-available", &[("version", version.into())]));
             }
         }
+        controller.last_checked = Some("2026-01-01 10:00".into());
         completed(&mut controller, Err("offline".into()), true);
+        assert!(controller.has_update());
         controller.maintain(true, now);
+        assert_eq!(controller.last_checked(), Some("2026-01-01 10:00"));
         assert!(controller.error.is_none());
         assert_eq!(controller.available_version(), Some("1.1.0"));
         assert!(!controller.automatic_due(true, now + FAILED_CHECK_INTERVAL - Duration::from_secs(1)));
@@ -762,6 +780,10 @@ mod tests {
         completed(&mut controller, Ok(None), true);
         controller.maintain(true, now);
         assert_eq!(controller.status(), i18n::text("update-current"));
+        assert!(!controller.has_update());
+        assert!(controller.last_checked().is_some());
+        controller.set_route("github");
+        assert!(controller.last_checked().is_none());
     }
 
     #[test]
@@ -825,7 +847,7 @@ mod tests {
         controller.start(false, Instant::now(), |_, _| Err("offline".into())).unwrap();
         wait(&mut controller);
         assert_eq!(controller.error.as_deref(), Some("offline"));
-        assert!(!controller.checked);
+        assert!(controller.last_checked().is_none());
         controller
             .start(false, Instant::now(), |_, _| {
                 Ok(Some(AvailableRelease {

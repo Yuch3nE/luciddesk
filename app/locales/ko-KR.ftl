@@ -1344,6 +1344,7 @@ ui-system-corner-style-description = 시스템 모서리 스타일을 선택합�
 ui-corners-square = 직각 모서리
 
 ui-homepage = 공식 홈페이지
+update-last-checked = 마지막 확인 { $time }
 
 icon-only-title = 아이콘만 표시
 icon-only-description = 파일 이름을 숨기고 마우스를 올리면 표시합니다.

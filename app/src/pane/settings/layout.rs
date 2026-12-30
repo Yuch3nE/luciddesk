@@ -1364,6 +1364,7 @@ pub(super) fn about_updates(
     updates: &crate::updates::Controller,
     auto_check: bool,
 ) {
+    s.update_available = updates.has_update();
     let mut form = SettingsForm::continuation(s, width, 64.0);
     form.brand();
     let title = crate::i18n::text("update-title");
@@ -1441,6 +1442,7 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
     form.update_card(
         crate::i18n::text("update-title"),
         &status,
+        updates.last_checked().map(|time| crate::i18n::format("update-last-checked", &[("time", time.into())])),
         status_style,
         badge_icon,
         badge_tone,

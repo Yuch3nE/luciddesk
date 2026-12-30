@@ -1344,6 +1344,7 @@ ui-system-corner-style-description = 选择系统圆角样式，窗口阴影会�
 ui-corners-square = 直角
 
 ui-homepage = 官网首页
+update-last-checked = 上次检查 { $time }
 
 icon-only-title = 纯图标模式
 icon-only-description = 隐藏文件名，悬停显示完整名称。
