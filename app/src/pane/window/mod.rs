@@ -1467,6 +1467,7 @@ where
                         };
                         *index = current;
                         let p = point(lparam);
+                        let starting = !*moved;
                         *moved |= (p.x - start.x).abs() > unsafe { GetSystemMetrics(SM_CXDRAG) }
                             || (p.y - start.y).abs() > unsafe { GetSystemMetrics(SM_CYDRAG) };
                         if *moved {
@@ -1498,22 +1499,15 @@ where
                                 event(Event::FileDrag { grabbed, offset, image: preview });
                                 return Some(0);
                             }
-                            if item_drag.image.is_none() {
-                                if let Some((pixels, origin)) =
-                                    drag_preview(hwnd, &model.borrow(), *index)
-                                {
-                                    let hotspot = POINT {
-                                        x: start.x - origin.x,
-                                        y: start.y - origin.y,
-                                    };
-                                    let size = windows_sys::Win32::Foundation::SIZE {
-                                        cx: pixels.width as i32,
-                                        cy: pixels.height as i32,
-                                    };
-                                    item_drag.image = super::drag_drop::image::DragImage::new(
-                                        hwnd, &pixels, screen, hotspot, size,
-                                    );
-                                }
+                            // A failed native preview must not retry on every pointer move.
+                            if starting && let Some((pixels, origin)) = drag_preview(hwnd, &model.borrow(), *index) {
+                                let hotspot = POINT {
+                                    x: start.x - origin.x,
+                                    y: start.y - origin.y,
+                                };
+                                item_drag.image = super::drag_drop::image::DragImage::new(
+                                    hwnd, &pixels, screen, hotspot,
+                                );
                             }
                             if let Some(image) = &item_drag.image {
                                 image.move_to(screen);

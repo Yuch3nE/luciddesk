@@ -3,7 +3,7 @@ use super::*;
 use crate::pane::{assets::Pixels, drag_drop::image::DragImage};
 use luciddesk_core::PointDip;
 use luciddesk_window::{PlacementScreen, control_style::Palette};
-use windows_sys::Win32::Foundation::{HWND, SIZE};
+use windows_sys::Win32::Foundation::HWND;
 
 mod floating;
 #[cfg(test)]
@@ -329,11 +329,11 @@ impl Preview {
             let h = m.height.max(4) as u32;
             let pad = (w / 2).clamp(1, 3);
             let pixels = marker_pixels(w, h, m.color, pad);
-            let total_w = pixels.width as i32;
-            let total_h = pixels.height as i32;
-            let point = POINT { x: m.x - total_w / 2, y: m.y - pad as i32 };
-            let size = SIZE { cx: total_w, cy: total_h };
-            DragImage::new(self.owner, &pixels, point, POINT::default(), size).map(|image| (m, image))
+            let point = POINT {
+                x: m.x - i32::try_from(pixels.width).ok()? / 2,
+                y: m.y - i32::try_from(pad).ok()?,
+            };
+            DragImage::new(self.owner, &pixels, point, POINT::default()).map(|image| (m, image))
         });
     }
 }

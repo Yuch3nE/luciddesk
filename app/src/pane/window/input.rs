@@ -145,13 +145,18 @@ pub(super) fn drag_preview(
     m: &GroupModel,
     index: usize,
 ) -> Option<(crate::pane::assets::Pixels, POINT)> {
-    let viewport = Viewport::read(hwnd);
+    preview_at(Viewport::read(hwnd), m, index)
+}
+
+fn preview_at(
+    viewport: Viewport, m: &GroupModel, index: usize,
+) -> Option<(crate::pane::assets::Pixels, POINT)> {
+    use crate::pane::drag_drop::image;
     let s = viewport.scale;
     let grid = viewport.grid(m);
-    let selected = if m.selection.contains(&index) {
-        m.selection.iter().copied().collect::<Vec<_>>()
-    } else {
-        vec![index]
+    let origin = |i| {
+        let (x, y) = m.visual_cell(grid, i);
+        POINT { x: (x * s).round() as i32, y: (y * s).round() as i32 }
     };
     let placeholder = crate::pane::assets::Pixels {
         width: 1,
@@ -159,43 +164,41 @@ pub(super) fn drag_preview(
         data: vec![0; 4],
     };
     let list_name_left = m.is_list().then(|| m.list_columns(grid.cell_width)[0]);
-    let cells = selected
-        .into_iter()
-        .filter_map(|index| {
-            let item = m.items.get(index)?;
-            let image = item.image.as_deref().unwrap_or(&placeholder);
-            let mut pixels = if let Some(name_left) = list_name_left {
-                crate::pane::drag_drop::image::list_item_pixels(
-                    image,
-                    &item.label,
-                    grid,
-                    s,
-                    name_left,
-                    m.options.text_shadow_style,
-                )
-            } else {
-                crate::pane::drag_drop::image::item_pixels(
-                    image,
-                    &item.label,
-                    grid,
-                    s,
-                    m.options.text_shadow_style,
-                )
-            }?;
-            if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
-                crate::pane::drag_drop::image::add_shortcut_arrow(&mut pixels, image, grid, s, m.is_list());
-            }
-            let (x, y) = m.visual_cell(grid, index);
-            Some((
-                pixels,
-                POINT {
-                    x: (x * s).round() as i32,
-                    y: (y * s).round() as i32,
-                },
-            ))
-        })
-        .collect::<Vec<_>>();
-    crate::pane::drag_drop::image::selection_pixels(&cells)
+    let render = |index: usize| {
+        let item = m.items.get(index)?;
+        let source = item.image.as_deref().unwrap_or(&placeholder);
+        let style = m.options.text_shadow_style;
+        let mut pixels = if let Some(name_left) = list_name_left {
+            image::list_item_pixels(source, &item.label, grid, s, name_left, style)
+        } else {
+            image::item_pixels(source, &item.label, grid, s, style)
+        }?;
+        if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
+            image::add_shortcut_arrow(&mut pixels, source, grid, s, m.is_list());
+        }
+        Some((pixels, origin(index)))
+    };
+    if m.selection.len() < 2 || !m.selection.contains(&index) {
+        return render(index);
+    }
+    // Reject sparse or heavily overlapping selections before rasterizing any labels.
+    let width = (grid.cell_width * s).ceil() as u32;
+    let height = (grid.cell_height * s).ceil() as u32;
+    let cells = m.selection.iter().copied().filter(|&i| i < m.items.len());
+    if image::preview_bounds(cells.clone().map(|i| (origin(i), width, height))).is_some() {
+        let mut indices: Vec<_> = cells.collect();
+        if m.free_layout && !m.is_list() {
+            indices.sort_by_key(|&i| (i == index, m.items[i].details.free_layer));
+        }
+        if let Some(cells) = indices.into_iter().map(render).collect::<Option<Vec<_>>>()
+            && let Some(preview) = image::selection_pixels(&cells)
+        {
+            return Some(preview);
+        }
+    }
+    let (mut grabbed, at) = render(index)?;
+    let _ = image::add_selection_count(&mut grabbed, m.selection.len(), s);
+    Some((grabbed, at))
 }
 
 pub(super) fn update_marquee(
@@ -430,6 +433,32 @@ mod dpi_tests {
             assert_eq!(hit(6.0), Some(ColumnHit::Header(2)));
             assert_eq!(column_hit(&model, grid, 0.0, middle), Some(ColumnHit::Padding));
             assert_eq!(column_hit(&model, grid, edge, grid.content_top), None);
+        }
+    }
+
+    #[test]
+    fn sparse_selection_preview_keeps_the_grabbed_cell_with_a_count_at_each_dpi() {
+        use luciddesk_core::{PanelId, PointDip};
+        let _sta = crate::pane::test_support::apartment();
+        let state = crate::pane::tests::test_state();
+        let mut model = crate::pane::create_model(&state, PanelId::new(1)).unwrap();
+        model.fixed_grid = true;
+        model.free_layout = true;
+        model.icon_display.icon_only = true;
+        for (i, item) in model.items.iter_mut().enumerate() {
+            let dx = i as f32 * 5000.0;
+            item.details.free_position = Some(PointDip::new(dx, dx));
+        }
+        for scale in [1.0, 1.5, 2.0] {
+            let view = Viewport { scale, width: 360.0, height: 240.0 };
+            model.select_item(1, false, false);
+            let (single, origin) = preview_at(view, &model, 1).unwrap();
+            model.select_all();
+            let (group, at) = preview_at(view, &model, 1).unwrap();
+            assert_eq!((at.x, at.y), (origin.x, origin.y));
+            assert_eq!((group.width, group.height), (single.width, single.height));
+            assert_ne!(group.data, single.data, "missing count badge");
+            assert_eq!(model.selection.len(), 3);
         }
     }
 

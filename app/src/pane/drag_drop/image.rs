@@ -57,6 +57,7 @@ pub fn list_item_pixels(
     use windows::canvas::{ColorF, Rect, TextAlignment, TextLayout, WordWrapping};
     let width = (grid.cell_width * scale).round().max(1.0) as u32;
     let height = (grid.cell_height * scale).round().max(1.0) as u32;
+    if !fits(width, height) { return None; }
     let device = gpu_device().ok()?;
     let bitmap = canvas::Offscreen::new(&device, width, height).ok()?;
     let format = canvas::label_format(
@@ -112,6 +113,7 @@ pub fn item_pixels(
         || (grid.cell_height * scale).ceil() as u32,
         |label| label_y + label.pixels.height,
     );
+    if !fits(width, height) { return None; }
     let mut data = vec![0; (width * height * 4) as usize];
     let (left, top, iw, ih) = icon_bounds(image, grid, scale, false);
     let icon = resize(image, iw, ih);
@@ -128,21 +130,65 @@ pub fn item_pixels(
     Some(cell)
 }
 
+// Bound both the space between icons and the sum of all rasterized cells.
+const MAX_PREVIEW_EDGE: u32 = 4096;
+const MAX_PREVIEW_PIXELS: u64 = 2 * 1024 * 1024; // 8 MiB for one BGRA surface
+
+fn fits(width: u32, height: u32) -> bool {
+    width > 0 && height > 0 && width.max(height) <= MAX_PREVIEW_EDGE
+        && u64::from(width) * u64::from(height) <= MAX_PREVIEW_PIXELS
+}
+
+pub fn preview_bounds(cells: impl Iterator<Item = (POINT, u32, u32)>) -> Option<(POINT, u32, u32)> {
+    let (mut left, mut top) = (i32::MAX, i32::MAX);
+    let (mut right, mut bottom) = (i64::MIN, i64::MIN);
+    let mut remaining = MAX_PREVIEW_PIXELS;
+    let mut bounds = None;
+    for (p, width, height) in cells {
+        remaining = remaining.checked_sub(u64::from(width) * u64::from(height))?;
+        left = left.min(p.x);
+        top = top.min(p.y);
+        right = right.max(i64::from(p.x) + i64::from(width));
+        bottom = bottom.max(i64::from(p.y) + i64::from(height));
+        let width = u32::try_from(right - i64::from(left)).ok()?;
+        let height = u32::try_from(bottom - i64::from(top)).ok()?;
+        if !fits(width, height) { return None; }
+        bounds = Some((POINT { x: left, y: top }, width, height));
+    }
+    bounds
+}
+
+/// The compact preview preserves the original cell origin and mouse hotspot.
+pub fn add_selection_count(cell: &mut Pixels, count: usize, scale: f32) -> Option<()> {
+    use crate::pane::{canvas, native_graphics::gpu_device};
+    use windows::canvas::{ColorF, Rect, RoundedRect, TextAlignment, WordWrapping};
+    let text = count.to_string();
+    let width = ((12.0 + 7.5 * text.len() as f32) * scale).ceil() as u32;
+    let width = width.min(cell.width);
+    let height = ((20.0 * scale).ceil() as u32).min(cell.height);
+    let bitmap = canvas::Offscreen::new(&gpu_device().ok()?, width, height).ok()?;
+    let format = canvas::label_format(
+        &crate::pane::fonts::family(), 12.0, 600,
+        TextAlignment::Center, WordWrapping::NoWrap, None,
+    ).ok()?;
+    canvas::draw(&bitmap.target, scale, |frame| {
+        frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+        let bounds = Rect::from_xywh(0.0, 0.0, width as f32 / scale, height as f32 / scale);
+        let fill = frame.create_solid_brush(ColorF::new(0.0, 0.38, 0.74, 1.0))?;
+        frame.fill_rounded_rect(&RoundedRect::uniform(bounds, 10.0), &fill);
+        let ink = frame.create_solid_brush(ColorF::WHITE)?;
+        frame.clipped_text(&text, &format, &bounds, &ink);
+        Ok(())
+    }).ok()?;
+    let badge = Pixels { width, height, data: bitmap.pixels().ok()? };
+    overlay(cell, &badge, cell.width - width, 0);
+    Some(())
+}
+
 /// Merge selected cells in client-pixel coordinates, including gaps and rows.
 /// The returned origin keeps the pointer anchored to the cell actually grabbed.
 pub fn selection_pixels(cells: &[(Pixels, POINT)]) -> Option<(Pixels, POINT)> {
-    let left = cells.iter().map(|(_, p)| p.x).min()?;
-    let top = cells.iter().map(|(_, p)| p.y).min()?;
-    let right = cells
-        .iter()
-        .map(|(image, p)| i64::from(p.x) + i64::from(image.width))
-        .max()?;
-    let bottom = cells
-        .iter()
-        .map(|(image, p)| i64::from(p.y) + i64::from(image.height))
-        .max()?;
-    let width = u32::try_from(right - i64::from(left)).ok()?;
-    let height = u32::try_from(bottom - i64::from(top)).ok()?;
+    let (origin, width, height) = preview_bounds(cells.iter().map(|(image, p)| (*p, image.width, image.height)))?;
     let size = usize::try_from(width)
         .ok()?
         .checked_mul(height as usize)?
@@ -152,11 +198,11 @@ pub fn selection_pixels(cells: &[(Pixels, POINT)]) -> Option<(Pixels, POINT)> {
     data.resize(size, 0);
     let mut selection = Pixels { width, height, data };
     for (image, point) in cells {
-        let x = point.x.abs_diff(left);
-        let y = point.y.abs_diff(top);
+        let x = point.x.abs_diff(origin.x);
+        let y = point.y.abs_diff(origin.y);
         overlay(&mut selection, image, x, y);
     }
-    Some((selection, POINT { x: left, y: top }))
+    Some((selection, origin))
 }
 
 pub fn overlay(base: &mut Pixels, image: &Pixels, x: u32, y: u32) {
@@ -212,12 +258,14 @@ impl DragImage {
         pixels: &Pixels,
         point: POINT,
         hotspot: POINT,
-        size: SIZE,
     ) -> Option<Self> {
-        if pixels.width == 0 || pixels.height == 0 || size.cx <= 0 || size.cy <= 0 {
+        let (width, height) = (pixels.width, pixels.height);
+        if !fits(width, height) || pixels.data.len() != width as usize * height as usize * 4
+        {
             return None;
         }
-        let data = resize(pixels, size.cx as u32, size.cy as u32);
+        let size = SIZE { cx: width as i32, cy: height as i32 };
+        let data = &pixels.data;
         unsafe {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED
@@ -474,5 +522,22 @@ mod tests {
         assert_eq!(&output[12..16], &[60, 120, 240, 255]);
         assert_eq!(&output[4..8], &[15, 30, 60, 64]);
         assert_eq!(&output[..16], &output[16..]);
+    }
+
+    #[test]
+    fn preview_limits_bound_both_overlapping_cells_and_their_outer_edges() {
+        let cell = (POINT::default(), 1024, 1024);
+        assert!(preview_bounds([cell; 2].into_iter()).is_some());
+        assert!(preview_bounds([cell; 3].into_iter()).is_none());
+        assert!(preview_bounds([(POINT::default(), MAX_PREVIEW_EDGE + 1, 1)].into_iter()).is_none());
+        let extreme = [i32::MIN, i32::MAX].map(|x| (POINT { x, y: 0 }, 1, 1));
+        assert!(preview_bounds(extreme.into_iter()).is_none());
+    }
+
+    #[test]
+    fn sparse_selection_refuses_an_oversized_bitmap_even_for_two_pixels() {
+        let dot = Pixels { width: 1, height: 1, data: vec![255; 4] };
+        let cells = [(dot.clone(), POINT::default()), (dot, POINT { x: 2200, y: 2200 })];
+        assert!(selection_pixels(&cells).is_none());
     }
 }

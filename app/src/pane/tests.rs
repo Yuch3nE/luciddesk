@@ -72,10 +72,10 @@ fn native_other_windows_memory_lifecycle() {
             pump();
             drop(tip);
         } else if kind == "drag" {
-            use windows_sys::Win32::Foundation::{POINT, SIZE};
+            use windows_sys::Win32::Foundation::POINT;
             let pixels = assets::Pixels { width: 48, height: 48, data: vec![128; 48 * 48 * 4] };
             let image = drag_drop::image::DragImage::new(hwnd, &pixels,
-                POINT { x: 200, y: 200 }, POINT::default(), SIZE { cx: 48, cy: 48 }).unwrap();
+                POINT { x: 200, y: 200 }, POINT::default()).unwrap();
             image.move_to(POINT { x: 220, y: 220 });
             pump();
             drop(image);
