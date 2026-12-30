@@ -330,6 +330,12 @@ mod event_tests {
             apply(Event::SetShortcutArrows(true));
             SHORTCUT_ARROWS.value.store(false, Ordering::Relaxed);
             SHORTCUT_ARROWS.load(&state.borrow().store).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while crate::pane::shortcut::pixels(32).is_none() {
+                crate::pane::shortcut::sync(&state.borrow());
+                assert!(std::time::Instant::now() < deadline, "system overlay wasn't loaded");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
             let after = pixels(&model);
             let mut changed = 0;
             let original = before.as_chunks::<4>().0;
@@ -349,10 +355,14 @@ mod event_tests {
             model.items[0].details.shortcut = false;
             assert!(pixels(&model) == before, "the same icon on a non-link must be unchanged");
             apply(Event::SetShortcutArrows(false));
+            crate::pane::shortcut::sync(&state.borrow());
+            assert!(crate::pane::shortcut::pixels(32).is_none());
         }
         apply(Event::SetShortcutArrows(true));
         apply(Event::ResetPaneOptions);
         assert!(!SHORTCUT_ARROWS.get());
+        crate::pane::shortcut::sync(&state.borrow());
+        assert!(crate::pane::shortcut::pixels(32).is_none());
     }
 
     #[test]

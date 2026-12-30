@@ -243,6 +243,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         let PaneApp { store, workspace, .. } = &mut *s;
         store.save_workspace(workspace).map_err(|e| e.to_string())?;
     }
+    shortcut::sync(&state.borrow());
     let prewarm = IconPrewarm::start(&state.borrow());
     state.borrow_mut().runtime.as_mut().unwrap().icon_prewarm = prewarm;
     // Read the desktop in parallel with independent windows. The supervisor's
@@ -423,6 +424,9 @@ pub(super) fn start_connection(
                 Some(0)
             } else if message == ICON_CHANGE_MESSAGE {
                 notify.set(true);
+                if (lparam as u32 & windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED.0) != 0 {
+                    shortcut::invalidate();
+                }
                 work_ready.notify();
                 if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Debug) {
                     luciddesk_diagnostics::log(

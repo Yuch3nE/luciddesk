@@ -18,6 +18,32 @@ pub struct DragImage {
     hotspot: POINT,
 }
 
+// The grid centers in an integer pixel buffer, while the list snaps its DIP
+// origin. Use the same rounding for the base image and the Shell overlay.
+fn icon_bounds(
+    image: &Pixels, grid: crate::pane::layout::Grid, scale: f32, list: bool,
+) -> (u32, u32, u32, u32) {
+    let (w, h) = image.icon_dimensions(grid.icon_size * scale);
+    let (x, y) = if list {
+        let (x, y) = grid.icon_origin(true, w as f32 / scale, h as f32 / scale);
+        ((x * scale).round() as u32, (y * scale).round() as u32)
+    } else {
+        let width = (grid.cell_width * scale).round() as u32;
+        let y = grid.icon_top() * scale + (grid.icon_size * scale - h as f32) / 2.0;
+        (width.saturating_sub(w) / 2, y.round() as u32)
+    };
+    (x, y, w, h)
+}
+
+pub fn add_shortcut_arrow(
+    preview: &mut Pixels, image: &Pixels, grid: crate::pane::layout::Grid, scale: f32, list: bool,
+) {
+    let (x, y, w, h) = icon_bounds(image, grid, scale, list);
+    if let Some(badge) = crate::pane::shortcut::pixels(w.min(h)) {
+        overlay(preview, &badge, x, y + h - badge.height);
+    }
+}
+
 /// A list drag preview keeps the icon and name aligned with the source row.
 pub fn list_item_pixels(
     image: &Pixels,
@@ -42,12 +68,10 @@ pub fn list_item_pixels(
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         if image.width > 0 && image.height > 0 {
-            let (iw, ih) = image.icon_dimensions(grid.icon_size * scale);
-            let (iw, ih) = (iw as f32 / scale, ih as f32 / scale);
-            let (left, top) = grid.icon_origin(true, iw, ih);
-            let snap = |v: f32| (v * scale).round() / scale;
+            let (x, y, w, h) = icon_bounds(image, grid, scale, true);
+            let dip = |px: u32| px as f32 / scale;
             let icon = frame.create_bitmap(&image.data, image.width, image.height)?;
-            frame.draw_bitmap(&icon, &Rect::from_xywh(snap(left), snap(top), iw, ih), 1.0);
+            frame.draw_bitmap(&icon, &Rect::from_xywh(dip(x), dip(y), dip(w), dip(h)), 1.0);
         }
         frame.set_text_shadow(true, 0.6, shadow_style);
         let ink = frame.create_solid_brush(ColorF::WHITE)?;
@@ -89,9 +113,7 @@ pub fn item_pixels(
         |label| label_y + label.pixels.height,
     );
     let mut data = vec![0; (width * height * 4) as usize];
-    let (iw, ih) = image.icon_dimensions(grid.icon_size * scale);
-    let left = (width - iw) / 2;
-    let top = (grid.icon_top() * scale + (grid.icon_size * scale - ih as f32) / 2.0).round() as u32;
+    let (left, top, iw, ih) = icon_bounds(image, grid, scale, false);
     let icon = resize(image, iw, ih);
     for y in 0..ih {
         let start = (((top + y) * width + left) * 4) as usize;
@@ -104,22 +126,6 @@ pub fn item_pixels(
         overlay(&mut cell, &label.pixels, 0, label_y);
     }
     Some(cell)
-}
-
-// Drag previews use premultiplied CPU pixels. Rasterize the shared arrow only
-// once per selection, including when multiple shortcuts are dragged together.
-pub fn drag_arrow(extent: f32, scale: f32) -> Option<Pixels> {
-    use crate::pane::{canvas, native_graphics::gpu_device, shortcut};
-    use windows::canvas::{ColorF, Rect};
-    let side = shortcut::arrow_size(extent, scale);
-    let width = (side * scale).round() as u32;
-    let device = gpu_device().ok()?;
-    let bitmap = canvas::Offscreen::new(&device, width, width).ok()?;
-    canvas::draw(&bitmap.target, scale, |frame| {
-        frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-        shortcut::paint(frame, Rect::from_xywh(0.0, 0.0, side, side), scale, false)
-    }).ok()?;
-    Some(Pixels { width, height: width, data: bitmap.pixels().ok()? })
 }
 
 /// Merge selected cells in client-pixel coordinates, including gaps and rows.
@@ -328,12 +334,30 @@ mod tests {
     #[test]
     fn shortcut_arrows_keep_transparent_edges_in_drag_previews() {
         let _sta = crate::pane::test_support::apartment();
-        for (size, scale) in [(20.0, 1.0), (48.0, 1.25), (48.0, 2.0)] {
-            let arrow = drag_arrow(size, scale).unwrap();
-            assert!(arrow.width as f32 <= size * scale / 2.0);
-            let mut pixels = arrow.data.as_chunks::<4>().0.iter();
-            assert!(pixels.next().unwrap()[3] < 255);
-            assert!(pixels.any(|p| p[0] > p[2].saturating_add(80) && p[3] == 255));
+        crate::pane::shortcut::load_for_test();
+        let source = Pixels { width: 1, height: 1, data: vec![40, 80, 120, 255] };
+        let shadow = luciddesk_core::TextShadowStyle::Windows;
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for list in [false, true] {
+                let size = if list { 20.0 } else { 48.0 };
+                let mut grid = crate::pane::layout::Grid::system(400.0, 300.0, size, (89.0, 96.0));
+                grid.icon_only = true;
+                grid.cell_width = 89.0; // odd spare pixel at 100% and 125%
+                let mut cell = if list {
+                    list_item_pixels(&source, "", grid, scale, 40.0, shadow)
+                } else {
+                    item_pixels(&source, "", grid, scale, shadow)
+                }.unwrap();
+                let mut visible = cell.data.as_chunks::<4>().0.iter().enumerate()
+                    .filter_map(|(i, p)| (p[3] != 0).then_some(i as u32));
+                let left = visible.next().unwrap() % cell.width;
+                let bottom = visible.next_back().unwrap() / cell.width + 1;
+                let badge = crate::pane::shortcut::pixels((grid.icon_size * scale).round() as u32).unwrap();
+                let mut expected = cell.clone();
+                overlay(&mut expected, &badge, left, bottom - badge.height);
+                add_shortcut_arrow(&mut cell, &source, grid, scale, list);
+                assert!(cell.data == expected.data, "misaligned link on list={list} scale={scale}");
+            }
         }
     }
 

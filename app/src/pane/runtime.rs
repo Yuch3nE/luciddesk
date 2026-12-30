@@ -547,6 +547,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
             if matches!(msg, WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED | WM_POWERBROADCAST) {
                 layout_dirty = true;
             } else if taskbar_created != 0 && msg == taskbar_created {
+                shortcut::invalidate();
                 reconnect_hint = true;
                 layout_dirty = true;
             } else if msg != WM_TIMER && msg != super::wake::READY {
@@ -604,6 +605,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                                 runtime.last_attempt = Instant::now() - reconnect_delay(0);
                             }
                         }
+                        shortcut::sync(&s);
                         sorting::poll(&mut s);
                         let folder_renames = folder::poll(&mut s);
                         if s.session.is_some() {

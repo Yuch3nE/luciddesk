@@ -1,7 +1,7 @@
 //! Search input, results, and status drawing.
 use super::*;
 use crate::pane::acrylic::refraction::Sample;
-use crate::pane::{canvas, fonts};
+use crate::pane::{canvas, fonts, shortcut::Arrow};
 use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights};
 use windows::canvas::TextFormat;
 
@@ -9,6 +9,7 @@ pub(super) struct Drawing {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
     brushes: canvas::Brushes<13>,
     file_icons: icons::Icons,
+    arrow: Arrow,
     text: TextFormats,
     pub(super) surface: crate::pane::composition::Surface,
     search_icon: TextFormat,
@@ -391,6 +392,7 @@ impl Drawing {
 
     pub(super) fn retire(self) {
         drop(self.file_icons);
+        drop(self.arrow);
         drop(self.brushes);
         drop(self.frame_cache);
         self.surface.retire();
@@ -398,6 +400,7 @@ impl Drawing {
 
     pub(super) fn clear_icons(&mut self) {
         self.file_icons.clear();
+        self.arrow = Arrow::default();
         self.frame_cache.borrow_mut().clear_text();
     }
     #[cfg(test)]
@@ -421,6 +424,7 @@ impl Drawing {
             frame_cache: Default::default(),
             brushes: Default::default(),
             file_icons: icons::Icons::new(hwnd),
+            arrow: Arrow::default(),
             text: TextFormats::new().map_err(|e| e.to_string())?,
             surface: gpu.new_surface(hwnd).map_err(|e| e.to_string())?,
             search_icon: icon(16.0)?,
@@ -897,7 +901,7 @@ impl Drawing {
                     if crate::pane::interface_flags::SHORTCUT_ARROWS.get()
                         && !entry.folder && crate::pane::shortcut::has_extension(&entry.path)
                     {
-                        crate::pane::shortcut::draw_arrow(target, slot, s, false)?;
+                        self.arrow.draw(target, slot, s, false)?;
                     }
                     let right_pad = if show_actions {
                         if w >= 400.0 { 84.0 } else { 50.0 }

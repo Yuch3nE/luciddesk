@@ -722,6 +722,7 @@ Windows.Win32.UI.Shell.GIL_NOTFILENAME
 Windows.Win32.UI.Shell.IContextMenu
 Windows.Win32.UI.Shell.IContextMenu2
 Windows.Win32.UI.Shell.IContextMenu3
+Windows.Win32.UI.Shell.IDO_SHGIOI_LINK
 Windows.Win32.UI.Shell.IDesktopWallpaper
 Windows.Win32.UI.Shell.IDragSourceHelper
 Windows.Win32.UI.Shell.IDragSourceHelper2
@@ -830,6 +831,7 @@ Windows.Win32.UI.Shell.SHGSI_ICONLOCATION
 Windows.Win32.UI.Shell.SHGetDesktopFolder
 Windows.Win32.UI.Shell.SHGetFileInfoW
 Windows.Win32.UI.Shell.SHGetIDListFromObject
+Windows.Win32.UI.Shell.SHGetIconOverlayIndexW
 Windows.Win32.UI.Shell.SHGetImageList
 Windows.Win32.UI.Shell.SHGetKnownFolderItem
 Windows.Win32.UI.Shell.SHGetKnownFolderPath

@@ -159,7 +159,6 @@ pub(super) fn drag_preview(
         data: vec![0; 4],
     };
     let list_name_left = m.is_list().then(|| m.list_columns(grid.cell_width)[0]);
-    let arrow = std::cell::OnceCell::new();
     let cells = selected
         .into_iter()
         .filter_map(|index| {
@@ -183,14 +182,8 @@ pub(super) fn drag_preview(
                     m.options.text_shadow_style,
                 )
             }?;
-            if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get()
-                && let Some(badge) = arrow.get_or_init(|| crate::pane::drag_drop::image::drag_arrow(grid.icon_size, s))
-            {
-                let (iw, ih) = image.icon_dimensions(grid.icon_size * s);
-                let (left, top) = grid.icon_origin(m.is_list(), iw as f32 / s, ih as f32 / s);
-                let x = (left * s).round() as u32;
-                let y = ((top * s).round() as u32 + ih).saturating_sub(badge.height);
-                crate::pane::drag_drop::image::overlay(&mut pixels, badge, x, y);
+            if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
+                crate::pane::drag_drop::image::add_shortcut_arrow(&mut pixels, image, grid, s, m.is_list());
             }
             let (x, y) = m.visual_cell(grid, index);
             Some((

@@ -97,7 +97,7 @@ impl Frame<'_, '_> {
             return Ok(());
         };
         if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
-            crate::pane::shortcut::draw_arrow(self.target, slot, scale, hidden)?;
+            view.arrow.draw(self.target, slot, scale, hidden)?;
         }
         Ok(())
     }

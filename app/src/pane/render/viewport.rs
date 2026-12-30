@@ -2,6 +2,7 @@
 //! update visible positions and texture residency without reshaping labels.
 use super::{GroupModel, assets, formats::FontKey, tabview::ScrollMotion};
 use crate::pane::layout::{Grid, HEADER};
+use crate::pane::shortcut::Arrow;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::Instant;
@@ -153,6 +154,7 @@ pub(super) struct Viewport {
     pub motion: ScrollMotion,
     pub visible_items: Vec<(usize, f32, f32)>,
     pub images: HashMap<usize, ImageBitmap>,
+    pub arrow: Arrow,
     pub scaler: crate::pane::scaled_icons::Scaler,
     #[cfg(test)]
     pub image_uploads: usize,
@@ -161,6 +163,7 @@ pub(super) struct Viewport {
 impl Viewport {
     pub fn reset(&mut self) {
         self.images.clear();
+        self.arrow = Arrow::default();
         self.scaler = crate::pane::scaled_icons::Scaler::default();
         self.snapshot = None;
         self.visible_items.clear();

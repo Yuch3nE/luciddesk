@@ -51851,6 +51851,14 @@ pub mod Windows {
                     }
                 }
                 #[inline]
+                pub unsafe fn SHGetIconOverlayIndexW<P0>(psziconpath: P0, iiconindex: i32) -> i32
+                where
+                    P0: windows_core::Param<windows_core::PCWSTR>,
+                {
+                    windows_core::link!("shell32.dll" "system" fn SHGetIconOverlayIndexW(psziconpath : windows_core::PCWSTR, iiconindex : i32) -> i32);
+                    unsafe { SHGetIconOverlayIndexW(psziconpath.param().abi(), iiconindex) }
+                }
+                #[inline]
                 pub unsafe fn SHGetImageList<T>(iimagelist: i32) -> windows_core::Result<T>
                 where
                     T: windows_core::Interface,
@@ -53157,6 +53165,7 @@ pub mod Windows {
                     }
                 }
                 impl windows_core::RuntimeName for IContextMenu3 {}
+                pub const IDO_SHGIOI_LINK: u32 = 268435454;
                 windows_core::imp::define_interface!(
                     IDesktopWallpaper,
                     IDesktopWallpaper_Vtbl,
