@@ -1373,8 +1373,6 @@ ui-search-more-actions = その他の操作
 
 # Desktop classification
 classification-title = 自動分類
-organizer-window-title = デスクトップ整理
-organizer-open = デスクトップ整理を開く
 organizer-rules = ルール管理
 organizer-preview-description = 保存済みのルールに基づき、未分類のデスクトップアイコンの整理内容をプレビューします。
 classification-description = 未分類のデスクトップアイコンをルールに従ってグループへ振り分けます。ディスク上のファイルは移動しません。
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek は実行中です
 ui-quicklook-running = QuickLook は実行中です
 ui-checking-program-status = アプリの実行状態を確認しています…
 panel-view-defaults-section = アイコンの表示と配置
-classification-rules-summary = { $total } 件中 { $enabled } 件の分類ルールが有効
+classification-overview-title = デスクトップ自動分類
+classification-status-enabled = 自動整理オン
+classification-status-manual = 手動のみ
+classification-status-missing = { $count } 件の整理先が無効
+classification-empty-overview = ルールはまだありません。下のテンプレートからすぐに始められます（元のファイルは変更しません）。
+classification-overview-summary = { $total } 件中 { $enabled } 件のルールが有効 · 未分類アイコンのみパネルへ整理し、元ファイルは変更しません。
+classification-enabled-badge = { $enabled } / { $total } 有効
+classification-templates-heading = テンプレートから始める
+classification-templates-hint = テンプレートを選んで整理先パネルを指定するだけで保存できます。
 ui-show-more-options = その他のオプションを表示
 ui-share = 共有
 ui-copy-as-path = パスのコピー

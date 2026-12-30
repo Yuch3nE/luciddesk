@@ -38,7 +38,7 @@ impl Tokens {
     const MIN_LABEL_WIDTH: f32 = 96.0;
     const DESCRIPTION_HEIGHT: f32 = 18.0;
     const INLINE_DESCRIPTION: usize = 0;
-    const SUPPORTING_TEXT: usize = 6;
+    pub(super) const SUPPORTING_TEXT: usize = 6;
     pub const VALUE_TEXT: usize = 7;
     pub const CONTROL_TEXT: usize = 9;
     pub const STATUS_GOOD: usize = 10;
@@ -1046,6 +1046,241 @@ impl<'a> SettingsForm<'a> {
         }
         self.y += row_h + 6.0;
     }
+    /// Two-tier classification overview card with semantic status, primary Organize button, and auto-organize switch.
+    pub fn classification_overview(
+        &mut self,
+        auto_organize: bool,
+        enabled_rules: usize,
+        total_rules: usize,
+        missing_targets: usize,
+        has_targets: bool,
+    ) {
+        use luciddesk_window::controls::BadgeTone;
+
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let badge_size = 36.0;
+        let badge_advance = badge_size + 12.0;
+        let text_left = left + badge_advance;
+
+        let (tone, pill_style, icon, pill_label) = if missing_targets > 0 {
+            (
+                BadgeTone::Danger,
+                Tokens::STATUS_PILL_ERROR,
+                style::WARNING,
+                crate::i18n::format(
+                    "classification-status-missing",
+                    &[("count", missing_targets.to_string())],
+                ),
+            )
+        } else if auto_organize && total_rules > 0 {
+            (
+                BadgeTone::Success,
+                Tokens::STATUS_PILL_GOOD,
+                "\u{e8fd}",
+                crate::i18n::text("classification-status-enabled").to_owned(),
+            )
+        } else if auto_organize {
+            (
+                BadgeTone::Accent,
+                Tokens::STATUS_PILL_ACCENT,
+                "\u{e8fd}",
+                crate::i18n::text("classification-status-enabled").to_owned(),
+            )
+        } else {
+            (
+                BadgeTone::Neutral,
+                Tokens::STATUS_PILL_NEUTRAL,
+                "\u{e8fd}",
+                crate::i18n::text("classification-status-manual").to_owned(),
+            )
+        };
+        let title = crate::i18n::text("classification-overview-title");
+        let description = if total_rules == 0 && !has_targets {
+            crate::i18n::text("classification-description").to_owned()
+        } else if total_rules == 0 {
+            crate::i18n::text("classification-empty-overview").to_owned()
+        } else {
+            crate::i18n::format(
+                "classification-overview-summary",
+                &[
+                    ("enabled", enabled_rules.to_string()),
+                    ("total", total_rules.to_string()),
+                ],
+            )
+        };
+
+        let run_label = crate::i18n::text("classification-run");
+        let run_w = (text_width(run_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+        let title_w = text_width(title, 14.0).ceil() + 2.0;
+        let pill_h = 22.0;
+        let pill_w = text_width_with_weight(&pill_label, 12.0, windows::canvas::FontWeight(600)).ceil() + 28.0;
+        let heading_w = title_w + 8.0 + pill_w;
+        let text_area = (inner - badge_advance).max(1.0);
+        let available_inline = inner - badge_advance - Tokens::INSET - run_w;
+        let stacked = available_inline < Tokens::MIN_LABEL_WIDTH.max(heading_w.min(220.0));
+        let available = if stacked { text_area } else { available_inline };
+        let inline_pill = heading_w <= available;
+        let title_h = text_height(title, 14.0, available).max(pill_h);
+        let heading_h = if inline_pill { title_h } else { title_h + 4.0 + pill_h };
+        let desc_h = text_height(&description, 12.0, available).max(18.0);
+        let text_block_h = heading_h + 3.0 + desc_h;
+        let pad_y = 14.0;
+
+        let (upper_h, title_top, badge_top, btn_bounds) = if stacked {
+            let header_h = text_block_h.max(badge_size);
+            let title_top = top + pad_y + ((header_h - text_block_h) * 0.5).max(0.0);
+            let badge_top = top + pad_y + ((header_h - badge_size) * 0.5).max(0.0);
+            let btn_top = top + pad_y + header_h + 10.0;
+            let bounds = Rect::from_xywh(left, btn_top, run_w, Tokens::CONTROL_HEIGHT);
+            (bounds.bottom + pad_y - top, title_top, badge_top, bounds)
+        } else {
+            let height = (text_block_h.max(badge_size) + 2.0 * pad_y).max(68.0);
+            let title_top = top + (height - text_block_h) * 0.5;
+            let badge_top = top + (height - badge_size) * 0.5;
+            let bounds = Rect::from_xywh(
+                left + inner - run_w,
+                top + (height - Tokens::CONTROL_HEIGHT) * 0.5,
+                run_w,
+                Tokens::CONTROL_HEIGHT,
+            );
+            (height, title_top, badge_top, bounds)
+        };
+
+        self.scene.icon_badges.push((
+            Rect::from_xywh(left, badge_top, badge_size, badge_size),
+            icon,
+            tone,
+        ));
+        self.scene.text(Rect::from_xywh(text_left, title_top, title_w.min(available), title_h), title, 1);
+        let pill_top = if inline_pill { title_top + (title_h - pill_h) * 0.5 } else { title_top + title_h + 4.0 };
+        let pill_left = if inline_pill { text_left + title_w + 8.0 } else { text_left };
+        let pill = Rect::from_xywh(pill_left, pill_top, pill_w.min(available), pill_h);
+        self.scene.status_pills.push((pill, tone));
+        self.scene.text(
+            Rect::from_xywh(pill.left + 19.0, pill.top, (pill.right - pill.left - 27.0).max(1.0), pill_h),
+            pill_label,
+            pill_style,
+        );
+        self.scene.text(
+            Rect::from_xywh(text_left, title_top + heading_h + 3.0, available, desc_h),
+            description,
+            Tokens::SUPPORTING_TEXT,
+        );
+        self.scene.control(
+            ControlKind::PrimaryButton,
+            btn_bounds,
+            run_label,
+            Action::OpenOrganizer,
+            false,
+        );
+
+        let upper_bottom = top + upper_h;
+        self.scene.separators.push(Rect::from_xywh(left, upper_bottom, inner, 1.0));
+
+        // Lower tier: Auto-organize new icons toggle.
+        let toggle_title = crate::i18n::text("classification-auto");
+        let toggle_desc = crate::i18n::text("classification-auto-description");
+        let toggle_w = 46.0;
+        let toggle_h = 24.0;
+        let label_avail = (inner - toggle_w - Tokens::INSET).max(1.0);
+        let t_h = text_height(toggle_title, 14.0, label_avail).max(20.0);
+        let d_h = text_height(toggle_desc, 12.0, label_avail).max(18.0);
+        let lower_text_h = t_h + 2.0 + d_h;
+        let lower_h = (lower_text_h + 22.0).max(56.0);
+        let lower_text_top = upper_bottom + (lower_h - lower_text_h) * 0.5;
+        self.scene.text(Rect::from_xywh(left, lower_text_top, label_avail, t_h), toggle_title, 1);
+        self.scene.text(Rect::from_xywh(left, lower_text_top + t_h + 2.0, label_avail, d_h), toggle_desc, Tokens::SUPPORTING_TEXT);
+        self.scene.toggle(
+            Rect::from_xywh(left + inner - toggle_w, upper_bottom + (lower_h - toggle_h) * 0.5, toggle_w, toggle_h),
+            Action::ClassificationAuto(!auto_organize),
+            auto_organize,
+            true,
+        );
+
+        let bottom = upper_bottom + lower_h;
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, bottom - top));
+        self.y = bottom + self.row_gap();
+    }
+    /// Titled template-picker card shown when no classification rules exist yet.
+    pub fn classification_template_grid(
+        &mut self,
+        title: &str,
+        description: &str,
+        items: Vec<(&'static str, &str, Action)>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let title_h = text_height(title, 14.0, inner).max(20.0);
+        let desc_h = text_height(description, 12.0, inner).max(18.0);
+        let head_top = top + 13.0;
+        self.scene.text(Rect::from_xywh(left, head_top, inner, title_h), title, 1);
+        self.scene.text(Rect::from_xywh(left, head_top + title_h + 2.0, inner, desc_h), description, Tokens::SUPPORTING_TEXT);
+        let grid_top = head_top + title_h + 2.0 + desc_h + 10.0;
+        self.scene.separators.push(Rect::from_xywh(left, grid_top - 4.0, inner, 1.0));
+
+        let inset = 8.0;
+        let grid_inner = self.width - 2.0 * inset;
+        let min_tile = items
+            .iter()
+            .map(|(_, label, _)| 76.0 + text_width(label, 14.0).ceil())
+            .fold(148.0_f32, f32::max);
+        let columns = (1..=items.len().min(3))
+            .rev()
+            .find(|&n| n as f32 * (min_tile + Tokens::GAP) <= grid_inner + Tokens::GAP)
+            .unwrap_or(1);
+        let tile_w = (grid_inner - Tokens::GAP * (columns - 1) as f32) / columns as f32;
+        let tile_h = 38.0;
+        let row_gap = 6.0;
+        let rows = items.len().div_ceil(columns);
+        let bottom = grid_top + rows as f32 * (tile_h + row_gap) - row_gap + inset;
+
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, bottom - top));
+        for (index, (icon, label, action)) in items.into_iter().enumerate() {
+            let col = index % columns;
+            let row = index / columns;
+            let rect = Rect::from_xywh(
+                self.x + inset + col as f32 * (tile_w + Tokens::GAP),
+                grid_top + row as f32 * (tile_h + row_gap),
+                tile_w,
+                tile_h,
+            );
+            self.scene.control(ControlKind::ResourceTile(icon), rect, label, action, false);
+        }
+        self.y = bottom + self.row_gap();
+    }
+    /// Inline undo banner shown after deleting one or more classification rules.
+    pub fn undo_delete_bar(&mut self, message: &str, button_label: &str, action: Action, enabled: bool) {
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let btn_w = (text_width(button_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(80.0, inner);
+        let text_w = (inner - btn_w - Tokens::INSET).max(1.0);
+        let text_h = text_height(message, 13.0, text_w).max(20.0);
+        let height = (text_h + 22.0).max(48.0);
+        self.scene.text(
+            Rect::from_xywh(left, top + (height - text_h) * 0.5, text_w, text_h),
+            message,
+            Tokens::SUPPORTING_TEXT,
+        );
+        self.scene.control(
+            ControlKind::PrimaryButton,
+            Rect::from_xywh(left + inner - btn_w, top + (height - Tokens::CONTROL_HEIGHT) * 0.5, btn_w, Tokens::CONTROL_HEIGHT),
+            button_label,
+            action,
+            false,
+        );
+        if !enabled && let Some(control) = self.scene.controls.last_mut() {
+            control.enabled = false;
+        }
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
+        self.y = top + height + self.row_gap();
+    }
     /// Fit up to three resource links per row without clipping translated labels.
     pub fn resource_grid(&mut self, items: Vec<(&'static str, &str, Action)>) {
         if items.is_empty() {
@@ -1902,10 +2137,13 @@ impl Scene {
     pub fn list_row(c: &Control) -> bool {
         matches!(c.action, Action::Font(_)) && c.kind.is_row()
     }
-    pub fn fixed_control(c: &Control) -> bool {
+    fn fixed_control_with_footer(c: &Control, has_footer: bool) -> bool {
         matches!(c.kind, ControlKind::Navigation(_) | ControlKind::Caption)
             || matches!(c.action, Action::OrganizeTab(_))
-            || matches!(c.action, Action::Classification(command) if command.is_footer())
+            || (has_footer && matches!(c.action, Action::Classification(command) if command.is_footer()))
+    }
+    pub fn fixed_control(&self, c: &Control) -> bool {
+        Self::fixed_control_with_footer(c, self.footer_height > 0.0)
     }
     pub fn content_bottom(&self) -> f32 {
         let text_bottom = self.text.iter().enumerate()
@@ -1927,7 +2165,7 @@ impl Scene {
             .fold(text_bottom, f32::max);
         self.section_headers.iter().map(|header| &header.bounds)
             .chain(self.destination_changes.iter().map(|change| &change.bounds))
-            .chain(self.controls.iter().enumerate().filter(|(index, control)| !Self::fixed_control(control)
+            .chain(self.controls.iter().enumerate().filter(|(index, control)| !self.fixed_control(control)
                 && self.rule_transition(*index, |row| &row.controls).is_none()
                 && self.reveal_region(*index, |region| &region.controls).is_none())
                 .map(|(_, control)| &control.bounds))
@@ -2024,8 +2262,9 @@ impl Scene {
         if let Some(r) = &mut self.app_icon {
             translate(r);
         }
+        let has_footer = self.footer_height > 0.0;
         for c in &mut self.controls {
-            if !Self::fixed_control(c) {
+            if !Self::fixed_control_with_footer(c, has_footer) {
                 translate(&mut c.bounds);
             }
         }
@@ -2038,7 +2277,7 @@ impl Scene {
             return contains(&c.bounds, x, y) && self.navigation_viewport.is_none_or(|v| contains(&v, x, y));
         }
         contains(&c.bounds, x, y)
-            && (Self::fixed_control(c)
+            && (self.fixed_control(c)
                 || c.bounds.left < self.content_left
                 || (self.fixed_list() && !Self::list_row(c))
                 || self.viewport.is_none_or(|v| contains(&v, x, y)))

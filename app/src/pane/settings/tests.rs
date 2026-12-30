@@ -3164,15 +3164,31 @@ fn all_languages_layout_and_render_without_control_overflow() {
                         },
                     ),
                     15 => plugin_page::draw(&mut body, width),
-                    16 => classification::settings_entry(
-                        &mut body,
-                        width,
-                        classification::Summary {
-                            auto_organize: true,
-                            total_rules: 3,
-                            enabled_rules: 2,
-                        },
-                    ),
+                    16 => {
+                        let panels = [Panel::new(PanelId::new(1), "Work", luciddesk_core::RectDip::default())];
+                        let config = luciddesk_core::Classification {
+                            enabled: true,
+                            rules: vec![
+                                luciddesk_core::ClassificationRule {
+                                    target_panel: 1,
+                                    enabled: true,
+                                    item_type: Some(luciddesk_core::ClassificationItemType::File),
+                                    extensions: vec!["pdf".into(), "docx".into()],
+                                    name_contains: None,
+                                    name_regex: None,
+                                },
+                                luciddesk_core::ClassificationRule {
+                                    target_panel: 1,
+                                    enabled: false,
+                                    item_type: None,
+                                    extensions: vec!["zip".into()],
+                                    name_contains: None,
+                                    name_regex: None,
+                                },
+                            ],
+                        };
+                        classification::settings_entry(&mut body, width, &panels, None, Ok(&config), &Default::default());
+                    }
                     _ => {}
                 }
                 let mut scene = with_titlebar(body, width, false);
@@ -4540,8 +4556,8 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     state.borrow_mut().store =
         WorkspaceStore::open(&directory.path().join("workspace.db")).unwrap();
-    let empty_summary = classification::summary(&state.borrow().store);
-    assert_eq!(empty_summary, classification::Summary::default());
+    let empty_config = state.borrow().store.classification_rules().unwrap();
+    assert!(!empty_config.enabled && empty_config.rules.is_empty());
     let mut empty_body = scene(
         800.0,
         600.0,
@@ -4550,7 +4566,7 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
         (PanelTheme::Dark, Backdrop::Mica),
         Default::default(),
     );
-    classification::settings_entry(&mut empty_body, 800.0, empty_summary);
+    classification::settings_entry(&mut empty_body, 800.0, &[], None, Ok(&empty_config), &Default::default());
     assert!(
         empty_body
             .text
@@ -4559,12 +4575,11 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
     );
 
     classification::set_auto_organize(&state, true).unwrap();
-    let enabled_summary = classification::summary(&state.borrow().store);
-    assert!(enabled_summary.auto_organize);
-    assert_eq!(enabled_summary.total_rules, 0);
+    let enabled_config = state.borrow().store.classification_rules().unwrap();
+    assert!(enabled_config.enabled && enabled_config.rules.is_empty());
 
     classification::set_auto_organize(&state, false).unwrap();
-    assert!(!classification::summary(&state.borrow().store).auto_organize);
+    assert!(!state.borrow().store.classification_rules().unwrap().enabled);
 
     let mut populated = scene(
         800.0,
@@ -4574,20 +4589,44 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
         (PanelTheme::Dark, Backdrop::Mica),
         Default::default(),
     );
-    classification::settings_entry(
-        &mut populated,
-        800.0,
-        classification::Summary {
-            auto_organize: true,
-            total_rules: 3,
-            enabled_rules: 2,
-        },
-    );
+    let panels = [Panel::new(PanelId::new(1), "Work", luciddesk_core::RectDip::default())];
+    let populated_config = luciddesk_core::Classification {
+        enabled: true,
+        rules: vec![
+            luciddesk_core::ClassificationRule {
+                target_panel: 1,
+                enabled: true,
+                item_type: Some(luciddesk_core::ClassificationItemType::File),
+                extensions: vec!["pdf".into()],
+                name_contains: None,
+                name_regex: None,
+            },
+            luciddesk_core::ClassificationRule {
+                target_panel: 1,
+                enabled: true,
+                item_type: None,
+                extensions: vec!["png".into()],
+                name_contains: None,
+                name_regex: None,
+            },
+            luciddesk_core::ClassificationRule {
+                target_panel: 99,
+                enabled: false,
+                item_type: None,
+                extensions: vec!["zip".into()],
+                name_contains: None,
+                name_regex: None,
+            },
+        ],
+    };
+    classification::settings_entry(&mut populated, 800.0, &panels, None, Ok(&populated_config), &Default::default());
     let expected = crate::i18n::format(
-        "classification-rules-summary",
+        "classification-overview-summary",
         &[("enabled", "2".into()), ("total", "3".into())],
     );
     assert!(populated.text.iter().any(|(_, text, _)| text == &expected));
+    assert!(populated.text.iter().any(|(_, text, _)| text == crate::i18n::text("classification-missing")));
+    assert_eq!(populated.rule_rows.len(), 3);
     assert!(
         populated
             .controls

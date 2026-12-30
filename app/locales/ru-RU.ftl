@@ -1373,8 +1373,6 @@ ui-search-more-actions = Другие действия
 
 # Desktop classification
 classification-title = Автоматическая классификация
-organizer-window-title = Организация рабочего стола
-organizer-open = Открыть организацию рабочего стола
 organizer-rules = Управление правилами
 organizer-preview-description = Предпросмотр распределения значков рабочего стола без группы по сохранённым правилам.
 classification-description = Распределяет значки рабочего стола без группы по правилам, не перемещая исходные файлы на диске.
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek запущен
 ui-quicklook-running = QuickLook запущен
 ui-checking-program-status = Проверяем, запущено ли приложение…
 panel-view-defaults-section = Значки и расположение
-classification-rules-summary = Включено правил классификации: { $enabled } из { $total }
+classification-overview-title = Автосортировка рабочего стола
+classification-status-enabled = Автосортировка вкл.
+classification-status-manual = Только вручную
+classification-status-missing = Нет целей: { $count }
+classification-empty-overview = Правил пока нет. Выберите шаблон ниже — исходные файлы на диске не затрагиваются.
+classification-overview-summary = Включено { $enabled } из { $total } правил · Распределяет значки по панелям без изменения файлов.
+classification-enabled-badge = { $enabled } / { $total } вкл.
+classification-templates-heading = Быстрый старт по шаблону
+classification-templates-hint = Выберите шаблон, укажите целевую панель и сохраните.
 ui-show-more-options = Показать дополнительные параметры
 ui-share = Поделиться
 ui-copy-as-path = Копировать как путь

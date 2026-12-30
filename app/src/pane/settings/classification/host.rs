@@ -4,9 +4,9 @@ use std::sync::mpsc::{self, Sender};
 use crate::pane::window::common::{self, client as client_bounds, invalidate as redraw, point as client_point};
 
 pub(super) const SELECT_TAB: u32 = WM_APP + 100;
-const RULE_DELETE_RESULT: u32 = WM_APP + 103;
+pub(super) const RULE_DELETE_RESULT: u32 = WM_APP + 103;
 pub(super) const INPUT_FOCUS: u32 = WM_APP + 104;
-const RULE_DRAG_TIMER: usize = 0x4c4f44;
+pub(super) const RULE_DRAG_TIMER: usize = 0x4c4f44;
 #[cfg(test)]
 pub(super) const INSPECT_TAB: u32 = WM_APP + 101;
 #[cfg(test)]
@@ -29,7 +29,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
     let prepared = Rc::clone(&organizer.host.prepared);
-    let window = windows_window::Window::new(t("organizer-window-title"))
+    let window = windows_window::Window::new(t("classification-run"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
         .style(WS_OVERLAPPEDWINDOW)
         .ex_style(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
@@ -142,7 +142,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                 HAS_CONTROL_FOCUS => return Some(isize::from(organizer.focus.is_some())),
                 crate::i18n::CHANGED => {
                     unsafe {
-                        SetWindowTextW(hwnd, crate::i18n::wide("organizer-window-title"));
+                        SetWindowTextW(hwnd, crate::i18n::wide("classification-run"));
                     }
                     redraw(hwnd);
                 }
@@ -316,16 +316,16 @@ unsafe fn activate(hwnd: HWND, tab: Tab) {
     activate_existing(hwnd);
 }
 
-struct RuleDrag {
-    from: usize,
-    start_y: f32,
-    grab_offset: f32,
-    pointer: (f32, f32),
-    active: bool,
+pub(super) struct RuleDrag {
+    pub(super) from: usize,
+    pub(super) start_y: f32,
+    pub(super) grab_offset: f32,
+    pub(super) pointer: (f32, f32),
+    pub(super) active: bool,
 }
 
 impl RuleDrag {
-    fn drop_target(&self, scene: &Scene) -> Option<usize> {
+    pub(super) fn drop_target(&self, scene: &Scene) -> Option<usize> {
         let (x, y) = self.pointer;
         scene.viewport.filter(|viewport| contains(viewport, x, y))?;
         let first = scene.rule_rows.first()?.bounds;
@@ -341,19 +341,19 @@ impl RuleDrag {
 }
 
 #[derive(Default)]
-struct RuleReorderMotion {
-    offsets: HashMap<usize, Motion>,
+pub(super) struct RuleReorderMotion {
+    pub(super) offsets: HashMap<usize, Motion>,
     // The visible row tops in the new order before the layout catches up.
-    release: Option<Vec<f32>>,
-    floating: Option<usize>,
+    pub(super) release: Option<Vec<f32>>,
+    pub(super) floating: Option<usize>,
 }
 
 impl RuleReorderMotion {
-    fn playing(&self, now: Instant) -> bool {
-        self.offsets.values().any(|motion| motion.sample(now).is_ok_and(|value| value != motion.to))
+    pub(super) fn playing(&self, now: Instant) -> bool {
+        self.release.is_some() || self.offsets.values().any(|motion| motion.sample(now).is_ok_and(|value| value != motion.to))
     }
 
-    fn place(&mut self, scene: &mut Scene, drag: Option<&RuleDrag>, now: Instant, animate: bool) {
+    pub(super) fn place(&mut self, scene: &mut Scene, drag: Option<&RuleDrag>, now: Instant, animate: bool) {
         if !animate {
             *self = Self::default();
         }
@@ -399,14 +399,19 @@ impl RuleReorderMotion {
 }
 
 impl Scene {
-    fn floating_rule_at(&self, x: f32, y: f32) -> Option<usize> {
+    pub(in crate::pane::settings) fn hit_test_with_rules(&self, x: f32, y: f32) -> Option<usize> {
+        let floating = self.floating_rule_at(x, y).map(|index| &self.rule_rows[index]);
+        self.hit_test(x, y, |index| floating.is_none_or(|row| row.controls.contains(&index)))
+    }
+
+    pub(super) fn floating_rule_at(&self, x: f32, y: f32) -> Option<usize> {
         self.floating_rule.filter(|&index| {
             self.viewport.is_some_and(|viewport| contains(&viewport, x, y))
                 && contains(&self.rule_rows[index].visual_bounds(), x, y)
         })
     }
 
-    fn set_rule_row_offset(&mut self, index: usize, offset: f32) {
+    pub(super) fn set_rule_row_offset(&mut self, index: usize, offset: f32) {
         if offset == 0.0 { return; }
         let row = &mut self.rule_rows[index];
         row.offset = offset;
@@ -424,9 +429,9 @@ impl Scene {
     }
 }
 
-struct RuleDeleteRequest {
-    index: usize,
-    expected: SettingValue,
+pub(super) struct RuleDeleteRequest {
+    pub(super) index: usize,
+    pub(super) expected: SettingValue,
 }
 
 struct Organizer {
@@ -607,7 +612,7 @@ impl Organizer {
             {
                 self.focus = Some(index);
                 let bounds = scene.controls[index].bounds;
-                if !Scene::fixed_control(&scene.controls[index]) {
+                if !scene.fixed_control(&scene.controls[index]) {
                     let bottom = height - scene.footer_height;
                     if bounds.top - self.scroll < scene.content_top + Tokens::GAP {
                         self.scroll = bounds.top - scene.content_top - Tokens::GAP;
@@ -688,6 +693,11 @@ impl Organizer {
         sender: &Sender<Action>,
     ) {
         match action {
+            Action::Classification(Command::OpenRulesSettings) => {
+                if let Err(error) = super::super::host::show_classification(state, Some(hwnd)) {
+                    crate::error_report::error_in(hwnd as isize, "settings.organizer.open", &error);
+                }
+            }
             Action::Classification(Command::Delete(index)) => self.request_delete(state, hwnd, *index),
             Action::Classification(command) => self.run_command(state, hwnd, *command),
             Action::OrganizeTab(tab) => self.select(state, hwnd, *tab, false),
@@ -1000,8 +1010,7 @@ impl Organizer {
             self.scroll_by(hwnd, offset - self.scroll);
             return None;
         }
-        let floating = scene.floating_rule_at(x, y).map(|index| &scene.rule_rows[index]);
-        let hit = scene.hit_test(x, y, |index| floating.is_none_or(|row| row.controls.contains(&index)));
+        let hit = scene.hit_test_with_rules(x, y);
         let grip = (msg == WM_MOUSEMOVE).then(|| self.rule_grip_at(x, y)).flatten();
         let grip_hover = grip.map(|(index, _)| index);
         match msg {
@@ -1056,7 +1065,7 @@ impl Organizer {
                     .map(|icon| (icon.bounds, icon.label.as_str()))
                     .or_else(|| grip.map(|(_, bounds)| (bounds, t("classification-reorder"))))
                     .or_else(|| {
-                        if hit.is_some() || floating.is_some() { return None; }
+                        if hit.is_some() || scene.floating_rule_at(x, y).is_some() { return None; }
                         destination_tooltip(scene, x, y).or_else(|| scene.description_tip(x, y))
                     });
                 self.tip.update(hwnd, scale, target);
@@ -1095,15 +1104,10 @@ impl Organizer {
             .focus
             .and_then(|index| scene.controls.get(index))
             .is_some_and(|control| matches!(control.action, Action::OrganizeTab(_)));
-        if (key == VK_TAB && unsafe { GetKeyState(VK_CONTROL as i32) } < 0)
-            || (focused_tab && matches!(key, VK_LEFT | VK_RIGHT))
+        if self.tab == Tab::Rules && ((key == VK_TAB && unsafe { GetKeyState(VK_CONTROL as i32) } < 0)
+            || (focused_tab && matches!(key, VK_LEFT | VK_RIGHT)))
         {
-            let tab = if self.tab == Tab::Rules {
-                Tab::Organize
-            } else {
-                Tab::Rules
-            };
-            self.select(state, hwnd, tab, false);
+            self.select(state, hwnd, Tab::Organize, false);
             return true;
         }
         if key == VK_ESCAPE || (key == VK_RETURN && input.is_some()) {
@@ -1153,7 +1157,7 @@ impl Organizer {
                         self.editor.focus(field);
                     }
                     if let Some(viewport) = scene.viewport
-                        && !Scene::fixed_control(control)
+                        && !scene.fixed_control(control)
                     {
                         let bounds = control.bounds;
                         let delta = if bounds.top < viewport.top + Tokens::GAP {

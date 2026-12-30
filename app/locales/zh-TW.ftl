@@ -1373,8 +1373,6 @@ ui-search-more-actions = 更多操作
 
 # Desktop classification
 classification-title = 自動分類
-organizer-window-title = 桌面整理
-organizer-open = 開啟桌面整理
 organizer-rules = 規則管理
 organizer-preview-description = 依已儲存的規則，預覽目前桌面上未分組圖示的整理方案。
 classification-description = 依規則將未分組的桌面圖示歸入對應群組，不會移動磁碟上的原檔案。
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek 正在執行
 ui-quicklook-running = QuickLook 正在執行
 ui-checking-program-status = 正在檢查程式是否執行…
 panel-view-defaults-section = 圖示顯示與排列
-classification-rules-summary = 已啟用 { $enabled } / { $total } 條分類規則
+classification-overview-title = 桌面自動分類
+classification-status-enabled = 自動整理已開啟
+classification-status-manual = 僅手動整理
+classification-status-missing = { $count } 條目標失效
+classification-empty-overview = 尚未設定分類規則，可從下方範本快速開始，不會改動原檔案。
+classification-overview-summary = 已啟用 { $enabled } / { $total } 條規則 · 僅將未分組圖示歸入面板，不改動原檔案。
+classification-enabled-badge = { $enabled } / { $total } 已啟用
+classification-templates-heading = 從常用範本快速開始
+classification-templates-hint = 選擇分類範本後，指定目標分組即可儲存。
 ui-show-more-options = 顯示其他選項
 ui-share = 共用
 ui-copy-as-path = 複製為路徑

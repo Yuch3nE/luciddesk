@@ -139,6 +139,10 @@ pub(in crate::pane) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Re
     Ok(())
 }
 
+pub(super) fn show_classification(state: &Rc<RefCell<PaneApp>>, source: Option<HWND>) -> Result<(), String> {
+    show_from(state, PanelId::new(0), 16, source)
+}
+
 pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize) -> Result<(), String> {
     let source = panel_window::panel_hwnd(&state.borrow(), id);
     show_from(state, id, initial_page, source)
@@ -230,7 +234,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     updates.borrow_mut().load_route(&state.borrow().store);
     let mut auto_check_updates = crate::updates::automatic_enabled(&state.borrow().store);
     let mut desktop_double_click = desktop_toggle::enabled(&state.borrow().store);
-    let mut classification_summary = classification::summary(&state.borrow().store);
+    let mut classification_config = state.borrow().store.classification_rules();
+    let mut classification_page = classification::PageController::default();
     let mut startup = crate::startup::Controller::new(state.borrow().startup.clone());
     let mut backup_view = recovery::View::default();
     let mut maintenance: Option<Rc<Cell<bool>>> = None;
@@ -294,6 +299,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 || matches!(msg, SELECT_PANEL | SELECT_PLUGIN | crate::i18n::CHANGED)
             {
                 scroll_drag.cancel(hwnd);
+                if classification_page.cancel_rule_drag(hwnd) {
+                    scene_key = None;
+                    common::invalidate(hwnd);
+                }
                 if pressed.take().is_some() {
                     common::invalidate(hwnd);
                 }
@@ -417,6 +426,33 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 common::invalidate(hwnd);
                 return Some(0);
             }
+            // Native rule inputs forward navigation and submit keys after IME processing.
+            let msg = if msg == CLASSIFICATION_KEY {
+                let Some(index) = cached_scene.as_ref().and_then(|scene| classification_page.input_index(scene, lp as _)) else {
+                    return Some(0);
+                };
+                focus = Some(index);
+                if wp as u16 == VK_RETURN {
+                    classification_page.invoke(&state, hwnd, appearance, classification::Command::Save, &mut focus, &mut hover);
+                    scene_key = None;
+                    return Some(0);
+                }
+                unsafe { SetFocus(hwnd); }
+                WM_KEYDOWN
+            } else {
+                msg
+            };
+            if let Some(changed) = classification_page.handle_window_message(
+                &state, hwnd, page, msg, wp, lp, cached_scene.as_ref(),
+                &mut focus, &mut keyboard_focus, &mut scroll.offset,
+            ) {
+                if changed {
+                    scroll.jump(scroll.offset);
+                    scene_key = None;
+                    common::invalidate(hwnd);
+                }
+                return Some(0);
+            }
             if let Some((percentage, text)) = &mut style_input {
                 if msg == WM_CHAR {
                     edit_style_char(text, wp);
@@ -487,6 +523,9 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     page = target;
                     program_probes.sync(hwnd, page, msg, wp);
                     sync_backup_page(&state, page_before, page, &mut maintenance, &mut backup_offset);
+                    if page_before == 16 && page != 16 {
+                        classification_page.on_leave_page(hwnd);
+                    }
                     scene_key = None;
                     scroll.jump(0.0);
                     focus = None;
@@ -513,6 +552,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 return Some(0);
             }
             if msg == WM_DESTROY {
+                classification_page.on_leave_page(hwnd);
                 glass_warmup = None;
                 reveal_motions.clear();
                 timer.sync(hwnd, false);
@@ -593,7 +633,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     preference_revision = Some(revision);
                     let previous = (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
-                        show_panels_shortcut, classification_summary);
+                        show_panels_shortcut);
                     search_enabled = everything_settings::configured_enabled(&state.store).unwrap_or(search_enabled);
                     cli_enabled = control::enabled(&state.store);
                     updates.borrow_mut().load_route(&state.store);
@@ -605,7 +645,11 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     folder_entry_mode = folder::EntryMode::current(&state).unwrap_or_default();
                     show_panels_enabled = show_hotkey::enabled(&state.store);
                     show_panels_shortcut = show_hotkey::settings(&state.store);
-                    classification_summary = classification::summary(&state.store);
+                    if classification_page.sync_store(&state, hwnd) {
+                        classification_config = state.store.classification_rules();
+                        snapshot_changed |= page == 16;
+                        if page == 16 { pressed = None; }
+                    }
                     let language = state.store.preference("language").ok().flatten().unwrap_or_else(|| "system".into());
                     snapshot_changed |= chosen_language != language;
                     chosen_language = language;
@@ -615,7 +659,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     }
                     snapshot_changed |= previous != (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
-                        show_panels_shortcut, classification_summary);
+                        show_panels_shortcut);
                 }
                 options = state.workspace.pane_options();
                 appearance = state.workspace.appearance_or_default();
@@ -678,7 +722,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         let updates = updates.borrow();
                         (updates.status(), updates.route_key(), updates.release_page(), updates.last_checked().map(str::to_owned))
                     }), startup_state, startup_busy,
-                    classification_summary, navigation_offset.to_bits(), maintenance.as_ref().map(|feedback| feedback.get())),
+                    navigation_offset.to_bits(), maintenance.as_ref().map(|feedback| feedback.get()), classification_page.scene_token()),
             );
             if scroll_page != page {
                 scroll.jump(0.0);
@@ -695,7 +739,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             let scene_changed = snapshot_changed
                 || scene_key.as_ref() != Some(&key)
-                || (msg == WM_PAINT && reveal_motions.is_playing());
+                || (msg == WM_PAINT && (reveal_motions.is_playing() || classification_page.needs_animation()));
             if scene_changed {
                 hover_tip.hide();
                 let body = reveal_motions.scope(page, frame_now, anim_enabled, || {
@@ -731,7 +775,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         });
                     }
                     if page == 16 {
-                        classification::settings_entry(&mut body, w, classification_summary);
+                        classification_page.draw(&mut body, w, &panels, classification_config.as_deref().map_err(ToString::to_string));
                     }
                     if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
                     if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }
@@ -750,7 +794,17 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     body
                 });
                 let mut full = with_titlebar(body, w, maximized);
+                if page == 16 {
+                    let prev_scroll = scroll.offset;
+                    classification_page.reveal_control(&full, &mut focus, &mut scroll.offset, h);
+                    if (scroll.offset - prev_scroll).abs() > 0.001 {
+                        scroll.jump(scroll.offset);
+                    }
+                }
                 full.scroll_to(w, h, &mut scroll.offset);
+                if page == 16 {
+                    classification_page.apply_overlays(&mut full);
+                }
                 scroll.constrain(full.scroll_max);
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
@@ -761,7 +815,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     hover = hover.filter(|&index| full.general_pointer_still_valid(old, index));
                 }
                 cached_scene = Some(full);
-                scene_key = (!reveal_motions.is_playing()).then_some(key);
+                scene_key = (!reveal_motions.is_playing() && !classification_page.needs_animation()).then_some(key);
             }
             if recording_peek || recording_show_panels {
                 for control in &mut cached_scene.as_mut().unwrap().controls {
@@ -781,6 +835,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             let scene = cached_scene.as_ref().unwrap();
             if !font_editor.sync(hwnd, page, scene, scale, dark) { return Some(0); }
+            classification_page.sync_inputs(page, scene, scale, dark);
 
             let interaction_before = (hover, focus, keyboard_focus, pressed, scroll_hover);
             let over_brand = interface_motion.over_brand(scene);
@@ -829,7 +884,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         now,
                         enabled,
                     });
-                    timer.sync(hwnd, scroll_playing || toggling || playing || reveal_motions.is_playing());
+                    timer.sync(hwnd, scroll_playing || toggling || playing || reveal_motions.is_playing() || classification_page.needs_animation());
                     WindowHost::acknowledge_paint(hwnd);
                     host.paint(hwnd, SettingsFrame {
                         scene, bounds, scale, dark,
@@ -861,6 +916,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 WM_MOUSELEAVE | WM_NCMOUSEMOVE => {
                     hover = None;
                     scroll_hover = None;
+                    if classification_page.clear_hover() {
+                        scene_key = None;
+                        common::invalidate(hwnd);
+                    }
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     if msg == WM_MOUSEMOVE {
@@ -870,7 +929,18 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     let x = point.x as f32 / scale;
                     let y = point.y as f32 / scale;
                     interface_motion.brand_pointer = (scene.hero_banner.is_some() && anim_enabled).then_some((x, y));
+                    if page == 16 && classification_page.handle_drag_pointer(
+                        &state, hwnd, msg, point, scale, scene, &mut hover, &mut pressed, &mut focus,
+                    ) {
+                        scene_key = None;
+                        common::invalidate(hwnd);
+                        return Some(0);
+                    }
                     scroll_hover = motions::scrollbar_at(scene, x, y);
+                    if page == 16 && msg == WM_MOUSEMOVE && classification_page.update_grip_hover(scene, x, y, pressed.is_some()) {
+                        scene_key = None;
+                        common::invalidate(hwnd);
+                    }
                     if msg == WM_LBUTTONDOWN && !font_editor.hwnd.is_null() && font_search_hit(scene, x, y) {
                         if scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch) && c.selected && x >= c.bounds.right - 40.0) {
                             unsafe { SetWindowTextW(font_editor.hwnd, windows_sys::w!("")); SetFocus(font_editor.hwnd); }
@@ -898,7 +968,16 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         common::invalidate(hwnd);
                         return Some(0);
                     }
-                    let hit = scene.hit_test(x, y, |_| true);
+                    let hit = scene.hit_test_with_rules(x, y);
+                    if msg == WM_LBUTTONDOWN && let Some(index) = hit
+                        && let Action::Classification(classification::Command::Input(field)) = scene.controls[index].action
+                    {
+                        focus = Some(index);
+                        keyboard_focus = false;
+                        classification_page.focus_input(field);
+                        common::invalidate(hwnd);
+                        return Some(0);
+                    }
                     if msg == WM_MOUSEMOVE && pressed.is_none() {
                         let target = hit.and_then(|index| scene.controls.get(index))
                             .filter(|control| matches!(control.kind, ControlKind::IconButton(_)))
@@ -984,8 +1063,22 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     }
                     let current = focus.and_then(|i| scene.controls.get(i));
                     let open_combo = controls::combo_shortcut(current, msg, wp as u16);
+                    if page == 16 && msg == WM_SYSKEYDOWN && matches!(wp as u16, VK_UP | VK_DOWN)
+                        && classification_page.keyboard_reorder(&state, hwnd, scene, focus, wp as u16 == VK_UP)
+                    {
+                        keyboard_focus = true;
+                        scene_key = None;
+                        common::invalidate(hwnd);
+                        return Some(0);
+                    }
                     if msg == WM_SYSKEYDOWN && !open_combo { return None; }
                     if wp == VK_ESCAPE as usize {
+                        if page == 16 && classification_page.editing() {
+                            classification_page.invoke(&state, hwnd, appearance, classification::Command::Cancel, &mut focus, &mut hover);
+                            scene_key = None;
+                            common::invalidate(hwnd);
+                            return Some(0);
+                        }
                         if matches!(page, 7 | ACCENT_COLOR_PAGE) {
                             page = 0; scene_key = None; focus = None;
                             common::invalidate(hwnd);
@@ -1025,6 +1118,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                                 let delta = if c.bounds.top < viewport.top { c.bounds.top-viewport.top }
                                     else if c.bounds.bottom > viewport.bottom { c.bounds.bottom-viewport.bottom } else { 0.0 };
                                 if delta != 0.0 { navigation_offset = (navigation_offset+delta).clamp(0.0, scene.navigation_max); scene_key = None; }
+                            }
+                            if page == 16 && let Action::Classification(classification::Command::Input(field)) = c.action {
+                                classification_page.focus_input(field);
+                                scene_key = None;
                             }
                             if !matches!(c.kind, ControlKind::Caption) && c.bounds.left >= Tokens::content_x() && (!scene.fixed_list() || Scene::list_row(c)) {
                                 if scroll.reveal(scene, c.bounds) { scene_key = None; }
@@ -1137,6 +1234,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     hover: &mut hover,
                     backup_policy: &mut backup_policy,
                     backup_offset: &mut backup_offset,
+                    classification_page: &mut classification_page,
                     scroll_offset: &mut scroll.offset,
                     folder_entry_mode: &mut folder_entry_mode,
                     folder_defaults: &mut folder_defaults,
@@ -1160,6 +1258,9 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if page != page_before {
                 controls::cancel_dropdown(hwnd);
+                if page_before == 16 {
+                    classification_page.on_leave_page(hwnd);
+                }
                 program_probes.sync(hwnd, page, msg, wp);
                 sync_backup_page(&state, page_before, page, &mut maintenance, &mut backup_offset);
             } else if matches!(page, 6 | 9) && msg == WM_ACTIVATEAPP && wp != 0 {

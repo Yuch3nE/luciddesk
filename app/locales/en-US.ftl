@@ -1373,8 +1373,6 @@ ui-search-more-actions = More actions
 
 # Desktop classification
 classification-title = Automatic classification
-organizer-window-title = Desktop organization
-organizer-open = Open desktop organization
 organizer-rules = Manage rules
 organizer-preview-description = Preview how ungrouped desktop icons will be organized using your saved rules.
 classification-description = Sort ungrouped desktop icons into groups using rules without moving files on disk.
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek is running
 ui-quicklook-running = QuickLook is running
 ui-checking-program-status = Checking whether the app is running…
 panel-view-defaults-section = Icon display and arrangement
-classification-rules-summary = { $enabled } of { $total } classification rules enabled
+classification-overview-title = Desktop auto-classification
+classification-status-enabled = Auto organize on
+classification-status-manual = Manual only
+classification-status-missing = { $count } missing targets
+classification-empty-overview = No rules yet. Start from a template below—original files are never moved on disk.
+classification-overview-summary = { $enabled } of { $total } rules enabled · Groups ungrouped desktop icons without touching original files.
+classification-enabled-badge = { $enabled } / { $total } enabled
+classification-templates-heading = Quick-start templates
+classification-templates-hint = Pick a template, choose a destination panel, and save.
 ui-show-more-options = Show more options
 ui-share = Share
 ui-copy-as-path = Copy as path

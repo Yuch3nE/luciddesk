@@ -64,15 +64,16 @@ Choose **Icons only** under **View** in the panel menu to hide filenames and vie
 
 ### Automatic classification & desktop organization
 
-Use the **Desktop organization** window to automatically sort newly added icons by rules or preview and organize existing desktop icons anytime—**original files always stay in place on disk**.
+Manage classification rules directly under **Settings → Automatic classification**, and launch the dedicated **Organize now** preview window anytime to group existing icons—**original files always stay in place on disk**.
 
-1. **Manage rules:** First create the desktop panels you want as destinations, then open **Settings → Automatic classification → Open desktop organization** and open the **Manage rules** tab:
-   - Click **Add rule** to create a custom rule, or pick a built-in template (**Documents / Images / Archives / Shortcuts**) under **Rule templates**.
-   - Choose a **Target group**, then configure **Icon type** (**File**, **Folder**, **Shortcut**, or **Any type**) along with **Extensions**, a **Keyword**, or a **Regular expression** (`Ctrl + A` selects all text inside editor fields).
-   - The rules table displays a compact **Conditions** summary on each row; click a row to expand or collapse full details. Disabled rules appear dimmed for quick scanning.
-   - Rules are matched from top to bottom and the first available match wins. Drag the grip handle (or focus a row and press `Alt + ↑` / `Alt + ↓`) to change priority. Deleting a rule asks for confirmation, and single or consecutive deletions can be undone together via **Undo deletion** in the footer.
-2. **Organize existing icons:** Choose **Organize now** from the tray menu (or switch to the **Organize now** tab) to preview where all unassigned desktop icons will go:
-   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (such as active downloads, files in use by another app, temporary files still being written, virtual system icons, or no matching rule). If generating the preview fails, retry directly in the same window.
+1. **Manage rules:** First create the desktop panels you want as destinations, then open **Settings → Automatic classification**:
+   - The overview shows whether automatic organization is on, how many rules are enabled, and whether any targets are missing. Use **Automatically organize new icons** to change the setting or **Organize now** to preview existing icons.
+   - When the list is empty, choose a **Quick-start template** to prefill a rule for documents, images, videos, audio, archives, apps and installers, or shortcuts. You can also use **Rule templates** or **Add rule** above the list.
+   - Choose a **Target group** and an **Icon type**. You can filter by **Extensions**, a **Keyword**, or a regular expression. Press `Ctrl + A` to select all text in a field. Click **Test rule** to preview matches.
+   - Each row shows the target group and conditions. You can enable, disable, edit, or delete the rule there. The first available matching rule wins. Drag the left handle or focus a row and press `Alt + ↑` or `Alt + ↓` to change its priority.
+   - Deleting a rule requires confirmation. Click **Undo deletion** below the list to restore one rule or a batch of consecutive deletions.
+2. **Organize existing icons:** Click **Organize now** in **Settings → Automatic classification** or choose **Organize now** from the tray menu to open the dedicated preview window and scan unassigned desktop icons:
+   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (active downloads, files in use, temporary files, virtual system icons, or no matching rule). Use **Manage rules** in the footer to jump back to Settings.
    - If you edit rules while a preview is open, a banner prompts you to click **Refresh preview**. If desktop items change before applying, LucidDesk refreshes the preview with a diff and asks you to confirm.
    - After applying, click **Undo last organization** anytime to revert.
 3. **Automatically organize new icons:** Turn on **Automatically organize new icons** to classify newly added desktop icons automatically; existing icons remain managed via **Organize now**.

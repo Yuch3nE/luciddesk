@@ -1373,8 +1373,6 @@ ui-search-more-actions = Weitere Aktionen
 
 # Desktop classification
 classification-title = Automatische Klassifizierung
-organizer-window-title = Desktop organisieren
-organizer-open = Desktop-Organisation öffnen
 organizer-rules = Regeln verwalten
 organizer-preview-description = Vorschau für nicht gruppierte Desktopsymbole anhand der gespeicherten Regeln.
 classification-description = Ordnet nicht gruppierte Desktopsymbole anhand von Regeln Gruppen zu, ohne Dateien auf der Festplatte zu verschieben.
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek wird ausgeführt
 ui-quicklook-running = QuickLook wird ausgeführt
 ui-checking-program-status = Es wird geprüft, ob die App ausgeführt wird…
 panel-view-defaults-section = Symbolanzeige und Anordnung
-classification-rules-summary = { $enabled } von { $total } Klassifizierungsregeln aktiviert
+classification-overview-title = Automatische Desktop-Sortierung
+classification-status-enabled = Auto-Sortierung aktiv
+classification-status-manual = Nur manuell
+classification-status-missing = { $count } Ziele fehlen
+classification-empty-overview = Noch keine Regeln vorhanden. Starten Sie mit einer Vorlage unten – Originaldateien bleiben unverändert.
+classification-overview-summary = { $enabled } von { $total } Regeln aktiv · Ordnet ungruppierte Symbole ein, ohne Originaldateien zu verändern.
+classification-enabled-badge = { $enabled } / { $total } aktiv
+classification-templates-heading = Mit Vorlage starten
+classification-templates-hint = Vorlage auswählen, Zielpanel festlegen und speichern.
 ui-show-more-options = Weitere Optionen anzeigen
 ui-share = Freigeben
 ui-copy-as-path = Als Pfad kopieren

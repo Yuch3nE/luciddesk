@@ -43,6 +43,7 @@ pub(super) struct Context<'a> {
     pub hover: &'a mut Option<usize>,
     pub backup_policy: &'a mut recovery::Policy,
     pub backup_offset: &'a mut usize,
+    pub classification_page: &'a mut classification::PageController,
     pub scroll_offset: &'a mut f32,
     pub folder_entry_mode: &'a mut folder::EntryMode,
     pub folder_defaults: &'a mut folder::Defaults,
@@ -74,7 +75,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
     let mut invalidate = false;
     match action {
         Action::OpenOrganizer => {
-            if let Err(error) = classification::show_rules(state) {
+            if let Err(error) = classification::show_organize_preview(state, hwnd) {
                 error_in(hwnd as isize, "settings.organizer.open", &error);
             }
         }
@@ -84,7 +85,11 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
             invalidate = true;
         }
-        Action::Classification(_) | Action::OrganizeTab(_) => {}
+        Action::Classification(command) => {
+            context.classification_page.invoke(state, hwnd, appearance, *command, context.focus, context.hover);
+            invalidate = true;
+        }
+        Action::OrganizeTab(_) => {}
         Action::Dropdown(options) => {
             if let Some(bounds) = bounds {
                 controls::open_dropdown(hwnd, appearance, scale, bounds, options, context.action_sender.clone());

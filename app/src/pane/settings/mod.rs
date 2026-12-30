@@ -327,8 +327,12 @@ impl RuleRow {
     }
 
     fn grip(&self) -> Rect {
-        Rect::from_xywh(self.bounds.left, self.bounds.top + self.offset + Tokens::GAP,
-            Self::GRIP_WIDTH, Tokens::CONTROL_HEIGHT)
+        let top = if self.detail_clips.is_empty() {
+            self.bounds.top + self.offset + ((self.bounds.bottom - self.bounds.top - Tokens::CONTROL_HEIGHT) * 0.5).max(0.0)
+        } else {
+            self.bounds.top + self.offset + Tokens::GAP
+        };
+        Rect::from_xywh(self.bounds.left, top, Self::GRIP_WIDTH, Tokens::CONTROL_HEIGHT)
     }
 }
 

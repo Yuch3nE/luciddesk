@@ -108,7 +108,7 @@ fn legacy_extensions_can_be_reopened_and_repaired_one_rule_at_a_time() {
 }
 
 #[test]
-fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab() {
+fn settings_and_tray_share_one_preview_and_manage_rules_returns_to_settings() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
     super::super::host::show_at(&state, PanelId::new(1), 16).unwrap();
@@ -122,9 +122,16 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         let width = bounds.right as f32 / scale;
         let mut body = scene(width, bounds.bottom as f32 / scale - TITLE_HEIGHT, 16, false,
             (PanelTheme::System, Backdrop::Mica), Default::default());
-        settings_entry(&mut body, width, summary(&state.borrow().store));
+        let config = state.borrow().store.classification_rules();
+        settings_entry(
+            &mut body,
+            width,
+            state.borrow().workspace.panels(),
+            state.borrow().store.classification_text().ok().map(SettingValue::Text).as_ref(),
+            config.as_deref().map_err(ToString::to_string),
+            &Editor::default(),
+        );
         let scene = with_titlebar(body, width, false);
-        assert!(!scene.controls.iter().any(|control| matches!(control.action, Action::Classification(_))));
         assert!(scene.controls.iter().any(|control| matches!(control.action, Action::ClassificationAuto(true))));
         let action = scene.controls.iter().find(|control| matches!(control.action, Action::OpenOrganizer)).unwrap();
         let x = ((action.bounds.left + action.bounds.right) * 0.5 * scale) as u16;
@@ -162,8 +169,8 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         SendMessageW(organizer, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
         assert_eq!(IsZoomed(organizer), 0);
         SendMessageW(organizer, WM_PAINT, 0, 0);
-        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Rules as isize + 1);
-        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 0);
+        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Organize as isize + 1);
+        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 1);
 
         show_organize_preview(&state, settings).unwrap();
         assert_eq!(state.borrow().organizer.as_ref().unwrap().hwnd().cast::<std::ffi::c_void>(), organizer);
@@ -173,18 +180,23 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         let scale = GetDpiForWindow(organizer).max(96) as f32 / 96.0;
         GetClientRect(organizer, &raw mut bounds);
         let width = bounds.right as f32 / scale;
-        let body = window_scene((width, bounds.bottom as f32 / scale), Backdrop::Mica, Tab::Organize, &[], None, &Editor::default(), false);
+        let mut preview = Editor::default();
+        preview.execute(&state, organizer, Command::Run);
+        let body = window_scene((width, bounds.bottom as f32 / scale), Backdrop::Mica, Tab::Organize, &[], None, &preview, false);
         let body = organizer_titlebar(body, width, false);
-        let rules = body.controls.iter().find(|control| matches!(control.action, Action::OrganizeTab(Tab::Rules))).unwrap();
-        let x = ((rules.bounds.left + rules.bounds.right) * 0.5 * scale) as u16;
-        let y = ((rules.bounds.top + rules.bounds.bottom) * 0.5 * scale) as u16;
+        // Standalone organize window no longer duplicates the Rules tab; it offers a quiet link back to Settings.
+        assert!(!body.controls.iter().any(|control| matches!(control.action, Action::OrganizeTab(_))));
+        let manage = body.controls.iter().find(|control| {
+            matches!(control.action, Action::Classification(Command::OpenRulesSettings))
+        }).unwrap();
+        let x = ((manage.bounds.left + manage.bounds.right) * 0.5 * scale) as u16;
+        let y = ((manage.bounds.top + manage.bounds.bottom) * 0.5 * scale) as u16;
         let point = (u32::from(x) | (u32::from(y) << 16)) as isize;
+        SendMessageW(settings, super::super::SELECT_TEST_PAGE, 0, 0);
+        assert_eq!(SendMessageW(settings, super::super::INSPECT_PAGE, 0, 0), 0);
         SendMessageW(organizer, WM_LBUTTONDOWN, 1, point);
         SendMessageW(organizer, WM_LBUTTONUP, 0, point);
-        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Rules as isize + 1);
-
-        show_rules(&state).unwrap();
-        assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Rules as isize + 1);
+        assert_eq!(SendMessageW(settings, super::super::INSPECT_PAGE, 0, 0), 16);
         ValidateRect(settings, std::ptr::null());
         ValidateRect(organizer, std::ptr::null());
         events::preview_material(&mut state.borrow_mut(), Backdrop::Solid { color: 0x364050, opacity: 1.0 });
@@ -196,6 +208,79 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         SendMessageW(organizer, WM_CLOSE, 0, 0);
         assert!(state.borrow().organizer.is_none());
     }
+}
+
+#[test]
+fn settings_rule_inputs_forward_tab_escape_and_enter() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    super::super::host::show_at(&state, PanelId::new(1), 16).unwrap();
+    let hwnd: HWND = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
+    unsafe {
+        let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        let mut rect = RECT::default();
+        GetClientRect(hwnd, &raw mut rect);
+        let width = rect.right as f32 / scale;
+        let mut body = scene(width, rect.bottom as f32 / scale - TITLE_HEIGHT, 16, false,
+            (PanelTheme::System, Backdrop::Mica), Default::default());
+        let config = load(&state.borrow()).unwrap();
+        settings_entry(&mut body, width, state.borrow().workspace.panels(), None, Ok(&config), &Editor::default());
+        let scene = with_titlebar(body, width, false);
+        let edit = scene.controls.iter().find(|c| Command::Edit(0).is_control(&c.action)).unwrap().bounds;
+        let open = || {
+            let x = ((edit.left + edit.right) * 0.5 * scale) as u16;
+            let y = ((edit.top + edit.bottom) * 0.5 * scale) as u16;
+            let point = (u32::from(x) | (u32::from(y) << 16)) as isize;
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+            let extensions = GetDlgItem(hwnd, Field::Extensions.id());
+            assert!(!extensions.is_null());
+            extensions
+        };
+        let press = |input, key: u16| {
+            SendMessageW(input, WM_KEYDOWN, usize::from(key), 0);
+            let mut message = MSG::default();
+            assert_ne!(PeekMessageW(&raw mut message, hwnd, CLASSIFICATION_KEY, CLASSIFICATION_KEY, PM_REMOVE), 0);
+            DispatchMessageW(&raw const message);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+        };
+        let extensions = open();
+        SetWindowTextW(extensions, windows_sys::w!("txt"));
+        press(extensions, VK_TAB);
+        let keyword = GetDlgItem(hwnd, Field::Keyword.id());
+        assert_eq!(windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus(), keyword);
+        press(keyword, VK_ESCAPE);
+        assert!(GetDlgItem(hwnd, Field::Extensions.id()).is_null());
+        assert_eq!(load(&state.borrow()).unwrap().rules[0].extensions, ["pdf"]);
+        let extensions = open();
+        SetWindowTextW(extensions, windows_sys::w!("txt"));
+        press(extensions, VK_RETURN);
+        assert!(GetDlgItem(hwnd, Field::Extensions.id()).is_null());
+        assert_eq!(load(&state.borrow()).unwrap().rules[0].extensions, ["txt"]);
+        SendMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+}
+
+#[test]
+fn settings_undo_remains_available_after_deleting_the_last_rule() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    let mut editor = Editor::default();
+    let hwnd = std::ptr::null_mut();
+    let original = load(&state.borrow()).unwrap();
+    for _ in &original.rules {
+        editor.execute(&state, hwnd, Command::Delete(0));
+    }
+    let (raw, config) = state.borrow().store.classification().unwrap();
+    assert!(config.rules.is_empty());
+    let mut body = scene(800.0, 620.0, 16, false, (PanelTheme::System, Backdrop::Mica), Default::default());
+    settings_entry(&mut body, 800.0, state.borrow().workspace.panels(), Some(&SettingValue::Text(raw)), Ok(&config), &editor);
+    let undo = body.controls.iter().find(|c| Command::UndoDelete.is_control(&c.action)).unwrap();
+    assert!(undo.enabled && !body.fixed_control(undo));
+    editor.execute(&state, hwnd, Command::UndoDelete);
+    assert_eq!(state.borrow().store.classification_text().unwrap(), encode(&original).unwrap());
 }
 
 #[test]
@@ -650,15 +735,19 @@ fn classification_stages_align_and_render() {
                     };
                     let body = layout(height);
                     let tabs: Vec<_> = body.controls.iter().filter(|control| matches!(control.kind, ControlKind::Tab(_))).collect();
-                    let [rules, organize] = tabs.as_slice() else { panic!("expected two organizer tabs") };
-                    assert_eq!(rules.bounds.left, SIDE_MARGIN);
-                    assert_eq!(rules.bounds.right + Tokens::GAP, organize.bounds.left);
-                    assert!(tabs.iter().any(|control| control.selected
-                        && matches!(control.action, Action::OrganizeTab(selected) if selected == tab)));
-                    for control in tabs {
-                        assert_eq!(control.bounds.bottom - control.bounds.top, NavigationItem::HEIGHT);
-                        assert!(painter.label_width(&control.label).unwrap() <= control.bounds.right - control.bounds.left
-                            - NavigationItem::LABEL_INSET - NavigationItem::END_INSET + 0.01);
+                    if tab == Tab::Organize {
+                        assert!(tabs.is_empty());
+                    } else {
+                        let [rules, organize] = tabs.as_slice() else { panic!("expected two organizer tabs") };
+                        assert_eq!(rules.bounds.left, SIDE_MARGIN);
+                        assert_eq!(rules.bounds.right + Tokens::GAP, organize.bounds.left);
+                        assert!(tabs.iter().any(|control| control.selected
+                            && matches!(control.action, Action::OrganizeTab(selected) if selected == tab)));
+                        for control in tabs {
+                            assert_eq!(control.bounds.bottom - control.bounds.top, NavigationItem::HEIGHT);
+                            assert!(painter.label_width(&control.label).unwrap() <= control.bounds.right - control.bounds.left
+                                - NavigationItem::LABEL_INSET - NavigationItem::END_INSET + 0.01);
+                        }
                     }
                     for card in &body.cards {
                         assert_eq!(card.left, SIDE_MARGIN);
@@ -1446,9 +1535,9 @@ fn delete_undo_restores_order_and_rejects_concurrent_rule_changes() {
     let mut offset = f32::MAX;
     scene.scroll_to(780.0, 560.0, &mut offset);
     let undo = scene.controls.iter().find(|control| Command::UndoDelete.is_control(&control.action)).unwrap();
-    let (status, text) = scene.footer_status.unwrap();
+    let (status, text) = scene.footer_status.as_ref().unwrap();
     assert_eq!(text, t("classification-deleted"));
-    assert!(undo.enabled && Scene::fixed_control(undo));
+    assert!(undo.enabled && scene.fixed_control(undo));
     assert!(status.top >= scene.viewport.unwrap().bottom && status.right < undo.bounds.left);
     assert_eq!(status.top, undo.bounds.top);
     editor.execute(&state, hwnd, Command::UndoDelete);
@@ -1741,4 +1830,71 @@ fn skipped_only_preview_defaults_collapsed_and_rule_table_shows_condition_summar
         narrow_first.kind,
         ControlKind::RuleDisclosure { summary_width, .. } if summary_width == 0.0
     ));
+}
+
+#[test]
+fn settings_classification_page_renders_dual_line_rules_templates_and_inline_editor() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    let panels = state.borrow().workspace.panels().to_vec();
+    let empty = Classification { enabled: true, rules: Vec::new() };
+    let populated = Classification {
+        enabled: true,
+        rules: vec![
+            ClassificationRule {
+                target_panel: 1,
+                enabled: true,
+                item_type: Some(ClassificationItemType::File),
+                extensions: vec!["pdf".into(), "docx".into()],
+                name_contains: None,
+                name_regex: None,
+            },
+            ClassificationRule {
+                target_panel: 99,
+                enabled: false,
+                item_type: None,
+                extensions: vec!["png".into()],
+                name_contains: None,
+                name_regex: None,
+            },
+        ],
+    };
+
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            // Empty state with panels renders the 7-template quick-start grid.
+            let mut empty_body = scene(800.0, 620.0, 16, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+            settings_entry(&mut empty_body, 800.0, &panels, None, Ok(&empty), &Editor::default());
+            let tiles: Vec<_> = empty_body.controls.iter()
+                .filter(|c| matches!(c.action, Action::Classification(Command::AddTemplate(_))))
+                .collect();
+            assert_eq!(tiles.len(), Template::ALL.len());
+
+            // Populated state renders dual-line RuleRows with centered grips and inline Toggle/Edit/Delete.
+            let mut body = scene(940.0, 640.0, 16, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+            settings_entry(&mut body, 940.0, &panels, None, Ok(&populated), &Editor::default());
+            assert_eq!(body.rule_rows.len(), 2);
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::OpenOrganizer) && matches!(c.kind, ControlKind::PrimaryButton)));
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::Classification(Command::Toggle(0))) && c.selected));
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::Classification(Command::Edit(0)))));
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::Classification(Command::Delete(0)))));
+            assert!(body.text.iter().any(|(_, text, style)| text == t("classification-missing") && *style == Tokens::STATUS_ERROR));
+            for pair in body.cards.windows(2) {
+                assert!(pair[0].bottom <= pair[1].top, "classification cards overlap in locale={locale}");
+            }
+
+            if locale == 0 {
+                let mut full = with_titlebar(body, 940.0, false);
+                full.scroll_to(940.0, 640.0, &mut 0.0);
+                let painter = Painter::new().unwrap();
+                let device = GpuDevice::new_warp().unwrap();
+                for dark in [false, true] {
+                    let bitmap = super::super::super::canvas::Offscreen::new(&device, 940, 640).unwrap();
+                    painter.paint(&bitmap.target, &full, 940.0, 640.0, 1.0, dark,
+                        false, None, None, &Default::default()).unwrap();
+                    assert!(bitmap.pixels().unwrap().chunks_exact(4).all(|pixel| pixel[3] == 255));
+                }
+            }
+        });
+    }
 }

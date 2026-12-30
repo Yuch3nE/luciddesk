@@ -297,7 +297,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             focus = scene.next_focus(focus, key);
                             keyboard_focus = true;
                             if let Some(control) = focus.and_then(|i| scene.controls.get(i))
-                                && !Scene::fixed_control(control)
+                                && !scene.fixed_control(control)
                             {
                                 scroll.reveal(&scene, control.bounds);
                             }

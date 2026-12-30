@@ -718,7 +718,7 @@ impl Painter {
                 let fixed_list = s.fixed_list();
                 let clip_item = |bounds: &Rect| bounds.left >= s.content_left && !fixed_list;
                 let clip_control = |control: &Control| {
-                    control.bounds.left >= s.content_left && !Scene::fixed_control(control)
+                    control.bounds.left >= s.content_left && !s.fixed_control(control)
                         && (!fixed_list || Scene::list_row(control))
                 };
                 let clip_text = |bounds: &Rect, size: usize| size != Tokens::CAPTION_TEXT && clip_item(bounds);
@@ -1580,7 +1580,7 @@ impl Painter {
                         }
                     }
                     for (index, control) in s.controls.iter().enumerate() {
-                        if !Scene::fixed_control(control)
+                        if !s.fixed_control(control)
                             && floating.is_none_or(|row| !row.controls.contains(&index))
                             && viewport.show(&control.bounds, clip_control(control), if fixed_list { 0.0 } else { 2.0 })
                         {
@@ -1633,7 +1633,7 @@ impl Painter {
                 }
                 for (index, control) in s.controls.iter().enumerate() {
                     if !matches!(control.kind, ControlKind::Navigation(_) | ControlKind::Tab(_) | ControlKind::Caption)
-                        && Scene::fixed_control(control)
+                        && s.fixed_control(control)
                     {
                         paint_control(index, control, false)?;
                     }

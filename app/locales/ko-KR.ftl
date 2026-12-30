@@ -1373,8 +1373,6 @@ ui-search-more-actions = 추가 작업
 
 # Desktop classification
 classification-title = 자동 분류
-organizer-window-title = 바탕 화면 정리
-organizer-open = 바탕 화면 정리 열기
 organizer-rules = 규칙 관리
 organizer-preview-description = 저장된 규칙에 따라 그룹에 속하지 않은 바탕 화면 아이콘의 정리 결과를 미리 봅니다.
 classification-description = 그룹에 속하지 않은 바탕 화면 아이콘을 규칙에 따라 분류합니다. 디스크의 원본 파일은 이동하지 않습니다.
@@ -1482,7 +1480,15 @@ ui-peek-running = PowerToys Peek가 실행 중입니다
 ui-quicklook-running = QuickLook이 실행 중입니다
 ui-checking-program-status = 프로그램이 실행 중인지 확인하는 중…
 panel-view-defaults-section = 아이콘 표시 및 정렬
-classification-rules-summary = 분류 규칙 { $total }개 중 { $enabled }개 사용 중
+classification-overview-title = 바탕 화면 자동 분류
+classification-status-enabled = 자동 정리 켜짐
+classification-status-manual = 수동 정리만
+classification-status-missing = 대상 없음 { $count }개
+classification-empty-overview = 아직 규칙이 없습니다. 아래 템플릿으로 빠르게 시작하세요. 원본 파일은 변경되지 않습니다.
+classification-overview-summary = { $total }개 중 { $enabled }개 규칙 사용 중 · 미분류 아이콘만 패널로 정리하며 원본 파일은 건드리지 않습니다.
+classification-enabled-badge = { $enabled } / { $total } 사용 중
+classification-templates-heading = 템플릿으로 빠르게 시작
+classification-templates-hint = 템플릿을 선택한 뒤 대상 패널을 지정하고 저장하세요.
 ui-show-more-options = 더 많은 옵션 표시
 ui-share = 공유
 ui-copy-as-path = 경로로 복사

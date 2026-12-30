@@ -180,6 +180,161 @@ pub(super) fn draw(
     });
 }
 
+/// Dual-line draggable rule list for the Settings → Auto-classification page.
+pub(super) fn draw_settings_rules(
+    scene: &mut Scene,
+    bounds: Rect,
+    panels: &[Panel],
+    rules: &[ClassificationRule],
+    editor: &Editor,
+    presence: Option<(&RulePresence, f32)>,
+) -> f32 {
+    let left = bounds.left + INSET;
+    let right = bounds.right - INSET;
+    let width = (right - left).max(1.0);
+    let leaving = presence.and_then(|(row, progress)| {
+        let RulePresenceRows::Leaving { index, original, .. } = &row.rows else { return None; };
+        let rule = editor.deleted.as_ref()?.rules.get(original)?;
+        Some((*index, progress, rule))
+    });
+    let show_grip = rules.len() + usize::from(leaving.is_some()) > 1;
+    let labels = target_labels(targets(panels).map(|panel| (panel.id(), panel.title())));
+    let mut y = bounds.top;
+
+    let draw_row = |scene: &mut Scene, y: f32, rule: &ClassificationRule, index: usize, first: bool| {
+        let (controls, text, separators, clips) = (
+            scene.controls.len(), scene.text.len(), scene.separators.len(), scene.disclosure_clips.len(),
+        );
+        let text_left = left + if show_grip { RuleRow::GRIP_WIDTH + 4.0 } else { 0.0 };
+        if !first {
+            scene.separators.push(Rect::from_xywh(text_left, y, (right - text_left).max(1.0), 1.0));
+        }
+
+        let delete_x = right - CONTROL;
+        let edit_x = delete_x - BUTTON_GAP - CONTROL;
+        let switch_x = edit_x - INSET - SWITCH_WIDTH;
+        let text_w = (switch_x - INSET - text_left).max(1.0);
+
+        let destination = labels.get(&PanelId::new(rule.target_panel)).map(AsRef::as_ref);
+        let target_text = destination.unwrap_or_else(|| t("classification-missing"));
+        let summary = rule_summary(rule);
+        let target_h = text_height(target_text, 14.0, text_w).max(20.0);
+        let summary_h = if summary.is_empty() { 0.0 } else { text_height(&summary, 12.0, text_w).max(18.0) };
+        let text_block_h = target_h + if summary_h > 0.0 { 2.0 + summary_h } else { 0.0 };
+        let row_h = (text_block_h + 20.0).max(58.0);
+        let text_top = y + (row_h - text_block_h) * 0.5;
+
+        let target_style = if destination.is_none() {
+            Tokens::STATUS_ERROR
+        } else if rule.enabled {
+            1
+        } else {
+            Tokens::SUPPORTING_TEXT
+        };
+        scene.text(Rect::from_xywh(text_left, text_top, text_w, target_h), target_text, target_style);
+        if summary_h > 0.0 {
+            scene.text(
+                Rect::from_xywh(text_left, text_top + target_h + 2.0, text_w, summary_h),
+                summary,
+                Tokens::SUPPORTING_TEXT,
+            );
+        }
+
+        let sw_y = y + (row_h - SWITCH_HEIGHT) * 0.5;
+        let btn_y = y + (row_h - CONTROL) * 0.5;
+        scene.toggle(
+            Rect::from_xywh(switch_x, sw_y, SWITCH_WIDTH, SWITCH_HEIGHT),
+            Action::Classification(Command::Toggle(index)),
+            rule.enabled,
+            true,
+        );
+        scene.control(
+            ControlKind::IconButton("\u{e70f}"),
+            Rect::from_xywh(edit_x, btn_y, CONTROL, CONTROL),
+            t("classification-edit"),
+            Action::Classification(Command::Edit(index)),
+            false,
+        );
+        scene.control(
+            ControlKind::IconButton(luciddesk_window::control_style::DELETE),
+            Rect::from_xywh(delete_x, btn_y, CONTROL, CONTROL),
+            t("classification-delete"),
+            Action::Classification(Command::Delete(index)),
+            false,
+        );
+
+        RuleRow {
+            bounds: Rect::from_xywh(left, y, width, row_h),
+            offset: 0.0,
+            controls: controls..scene.controls.len(),
+            text: text..scene.text.len(),
+            separators: separators..scene.separators.len(),
+            detail_clips: clips..scene.disclosure_clips.len(),
+        }
+    };
+
+    for index in 0..=rules.len() {
+        if let Some((_, progress, rule)) = leaving.filter(|(target, _, _)| *target == index) {
+            let mut row = draw_row(scene, y, rule, index, y == bounds.top);
+            clip_rule_row(scene, &mut row, progress, true, show_grip);
+            y = row.bounds.bottom;
+        }
+        let Some(rule) = rules.get(index) else { break; };
+        let mut row = draw_row(scene, y, rule, index, y == bounds.top);
+        if let Some((RulePresence { rows: RulePresenceRows::Restoring { indices, partial }, .. }, progress)) = presence
+            && indices.contains(&index)
+        {
+            let from = partial.filter(|(original, _)| *original == index).map_or(0.0, |(_, fraction)| fraction);
+            let progress = from + (1.0 - from) * progress;
+            clip_rule_row(scene, &mut row, progress, false, show_grip);
+        }
+        y = row.bounds.bottom;
+        scene.rule_rows.push(row);
+    }
+    scene.cards.push(Rect { bottom: y, ..bounds });
+    y
+}
+
+/// Action bar directly below the inline rule editor in Settings → Auto-classification.
+pub(super) fn draw_editor_actions(scene: &mut Scene, left: f32, top: f32, width: f32) -> f32 {
+    let test_label = t("classification-test");
+    let cancel_label = t("classification-cancel");
+    let save_label = t("classification-save");
+    let pad = 2.0 * luciddesk_window::control_style::BUTTON_PADDING;
+    let gap = BUTTON_GAP;
+    let test_w = (text_width(test_label, Style::TEXT_SIZE).ceil() + pad).max(88.0).min(width);
+    let cancel_w = (text_width(cancel_label, Style::TEXT_SIZE).ceil() + pad).max(84.0).min(width);
+    let save_w = (text_width(save_label, Style::TEXT_SIZE).ceil() + pad).max(84.0).min(width);
+    let right_w = cancel_w + gap + save_w;
+    let stacked = test_w + INSET + right_w > width;
+
+    scene.control(
+        ControlKind::Button,
+        Rect::from_xywh(left, top, test_w, CONTROL),
+        test_label,
+        Action::Classification(Command::TestRule),
+        false,
+    );
+    let right_y = if stacked { top + CONTROL + gap } else { top };
+    let save_x = left + width - save_w;
+    let cancel_x = save_x - gap - cancel_w;
+    scene.control(
+        ControlKind::Button,
+        Rect::from_xywh(cancel_x, right_y, cancel_w, CONTROL),
+        cancel_label,
+        Action::Classification(Command::Cancel),
+        false,
+    );
+    scene.control(
+        ControlKind::PrimaryButton,
+        Rect::from_xywh(save_x, right_y, save_w, CONTROL),
+        save_label,
+        Action::Classification(Command::Save),
+        false,
+    );
+    right_y + CONTROL
+}
+
 fn clip_rule_row(scene: &mut Scene, row: &mut RuleRow, progress: f32, leaving: bool, grip: bool) {
     row.bounds.bottom = row.bounds.top + row.bounds.height() * progress;
     // The row is visible during the transition while the active controls follow the saved list.

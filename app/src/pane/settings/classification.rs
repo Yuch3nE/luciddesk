@@ -10,9 +10,11 @@ use windows_sys::Win32::Foundation::HWND;
 
 mod editor;
 mod host;
+mod page;
 mod table;
 use editor::{Draft, Inputs};
 pub(super) use editor::{Field, input_colors};
+pub(super) use page::PageController;
 pub(super) use hybrid::CLASSIFICATION_KEY as KEY;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub(in crate::pane) fn show_organize_preview(state: &Rc<RefCell<PaneApp>>, sourc
     host::show(state, Tab::Organize, Some(source))
 }
 
+#[cfg(test)]
 pub(super) fn show_rules(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     let source = state.borrow().settings.as_ref().map(|window| window.hwnd().cast());
     host::show(state, Tab::Rules, source)
@@ -62,6 +65,7 @@ pub(super) enum Command {
     TestRule,
     Save,
     Cancel,
+    OpenRulesSettings,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +102,19 @@ impl Template {
         })
     }
 
+    fn icon(self) -> &'static str {
+        use luciddesk_window::control_style as style;
+        match self {
+            Self::Documents => style::DOCUMENT,
+            Self::Images => style::PHOTO,
+            Self::Videos => "\u{e714}",
+            Self::Audio => "\u{e8d6}",
+            Self::Installers => style::DOWNLOAD_ICON,
+            Self::Archives => style::FOLDER,
+            Self::Shortcuts => style::EXTERNAL_LINK,
+        }
+    }
+
     fn extensions(self) -> Vec<String> {
         let values: &[&str] = match self {
             Self::Documents => &[
@@ -121,13 +138,13 @@ impl Template {
 impl Command {
     fn tab(self) -> Tab {
         match self {
-            Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::ToggleSkipped | Self::UndoOrganize => Tab::Organize,
+            Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::ToggleSkipped | Self::UndoOrganize | Self::OpenRulesSettings => Tab::Organize,
             _ => Tab::Rules,
         }
     }
 
     pub(super) fn is_footer(self) -> bool {
-        matches!(self, Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::TestRule | Self::Save | Self::Cancel | Self::UndoDelete)
+        matches!(self, Self::Run | Self::ApplyPreview | Self::CancelPreview | Self::TestRule | Self::Save | Self::Cancel | Self::UndoDelete | Self::OpenRulesSettings)
     }
 
     pub(super) fn is_control(self, action: &Action) -> bool {
@@ -806,23 +823,6 @@ impl Editor {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Summary {
-    pub auto_organize: bool,
-    pub total_rules: usize,
-    pub enabled_rules: usize,
-}
-
-pub(super) fn summary(store: &WorkspaceStore) -> Summary {
-    let Ok(config) = store.classification_rules() else { return Summary::default(); };
-    let enabled_rules = config.rules.iter().filter(|rule| rule.enabled).count();
-    Summary {
-        auto_organize: config.enabled,
-        total_rules: config.rules.len(),
-        enabled_rules,
-    }
-}
-
 pub(super) fn set_auto_organize(state: &Rc<RefCell<PaneApp>>, enabled: bool) -> Result<(), String> {
     let mut config = load(&state.borrow())?;
     config.enabled = enabled;
@@ -836,37 +836,20 @@ pub(super) fn set_auto_organize(state: &Rc<RefCell<PaneApp>>, enabled: bool) -> 
     Ok(())
 }
 
-pub(super) fn settings_entry(scene: &mut Scene, width: f32, summary: Summary) {
-    let mut form = SettingsForm::new(scene, width, t("classification-description"));
-    form.group(|form| {
-        form.toggle(
-            t("classification-auto"),
-            t("classification-auto-description"),
-            summary.auto_organize,
-            Action::ClassificationAuto(!summary.auto_organize),
-        );
-        let description = if summary.total_rules == 0 {
-            t("classification-empty").to_owned()
-        } else {
-            crate::i18n::format(
-                "classification-rules-summary",
-                &[
-                    ("enabled", summary.enabled_rules.to_string()),
-                    ("total", summary.total_rules.to_string()),
-                ],
-            )
-        };
-        form.primary_button(
-            t("organizer-window-title"),
-            &description,
-            t("organizer-open"),
-            Action::OpenOrganizer,
-        );
-    });
+#[cfg(test)]
+pub(super) fn settings_entry(
+    scene: &mut Scene,
+    width: f32,
+    panels: &[Panel],
+    value: Option<&SettingValue>,
+    config: Result<&Classification, String>,
+    editor: &Editor,
+) {
+    page::draw_settings_page(scene, width, panels, value, config, editor);
 }
 
 fn organizer_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene {
-    with_named_titlebar(scene, width, maximized, t("organizer-window-title"), SIDE_MARGIN)
+    with_named_titlebar(scene, width, maximized, t("classification-run"), SIDE_MARGIN)
 }
 
 #[cfg(test)]
@@ -892,25 +875,29 @@ fn organizer_scene(
     editor: &Editor,
     undo_available: bool,
 ) -> Scene {
-    let mut scene = Scene::empty(backdrop, SIDE_MARGIN, TITLE_HEIGHT + BODY_TOP - Tokens::GAP);
-    let labels = [
-        (Tab::Rules, t("organizer-rules"), "\u{e8fd}"),
-        (Tab::Organize, t("classification-run"), "\u{e8b7}"),
-    ];
-    let widths = labels.map(|(_, label, _)| {
-        let text = components::text_width(label, Style::TEXT_SIZE).ceil();
-        (text + NavigationItem::LABEL_INSET + NavigationItem::END_INSET).max(112.0)
-    });
-    let available = (width - 2.0 * SIDE_MARGIN - Tokens::GAP).max(2.0);
-    let scale = (available / widths.iter().sum::<f32>()).min(1.0);
-    let mut left = SIDE_MARGIN;
-    for ((target, label, icon), preferred_width) in labels.into_iter().zip(widths) {
-        let tab_width = preferred_width * scale;
-        scene.control(ControlKind::Tab(icon), Rect::from_xywh(left, TAB_TOP, tab_width, NavigationItem::HEIGHT),
-            label, Action::OrganizeTab(target), target == tab);
-        left += tab_width + Tokens::GAP;
+    let standalone_organize = tab == Tab::Organize;
+    let body_top = if standalone_organize { Tokens::GAP } else { BODY_TOP };
+    let mut scene = Scene::empty(backdrop, SIDE_MARGIN, TITLE_HEIGHT + body_top - Tokens::GAP);
+    if !standalone_organize {
+        let labels = [
+            (Tab::Rules, t("organizer-rules"), "\u{e8fd}"),
+            (Tab::Organize, t("classification-run"), "\u{e8b7}"),
+        ];
+        let widths = labels.map(|(_, label, _)| {
+            let text = components::text_width(label, Style::TEXT_SIZE).ceil();
+            (text + NavigationItem::LABEL_INSET + NavigationItem::END_INSET).max(112.0)
+        });
+        let available = (width - 2.0 * SIDE_MARGIN - Tokens::GAP).max(2.0);
+        let scale = (available / widths.iter().sum::<f32>()).min(1.0);
+        let mut left = SIDE_MARGIN;
+        for ((target, label, icon), preferred_width) in labels.into_iter().zip(widths) {
+            let tab_width = preferred_width * scale;
+            scene.control(ControlKind::Tab(icon), Rect::from_xywh(left, TAB_TOP, tab_width, NavigationItem::HEIGHT),
+                label, Action::OrganizeTab(target), target == tab);
+            left += tab_width + Tokens::GAP;
+        }
     }
-    let form = SettingsForm::continuation_with_margin(&mut scene, width, BODY_TOP, SIDE_MARGIN);
+    let form = SettingsForm::continuation_with_margin(&mut scene, width, body_top, SIDE_MARGIN);
     match tab {
         Tab::Rules => draw_rules(form, panels, value, config, editor),
         Tab::Organize => draw_organize(form, panels, value, editor, undo_available),
@@ -934,6 +921,7 @@ fn organizer_scene(
                 let can_apply = preview.move_count() > 0;
                 let mut actions = vec![
                     (t("organizer-refresh-preview"), Command::Run, false),
+                    (t("organizer-rules"), Command::OpenRulesSettings, false),
                     (t("dialog-cancel"), Command::CancelPreview, false),
                 ];
                 if can_apply {
@@ -952,7 +940,10 @@ fn organizer_scene(
                 } else {
                     "organizer-generate-preview"
                 };
-                vec![(t(label), Command::Run, true)]
+                vec![
+                    (t("organizer-rules"), Command::OpenRulesSettings, false),
+                    (t(label), Command::Run, true),
+                ]
             }
         },
         _ => Vec::new(),
@@ -987,30 +978,63 @@ fn draw_footer(scene: &mut Scene, width: f32, height: f32, actions: &[(&str, Com
     let top = height - TITLE_HEIGHT - scene.footer_height + Tokens::INSET;
     let gap = luciddesk_window::control_style::BUTTON_GAP;
     let padding = luciddesk_window::control_style::BUTTON_PADDING;
-    let gaps = (actions.len() - 1) as f32 * gap;
-    let widths: Vec<_> = actions.iter()
-        .map(|(label, action, primary)| {
-            let refresh = *action == Command::Run && !primary;
-            (components::text_width(label, Style::TEXT_SIZE).ceil() + padding * 2.0 + if refresh { 20.0 } else { 0.0 }).max(96.0)
+    let is_left_action = |action: Command, primary: bool| {
+        (action == Command::Run && !primary)
+            || action == Command::TestRule
+            || action == Command::OpenRulesSettings
+    };
+    let widths: Vec<_> = actions
+        .iter()
+        .map(|&(label, action, primary)| {
+            let quiet = (action == Command::Run && !primary) || action == Command::OpenRulesSettings;
+            (components::text_width(label, Style::TEXT_SIZE).ceil() + padding * 2.0 + if quiet { 20.0 } else { 0.0 }).max(96.0)
         })
         .collect();
     let total = widths.iter().sum::<f32>();
+    let gaps = (actions.len() - 1) as f32 * gap;
     let scale = ((width - gaps) / total).min(1.0);
-    let mut left = SIDE_MARGIN + width - gaps - total * scale;
-    for (&(label, action, primary), width) in actions.iter().zip(widths) {
-        let width = width * scale;
-        let refresh = action == Command::Run && !primary;
-        let kind = if primary { ControlKind::PrimaryButton } else if refresh {
+
+    let right_total: f32 = actions
+        .iter()
+        .zip(&widths)
+        .filter(|&(&(_, action, primary), _)| !is_left_action(action, primary))
+        .map(|(_, &w)| w * scale)
+        .sum();
+    let right_count = actions
+        .iter()
+        .filter(|&&(_, action, primary)| !is_left_action(action, primary))
+        .count();
+    let right_gaps = right_count.saturating_sub(1) as f32 * gap;
+    let mut left_x = SIDE_MARGIN;
+    let mut right_x = SIDE_MARGIN + width - right_total - right_gaps;
+
+    for (&(label, action, primary), &w) in actions.iter().zip(&widths) {
+        let w = w * scale;
+        let kind = if primary {
+            ControlKind::PrimaryButton
+        } else if action == Command::Run {
             ControlKind::QuietButton("\u{e72c}")
-        } else { ControlKind::Button };
+        } else if action == Command::OpenRulesSettings {
+            ControlKind::QuietButton("\u{e8fd}")
+        } else {
+            ControlKind::Button
+        };
+        let x = if is_left_action(action, primary) {
+            let current = left_x;
+            left_x += w + gap;
+            current
+        } else {
+            let current = right_x;
+            right_x += w + gap;
+            current
+        };
         scene.control(
             kind,
-            Rect::from_xywh(if refresh || action == Command::TestRule { SIDE_MARGIN } else { left }, top, width, Tokens::CONTROL_HEIGHT),
+            Rect::from_xywh(x, top, w, Tokens::CONTROL_HEIGHT),
             label,
             Action::Classification(action),
             false,
         );
-        left += width + gap;
     }
 }
 
