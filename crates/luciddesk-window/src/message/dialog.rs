@@ -307,6 +307,12 @@ impl Dialog<'_> {
     }
 
     fn card_rgb(&self) -> u32 {
+        if self.progress.is_some() && self.backdrop.base() == Backdrop::LiquidGlass {
+            // Use the glass tint for both the native controls' matte and the opaque fallback.
+            let veil = crate::composition::materials::window_glass_veil(self.dark);
+            let tint = u32::from_be_bytes([0, veil.R, veil.G, veil.B]);
+            return mix_rgb(tint, 0x00ff_ffff, if self.dark { 0.055 } else { 0.35 });
+        }
         match self.backdrop {
             Backdrop::Solid { color, .. } => {
                 let color = color & 0x00ff_ffff;
@@ -376,7 +382,10 @@ impl Dialog<'_> {
     }
 
     fn details_card_fill(&self) -> [f32; 4] {
-        if self.details.is_some() && self.has_material() {
+        if self.progress.is_some() && self.live_backdrop.get() {
+            // Keep the light veil stronger for the darker semantic colors in release notes.
+            Palette::rgba(self.card_rgb(), if self.dark { 0.50 } else { 0.84 })
+        } else if self.details.is_some() && self.has_material() {
             if self.dark {
                 [1.0, 1.0, 1.0, 0.055]
             } else {
@@ -389,6 +398,20 @@ impl Dialog<'_> {
 
     fn details_card_surface(&self) -> [f32; 4] {
         material::source_over(self.details_card_fill(), self.content_surface())
+    }
+
+    fn paint_body_control(&self, dc: HDC, rect: RECT, draw: impl Fn(HDC)) {
+        let brush = if self.uses_card() { self.brushes.card.0 } else { self.brushes.background.0 };
+        let paint = |memory, local| {
+            unsafe { FillRect(memory, &raw const local, brush); }
+            draw(memory);
+        };
+        if self.progress.is_some() && self.live_backdrop.get()
+            && material::paint_notes_control(dc, rect, self.card_rgb(), self.details_card_surface(), paint)
+        {
+            return;
+        }
+        unsafe { gdi::paint_opaque_buffered(dc, rect, paint); }
     }
 
     fn uses_card(&self) -> bool {
@@ -857,9 +880,7 @@ unsafe extern "system" fn control_proc(
                     if let Some(result) = dialog.scrollbar.message(
                         hwnd,
                         GetDlgItem(parent, BODY),
-                        dialog.dark,
-                        dialog.card_rgb(),
-                        dialog.card_palette().scroll_thumb,
+                        dialog,
                         msg,
                         wp,
                         lp,
@@ -1015,13 +1036,7 @@ unsafe fn paint_material_edit(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>) {
     let mut rect = RECT::default();
     unsafe {
         GetClientRect(hwnd, &raw mut rect);
-        let background = if dialog.uses_card() {
-            dialog.brushes.card.0
-        } else {
-            dialog.brushes.background.0
-        };
-        gdi::paint_opaque_buffered(dc, rect, |mem_dc, local| {
-            FillRect(mem_dc, &local, background);
+        dialog.paint_body_control(dc, rect, |mem_dc| {
             DefSubclassProc(hwnd, WM_PRINTCLIENT, mem_dc as usize, PRF_CLIENT as isize);
         });
     }
@@ -3531,6 +3546,19 @@ mod tests {
         }
     }
 
+    fn notes_card_matches_theme(dialog: &Dialog<'_>) -> bool {
+        let fill = dialog.details_card_fill();
+        if (fill[3] < 1.0) != dialog.live_backdrop.get() {
+            return false;
+        }
+        let background = dialog.liquid_glass_worst_content()
+            .unwrap_or_else(|| material::opaque_surface(dialog.content_rgb()));
+        let card = Dialog::pack_rgba(material::source_over(fill, background));
+        let palette = dialog.card_palette();
+        [dialog.body_ink_rgb(), palette.ink, palette.accent]
+            .into_iter().all(|ink| style::contrast_ratio(ink, card) >= 4.5)
+    }
+
     #[test]
     #[ignore = "Interactive release notes test; run alone on a Windows desktop"]
     fn installed_release_notes_have_one_close_button_and_restore_the_owner() {
@@ -3542,6 +3570,7 @@ mod tests {
                 let dialog = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Dialog);
                 OBSERVED.set(
                     dialog.heading_icon().0 == style::HISTORY_ICON
+                        && notes_card_matches_theme(dialog)
                         && dialog.label(0) == "Close"
                         && GetFocus() == GetDlgItem(hwnd, IDOK)
                         && GetDlgItem(hwnd, IDCANCEL).is_null()
@@ -3559,12 +3588,16 @@ mod tests {
             let owner = CreateWindowExW(0, windows_sys::w!("STATIC"), null(), WS_POPUP, 0, 0, 400, 400,
                 null_mut(), null_mut(), null_mut(), null());
             assert!(!owner.is_null());
-            for command in [IDOK, IDCANCEL, CLOSE] {
+            for (command, backdrop) in [
+                (IDOK, BackdropKind::Mica),
+                (IDCANCEL, BackdropKind::LiquidGlass),
+                (CLOSE, BackdropKind::LiquidGlass),
+            ] {
                 OBSERVED.set(false);
                 ACTION.set(command.cast_unsigned());
                 assert_ne!(SetTimer(null_mut(), 0, 150, Some(inspect_notes)), 0);
                 assert!(super::super::show_release_notes(
-                    owner as isize, "What’s new", "LucidDesk v1.2.3", BackdropKind::Mica,
+                    owner as isize, "What’s new", "LucidDesk v1.2.3", backdrop,
                     (0..60).map(|i| ProgressDialogNote::Bullet(format!("Change {i}"))).collect(), "Close",
                 ));
                 assert!(OBSERVED.get());
@@ -3656,23 +3689,32 @@ mod tests {
                 })
             };
             let palette = dialog.footer_palette();
-            let card_bgra = {
-                let [b, g, r, _] = dialog.card_rgb().to_le_bytes();
-                [b, g, r, 255]
+            let control_matches = |target| {
+                let bg = material::encode_bgra(dialog.details_card_surface());
+                let (_, _, pixels) = capture_dib(target, WM_PRINTCLIENT, PRF_CLIENT as isize);
+                let mut background = 0;
+                let mut ink = false;
+                let (pixels, _) = pixels.as_chunks::<4>();
+                for &px in pixels {
+                    if px == bg {
+                        background += 1;
+                    } else if px[3] < bg[3] || px[0].max(px[1]).max(px[2]) > px[3] {
+                        return false;
+                    } else if px[3] == 255 {
+                        ink = true;
+                    }
+                }
+                ink && background > pixels.len() / 2
             };
             let footer_bgra = material::encode_bgra(dialog.footer_surface());
-            let (bw, bh, bar_pixels) = capture_dib(bar, WM_PRINTCLIENT, PRF_CLIENT as isize);
-            let bar_sample = ((bh / 2) * bw * 4) as usize;
             let gutter_is_themed = GetWindowLongW(edit, GWL_STYLE) as u32 & WS_VSCROLL == 0
                 && bar_bounds.right == (Scrollbar::GUTTER * scale).round() as i32
-                && bar_pixels[bar_sample..bar_sample + 4] == card_bgra
-                && bar_pixels.chunks_exact(4).all(|px| px[3] == 255);
+                && control_matches(bar);
             let surfaces_match = if dialog.has_material() {
-                let (_, _, edit_pixels) = capture_dib(edit, WM_PRINTCLIENT, PRF_CLIENT as isize);
-                let edit_opaque = !edit_pixels.is_empty()
-                    && edit_pixels.chunks_exact(4).all(|px| px[3] == 255)
-                    && edit_pixels.chunks_exact(4).any(|px| px == card_bgra)
-                    && edit_pixels.chunks_exact(4).any(|px| px != card_bgra);
+                let edit_matches = control_matches(edit);
+                let live = dialog.live_backdrop.replace(false);
+                let fallback_matches = notes_card_matches_theme(dialog) && control_matches(edit) && control_matches(bar);
+                dialog.live_backdrop.set(live);
                 let (dw, dh, erase_pixels) = capture_window_dib(hwnd, |dc, rect| {
                     assert!(material::fill_surface(dc, rect, [1.0; 4]));
                     SendMessageW(hwnd, WM_ERASEBKGND, dc as usize, 0);
@@ -3680,7 +3722,7 @@ mod tests {
                 let footer_y = (dialog.footer_top.get() + 4).min(dh - 1);
                 let footer_idx = ((footer_y * dw + 4) * 4) as usize;
                 let footer_transparent = erase_pixels[footer_idx..footer_idx + 4] == footer_bgra;
-                edit_opaque && footer_transparent
+                edit_matches && fallback_matches && footer_transparent
             } else {
                 true
             };
@@ -3702,7 +3744,8 @@ mod tests {
             SendMessageW(bar, WM_LBUTTONDOWN, 1, at((10.0 * scale).round() as i32));
             SendMessageW(bar, WM_MOUSEMOVE, 1, at(bar_bounds.bottom));
             SendMessageW(bar, WM_LBUTTONUP, 0, at(bar_bounds.bottom));
-            let scrolling_works = after_wheel > start && first_line() > after_wheel;
+            let scrolling_works = after_wheel > start && first_line() > after_wheel
+                && (!dialog.has_material() || (control_matches(edit) && control_matches(bar)));
             let notes_layout = || (child_bounds(edit), child_bounds(bar), first_line(),
                 SendMessageW(edit, EM_GETLINECOUNT, 0, 0), SendMessageW(edit, EM_LINEINDEX, 1, 0));
             let initial_notes = notes_layout();
@@ -3746,7 +3789,7 @@ mod tests {
                 && dialog.heading_icon().0 == style::CHECK_MARK;
             let layout_stable = notes_stable && initial_notes == notes_layout()
                 && downloading_height == client_height() && downloading_button_top == child_bounds(primary).1;
-            let progress_matches = initial && gutter_is_themed && surfaces_match
+            let progress_matches = initial && gutter_is_themed && surfaces_match && notes_card_matches_theme(dialog)
                 && scrolling_works && downloading && ready && percent_drawn && material_matches
                 && footer_compact && footer_stable && label_drawn && layout_stable && notes_formatted
                 && shared_header && animated && reading_works;
@@ -3764,8 +3807,12 @@ mod tests {
     fn progress_dialog_updates_the_same_window_and_guards_disabled_actions() {
         let prior_theme = THEME.load(Ordering::Relaxed);
         for (dark, backdrop) in [
-            (false, BackdropKind::Acrylic), (true, BackdropKind::Mica), (false, BackdropKind::MicaAlt),
-            (true, BackdropKind::LiquidGlass), (false, BackdropKind::Solid), (true, BackdropKind::Solid),
+            (true, BackdropKind::Acrylic), (false, BackdropKind::Acrylic),
+            (true, BackdropKind::Mica), (false, BackdropKind::Mica),
+            (true, BackdropKind::MicaAlt), (false, BackdropKind::MicaAlt),
+            (true, BackdropKind::LiquidGlass), (false, BackdropKind::LiquidGlass),
+            (true, BackdropKind::Translucent), (false, BackdropKind::Translucent),
+            (false, BackdropKind::Solid), (true, BackdropKind::Solid),
         ] {
             set_message_font(if dark { "苹方-简" } else { "Segoe UI" });
             set_message_theme(Some(dark));

@@ -158,6 +158,45 @@ pub(super) fn paint_over_backdrop(
     })
 }
 
+/// `RichEdit` fills its own solid background even in `WM_PRINTCLIENT`. Replace that
+/// matte in the existing buffer, keeping ink opaque and softening glyph edges.
+pub(super) fn paint_notes_control(
+    dc: HDC,
+    rect: RECT,
+    matte: u32,
+    surface: [f32; 4],
+    draw: impl Fn(HDC, RECT),
+) -> bool {
+    const FRINGE: u8 = 64;
+    paint_dib(dc, rect, |dib, width, height| {
+        dib.draw(|memory| draw(memory, RECT { right: width, bottom: height, ..RECT::default() }));
+        let bgra = encode_bgra(surface);
+        let fill = u32::from_le_bytes(bgra);
+        let [mb, mg, mr, _] = matte.to_le_bytes();
+        let transparent = u16::from(255 - bgra[3]);
+        for pixel in dib.pixels() {
+            let rgb = *pixel & 0x00ff_ffff;
+            if rgb == matte {
+                *pixel = fill;
+                continue;
+            }
+            let [b, g, r, _] = rgb.to_le_bytes();
+            let delta = b.abs_diff(mb).max(g.abs_diff(mg)).max(r.abs_diff(mr));
+            // Fade only the low-contrast fringe. Subtract the matte's contribution
+            // so DWM receives premultiplied color, even for ClearType.
+            if delta >= FRINGE {
+                *pixel = rgb | 0xff00_0000;
+                continue;
+            }
+            let missing = transparent * u16::from(FRINGE - delta) / u16::from(FRINGE);
+            let removed = |base: u8| u8::try_from((u16::from(base) * missing + 127) / 255).unwrap_or(255);
+            let alpha = 255 - removed(255);
+            let channel = |c: u8, base| c.saturating_sub(removed(base)).min(alpha);
+            *pixel = u32::from_le_bytes([channel(b, mb), channel(g, mg), channel(r, mr), alpha]);
+        }
+    })
+}
+
 pub(super) fn source_over(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
     let a = src[3].clamp(0.0, 1.0);
     let inv = 1.0 - a;
@@ -630,6 +669,31 @@ mod tests {
                 unsafe { GdiFlush(); }
                 assert!(ok);
                 assert_eq!(dib.pixels(), &[0xff00_0000 | rgb, 0]);
+            }
+            true
+        }));
+    }
+
+    #[test]
+    fn notes_veil_keeps_ink_opaque_and_edges_premultiplied() {
+        assert!(with_dib(null_mut(), 3, 1, |dib| {
+            let bounds = RECT { right: 3, bottom: 1, ..RECT::default() };
+            for (matte, edge, ink) in [(0x0020_2020, 0x0040_4040, 0x00ff_ffff), (0x00ff_ffff, 0x00df_dfdf, 0)] {
+                let surface = opaque_surface(matte).map(|channel| channel * 0.5);
+                assert!(paint_notes_control(dib.dc, bounds, matte, surface, |dc, _| unsafe {
+                    for (left, color) in [(0, matte), (1, edge), (2, ink)] {
+                        let brush = CreateSolidBrush(color);
+                        let rect = RECT { left, right: left + 1, ..bounds };
+                        FillRect(dc, &raw const rect, brush);
+                        DeleteObject(brush);
+                    }
+                }));
+                unsafe { GdiFlush(); }
+                let pixels = dib.pixels();
+                assert_eq!(pixels[0].to_le_bytes(), encode_bgra(surface));
+                let [b, g, r, a] = pixels[1].to_le_bytes();
+                assert!(a > 128 && a < 255 && b.max(g).max(r) <= a);
+                assert_eq!(pixels[2], ink | 0xff00_0000);
             }
             true
         }));

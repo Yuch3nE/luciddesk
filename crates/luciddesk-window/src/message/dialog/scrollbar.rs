@@ -1,4 +1,5 @@
-use crate::control_style::{self as style, Palette, colorref};
+use super::Dialog;
+use crate::control_style::{self as style, Palette};
 use crate::controls::{Bounds, Canvas as _, Scrollbar, gdi, motion::PointerMotion};
 use std::{
     cell::{Cell, RefCell},
@@ -128,9 +129,7 @@ impl BodyScrollbar {
         &self,
         bar: HWND,
         edit: HWND,
-        dark: bool,
-        card_rgb: u32,
-        thumb_rgb: u32,
+        dialog: &Dialog<'_>,
         msg: u32,
         wp: usize,
         lp: isize,
@@ -145,12 +144,12 @@ impl BodyScrollbar {
                 WM_PAINT => {
                     let mut paint = PAINTSTRUCT::default();
                     let dc = BeginPaint(bar, &raw mut paint);
-                    self.paint(bar, edit, dc, dark, card_rgb, thumb_rgb, scale);
+                    self.paint(bar, edit, dc, dialog, scale);
                     EndPaint(bar, &paint);
                     return Some(0);
                 }
                 WM_PRINTCLIENT => {
-                    self.paint(bar, edit, wp as HDC, dark, card_rgb, thumb_rgb, scale);
+                    self.paint(bar, edit, wp as HDC, dialog, scale);
                     return Some(0);
                 }
                 WM_MOUSEWHEEL => {
@@ -206,20 +205,15 @@ impl BodyScrollbar {
         bar: HWND,
         edit: HWND,
         dc: HDC,
-        dark: bool,
-        card_rgb: u32,
-        thumb_rgb: u32,
+        dialog: &Dialog<'_>,
         scale: f32,
     ) {
         unsafe {
-            let palette = Palette::for_theme(dark);
+            let palette = dialog.card_palette();
             let mut rect = RECT::default();
             GetClientRect(bar, &raw mut rect);
             let geometry = self.geometry(bar, edit, scale);
-            gdi::paint_opaque_buffered(dc, rect, |dc, rect| {
-                let background = CreateSolidBrush(colorref(card_rgb));
-                FillRect(dc, &rect, background);
-                DeleteObject(background);
+            dialog.paint_body_control(dc, rect, |dc| {
                 if let Some(geometry) = geometry {
                     let mut canvas = gdi::GdiCanvas {
                         dc,
@@ -240,7 +234,7 @@ impl BodyScrollbar {
                     canvas.fill_rgba(
                         thumb,
                         thumb.width / 2.0,
-                        thumb_rgba(card_rgb, thumb_rgb, dark, hover, dragging),
+                        thumb_rgba(dialog.card_rgb(), palette.scroll_thumb, dialog.dark, hover, dragging),
                     );
                 }
             });
