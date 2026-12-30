@@ -814,7 +814,7 @@ fn automatic_updates_default_on_and_persist_for_old_and_new_configs() {
 }
 
 #[test]
-fn legacy_program_paths_are_ignored_while_active_settings_survive() {
+fn legacy_program_paths_are_retired_on_preference_change_only() {
     use crate::SettingValue::{Boolean, Text};
 
     let dir = tempfile::tempdir().unwrap();
@@ -848,16 +848,91 @@ quicklook_path = "D:/工具/QuickLook.exe\nignored"
         assert!(store.preview_settings(&update).is_err());
         assert!(store.save_settings(&update).is_err());
     }
+    store.save_preference("search_enabled", "1").unwrap();
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), legacy);
     store.save_preference("peek", "v2\n1\n80\n3\nPeek\nE:/OldPeek.exe\nE:/OldQuickLook.exe").unwrap();
     drop(store);
     let store = WorkspaceStore::open(&path).unwrap();
     assert_eq!(store.preference("search_enabled").unwrap().as_deref(), Some("1"));
     assert_eq!(store.preference("peek").unwrap().as_deref(), Some("v3\n1\n80\n3\nPeek"));
     let saved = std::fs::read_to_string(&config_path).unwrap();
-    assert!(saved.contains("everything_path = 'D:/工具/Everything.exe'"));
-    assert!(saved.contains("peek_path = 42"));
-    assert!(saved.contains(r#"quicklook_path = "D:/工具/QuickLook.exe\nignored""#));
+    assert!(!saved.contains("_path"));
     assert!(store.save_preference("peek", "1\n32\n0\nD:/Peek.exe").is_err());
+}
+
+#[test]
+fn retired_fields_wait_for_a_real_edit_and_keep_comments_and_extensions() {
+    use crate::SettingValue::Text;
+    let (dir, store) = open();
+    let path = store.config_path().unwrap();
+    let original = r#"config_version = 1
+# header
+[plugins] # plugin note
+disabled = " "
+[search]
+enabled = true
+# user note
+shortcut = "Ctrl+Shift+Space" # key note
+custom = "mine" # custom note
+[preview]
+shortcut = "Ctrl+Shift+P"
+peek_path = 'C:/Peek.exe'
+[extension]
+peek_path = "keep"
+# footer"#.replace('\n', "\r\n");
+    std::fs::write(&path, &original).unwrap();
+    store.reload_config().unwrap();
+    let before = store.change_count();
+    let updates = [("language".into(), Text("en-US".into()))].into_iter().collect();
+    let expected = store.preview_settings(&updates).unwrap();
+    store.save_settings(&[("language".into(), Text("system".into()))].into_iter().collect()).unwrap();
+    assert!(store.save_settings(&[("language".into(), Text("invalid".into()))].into_iter().collect()).is_err());
+    let backup = dir.path().join("legacy.db");
+    store.export_backup(&backup).unwrap();
+    assert_eq!(store.change_count(), before);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+    store.save_settings(&updates).unwrap();
+    assert_eq!(store.change_count(), before + 1);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    let doc = saved.parse::<toml_edit::DocumentMut>().unwrap();
+    assert!(!doc.contains_key("plugins"));
+    assert!(doc["search"].get("shortcut").is_none());
+    assert!(doc["preview"].get("peek_path").is_none());
+    assert_eq!(doc["extension"]["peek_path"].as_str(), Some("keep"));
+    assert!(saved.contains("custom = \"mine\" # custom note"));
+    for comment in ["# header", "# plugin note", "# user note", "# key note", "# footer"] {
+        assert_eq!(saved.matches(comment).count(), 1, "{saved}");
+    }
+    drop(store);
+    let mut reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    assert_eq!(reopened.settings().unwrap(), expected);
+    reopened.restore_backup(&backup).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+}
+
+#[test]
+fn retired_fields_support_inline_and_dotted_tables_without_removing_unrelated_data() {
+    for (source, expected) in [
+        ("search = { shortcut = 'old' }\n[preview]", "[preview]"),
+        ("plugins = { disabled = '', # keep inline note\n}", "# keep inline note"),
+        ("search.shortcut = 'old'\n[plugins]\ndisabled = 'example.echo'", "disabled = 'example.echo'"),
+        ("plugins = { disabled = '', custom = 7 }\n[preview]\npeek_path = 'old'", "custom = 7"),
+        ("plugins.disabled = ''\n[search]\neverything_path = 'old'\n[search.extra]\na = 7", "[search.extra]"),
+        ("preview = { quicklook_path = 'old', enabled = true }\n[plugins]\ndisabled = false", "disabled = false"),
+    ] {
+        let (_dir, store) = open();
+        let path = store.config_path().unwrap();
+        std::fs::write(&path, format!("config_version = 1\n{source}\n")).unwrap();
+        store.reload_config().unwrap();
+        let preview = store.settings().unwrap()["preview.enabled"].clone();
+        store.save_preference("language", "zh-CN").unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("old") && !saved.contains("disabled = ''"), "{saved}");
+        assert!(saved.contains(expected), "{saved}");
+        store.reload_config().unwrap();
+        assert_eq!(store.settings().unwrap()["preview.enabled"], preview);
+    }
 }
 
 #[test]

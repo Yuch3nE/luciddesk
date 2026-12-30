@@ -1,7 +1,7 @@
 //! Editable global preferences. The application preference API is adapted to named TOML fields.
 use super::{StoreError, WorkspaceStore};
 use luciddesk_core::{GraphicsPreferences, RenderMode};
-use std::{cell::RefCell, collections::BTreeMap, io::Write, sync::LazyLock};
+use std::{borrow::Cow, cell::RefCell, collections::BTreeMap, io::Write, sync::LazyLock};
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -631,9 +631,9 @@ fn settings(doc: &DocumentMut) -> BTreeMap<String, SettingValue> {
     result
 }
 // Callers validate the completed document through decode (preview) or commit (save).
-fn patch_settings(doc: &DocumentMut, updates: &BTreeMap<String, SettingValue>) -> Result<DocumentMut, StoreError> {
+fn patch_settings<'a>(doc: &'a DocumentMut, updates: &BTreeMap<String, SettingValue>) -> Result<Cow<'a, DocumentMut>, StoreError> {
     let current = settings(doc);
-    let mut next = doc.clone();
+    let mut next = Cow::Borrowed(doc);
     for (path, proposed) in updates {
         let old = current.get(path).ok_or_else(|| error(format!("unknown setting: {path}")))?;
         if std::mem::discriminant(old) != std::mem::discriminant(proposed) {
@@ -651,10 +651,64 @@ fn patch_settings(doc: &DocumentMut, updates: &BTreeMap<String, SettingValue>) -
                     return Err(error("classification target panel ID is outside the supported range"));
                 }
             }
-            set(&mut next, &parts, proposed.item());
+            set(next.to_mut(), &parts, proposed.item());
         }
     }
     Ok(next)
+}
+
+// Only a real settings edit retires old keys. Opening, exporting and restoring
+// a workspace must preserve its original configuration verbatim.
+fn remove_obsolete_fields(doc: &mut DocumentMut) -> bool {
+    // toml_edit removes attached comments with their key. Keep those notes as
+    // standalone comments before the document's existing footer.
+    let mut notes = String::new();
+    let mut keep = |raw: Option<&toml_edit::RawString>| {
+        if let Some(text) = raw.and_then(toml_edit::RawString::as_str)
+            && text.contains('#')
+        {
+            notes.push_str(text.trim());
+            notes.push('\n');
+        }
+    };
+    let mut changed = false;
+    for (section, keys) in [
+        ("search", &["shortcut", "everything_path"][..]),
+        ("preview", &["peek_path", "quicklook_path"]),
+        ("plugins", &["disabled"]),
+    ] {
+        let Some(table) = doc.get_mut(section).and_then(Item::as_table_like_mut) else { continue };
+        if table.is_empty() { continue; }
+        for key in keys {
+            let Some((name, Item::Value(value))) = table.get_key_value(key) else { continue };
+            if value.is_array() || value.is_inline_table()
+                || (section == "plugins" && !value.as_str().is_some_and(|s| s.trim().is_empty()))
+            {
+                continue;
+            }
+            keep(name.leaf_decor().prefix());
+            keep(value.decor().suffix());
+            table.remove(key);
+            changed = true;
+        }
+        if table.is_empty()
+            && let Some((key, item)) = doc.as_table_mut().remove_entry(section)
+        {
+            keep(key.leaf_decor().prefix());
+            if let Some(table) = item.as_table() {
+                keep(table.decor().prefix());
+                keep(table.decor().suffix());
+            } else if let Some(table) = item.as_inline_table() {
+                keep(Some(table.trailing()));
+                keep(table.decor().suffix());
+            }
+        }
+    }
+    if !notes.is_empty() {
+        notes.push_str(doc.trailing().as_str().unwrap_or_default());
+        doc.set_trailing(notes);
+    }
+    changed
 }
 
 pub(super) struct ConfigFile {
@@ -698,13 +752,16 @@ impl ConfigFile {
         }
         self.commit(doc)
     }
-    fn commit(&mut self, doc: DocumentMut) -> Result<(), StoreError> {
+    fn commit(&mut self, mut doc: DocumentMut) -> Result<(), StoreError> {
         let values = decode(&doc)?;
-        let source = doc.to_string();
+        let mut source = doc.to_string();
         if source == self.source {
             return Ok(());
         }
         self.check_disk()?;
+        if remove_obsolete_fields(&mut doc) {
+            source = doc.to_string();
+        }
         atomic_write(&self.path, &source)?;
         self.doc = doc;
         self.values = values;
@@ -776,7 +833,8 @@ impl WorkspaceStore {
     /// Rejects unknown fields, wrong types and invalid values.
     pub fn preview_settings(&self, updates: &BTreeMap<String, SettingValue>) -> Result<BTreeMap<String, SettingValue>, StoreError> {
         let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
-        let next = patch_settings(&config.borrow().doc, updates)?;
+        let config = config.borrow();
+        let next = patch_settings(&config.doc, updates)?;
         decode(&next)?;
         Ok(settings(&next))
     }
@@ -790,8 +848,9 @@ impl WorkspaceStore {
         {
             let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
             let mut config = config.borrow_mut();
-            let next = patch_settings(&config.doc, updates)?;
-            config.commit(next)?;
+            if let Cow::Owned(next) = patch_settings(&config.doc, updates)? {
+                config.commit(next)?;
+            }
         }
         self.notify_change(previous);
         Ok(())
