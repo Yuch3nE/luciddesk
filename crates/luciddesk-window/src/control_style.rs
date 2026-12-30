@@ -55,7 +55,6 @@ pub const CLEAR_ICON: &str = "\u{e711}";
 pub const SYNC_ICON: &str = "\u{e895}";
 pub const DOWNLOAD_ICON: &str = "\u{e896}";
 pub const MONITOR_ICON: &str = "\u{e7f4}";
-pub const SYSTEM_PC_ICON: &str = "\u{e770}";
 pub const GLOBE_ICON: &str = "\u{e774}";
 pub const BOOK_ICON: &str = "\u{e736}";
 pub const SHIELD_ICON: &str = "\u{ea18}";
