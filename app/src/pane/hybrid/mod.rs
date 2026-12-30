@@ -775,7 +775,7 @@ fn managed_identities(s: &PaneApp) -> Vec<ShellIdentity> {
 fn reconcile_inventory(s: &mut PaneApp) -> Result<(), String> {
     update_inventory(s);
     // The first inventory after a restore applies the reloaded rules before publishing membership.
-    classification::apply(s)?;
+    classification::apply(s, true)?;
     if let Some(prewarm) = s.runtime.as_mut().and_then(|runtime| runtime.icon_prewarm.take()) {
         prewarm.apply(s);
     }
@@ -831,7 +831,7 @@ pub(super) fn classification_settings_changed(s: &mut PaneApp) {
     let Some(session) = s.session.as_mut() else {
         return;
     };
-    if let Ok((_, config)) = s.store.classification()
+    if let Ok(config) = s.store.classification_rules()
         && session.classification.set_enabled(config.enabled)
         && config.enabled
     {
@@ -1291,7 +1291,7 @@ fn poll_inventory(s: &mut PaneApp, urgent: bool) -> Result<bool, String> {
             let _ = result.send(saved);
             changed
         });
-        let classified = classification::apply(s).inspect_err(|error| {
+        let classified = classification::apply(s, changed).inspect_err(|error| {
             diagnostics::failure(diagnostics::Operation::Reconcile, error)
         })?;
         if classified || (changed && !organized) {

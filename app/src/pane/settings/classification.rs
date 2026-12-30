@@ -127,7 +127,7 @@ impl Command {
 }
 
 fn load(s: &PaneApp) -> Result<Classification, String> {
-    s.store.classification().map(|(_, rules)| rules).map_err(|e| e.to_string())
+    s.store.classification_rules().map(|rules| (*rules).clone()).map_err(|e| e.to_string())
 }
 
 fn decode(value: Option<&SettingValue>) -> Result<Classification, String> {
@@ -169,14 +169,18 @@ impl SaveError {
 }
 
 fn save(s: &PaneApp, config: &Classification) -> Result<(), SaveError> {
-    config.compile().map_err(SaveError::Rule)?;
     s.store
         .save_settings(
             &[(KEY.into(), SettingValue::Text(encode(config).map_err(SaveError::Other)?))]
                 .into_iter()
                 .collect(),
         )
-        .map_err(|e| SaveError::Other(e.to_string()))?;
+        // The store validates before writing. Only repeat validation on failure
+        // to locate the offending field and show its localized message.
+        .map_err(|error| match config.compile() {
+            Err(rule) => SaveError::Rule(rule),
+            Ok(_) => SaveError::Other(error.to_string()),
+        })?;
     if let Some(window) = s.settings.as_ref() {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
@@ -732,7 +736,7 @@ pub(super) struct Summary {
 }
 
 pub(super) fn summary(store: &WorkspaceStore) -> Summary {
-    let Ok((_, config)) = store.classification() else { return Summary::default(); };
+    let Ok(config) = store.classification_rules() else { return Summary::default(); };
     let enabled_rules = config.rules.iter().filter(|rule| rule.enabled).count();
     Summary {
         auto_organize: config.enabled,
@@ -787,12 +791,26 @@ fn organizer_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene {
     with_named_titlebar(scene, width, maximized, t("organizer-window-title"), SIDE_MARGIN)
 }
 
+#[cfg(test)]
 fn window_scene(
-    (width, height): (f32, f32),
+    size: (f32, f32),
     backdrop: Backdrop,
     tab: Tab,
     panels: &[Panel],
     value: Option<&SettingValue>,
+    editor: &Editor,
+    undo_available: bool,
+) -> Scene {
+    let config = decode(value);
+    organizer_scene(size, backdrop, tab, panels, (value, config.as_ref().map_err(Clone::clone)), editor, undo_available)
+}
+
+fn organizer_scene(
+    (width, height): (f32, f32),
+    backdrop: Backdrop,
+    tab: Tab,
+    panels: &[Panel],
+    (value, config): (Option<&SettingValue>, Result<&Classification, String>),
     editor: &Editor,
     undo_available: bool,
 ) -> Scene {
@@ -816,13 +834,15 @@ fn window_scene(
     }
     let form = SettingsForm::continuation_with_margin(&mut scene, width, BODY_TOP, SIDE_MARGIN);
     match tab {
-        Tab::Rules => draw_rules(form, panels, value, editor),
+        Tab::Rules => draw_rules(form, panels, value, config, editor),
         Tab::Organize => draw_organize(form, value, editor, undo_available),
     }
     let preview = editor.preview.as_ref();
     let deletion = if tab == Tab::Rules && !editor.editing() {
-        editor.deleted.as_ref().and_then(|deleted| decode(value).ok().map(|config|
-            (deleted.rules.len(), encode(&config).is_ok_and(|raw| raw == deleted.after))))
+        editor.deleted.as_ref().map(|deleted| (
+            deleted.rules.len(),
+            matches!(value, Some(SettingValue::Text(raw)) if *raw == deleted.after),
+        ))
     } else { None };
     let footer = match tab {
         Tab::Rules if editor.editing() => vec![
@@ -919,9 +939,10 @@ fn draw_rules(
     mut form: SettingsForm<'_>,
     panels: &[Panel],
     value: Option<&SettingValue>,
+    config: Result<&Classification, String>,
     editor: &Editor,
 ) {
-    let config = match decode(value) {
+    let config = match config {
         Ok(config) => config,
         Err(error) => {
             form.status(&error, Tokens::STATUS_ERROR, None);

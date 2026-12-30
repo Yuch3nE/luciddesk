@@ -241,8 +241,8 @@ impl WorkspaceStore {
         if self.config.is_none() {
             return Ok(HashSet::new());
         }
-        let (_, config) = self.classification()?;
-        Ok(config.rules.into_iter().map(|rule| rule.target_panel).collect())
+        let config = self.classification_rules()?;
+        Ok(config.rules.iter().map(|rule| rule.target_panel).collect())
     }
 
     /// Loads the complete workspace.

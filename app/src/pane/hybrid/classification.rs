@@ -1,12 +1,30 @@
 //! Desktop classification over accepted inventories and explicit manual previews.
 use super::*;
-use luciddesk_core::{ClassificationItemType, CompiledClassificationRule};
+use luciddesk_core::{ClassificationInput, ClassificationItemType, CompiledClassificationRule};
+use std::cell::{LazyCell, OnceCell};
 use std::collections::HashSet;
 use std::time::SystemTime;
 
 pub(in crate::pane) const KEY: &str = "desktop.classification";
 const NAME_SETTLE: Duration = Duration::from_secs(1);
 const TMP_SETTLE: Duration = Duration::from_secs(60);
+
+// Use the same identity as persistent_key without formatting an ID for every
+// unchanged file on every pass. Shell-only and path-only items keep its fallback.
+#[derive(PartialEq, Eq, Hash)]
+enum IconKey {
+    File(u64, u128),
+    Other(String),
+}
+
+impl From<&ShellIdentity> for IconKey {
+    fn from(identity: &ShellIdentity) -> Self {
+        match identity {
+            ShellIdentity::FileSystem { volume_id: Some(volume), file_id: Some(id), .. } => Self::File(*volume, *id),
+            _ => Self::Other(identity.persistent_key()),
+        }
+    }
+}
 
 struct PendingName {
     name: std::ffi::OsString,
@@ -19,9 +37,9 @@ struct PendingName {
 pub(super) struct Automatic {
     enabled: bool,
     // None means the next accepted inventory establishes a baseline.
-    seen: Option<HashSet<String>>,
+    seen: Option<HashSet<IconKey>>,
     deadline: Option<Instant>,
-    pending: HashMap<String, PendingName>,
+    pending: HashMap<IconKey, PendingName>,
     renaming: bool,
 }
 
@@ -48,7 +66,7 @@ impl Automatic {
 
     fn remember(&mut self, identity: &ShellIdentity) {
         if let Some(seen) = &mut self.seen {
-            let key = identity.persistent_key();
+            let key = IconKey::from(identity);
             self.pending.remove(&key);
             seen.insert(key);
         }
@@ -60,21 +78,32 @@ impl Automatic {
         }
         let grouped: HashSet<_> = before.desktop_items().iter()
             .filter(|item| !unassigned(item))
-            .map(|item| item.identity().persistent_key())
+            .map(|item| IconKey::from(item.identity()))
             .collect();
         for item in after.desktop_items().iter().filter(|item| unassigned(item)) {
-            if grouped.contains(&item.identity().persistent_key()) {
+            if grouped.contains(&IconKey::from(item.identity())) {
                 self.remember(item.identity());
             }
         }
     }
 
+    #[cfg(test)]
     fn candidates<'a>(
         &mut self,
         items: &'a [DesktopItem],
         times: &InventoryMetadata<'_>,
         now: Instant,
         renaming: bool,
+    ) -> Vec<&'a DesktopItem> {
+        self.collect_ready(items, times, now, || renaming)
+    }
+
+    fn collect_ready<'a>(
+        &mut self,
+        items: &'a [DesktopItem],
+        times: &InventoryMetadata<'_>,
+        now: Instant,
+        check_rename: impl FnOnce() -> bool,
     ) -> Vec<&'a DesktopItem> {
         self.deadline = None;
         if !self.enabled {
@@ -84,19 +113,22 @@ impl Automatic {
             self.seen = Some(
                 items
                     .iter()
-                    .map(|item| item.identity().persistent_key())
+                    .map(|item| IconKey::from(item.identity()))
                     .collect(),
             );
             return Vec::new();
         };
-        let finished_rename = std::mem::replace(&mut self.renaming, renaming) && !renaming;
+        // A synchronous Explorer query may wait for up to 50 ms. Probe at most once,
+        // and only if a new or renamed icon might actually be classified.
+        let renaming = LazyCell::new(check_rename);
+        let was_renaming = std::mem::take(&mut self.renaming);
         let mut next_seen = HashSet::with_capacity(items.len());
         // Only carry pending names that are still present and unassigned.
         let mut previous = std::mem::take(&mut self.pending);
         let mut candidates = Vec::new();
         for item in items {
-            let key = item.identity().persistent_key();
-            if seen.contains(&key) || !unassigned(item) {
+            let key = IconKey::from(item.identity());
+            if seen.contains(&key) || !unassigned(item) || item.identity().file_system_path().is_none() {
                 next_seen.insert(key);
                 continue;
             }
@@ -116,30 +148,23 @@ impl Automatic {
                 name.clone_into(&mut pending.name);
                 item.display_name().clone_into(&mut pending.label);
             }
-            if name_changed || renaming || finished_rename {
+            if pending.evaluated { continue; }
+            if name_changed {
                 pending.stable_at = now + NAME_SETTLE;
             }
-            if pending.evaluated { continue; }
-            let name_wait = pending.stable_at.saturating_duration_since(now);
-            let wait = if renaming {
-                Some(NAME_SETTLE)
-            } else {
-                times.ready_in(item).map(|wait| wait.max(name_wait))
-            };
-            match wait {
-                Some(Duration::ZERO) => {
-                    pending.evaluated = true;
-                    candidates.push(item);
-                }
-                Some(wait) => {
-                    if let Some(due) = now.checked_add(wait) {
-                        self.deadline = Some(self.deadline.map_or(due, |old| old.min(due)));
-                    }
-                }
-                None => {}
+            // An unfinished download can be renamed without changing its file ID.
+            let Some(file_wait) = times.ready_in(item) else { continue; };
+            self.renaming = *renaming;
+            if self.renaming || was_renaming {
+                pending.stable_at = now + NAME_SETTLE;
             }
-            // A new partial file stays eligible for a later inventory. Its final
-            // name can arrive with the same file ID when the download renames it.
+            let wait = file_wait.max(pending.stable_at.saturating_duration_since(now));
+            if wait.is_zero() {
+                pending.evaluated = true;
+                candidates.push(item);
+            } else if let Some(due) = now.checked_add(wait) {
+                self.deadline = Some(self.deadline.map_or(due, |old| old.min(due)));
+            }
         }
         *seen = next_seen;
         candidates
@@ -174,29 +199,19 @@ fn is_tmp(path: &Path) -> bool {
 
 pub(super) struct InventoryMetadata<'a> {
     entries: &'a [luciddesk_shell::ShellEntry],
-    latest: HashMap<&'a Path, SystemTime>,
+    latest: OnceCell<HashMap<&'a Path, SystemTime>>,
     wall_now: SystemTime,
 }
 
 impl<'a> InventoryMetadata<'a> {
     pub(super) fn new(entries: &'a [luciddesk_shell::ShellEntry], wall_now: SystemTime) -> Self {
-        let latest = entries
-            .iter()
-            .filter_map(|entry| {
-                let path = entry
-                    .identity
-                    .file_system_path()
-                    .filter(|path| is_tmp(path))?;
-                let timestamp = entry.created.into_iter().chain(entry.modified).max()?;
-                Some((path, timestamp))
-            })
-            .collect();
-        Self { entries, latest, wall_now }
+        Self { entries, latest: OnceCell::new(), wall_now }
     }
 
     fn item_types(
         &self,
         rules: &[CompiledClassificationRule<'_>],
+        only: Option<&Path>,
     ) -> HashMap<&'a Path, ClassificationItemType> {
         if !rules.iter().any(CompiledClassificationRule::requires_item_type) {
             return HashMap::new();
@@ -205,6 +220,9 @@ impl<'a> InventoryMetadata<'a> {
             .iter()
             .filter_map(|entry| {
                 let path = entry.identity.file_system_path()?;
+                if only.is_some_and(|candidate| path != candidate) {
+                    return None;
+                }
                 let directory = entry.attributes.filesystem_directory?;
                 let item_type = if directory {
                     ClassificationItemType::Folder
@@ -239,7 +257,12 @@ impl<'a> InventoryMetadata<'a> {
         if !is_tmp(path) {
             return Ok(Duration::ZERO);
         }
-        let ready_at = self.latest.get(path).and_then(|time| time.checked_add(TMP_SETTLE))
+        let latest = self.latest.get_or_init(|| self.entries.iter().filter_map(|entry| {
+            let path = entry.identity.file_system_path().filter(|path| is_tmp(path))?;
+            let timestamp = entry.created.into_iter().chain(entry.modified).max()?;
+            Some((path, timestamp))
+        }).collect());
+        let ready_at = latest.get(path).and_then(|time| time.checked_add(TMP_SETTLE))
             .ok_or(SkipReason::UnknownTime)?;
         Ok(ready_at.duration_since(self.wall_now).unwrap_or_default())
     }
@@ -279,28 +302,57 @@ impl PreviewEntry {
     }
 }
 
-fn targets<'a>(workspace: &'a Workspace, rules: &[CompiledClassificationRule<'_>]) -> Vec<Option<&'a Panel>> {
-    rules.iter().map(|rule| {
-        workspace.panel(PanelId::new(rule.target_panel())).filter(|panel| panel.supports_tabs())
-    }).collect()
+/// Bind targets and inventory types once per pass. Rule numbers always refer to
+/// the saved order, including disabled rules and deleted targets.
+struct Matcher<'a> {
+    rules: Vec<(&'a CompiledClassificationRule<'a>, Option<&'a Panel>)>,
+    types: HashMap<&'a Path, ClassificationItemType>,
 }
 
-fn matching_move(
-    item: &DesktopItem,
-    item_type: Option<ClassificationItemType>,
-    rules: &[CompiledClassificationRule<'_>],
-    targets: &[Option<&Panel>],
-) -> Option<Move> {
-    let (index, target) = rules.iter().zip(targets).enumerate().find_map(|(index, (rule, target))| {
-        target.filter(|_| rule.matches_with_type(item, item_type)).map(|panel| (index, panel))
-    })?;
-    Some(Move {
-        identity: item.identity().clone(),
-        item_name: item.display_name().into(),
-        target: target.id(),
-        target_name: target.title().into(),
-        rule: index + 1,
-    })
+impl<'a> Matcher<'a> {
+    fn new(
+        workspace: &'a Workspace,
+        rules: &'a [CompiledClassificationRule<'a>],
+        metadata: &'a InventoryMetadata<'_>,
+        only: Option<&Path>,
+    ) -> Self {
+        let types = metadata.item_types(rules, only);
+        let rules = rules.iter().map(|rule| {
+            let target = workspace.panel(PanelId::new(rule.target_panel())).filter(|panel| panel.supports_tabs());
+            (rule, target)
+        }).collect();
+        Self { rules, types }
+    }
+
+    fn input<'i>(&self, item: &'i DesktopItem) -> Option<ClassificationInput<'i>> {
+        let kind = item.identity().file_system_path().and_then(|path| self.types.get(path).copied());
+        ClassificationInput::new(item, kind)
+    }
+
+    fn first(&self, input: &ClassificationInput<'_>) -> Result<(usize, &'a Panel), SkipReason> {
+        let mut reason = SkipReason::NoMatch;
+        for (index, (rule, target)) in self.rules.iter().enumerate() {
+            if rule.matches_input(input) {
+                if let Some(target) = target {
+                    return Ok((index + 1, target));
+                }
+                reason = SkipReason::MissingTarget;
+            }
+        }
+        Err(reason)
+    }
+
+    fn plan(&self, item: &DesktopItem) -> Result<Move, SkipReason> {
+        let input = self.input(item).ok_or(SkipReason::VirtualIcon)?;
+        let (rule, target) = self.first(&input)?;
+        Ok(Move {
+            identity: item.identity().clone(),
+            item_name: item.display_name().into(),
+            target: target.id(),
+            target_name: target.title().into(),
+            rule,
+        })
+    }
 }
 
 pub(super) fn preview(
@@ -308,29 +360,19 @@ pub(super) fn preview(
     rules: &[CompiledClassificationRule<'_>],
     metadata: &InventoryMetadata<'_>,
 ) -> Vec<PreviewEntry> {
-    let targets = targets(workspace, rules);
-    let item_types = metadata.item_types(rules);
+    let matcher = Matcher::new(workspace, rules, metadata, None);
     workspace.desktop_items().iter().filter(|item| unassigned(item)).map(|item| {
-        let reason = match metadata.readiness(item) {
-            Err(reason) => reason,
-            Ok(wait) if !wait.is_zero() => SkipReason::TemporaryFile,
-            Ok(_) if item.identity().file_system_path().is_none() => SkipReason::VirtualIcon,
-            Ok(_) => {
-                let item_type = item.identity().file_system_path()
-                    .and_then(|path| item_types.get(path).copied());
-                if let Some(entry) = matching_move(item, item_type, rules, &targets) {
-                    return PreviewEntry::Move(entry);
-                }
-                if rules.iter().zip(&targets).any(|(rule, target)| {
-                    target.is_none() && rule.matches_with_type(item, item_type)
-                }) {
-                    SkipReason::MissingTarget
-                } else {
-                    SkipReason::NoMatch
-                }
-            }
+        let result = match metadata.readiness(item) {
+            Err(reason) => Err(reason),
+            Ok(Duration::ZERO) => matcher.plan(item),
+            Ok(_) => Err(SkipReason::TemporaryFile),
         };
-        PreviewEntry::Skip { identity: item.identity().clone(), item_name: item.display_name().into(), reason }
+        match result {
+            Ok(entry) => PreviewEntry::Move(entry),
+            Err(reason) => PreviewEntry::Skip {
+                identity: item.identity().clone(), item_name: item.display_name().into(), reason,
+            },
+        }
     }).collect()
 }
 
@@ -340,46 +382,64 @@ pub(super) fn moves<'a>(
     rules: &[CompiledClassificationRule<'_>],
     metadata: &InventoryMetadata<'_>,
 ) -> Vec<Move> {
-    let targets = targets(workspace, rules);
-    let item_types = metadata.item_types(rules);
+    // A typical download adds just one icon. Avoid indexing every other file's type.
+    let mut items = items.into_iter().peekable();
+    let only = if items.size_hint().1 == Some(1) {
+        items.peek().and_then(|item| item.identity().file_system_path())
+    } else {
+        None
+    };
+    let matcher = Matcher::new(workspace, rules, metadata, only);
     items
-        .into_iter()
         .filter(|item| unassigned(item) && metadata.ready_in(item) == Some(Duration::ZERO))
-        .filter_map(|item| {
-            let item_type = item.identity().file_system_path()
-                .and_then(|path| item_types.get(path).copied());
-            matching_move(item, item_type, rules, &targets)
-        })
+        .filter_map(|item| matcher.plan(item).ok())
         .collect()
 }
 
-pub(super) fn apply_moves<'a>(workspace: &mut Workspace, moves: impl IntoIterator<Item = &'a Move>) {
+/// Every move comes from this inventory (manual previews are revalidated first).
+/// Fill each sparse grid in one pass and append compact positions in rule-output order.
+pub(super) fn apply_moves(workspace: &mut Workspace, moves: &[Move]) {
+    if moves.is_empty() {
+        return;
+    }
+    let mut fixed = HashMap::<PanelId, Vec<String>>::new();
+    let mut compact = HashMap::<PanelId, u32>::new();
     for entry in moves {
-        if workspace.panel(entry.target).is_some_and(Panel::fixed_grid) {
-            fixed_grid::place(
-                workspace,
-                entry.target,
-                &[entry.identity.persistent_key()],
-                GridPosition::new(0, 0),
-            );
+        let Some(panel) = workspace.panel(entry.target).filter(|p| p.supports_tabs()) else {
+            continue;
+        };
+        if panel.fixed_grid() {
+            fixed.entry(entry.target).or_default().push(entry.identity.persistent_key());
         } else {
-            let next = workspace
-                .desktop_items()
-                .iter()
-                .filter_map(|item| match item.placement() {
-                    DesktopPlacement::Pane { pane_id, position } if *pane_id == entry.target => {
-                        Some(position.column.saturating_add(1))
-                    }
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(0);
-            if let Some(item) = workspace.desktop_item_mut(&entry.identity) {
-                item.set_placement(DesktopPlacement::Pane {
-                    pane_id: entry.target,
-                    position: GridPosition::new(next, 0),
-                });
-            }
+            compact.entry(entry.target).or_default();
+        }
+    }
+    for (id, keys) in fixed {
+        fixed_grid::place(workspace, id, &keys, GridPosition::new(0, 0));
+    }
+    if compact.is_empty() {
+        return;
+    }
+    for item in workspace.desktop_items() {
+        if let DesktopPlacement::Pane { pane_id, position } = item.placement()
+            && let Some(next) = compact.get_mut(pane_id)
+        {
+            *next = (*next).max(position.column.saturating_add(1));
+        }
+    }
+    let mut placements = HashMap::new();
+    for entry in moves {
+        if let Some(next) = compact.get_mut(&entry.target) {
+            placements.insert(&entry.identity, DesktopPlacement::Pane {
+                pane_id: entry.target,
+                position: GridPosition::new(*next, 0),
+            });
+            *next = next.saturating_add(1);
+        }
+    }
+    for item in workspace.desktop_items_mut() {
+        if unassigned(item) && let Some(placement) = placements.remove(item.identity()) {
+            item.set_placement(placement);
         }
     }
 }
@@ -403,20 +463,24 @@ fn desktop_renaming(view: isize) -> bool {
     }
 }
 
-pub(super) fn apply(s: &mut PaneApp) -> Result<bool, String> {
-    let (_, config) = s.store.classification().map_err(|error| error.to_string())?;
+pub(super) fn apply(s: &mut PaneApp, changed: bool) -> Result<bool, String> {
+    let config = s.store.classification_rules().map_err(|error| error.to_string())?;
     let session = s.session.as_mut().unwrap();
     let automatic = &mut session.classification;
     automatic.set_enabled(config.enabled);
-    if !config.enabled {
+    // Unmatched names stay pending to catch subsequent renames. An unchanged
+    // inventory cannot make an already evaluated name match.
+    if !config.enabled || (!changed && automatic.seen.is_some()
+        && automatic.pending.values().all(|name| name.evaluated))
+    {
         return Ok(false);
     }
     let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
-    let candidates = automatic.candidates(
+    let candidates = automatic.collect_ready(
         s.workspace.desktop_items(),
         &metadata,
         Instant::now(),
-        desktop_renaming(session.view),
+        || desktop_renaming(session.view),
     );
     if candidates.is_empty() {
         return Ok(false);
@@ -457,6 +521,94 @@ mod tests {
         let mut result = automatic.candidates(items, &times, now, false);
         result.extend(automatic.candidates(items, &times, now + NAME_SETTLE, false));
         result
+    }
+
+    #[test]
+    fn tracking_keys_have_the_same_equality_as_persisted_desktop_identities() {
+        let identities = [
+            item("renamed.pdf", 42).identity().clone(),
+            item("original.pdf", 42).identity().clone(),
+            ShellIdentity::FileSystem {
+                path: "original.pdf".into(), volume_id: Some(2), file_id: Some(42),
+            },
+            ShellIdentity::from_path("original.pdf"),
+            ShellIdentity::from_path("Original.PDF"),
+            ShellIdentity::FileSystem {
+                path: "original.pdf".into(), volume_id: Some(1), file_id: None,
+            },
+            ShellIdentity::Namespace { parsing_name: "original.pdf".into() },
+        ];
+        for a in &identities {
+            for b in &identities {
+                assert_eq!(IconKey::from(a) == IconKey::from(b), a.persistent_key() == b.persistent_key());
+            }
+        }
+    }
+
+    #[test]
+    fn rename_probe_only_runs_once_per_pass_with_an_eligible_pending_name() {
+        let metadata = InventoryMetadata::new(&[], SystemTime::now());
+        let mut auto = Automatic::default();
+        auto.set_enabled(true);
+        let now = Instant::now();
+        let items = [
+            item("old.pdf", 1), item("a.part", 2),
+            DesktopItem::new(ShellIdentity::Namespace { parsing_name: "test:virtual".into() }, "Virtual"),
+            item("b.pdf", 3), item("c.pdf", 4),
+        ];
+        let never = || panic!("unnecessary Explorer query");
+        auto.collect_ready(&items[..1], &metadata, now, never);
+        auto.collect_ready(&items[..3], &metadata, now, never);
+        assert_eq!(auto.deadline(), None);
+        let mut calls = 0;
+        let pending = auto.collect_ready(&items, &metadata, now, || { calls += 1; false });
+        assert_eq!(pending.len(), 0);
+        let ready = auto.collect_ready(&items, &metadata, now + NAME_SETTLE, || { calls += 1; false });
+        assert_eq!(calls, 2);
+        assert_eq!(ready, [&items[3], &items[4]]);
+        auto.collect_ready(&items, &metadata, now + 2 * NAME_SETTLE, never);
+        assert!(metadata.latest.get().is_none(), "no .tmp files require an index");
+    }
+
+    #[test]
+    fn mixed_batch_preserves_sparse_grid_free_rectangles_and_append_order() {
+        let mut workspace = Workspace::from_panels((1..=3).map(|id| {
+            let mut panel = Panel::new(PanelId::new(id), "Group", RectDip { width: 450.0, height: 300.0, ..RectDip::default() });
+            panel.set_fixed_grid(id != 1);
+            panel.set_free_layout(id == 3);
+            panel
+        }).collect()).unwrap();
+        let existing = (1..=3).map(|id| {
+            let mut entry = item(&format!("existing{id}"), id.into());
+            entry.set_placement(DesktopPlacement::Pane {
+                pane_id: PanelId::new(id), position: GridPosition::new(if id == 1 { 7 } else { 1 }, 0),
+            });
+            if id == 3 {
+                entry.set_pane_position(Some(luciddesk_core::PointDip::new(40.0, 15.0)));
+            }
+            entry
+        });
+        workspace.reconcile_desktop_items(existing.chain((4..=51).map(|id| item(&format!("报告{id}.p{}", 1 + id % 3), id))));
+        let config: Classification = serde_json::from_str(r#"{"rules":[
+            {"target_panel":1,"extensions":["p1"]},
+            {"target_panel":2,"extensions":["p2"]},
+            {"target_panel":3,"extensions":["p3"]}
+        ]}"#).unwrap();
+        let metadata = InventoryMetadata::new(&[], SystemTime::now());
+        let planned = moves(&workspace, workspace.desktop_items(), &config.compile().unwrap(), &metadata);
+        assert_eq!(planned.len(), 48);
+        let mut single = workspace.clone();
+        for entry in &planned {
+            apply_moves(&mut single, std::slice::from_ref(entry));
+        }
+        apply_moves(&mut workspace, &planned);
+        assert_eq!(workspace.desktop_items(), single.desktop_items());
+        assert_eq!(workspace.desktop_items()[3].placement(), &DesktopPlacement::Pane {
+            pane_id: PanelId::new(2), position: GridPosition::new(0, 0),
+        });
+        assert_eq!(workspace.desktop_items()[5].placement(), &DesktopPlacement::Pane {
+            pane_id: PanelId::new(1), position: GridPosition::new(8, 0),
+        });
     }
 
     #[test]
@@ -847,6 +999,12 @@ mod tests {
         ).unwrap();
         let rules = config.compile().unwrap();
         let metadata = InventoryMetadata::new(&entries, SystemTime::now());
+        let report = &workspace.desktop_items()[0];
+        let types = metadata.item_types(&rules, report.identity().file_system_path());
+        assert_eq!(types.len(), 1);
+        let single = moves(&workspace, [report], &rules, &metadata);
+        assert_eq!(single[0].rule, 1);
+        assert_eq!(moves(&workspace, [&workspace.desktop_items()[7]], &rules, &metadata)[0].rule, 4);
         let decisions = preview(&workspace, &rules, &metadata);
         let preview_moves: Vec<_> = decisions.iter().filter_map(|decision| match decision {
             PreviewEntry::Move(entry) => Some(entry.clone()),

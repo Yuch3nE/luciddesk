@@ -557,11 +557,7 @@ impl Organizer {
             let revision = owner.store.change_count();
             if self.store_revision != Some(revision) || self.pending_switch.is_some() {
                 self.store_revision = Some(revision);
-                let rules = owner
-                    .store
-                    .settings()
-                    .ok()
-                    .and_then(|mut values| values.remove(KEY));
+                let rules = owner.store.classification_text().ok().map(SettingValue::Text);
                 let pending_switch = self.pending_switch.take();
                 if self.rules != rules {
                     let _ = self.stop_rule_drag(hwnd);
@@ -581,13 +577,14 @@ impl Organizer {
                     self.pressed = None;
                 }
             }
+            let rules = owner.store.classification_rules();
             let mut scene = organizer_titlebar(
-                window_scene(
+                organizer_scene(
                     (width, height),
                     visible_material(self.appearance.1, !windows_before_11()),
                     self.tab,
                     owner.workspace.panels(),
-                    self.rules.as_ref(),
+                    (self.rules.as_ref(), rules.as_deref().map_err(ToString::to_string)),
                     &self.editor,
                     owner.session.is_some() && owner.last_organize.is_some(),
                 ),
@@ -745,7 +742,7 @@ impl Organizer {
         if !confirmed || self.tab != Tab::Rules || self.editor.editing() {
             return;
         }
-        let current = state.borrow().store.settings().map(|mut values| values.remove(KEY));
+        let current = state.borrow().store.classification_text().map(|raw| Some(SettingValue::Text(raw)));
         if current.is_ok_and(|value| value.as_ref() == Some(&request.expected)) {
             self.run_command(state, hwnd, Command::Delete(request.index));
         } else {

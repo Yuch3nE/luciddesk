@@ -103,13 +103,16 @@ impl OrganizePreview {
     }
 }
 
-pub(in crate::pane) fn preview_organize(s: &PaneApp) -> Result<OrganizePreview, String> {
-    let session = s
-        .session
-        .as_ref()
+fn preview_session(s: &PaneApp) -> Result<&Session, String> {
+    s.session.as_ref()
         .filter(|session| session.can_start_desktop_operation())
-        .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable"))?;
-    let (raw, config) = s.store.classification().map_err(|error| error.to_string())?;
+        .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable").into())
+}
+
+pub(in crate::pane) fn preview_organize(s: &PaneApp) -> Result<OrganizePreview, String> {
+    let session = preview_session(s)?;
+    let raw = s.store.classification_text().map_err(|error| error.to_string())?;
+    let config = s.store.classification_rules().map_err(|error| error.to_string())?;
     let rules = config.compile().map_err(|error| error.to_string())?;
     let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
     Ok(OrganizePreview {

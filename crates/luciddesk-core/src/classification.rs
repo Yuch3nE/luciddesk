@@ -2,7 +2,7 @@
 use crate::{DesktopItem, ShellIdentity};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{cell::OnceCell, fmt};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -67,11 +67,15 @@ impl fmt::Display for ClassificationError {
 impl std::error::Error for ClassificationError {}
 
 impl Classification {
+    /// # Errors
+    /// Returns the first rule validation error as a configuration message.
     pub fn validate(&self) -> Result<(), String> {
         self.compile().map(drop).map_err(|error| error.to_string())
     }
 
     /// Validate and prepare the ordered rules once for a classification pass.
+    /// # Errors
+    /// Returns an error if the rule limit is exceeded or a rule cannot be compiled.
     pub fn compile(&self) -> Result<Vec<CompiledClassificationRule<'_>>, ClassificationError> {
         if self.rules.len() > 256 {
             return Err(ClassificationError::TooManyRules);
@@ -85,6 +89,30 @@ enum Keyword {
     Regex(Regex),
 }
 
+/// Shared by all ordered rules for one icon. Resolve the real extension once
+/// and fold the display name only if a literal condition actually needs it.
+pub struct ClassificationInput<'a> {
+    item_type: Option<ClassificationItemType>,
+    extension: Option<&'a str>,
+    name: &'a str,
+    lowercase: OnceCell<String>,
+}
+
+impl<'a> ClassificationInput<'a> {
+    #[must_use]
+    pub fn new(item: &'a DesktopItem, item_type: Option<ClassificationItemType>) -> Option<Self> {
+        let ShellIdentity::FileSystem { path, .. } = item.identity() else {
+            return None;
+        };
+        Some(Self {
+            item_type,
+            extension: path.extension().and_then(|ext| ext.to_str()),
+            name: item.display_name(),
+            lowercase: OnceCell::new(),
+        })
+    }
+}
+
 pub struct CompiledClassificationRule<'a> {
     rule: &'a ClassificationRule,
     keyword: Option<Keyword>,
@@ -93,6 +121,8 @@ pub struct CompiledClassificationRule<'a> {
 impl ClassificationRule {
     /// Validate extensions entered in a rule editor or supplied in a settings update.
     /// Inventory matching and config loading accept the older file format so users can repair it.
+    /// # Errors
+    /// Returns an error for empty extensions, whitespace, or invalid filename characters.
     pub fn validate_extensions(&self) -> Result<(), ClassificationError> {
         if self.extensions.iter().any(|extension| {
             extension.trim_start_matches('.').is_empty() || extension.chars().any(|ch| {
@@ -142,50 +172,51 @@ impl ClassificationRule {
         })
     }
 
+    #[must_use]
     pub fn matches(&self, item: &DesktopItem) -> bool {
         self.compile().is_ok_and(|rule| rule.matches(item))
     }
 }
 
 impl CompiledClassificationRule<'_> {
+    #[must_use]
     pub fn target_panel(&self) -> u64 {
         self.rule.target_panel
     }
 
+    #[must_use]
     pub fn requires_item_type(&self) -> bool {
         self.rule.enabled && self.rule.item_type.is_some()
     }
 
     /// Preserves matching without type metadata for rules that omit the type condition.
+    #[must_use]
     pub fn matches(&self, item: &DesktopItem) -> bool {
         self.matches_with_type(item, None)
     }
 
+    #[must_use]
     pub fn matches_with_type(
         &self,
         item: &DesktopItem,
         item_type: Option<ClassificationItemType>,
     ) -> bool {
-        let ShellIdentity::FileSystem { path, .. } = item.identity() else {
-            return false;
-        };
+        ClassificationInput::new(item, item_type).is_some_and(|input| self.matches_input(&input))
+    }
+
+    #[must_use]
+    pub fn matches_input(&self, input: &ClassificationInput<'_>) -> bool {
         self.rule.enabled
-            && self
-                .rule
-                .item_type
-                .is_none_or(|required| item_type == Some(required))
+            && self.rule.item_type.is_none_or(|required| input.item_type == Some(required))
             && (self.rule.extensions.is_empty()
-                || path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|ext| {
-                        self.rule.extensions.iter().any(|candidate| {
-                            ext.eq_ignore_ascii_case(candidate.trim_start_matches('.'))
-                        })
-                    }))
+                || input.extension.is_some_and(|ext| {
+                    self.rule.extensions.iter().any(|candidate| {
+                        ext.eq_ignore_ascii_case(candidate.trim_start_matches('.'))
+                    })
+                }))
             && self.keyword.as_ref().is_none_or(|keyword| match keyword {
-                Keyword::Literal(needle) => item.display_name().to_lowercase().contains(needle),
-                Keyword::Regex(regex) => regex.is_match(item.display_name()),
+                Keyword::Literal(needle) => input.lowercase.get_or_init(|| input.name.to_lowercase()).contains(needle),
+                Keyword::Regex(regex) => regex.is_match(input.name),
             })
     }
 }
@@ -237,6 +268,27 @@ mod tests {
         rule.name_contains = None;
         rule.enabled = false;
         assert!(!rule.matches(&item));
+    }
+
+    #[test]
+    fn rules_share_a_lazy_unicode_display_name_and_use_the_real_extension() {
+        let item = DesktopItem::new(ShellIdentity::from_path("actual.PDF"), "Änderung 报告");
+        let input = ClassificationInput::new(&item, None).unwrap();
+        let mut rule = ClassificationRule {
+            target_panel: 1,
+            enabled: true,
+            item_type: None,
+            extensions: vec!["txt".into()],
+            name_contains: Some("ÄNDERUNG".into()),
+            name_regex: None,
+        };
+        assert!(!rule.compile().unwrap().matches_input(&input));
+        assert!(input.lowercase.get().is_none());
+        rule.extensions[0] = ".pdf".into();
+        assert!(rule.compile().unwrap().matches_input(&input));
+        assert_eq!(input.lowercase.get().map(String::as_str), Some("änderung 报告"));
+        rule.name_contains = Some("报告".into());
+        assert!(rule.compile().unwrap().matches_input(&input));
     }
 
     #[test]

@@ -15,7 +15,7 @@
 mod appearance;
 mod classification;
 pub use classification::{
-    Classification, ClassificationError, ClassificationItemType, ClassificationRule,
+    Classification, ClassificationError, ClassificationInput, ClassificationItemType, ClassificationRule,
     CompiledClassificationRule,
 };
 mod geometry;

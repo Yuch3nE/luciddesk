@@ -36,6 +36,34 @@ fn classification_settings_validate_and_round_trip() {
 }
 
 #[test]
+fn classification_snapshots_change_only_after_successful_save_or_reload() {
+    let (_dir, store) = open();
+    let path = store.config_path().unwrap();
+    let original = std::fs::read_to_string(&path).unwrap();
+    let defaults = store.classification_rules().unwrap();
+    let raw = r#"{"enabled":true,"rules":[{"target_panel":1,"extensions":["PDF"]}]}"#;
+    let update = [("desktop.classification".to_owned(), SettingValue::Text(raw.into()))].into();
+    store.preview_settings(&update).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&defaults, &store.classification_rules().unwrap()));
+    store.save_settings(&update).unwrap();
+    let active = store.classification_rules().unwrap();
+    assert!(!defaults.enabled && active.enabled);
+    assert_eq!(store.classification_text().unwrap(), raw);
+    assert_eq!(active.rules[0].extensions, ["PDF"]);
+    let key = "desktop.double_click_hide";
+    store.save_settings(&[(key.into(), SettingValue::Boolean(true))].into()).unwrap();
+    assert_eq!(store.settings().unwrap()[key], SettingValue::Boolean(true));
+    assert!(std::sync::Arc::ptr_eq(&active, &store.classification_rules().unwrap()));
+    std::fs::write(&path, "[desktop]\nclassification = 'invalid'\n").unwrap();
+    assert!(store.reload_config().is_err());
+    assert!(std::sync::Arc::ptr_eq(&active, &store.classification_rules().unwrap()));
+    std::fs::write(path, original).unwrap();
+    store.reload_config().unwrap();
+    assert!(!store.classification_rules().unwrap().enabled);
+    assert_eq!(store.classification_rules().unwrap().rules, defaults.rules);
+}
+
+#[test]
 fn desktop_and_show_panels_reject_non_table_sections_without_replacing_valid_config() {
     for section in ["desktop", "show_panels"] {
         for invalid in ["false", "1", "'text'", "[]", "[{ enabled = true }]"] {
@@ -976,6 +1004,11 @@ classification = '{"rules":[{"target_panel":9223372036854775807,"extensions":["p
 
     let mut store = WorkspaceStore::open(&path).unwrap();
     assert_eq!(store.panel_id_high_water().unwrap(), 0);
+    let original = store.classification_text().unwrap();
+    let unrelated = [("desktop.double_click_hide".into(), SettingValue::Boolean(true))].into();
+    store.preview_settings(&unrelated).unwrap();
+    store.save_settings(&unrelated).unwrap();
+    assert_eq!(store.classification_text().unwrap(), original);
     store.save_workspace(&Workspace::new()).unwrap();
     assert!(store.preference("panel_id_high_water").unwrap().is_none());
     let panel = Panel::new(PanelId::new(1), "New", RectDip::default());

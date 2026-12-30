@@ -1,7 +1,7 @@
 //! Editable global preferences. The application preference API is adapted to named TOML fields.
 use super::{StoreError, WorkspaceStore};
-use luciddesk_core::{GraphicsPreferences, RenderMode};
-use std::{borrow::Cow, cell::RefCell, collections::BTreeMap, io::Write, sync::LazyLock};
+use luciddesk_core::{Classification, GraphicsPreferences, RenderMode};
+use std::{borrow::Cow, cell::RefCell, collections::BTreeMap, io::Write, sync::{Arc, LazyLock}};
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -217,10 +217,10 @@ fn shortcut_label(key: &str, bits: &str) -> Result<String, StoreError> {
     Ok(parts.join("+"))
 }
 
-fn classification(doc: &DocumentMut) -> Result<(String, luciddesk_core::Classification), StoreError> {
-    let raw = string(doc, &DEFAULT_DOCUMENT, &["desktop", "classification"])?;
-    let rules = serde_json::from_str(&raw).map_err(io)?;
-    Ok((raw, rules))
+fn classification_text(doc: &DocumentMut) -> Result<&str, StoreError> {
+    field(doc, &DEFAULT_DOCUMENT, &["desktop", "classification"])
+        .as_str()
+        .ok_or_else(|| error("desktop.classification must be a string"))
 }
 
 fn validate_sections(doc: &DocumentMut) -> Result<(), StoreError> {
@@ -354,7 +354,15 @@ fn decode_panel_options(doc: &DocumentMut) -> Result<String, StoreError> {
     ))
 }
 
+#[cfg(test)]
 pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, StoreError> {
+    decode_config(doc, None).map(|(values, _)| values)
+}
+
+fn decode_config(
+    doc: &DocumentMut,
+    current: Option<&ConfigFile>,
+) -> Result<(BTreeMap<String, String>, Arc<Classification>), StoreError> {
     validate_sections(doc)?;
     let defaults = &*DEFAULT_DOCUMENT;
     let s = |p: &[&str]| string(doc, defaults, p);
@@ -362,8 +370,20 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let mut map = BTreeMap::new();
     decode_appearance(doc, &mut map)?;
     map.insert("pane_options".into(), decode_panel_options(doc)?);
-    let (_, rules) = classification(doc)?;
-    rules.validate().map_err(error)?;
+    // Changing a theme or hotkey must not recompile every classification regex.
+    let raw = classification_text(doc)?;
+    let rules = if let Some(active) = current && classification_text(&active.doc)? == raw {
+        Arc::clone(&active.classification)
+    } else {
+        let rules: Classification = serde_json::from_str(raw).map_err(io)?;
+        // Check changed settings only. Users must still be able to open and
+        // repair a legacy target, or save unrelated settings without touching it.
+        if current.is_some() && rules.rules.iter().any(|rule| rule.target_panel >= i64::MAX as u64) {
+            return Err(error("classification target panel ID is outside the supported range"));
+        }
+        rules.validate().map_err(error)?;
+        Arc::new(rules)
+    };
     let language = s(&["language"])?;
     validate_language(&language)?;
     map.insert("language".into(), language);
@@ -406,7 +426,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
             u8::from(b(&["preview", "enabled"])?),
         ),
     );
-    Ok(map)
+    Ok((map, rules))
 }
 
 // Only the comparison keys use workspace precision. Validate the original
@@ -630,7 +650,7 @@ fn settings(doc: &DocumentMut) -> BTreeMap<String, SettingValue> {
     }
     result
 }
-// Callers validate the completed document through decode (preview) or commit (save).
+// Both preview and commit validate the completed document through decode_config.
 fn patch_settings<'a>(doc: &'a DocumentMut, updates: &BTreeMap<String, SettingValue>) -> Result<Cow<'a, DocumentMut>, StoreError> {
     let current = settings(doc);
     let mut next = Cow::Borrowed(doc);
@@ -644,13 +664,6 @@ fn patch_settings<'a>(doc: &'a DocumentMut, updates: &BTreeMap<String, SettingVa
         }
         let parts: Vec<_> = path.split('.').collect();
         if old != proposed || (path == "appearance.solid.color" && get(doc, &parts).is_none()) {
-            // Existing configurations must still open so a bad legacy target can be removed.
-            if path == "desktop.classification" && let SettingValue::Text(raw) = proposed {
-                let rules: luciddesk_core::Classification = serde_json::from_str(raw).map_err(io)?;
-                if rules.rules.iter().any(|rule| rule.target_panel >= i64::MAX as u64) {
-                    return Err(error("classification target panel ID is outside the supported range"));
-                }
-            }
             set(next.to_mut(), &parts, proposed.item());
         }
     }
@@ -716,18 +729,20 @@ pub(super) struct ConfigFile {
     pub source: String,
     pub doc: DocumentMut,
     pub values: BTreeMap<String, String>,
+    classification: Arc<Classification>,
     pub changes: u64,
     pub pending_cleanup: bool,
 }
 impl ConfigFile {
     pub fn parse(path: PathBuf, source: String) -> Result<Self, StoreError> {
         let doc = source.parse::<DocumentMut>().map_err(io)?;
-        let values = decode(&doc)?;
+        let (values, classification) = decode_config(&doc, None)?;
         Ok(Self {
             path,
             source,
             doc,
             values,
+            classification,
             changes: 0,
             pending_cleanup: false,
         })
@@ -753,7 +768,7 @@ impl ConfigFile {
         self.commit(doc)
     }
     fn commit(&mut self, mut doc: DocumentMut) -> Result<(), StoreError> {
-        let values = decode(&doc)?;
+        let (values, classification) = decode_config(&doc, Some(self))?;
         let mut source = doc.to_string();
         if source == self.source {
             return Ok(());
@@ -765,6 +780,7 @@ impl ConfigFile {
         atomic_write(&self.path, &source)?;
         self.doc = doc;
         self.values = values;
+        self.classification = classification;
         self.source = source;
         self.changes += 1;
         Ok(())
@@ -816,9 +832,24 @@ impl WorkspaceStore {
     /// Reads only the effective classification rules and their original text for conflict checks.
     /// # Errors
     /// Returns an error if the configuration is unavailable or the rules are malformed.
-    pub fn classification(&self) -> Result<(String, luciddesk_core::Classification), StoreError> {
+    pub fn classification(&self) -> Result<(String, Classification), StoreError> {
+        Ok((self.classification_text()?, (*self.classification_rules()?).clone()))
+    }
+
+    /// The exact JSON used for optimistic conflict checks, without copying unrelated settings.
+    /// # Errors
+    /// Returns an error if the application configuration is unavailable.
+    pub fn classification_text(&self) -> Result<String, StoreError> {
         let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
-        classification(&config.borrow().doc)
+        Ok(classification_text(&config.borrow().doc)?.to_owned())
+    }
+
+    /// The immutable, validated rules used by desktop audits. Never retain compiled regexes here.
+    /// # Errors
+    /// Returns an error if the application configuration is unavailable.
+    pub fn classification_rules(&self) -> Result<Arc<Classification>, StoreError> {
+        let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
+        Ok(Arc::clone(&config.borrow().classification))
     }
 
     /// Reads effective named settings without disk access. Unknown TOML fields are not exposed.
@@ -835,7 +866,7 @@ impl WorkspaceStore {
         let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
         let config = config.borrow();
         let next = patch_settings(&config.doc, updates)?;
-        decode(&next)?;
+        decode_config(&next, Some(&config))?;
         Ok(settings(&next))
     }
     /// Saves a validated patch with one atomic replacement and at most one notification.
