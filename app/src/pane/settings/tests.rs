@@ -1002,18 +1002,48 @@ fn backup_in_progress_preserves_policy_controls_and_prevents_duplicate_jobs() {
 }
 
 #[test]
-fn backup_page_groups_policy_before_manual_actions_in_every_language() {
+fn backup_page_groups_overview_recent_policy_and_maintenance_in_every_language() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             for busy in [false, true] {
                 let mut body = scene(800.0, 560.0, 6, false,
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 let undo = std::path::PathBuf::from("before-restore.db");
-                let view = recovery::View { busy, undo: Some(undo.clone()), ..Default::default() };
+                let records = vec![
+                    recovery::Record {
+                        path: "manual-1.db".into(),
+                        date: "2026-12-31 04:15".into(),
+                        kind: recovery::BackupKind::Manual,
+                        bytes: 14_200,
+                    },
+                    recovery::Record {
+                        path: "auto-1.db".into(),
+                        date: "2026-12-30 22:40".into(),
+                        kind: recovery::BackupKind::Automatic,
+                        bytes: 14_100,
+                    },
+                ];
+                let view = recovery::View {
+                    busy,
+                    undo: Some(undo.clone()),
+                    records: records.into(),
+                    ..Default::default()
+                };
                 layout::backup_page(&mut body, 800.0, &view, Default::default(), false, false);
                 let find = |predicate: fn(&Action) -> bool| {
                     body.controls.iter().find(|c| predicate(&c.action)).unwrap()
                 };
+                let create = find(|a| matches!(a, Action::Change(Event::CreateBackup)));
+                let export = find(|a| matches!(a, Action::Change(Event::ExportBackup)));
+                let open_backups = find(|a| matches!(a, Action::Change(Event::OpenBackups)));
+                let rollback = body
+                    .controls
+                    .iter()
+                    .find(|c| matches!(&c.action, Action::Change(Event::RestoreBackupPath(path)) if path == &undo))
+                    .unwrap();
+                let restore = find(|a| matches!(a, Action::Change(Event::RestoreBackup)));
+                let view_all = find(|a| matches!(a, Action::Page(9)));
+                let record_menu = find(|a| matches!(a, Action::BackupRecord(_)));
                 let policy = body
                     .controls
                     .iter()
@@ -1024,22 +1054,143 @@ fn backup_page_groups_policy_before_manual_actions_in_every_language() {
                             if options.iter().any(|(_, action, _)| matches!(action, Action::BackupPolicy(_)))
                     ))
                     .unwrap();
-                let create = find(|a| matches!(a, Action::Change(Event::CreateBackup)));
-                let restore = find(|a| matches!(a, Action::Change(Event::RestoreBackup)));
-                let rollback = find(|a| matches!(a, Action::Change(Event::RestoreBackupPath(_))));
-                let advanced = find(|a| matches!(a, Action::BackupAdvanced));
-                assert!(policy.bounds.bottom <= create.bounds.top);
-                assert!(restore.bounds.bottom <= rollback.bounds.top);
-                assert!(rollback.bounds.bottom <= advanced.bounds.top);
-                for control in [create, restore, rollback] { assert_eq!(control.enabled, !busy); }
-                assert!(matches!(&rollback.action, Action::Change(Event::RestoreBackupPath(path)) if path == &undo));
+                let maintenance = find(|a| matches!(a, Action::BackupAdvanced));
+                assert!(matches!(create.kind, ControlKind::PrimaryButton));
+                assert!(matches!(rollback.kind, ControlKind::PrimaryButton));
+                assert!(matches!(maintenance.kind, ControlKind::SectionDisclosure { .. }));
+                assert!(create.bounds.bottom <= rollback.bounds.top);
+                assert!(rollback.bounds.bottom <= restore.bounds.top);
+                assert!(restore.bounds.bottom <= record_menu.bounds.top);
+                assert!(record_menu.bounds.bottom <= policy.bounds.top);
+                assert!(policy.bounds.bottom <= maintenance.bounds.top);
+                for control in [create, export, rollback, restore, record_menu] {
+                    assert_eq!(control.enabled, !busy);
+                }
+                for control in [open_backups, view_all, maintenance] {
+                    assert!(control.enabled);
+                }
                 for pair in body.cards.windows(2) {
                     assert!(pair[0].bottom <= pair[1].top, "backup cards overlap");
                 }
                 assert!(body.text.iter().any(|(_, text, _)| text ==
                     crate::i18n::text("ui-backups-contain-settings-and-layouts-not-your-actual-files")));
+                if locale == 0 && !busy {
+                    let mut expanded = scene(940.0, 640.0, 6, false,
+                        (PanelTheme::Dark, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+                    layout::backup_page(&mut expanded, 940.0, &view, recovery::Policy::default(), true, false);
+                    let mut full = with_titlebar(expanded, 940.0, false);
+                    full.scroll_to(940.0, 640.0, &mut 0.0);
+                    let _apartment = crate::pane::test_support::apartment();
+                    let painter = Painter::new().unwrap();
+                    let device = GpuDevice::new_warp().unwrap();
+                    for dark in [false, true] {
+                        let bitmap = super::super::canvas::Offscreen::new(&device, 940, 640).unwrap();
+                        painter.paint(&bitmap.target, &full, 940.0, 640.0, 1.0, dark,
+                            false, None, None, &std::collections::HashMap::default()).unwrap();
+                        assert!(bitmap.pixels().unwrap().as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+                    }
+                }
             }
         });
+    }
+}
+
+#[test]
+fn backup_rows_target_the_displayed_snapshots_and_respect_busy_state() {
+    for busy in [false, true] {
+        let view = recovery::View {
+            busy,
+            records: (0..8).map(|i| recovery::Record {
+                path: format!("manual-{i}.db").into(),
+                date: format!("2026/12/31 00:0{i}"),
+                kind: recovery::BackupKind::Manual,
+                bytes: 4096,
+            }).collect(),
+            ..recovery::View::default()
+        };
+        for (page, offset, expected) in [(6, 0, 0..3), (9, 0, 0..6), (9, 6, 6..8)] {
+            let mut body = scene(800.0, 560.0, page, false,
+                (PanelTheme::Dark, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+            if page == 6 {
+                layout::backup_page(&mut body, 800.0, &view, recovery::Policy::default(), true, false);
+            } else {
+                layout::backup_history(&mut body, 800.0, &view, offset);
+            }
+            let mut restore = Vec::new();
+            let mut more = Vec::new();
+            for control in &body.controls {
+                match &control.action {
+                    Action::Change(Event::RestoreBackupPath(path)) => {
+                        assert_eq!(control.enabled, !busy);
+                        restore.push(path);
+                    }
+                    Action::BackupRecord(path) => {
+                        assert_eq!(control.enabled, !busy);
+                        more.push(path);
+                    }
+                    Action::Change(Event::OpenBackups | Event::OpenConfigDirectory) => assert!(control.enabled),
+                    Action::Change(Event::ReloadConfig) => assert_eq!(control.enabled, !busy),
+                    Action::BackupPage(direction) => assert_eq!(control.enabled, (*direction < 0) == (offset > 0)),
+                    _ => {}
+                }
+            }
+            assert_eq!(restore, more);
+            assert_eq!(restore, expected.map(|i| &view.records[i].path).collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn backup_history_refresh_cancels_a_click_on_a_replaced_snapshot() {
+    let history = |paths: [&str; 2]| {
+        let view = recovery::View {
+            records: paths.into_iter().map(|path| recovery::Record {
+                path: path.into(),
+                date: "2026/12/31 00:00".into(),
+                kind: recovery::BackupKind::Manual,
+                bytes: 4096,
+            }).collect(),
+            ..recovery::View::default()
+        };
+        let mut body = scene(800.0, 560.0, 9, false,
+            (PanelTheme::Dark, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+        layout::backup_history(&mut body, 800.0, &view, 0);
+        body
+    };
+    let before = history(["one.db", "two.db"]);
+    let after = history(["new.db", "one.db"]);
+    for (index, control) in before.controls.iter().enumerate() {
+        let (Action::Change(Event::RestoreBackupPath(path)) | Action::BackupRecord(path)) = &control.action
+            else { continue; };
+        assert!(before.general_pointer_still_valid(&before, index));
+        assert!(!after.general_pointer_still_valid(&before, index));
+        let focus = after.general_focus(&before, index);
+        if path.ends_with("one.db") {
+            let moved = &after.controls[focus.unwrap()];
+            assert!(matches!(&moved.action,
+                Action::Change(Event::RestoreBackupPath(current)) | Action::BackupRecord(current) if current == path));
+        } else {
+            assert!(focus.is_none());
+        }
+    }
+}
+
+#[test]
+fn failed_history_scan_does_not_claim_there_are_no_backups() {
+    let view = recovery::View {
+        status: recovery::Status::Failed(recovery::Message::key("backup-history-unavailable")),
+        ..recovery::View::default()
+    };
+    for page in [6, 9] {
+        let mut body = scene(800.0, 560.0, page, false,
+            (PanelTheme::Dark, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+        if page == 6 {
+            layout::backup_page(&mut body, 800.0, &view, recovery::Policy::default(), false, false);
+        } else {
+            layout::backup_history(&mut body, 800.0, &view, 0);
+        }
+        assert!(body.controls.iter().any(|c| matches!(c.action, Action::BackupStatus)));
+        assert!(!body.text.iter().any(|(_, label, _)| label == crate::i18n::text("ui-no-backups")));
     }
 }
 
@@ -1054,10 +1205,10 @@ fn backup_offset_steps_back_to_last_valid_page_when_tail_records_are_removed() {
 }
 
 #[test]
-fn advanced_backup_page_shows_reload_success_on_the_reload_row() {
+fn backup_maintenance_shows_reload_success_on_the_reload_row() {
     let message = crate::i18n::text("configuration-reloaded");
     for reload_succeeded in [false, true] {
-        let mut body = scene(800.0, 560.0, 10, false,
+        let mut body = scene(800.0, 560.0, 6, false,
             (PanelTheme::Dark, Backdrop::Mica), Default::default());
         let view = recovery::View::default();
         layout::backup_page(&mut body, 800.0, &view, Default::default(), true, reload_succeeded);
@@ -1066,14 +1217,20 @@ fn advanced_backup_page_shows_reload_success_on_the_reload_row() {
 }
 
 #[test]
-fn advanced_backup_reload_feedback_is_scoped_to_one_page_visit() {
+fn backup_history_and_reload_feedback_reset_on_navigation() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-    let mut feedback = Rc::new(Cell::new(true));
-    let previous = Rc::downgrade(&feedback);
-    host::sync_backup_page(&state, 10, 6, &mut feedback);
+    let mut feedback = Some(Rc::new(Cell::new(true)));
+    let previous = Rc::downgrade(feedback.as_ref().unwrap());
+    let mut offset = 6;
+    host::sync_backup_page(&state, 6, 6, &mut feedback, &mut offset);
+    assert!(feedback.as_ref().unwrap().get());
+    host::sync_backup_page(&state, 6, 9, &mut feedback, &mut offset);
     assert!(previous.upgrade().is_none());
-    host::sync_backup_page(&state, 6, 10, &mut feedback);
-    assert!(!feedback.get());
+    assert!(feedback.is_none());
+    assert_eq!(offset, 0);
+    offset = 12;
+    host::sync_backup_page(&state, 9, 6, &mut feedback, &mut offset);
+    assert_eq!(offset, 0);
 }
 
 #[test]
@@ -1451,6 +1608,11 @@ fn custom_frame_keeps_caption_buttons_and_resize_edges_separate() {
         3
     );
 }
+fn settings_pages() -> impl Iterator<Item = (usize, bool)> {
+    [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15].into_iter()
+        .map(|page| (page, false)).chain([(6, true)])
+}
+
 #[test]
 fn settings_layout_and_rendering_at_multiple_scales() {
     let _apartment = crate::pane::test_support::apartment();
@@ -1461,7 +1623,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
         for (viewport_width, viewport_height) in [(800.0, 560.0), (940.0, 620.0)] {
             for at_bottom in [false, true] {
                 for scale in [1.0, 1.5, 2.0] {
-                    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
+                    for (page, maintenance) in settings_pages() {
                         for dark in [false, true] {
                             let mut body = layout::scene_with_mica(
                                 viewport_width,
@@ -1491,7 +1653,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                 },
                                 layout::SceneOptions { arrangement: layout_defaults::Mode::Free, ..Default::default() },
                             );
-                            if matches!(page, 6 | 9 | 10) {
+                            if matches!(page, 6 | 9) {
                                 let view = recovery::View {
                                     status: recovery::Status::Info(recovery::Message::Text("手动备份成功 · 上次备份：今天 14:32".into())),
                                     records: (0..5)
@@ -1514,7 +1676,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                         viewport_width,
                                         &view,
                                         recovery::Policy::default(),
-                                        page == 10,
+                                        maintenance,
                                         false,
                                     );
                                 }
@@ -1643,8 +1805,8 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                         (4, false) => "settings-search-light.bmp",
                                         (9, true) => "settings-backup-history-dark.bmp",
                                         (9, false) => "settings-backup-history-light.bmp",
-                                        (10, true) => "settings-backup-advanced-dark.bmp",
-                                        (10, false) => "settings-backup-advanced-light.bmp",
+                                        (6, true) if maintenance => "settings-backup-advanced-dark.bmp",
+                                        (6, false) if maintenance => "settings-backup-advanced-light.bmp",
                                         (6, true) => "settings-backup-dark.bmp",
                                         (6, false) => "settings-backup-light.bmp",
                                         (7, true) => "settings-colors-dark.bmp",
@@ -1746,7 +1908,7 @@ fn font_picker_fits_minimum_window_and_exposes_list_and_reset() {
 
 #[test]
 fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
-    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
+    for (page, maintenance) in settings_pages() {
         for width in [800.0, 940.0, 1440.0] {
             let build = || {
                 let mut body = scene(
@@ -1777,12 +1939,12 @@ fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
                 };
                 match page {
                     5 => layout::about_status(&mut body, width, false),
-                    6 | 10 => layout::backup_page(
+                    6 => layout::backup_page(
                         &mut body,
                         width,
                         &view,
                         recovery::Policy::default(),
-                        page == 10,
+                        maintenance,
                         false,
                     ),
                     8 => layout::folder_defaults(
@@ -2938,15 +3100,17 @@ fn all_languages_layout_and_render_without_control_overflow() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
-            let pages = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16];
+            let pages = [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15, 16];
             for (page, app, panel, suffix) in pages.into_iter()
                 .map(|page| (page, PanelTheme::Light, None, ""))
                 .chain([
+                    (6, PanelTheme::Light, None, "-maintenance"),
                     (0, PanelTheme::System, Some(PanelTheme::Wallpaper), "-panels"),
                     (0, PanelTheme::Wallpaper, None, "-app"),
                     (0, PanelTheme::Light, Some(PanelTheme::Dark), "-custom"),
                 ])
             {
+                let maintenance = suffix == "-maintenance";
                 let width = 800.0;
                 let height = MIN_HEIGHT;
                 let material = if page == 7 {
@@ -2975,12 +3139,12 @@ fn all_languages_layout_and_render_without_control_overflow() {
                         folder::EntryMode::Inline,
                     ),
                     9 => layout::backup_history(&mut body, width, &recovery::View::default(), 0),
-                    6 | 10 => layout::backup_page(
+                    6 => layout::backup_page(
                         &mut body,
                         width,
                         &recovery::View::default(),
                         recovery::Policy::default(),
-                        page == 10,
+                        maintenance,
                         false,
                     ),
                     11 => layout::fonts(&mut body, width, &fonts::installed(), 0),
@@ -3643,7 +3807,7 @@ fn grouped_navigation_keeps_routes_selection_and_scrolling_in_all_languages() {
             }).collect();
             assert!(headings.starts_with(&[13, 0, 4, 6]));
             assert_ne!(entries[1].icon, entries[2].icon);
-            for (page, selected_page) in [(13, 13), (7, 0), (9, 6), (10, 6), (5, 5)] {
+            for (page, selected_page) in [(13, 13), (7, 0), (9, 6), (6, 6), (5, 5)] {
                 for (height, mut offset) in [
                     (260.0, 0.0), (600.0, 0.0), (900.0, 0.0),
                     (260.0, 1000.0), (600.0, 1000.0), (900.0, 1000.0),

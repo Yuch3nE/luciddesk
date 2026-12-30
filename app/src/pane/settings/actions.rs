@@ -32,7 +32,7 @@ pub(super) struct Context<'a> {
     pub dark: bool,
     pub scale: f32,
     pub backup_view: &'a recovery::View,
-    pub reload_succeeded: &'a Rc<std::cell::Cell<bool>>,
+    pub maintenance: &'a mut Option<Rc<std::cell::Cell<bool>>>,
     pub font_search: windows_sys::Win32::Foundation::HWND,
     pub all_fonts: &'a [String],
 
@@ -118,8 +118,9 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::Change(Event::ReloadConfig) => {
-            context.reload_succeeded.set(false);
-            let feedback = Rc::downgrade(context.reload_succeeded);
+            let Some(feedback) = context.maintenance.as_ref() else { return false; };
+            feedback.set(false);
+            let feedback = Rc::downgrade(feedback);
             recovery::request_with_success(state, &Event::ReloadConfig, move || {
                 if let Some(feedback) = feedback.upgrade() {
                     feedback.set(true);
@@ -128,12 +129,11 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             });
         }
         Action::BackupAdvanced => {
-            *context.page = 10;
+            *context.maintenance = context.maintenance.is_none().then(Rc::default);
             invalidate = true;
-            *context.focus = None;
         }
         Action::BackupPage(direction) => {
-            let count = 6;
+            let count = BACKUP_PAGE_SIZE;
             *context.backup_offset = if *direction < 0 {
                 context.backup_offset.saturating_sub(count)
             } else {
@@ -170,7 +170,6 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     return;
                 }
                 let rows = vec![
-                    crate::pane::menu::entry(1, crate::i18n::text("ui-restore-06f9"), "\u{e777}", ""),
                     crate::pane::menu::entry(2, crate::i18n::text("ui-export"), "\u{ede1}", ""),
                     crate::pane::menu::entry(0, "", "", ""),
                     crate::pane::menu::entry(3, crate::i18n::text("ui-delete"), "\u{e74d}", ""),
@@ -183,7 +182,6 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     rows,
                 );
                 let event = match result {
-                    1 => Some(Event::RestoreBackupPath(path)),
                     2 => Some(Event::ExportBackupPath(path)),
                     3 => Some(Event::DeleteBackup(path)),
                     _ => None,

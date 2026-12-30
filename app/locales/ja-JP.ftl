@@ -705,9 +705,6 @@ ui-about = { "このアプリについて" }
 # 管理备份
 ui-manage-backups = { "バックアップを管理" }
 
-# 高级选项
-ui-advanced-options = { "詳細設定" }
-
 # 配色
 ui-colors = { "配色" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "ディスク
 # 重新加载
 ui-reload = { "再読み込み" }
 
-# 导出当前配置
-ui-export-configuration = { "設定をエクスポート" }
-
 backup-status-pending = バックアップ状態はまだ取得されていません。
+backup-protection-title = { "設定の保護" }
+backup-status-protected = { "自動バックアップ有効" }
+backup-status-manual-only = { "手動のみ" }
+backup-status-busy = { "処理中" }
+backup-status-failed = { "失敗" }
+backup-latest-summary = { "最新：" }{ $date }{ "（" }{ $kind }{ "）· 計 " }{ $count }{ " 件" }
+backup-empty-summary = { "バックアップはまだありません。最初のバックアップを作成して設定とレイアウトを保存できます。" }
+backup-export-short = { "エクスポート" }
+backup-recent-title = { "最近のバックアップ" }
+backup-count-badge = { "計 " }{ $count }{ " 件" }
+backup-view-all = { "すべて表示" }
+backup-empty-history-hint = { "手動または自動で作成したバックアップがここに表示されます。" }
+backup-policy-section = { "自動バックアップ設定" }
+backup-maintenance-summary = { "設定フォルダー・再読み込み" }
+backup-config-folder-description = { "エクスプローラーでローカル設定フォルダーを開きます。" }
 
 # 失败
 ui-failed = { "失敗" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "上限を超えた
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "手動操作" }
-
 # 立即备份
 ui-back-up-now = { "今すぐバックアップ" }
 
 # 从文件恢复…
 ui-restore-from-file = { "ファイルから復元…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "既存のバックアップを表示、復元、エクスポート、削除します。" }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "この復元を元に戻す" }

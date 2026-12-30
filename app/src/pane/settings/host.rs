@@ -8,11 +8,10 @@ use super::*;
 use crate::error_report::error_in;
 
 pub(super) fn clamp_backup_offset(offset: usize, total: usize) -> usize {
-    const PAGE_SIZE: usize = 6;
     if offset < total {
         offset
     } else {
-        total.saturating_sub(1) / PAGE_SIZE * PAGE_SIZE
+        total.saturating_sub(1) / BACKUP_PAGE_SIZE * BACKUP_PAGE_SIZE
     }
 }
 
@@ -20,14 +19,15 @@ pub(super) fn sync_backup_page(
     state: &Rc<RefCell<PaneApp>>,
     previous: usize,
     page: usize,
-    reload_succeeded: &mut Rc<Cell<bool>>,
+    maintenance: &mut Option<Rc<Cell<bool>>>,
+    offset: &mut usize,
 ) {
     if previous == page {
         return;
     }
-    if previous == 10 || page == 10 {
-        *reload_succeeded = Rc::default();
-    }
+    // Drop outstanding reload feedback when leaving the expanded section.
+    *maintenance = None;
+    *offset = 0;
     if matches!(page, 6 | 9) {
         recovery::refresh_history(state);
     }
@@ -233,7 +233,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut classification_summary = classification::summary(&state.borrow().store);
     let mut startup = crate::startup::Controller::new(state.borrow().startup.clone());
     let mut backup_view = recovery::View::default();
-    let mut reload_succeeded = Rc::new(Cell::new(false));
+    let mut maintenance: Option<Rc<Cell<bool>>> = None;
     let mut backup_policy = recovery::Policy::default();
     let mut backup_offset = 0usize;
     let mut timer = motions::FrameTimer::default();
@@ -486,7 +486,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     toggle_motion.clear();
                     page = target;
                     program_probes.sync(hwnd, page, msg, wp);
-                    sync_backup_page(&state, page_before, page, &mut reload_succeeded);
+                    sync_backup_page(&state, page_before, page, &mut maintenance, &mut backup_offset);
                     scene_key = None;
                     scroll.jump(0.0);
                     focus = None;
@@ -580,7 +580,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     desktop = current;
                     diagnostics_copied = false;
                 }
-                if matches!(page, 6 | 9 | 10) {
+                if matches!(page, 6 | 9) {
                     let fresh = recovery::view(&state);
                     snapshot_changed |= fresh != backup_view;
                     backup_view = fresh;
@@ -678,7 +678,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         let updates = updates.borrow();
                         (updates.status(), updates.route_key(), updates.release_page(), updates.last_checked().map(str::to_owned))
                     }), startup_state, startup_busy,
-                    classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
+                    classification_summary, navigation_offset.to_bits(), maintenance.as_ref().map(|feedback| feedback.get())),
             );
             if scroll_page != page {
                 scroll.jump(0.0);
@@ -735,11 +735,11 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     }
                     if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
                     if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }
-                    if matches!(page,6|9|10) {
+                    if matches!(page, 6 | 9) {
                         if page == 9 {
                             layout::backup_history(&mut body, w, &backup_view, backup_offset);
                         } else {
-                            layout::backup_page(&mut body, w, &backup_view, backup_policy, page == 10, reload_succeeded.get());
+                            layout::backup_page(&mut body, w, &backup_view, backup_policy, maintenance.is_some(), maintenance.as_ref().is_some_and(|feedback| feedback.get()));
                         }
                     }
                     if page == 5 {
@@ -754,7 +754,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 scroll.constrain(full.scroll_max);
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
-                if page == GENERAL_PAGE && let Some(old) = &cached_scene {
+                if matches!(page, GENERAL_PAGE | 6 | 9) && let Some(old) = &cached_scene {
                     focus = focus.and_then(|index| full.general_focus(old, index));
                     if focus.is_none() { keyboard_focus = false; }
                     pressed = pressed.filter(|&index| full.general_pointer_still_valid(old, index));
@@ -1129,7 +1129,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     action_sender: &action_sender,
                     program_wake: &program_probes.wake,
                     state: &state, hwnd, selected, appearance, dark, scale, backup_view: &backup_view, font_search: font_editor.hwnd, all_fonts: &all_fonts,
-                    reload_succeeded: &reload_succeeded,
+                    maintenance: &mut maintenance,
                     page: &mut page,
                     editing_theme: &mut editing_theme,
                     selected_plugin: &mut selected_plugin,
@@ -1161,7 +1161,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             if page != page_before {
                 controls::cancel_dropdown(hwnd);
                 program_probes.sync(hwnd, page, msg, wp);
-                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
+                sync_backup_page(&state, page_before, page, &mut maintenance, &mut backup_offset);
             } else if matches!(page, 6 | 9) && msg == WM_ACTIVATEAPP && wp != 0 {
                 recovery::refresh_history(&state);
             }

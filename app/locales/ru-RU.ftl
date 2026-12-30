@@ -705,9 +705,6 @@ ui-about = { "О программе" }
 # 管理备份
 ui-manage-backups = { "Управление копиями" }
 
-# 高级选项
-ui-advanced-options = { "Дополнительные параметры" }
-
 # 配色
 ui-colors = { "Цвета" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "Прочит
 # 重新加载
 ui-reload = { "Перезагрузить" }
 
-# 导出当前配置
-ui-export-configuration = { "Экспорт настроек" }
-
 backup-status-pending = Состояние резервного копирования ещё не получено.
+backup-protection-title = { "Защита настроек" }
+backup-status-protected = { "Автокопии включены" }
+backup-status-manual-only = { "Только вручную" }
+backup-status-busy = { "Выполняется" }
+backup-status-failed = { "Ошибка" }
+backup-latest-summary = { "Последняя: " }{ $date }{ " (" }{ $kind }{ ") · всего " }{ $count }
+backup-empty-summary = { "Копий пока нет. Создайте первую копию, чтобы защитить настройки и макет." }
+backup-export-short = { "Экспорт" }
+backup-recent-title = { "Недавние копии" }
+backup-count-badge = { "Всего " }{ $count }
+backup-view-all = { "Показать все" }
+backup-empty-history-hint = { "Ручные и автоматические копии появятся здесь." }
+backup-policy-section = { "Параметры автокопий" }
+backup-maintenance-summary = { "Папка настроек, перезагрузка" }
+backup-config-folder-description = { "Открыть локальную папку конфигурации в Проводнике." }
 
 # 失败
 ui-failed = { "Ошибка" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "Старые ав�
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "Ручные действия" }
-
 # 立即备份
 ui-back-up-now = { "Создать копию" }
 
 # 从文件恢复…
 ui-restore-from-file = { "Восстановить из файла…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "Просматривайте, восстанавливайте, экспортируйте или удаляйте копии." }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "Отменить восстановление" }

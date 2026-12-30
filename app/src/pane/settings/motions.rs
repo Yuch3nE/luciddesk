@@ -574,7 +574,7 @@ impl InterfaceMotion {
             };
             let check = matches!(control.kind, ControlKind::Checkbox);
             let slider = matches!(control.kind, ControlKind::Slider(_));
-            let row = matches!(control.kind, ControlKind::Row | ControlKind::ForwardRow);
+            let row = matches!(control.kind, ControlKind::Row);
             let selectable = navigation || row || matches!(control.kind, ControlKind::Segment);
             let hoverable = hoverable
                 || (control.enabled
@@ -583,7 +583,6 @@ impl InterfaceMotion {
                         ControlKind::Toggle
                             | ControlKind::Slider(_)
                             | ControlKind::Row
-                            | ControlKind::ForwardRow
                             | ControlKind::BackButton
                             | ControlKind::FooterLink
                             | ControlKind::ResetPill

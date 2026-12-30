@@ -705,9 +705,6 @@ ui-about = { "정보" }
 # 管理备份
 ui-manage-backups = { "백업 관리" }
 
-# 高级选项
-ui-advanced-options = { "고급 옵션" }
-
 # 配色
 ui-colors = { "색상" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "디스크의
 # 重新加载
 ui-reload = { "다시 불러오기" }
 
-# 导出当前配置
-ui-export-configuration = { "설정 내보내기" }
-
 backup-status-pending = 백업 상태를 아직 가져오지 못했습니다.
+backup-protection-title = { "설정 보호" }
+backup-status-protected = { "자동 백업 켜짐" }
+backup-status-manual-only = { "수동 전용" }
+backup-status-busy = { "진행 중" }
+backup-status-failed = { "실패" }
+backup-latest-summary = { "최근 백업: " }{ $date }{ " (" }{ $kind }{ ") · 총 " }{ $count }{ "개" }
+backup-empty-summary = { "아직 백업이 없습니다. 첫 백업을 만들어 설정과 레이아웃을 보호하세요." }
+backup-export-short = { "내보내기" }
+backup-recent-title = { "최근 백업" }
+backup-count-badge = { "총 " }{ $count }{ "개" }
+backup-view-all = { "모두 보기" }
+backup-empty-history-hint = { "수동 또는 자동 백업을 만들면 여기에 표시됩니다." }
+backup-policy-section = { "자동 백업 정책" }
+backup-maintenance-summary = { "설정 폴더, 다시 불러오기" }
+backup-config-folder-description = { "파일 탐색기에서 로컬 설정 폴더를 엽니다." }
 
 # 失败
 ui-failed = { "실패" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "한도를 초과�
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "수동 작업" }
-
 # 立即备份
 ui-back-up-now = { "지금 백업" }
 
 # 从文件恢复…
 ui-restore-from-file = { "파일에서 복원…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "기존 백업을 확인, 복원, 내보내기 또는 삭제합니다." }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "이 복원 실행 취소" }

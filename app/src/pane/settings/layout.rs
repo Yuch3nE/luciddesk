@@ -1186,7 +1186,7 @@ pub(super) fn scene_with_mica(
             plugin.is_none()
                 && (page == *id
                     || (matches!(page, 7 | ACCENT_COLOR_PAGE) && *id == 0)
-                    || (matches!(page, 9 | 10) && *id == 6))
+                    || (page == 9 && *id == 6))
         }
         _ => false,
     });
@@ -1195,7 +1195,6 @@ pub(super) fn scene_with_mica(
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
             match page {
                 9 => crate::i18n::text("ui-manage-backups"),
-                10 => crate::i18n::text("ui-advanced-options"),
                 ACCENT_COLOR_PAGE => crate::i18n::text("ui-accent-color"),
                 _ => crate::i18n::text("ui-colors"),
             },
@@ -1408,15 +1407,44 @@ fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Con
     );
 }
 
-fn backup_failure(form: &mut SettingsForm<'_>, view: &recovery::View) -> bool {
-    let recovery::Status::Failed(message) = &view.status else { return false; };
+fn backup_count(view: &recovery::View) -> Option<String> {
+    let count = view.records.len();
+    (count > 0).then(|| crate::i18n::format("backup-count-badge", &[("count", count.to_string())]))
+}
+
+fn backup_rows(form: &mut SettingsForm<'_>, view: &recovery::View, offset: usize, count: usize) {
+    if view.records.is_empty() {
+        // A failed history scan does not mean the backup folder is empty.
+        if !matches!(view.status, recovery::Status::Failed(_)) {
+            form.info(crate::i18n::text("ui-no-backups"), crate::i18n::text("backup-empty-history-hint"));
+        }
+        return;
+    }
+    form.group(|form| {
+        for record in view.records.iter().skip(offset).take(count) {
+            form.backup_record_row(record);
+        }
+    });
+}
+
+fn backup_controls(controls: &mut [Control], view: &recovery::View) {
+    for control in controls {
+        match &control.action {
+            Action::Change(event) => control.enabled &= view.allows(event),
+            Action::BackupRecord(_) => control.enabled &= !view.busy,
+            _ => {}
+        }
+    }
+}
+
+fn backup_failure(form: &mut SettingsForm<'_>, view: &recovery::View) {
+    let recovery::Status::Failed(message) = &view.status else { return; };
     form.button(
         crate::i18n::text("ui-backup-status"),
         &message.render(),
         crate::i18n::text("ui-view-details"),
         Action::BackupStatus,
     );
-    true
 }
 
 pub(super) fn backup_page(
@@ -1424,23 +1452,95 @@ pub(super) fn backup_page(
     width: f32,
     view: &recovery::View,
     policy: recovery::Policy,
-    advanced: bool,
+    maintenance_open: bool,
     reload_succeeded: bool,
 ) {
+    use luciddesk_window::control_style as style;
+
     let first_control = s.controls.len();
-    let mut form = SettingsForm::new(
-        s,
-        width,
-        crate::i18n::text("ui-backups-contain-settings-and-layouts-not-your-actual-files"),
+    let mut form = SettingsForm::new(s, width, "");
+    form.backup_overview(view, policy);
+    if let Some(path) = &view.undo {
+        form.backup_undo_banner(path.clone());
+    }
+
+    let mut recent_actions = vec![(
+        style::FOLDER,
+        crate::i18n::text("ui-restore-from-file"),
+        Action::Change(Event::RestoreBackup),
+        true,
+    )];
+    if !view.records.is_empty() {
+        recent_actions.push((
+            style::HISTORY_ICON,
+            crate::i18n::text("backup-view-all"),
+            Action::Page(9),
+            true,
+        ));
+    }
+    form.backup_section_header(
+        crate::i18n::text("backup-recent-title"),
+        backup_count(view).as_deref(),
+        recent_actions,
     );
-    if advanced {
-        form.back(Action::Page(6));
-        backup_failure(&mut form, view);
-        form.section(crate::i18n::text("ui-configuration-maintenance"));
+    backup_rows(&mut form, view, 0, 3);
+
+    form.section(crate::i18n::text("backup-policy-section"));
+    form.group(|form| {
+        form.toggle(
+            crate::i18n::text("ui-automatic-backups"),
+            crate::i18n::text("ui-save-settings-and-layouts-at-the-chosen-interval"),
+            policy.enabled,
+            Action::BackupPolicy(recovery::Policy { enabled: !policy.enabled, ..policy }),
+        );
+        form.reveal("backup-policy", policy.enabled, |form| {
+            form.dropdown(
+                crate::i18n::text("ui-backup-interval"),
+                "",
+                [
+                    (5, "ui-5-minutes"),
+                    (15, "ui-15-minutes"),
+                    (30, "ui-30-minutes"),
+                    (60, "ui-60-minutes"),
+                ]
+                .into_iter()
+                .map(|(minutes, key)| (
+                    crate::i18n::text(key),
+                    Action::BackupPolicy(recovery::Policy { minutes, ..policy }),
+                    policy.minutes == minutes,
+                ))
+                .collect(),
+            );
+            form.dropdown(
+                crate::i18n::text("ui-keep-automatic-backups"),
+                crate::i18n::text("ui-older-automatic-backups-beyond-this-limit-are-removed"),
+                [
+                    (10, "ui-last-10"),
+                    (20, "ui-last-20"),
+                    (50, "ui-last-50"),
+                ]
+                .into_iter()
+                .map(|(keep, key)| (
+                    crate::i18n::text(key),
+                    Action::BackupPolicy(recovery::Policy { keep, ..policy }),
+                    policy.keep == keep,
+                ))
+                .collect(),
+            );
+        });
+    });
+
+    form.section_disclosure(
+        crate::i18n::text("ui-configuration-maintenance"),
+        crate::i18n::text("backup-maintenance-summary"),
+        maintenance_open,
+        Action::BackupAdvanced,
+    );
+    form.reveal("backup-maintenance", maintenance_open, |form| {
         form.group(|form| {
             form.button(
                 crate::i18n::text("ui-configuration-folder"),
-                "",
+                crate::i18n::text("backup-config-folder-description"),
                 crate::i18n::text("ui-open-folder"),
                 Action::Change(Event::OpenConfigDirectory),
             );
@@ -1454,113 +1554,14 @@ pub(super) fn backup_page(
                 crate::i18n::text("ui-reload"),
                 Action::Change(Event::ReloadConfig),
             );
-            form.button(
-                crate::i18n::text("ui-export-configuration"),
-                "",
-                crate::i18n::text("ui-export"),
-                Action::Change(Event::ExportBackup),
-            );
         });
-    } else {
-        if !backup_failure(&mut form, view) {
-            let status = view.status.render();
-            if view.busy {
-                form.busy(crate::i18n::text("ui-backup-status"), &status);
-            } else {
-                form.info(crate::i18n::text("ui-backup-status"), &status);
-            }
-        }
-        form.group(|form| {
-            form.toggle(
-                crate::i18n::text("ui-automatic-backups"),
-                crate::i18n::text("ui-save-settings-and-layouts-at-the-chosen-interval"),
-                policy.enabled,
-                Action::BackupPolicy(recovery::Policy { enabled: !policy.enabled, ..policy }),
-            );
-            form.reveal("backup-policy", policy.enabled, |form| {
-                form.dropdown(
-                    crate::i18n::text("ui-backup-interval"),
-                    "",
-                    [
-                        (5, "ui-5-minutes"),
-                        (15, "ui-15-minutes"),
-                        (30, "ui-30-minutes"),
-                        (60, "ui-60-minutes"),
-                    ]
-                    .into_iter()
-                    .map(|(minutes, key)| (
-                        crate::i18n::text(key),
-                        Action::BackupPolicy(recovery::Policy { minutes, ..policy }),
-                        policy.minutes == minutes,
-                    ))
-                    .collect(),
-                );
-                form.dropdown(
-                    crate::i18n::text("ui-keep-automatic-backups"),
-                    crate::i18n::text("ui-older-automatic-backups-beyond-this-limit-are-removed"),
-                    [
-                        (10, "ui-last-10"),
-                        (20, "ui-last-20"),
-                        (50, "ui-last-50"),
-                    ]
-                    .into_iter()
-                    .map(|(keep, key)| (
-                        crate::i18n::text(key),
-                        Action::BackupPolicy(recovery::Policy { keep, ..policy }),
-                        policy.keep == keep,
-                    ))
-                    .collect(),
-                );
-            });
-        });
-        form.section(crate::i18n::text("ui-backup-restore"));
-        form.group(|form| {
-            form.actions(
-                crate::i18n::text("ui-manual-actions"),
-                "",
-                vec![
-                    (
-                        crate::i18n::text("ui-back-up-now"),
-                        Action::Change(Event::CreateBackup),
-                    ),
-                    (
-                        crate::i18n::text("ui-restore-from-file"),
-                        Action::Change(Event::RestoreBackup),
-                    ),
-                ],
-            );
-            form.link(
-                crate::i18n::text("ui-manage-backups"),
-                crate::i18n::text("ui-view-restore-export-or-delete-existing-backups"),
-                Action::Page(9),
-            );
-            if let Some(path) = &view.undo {
-                form.button(
-                    crate::i18n::text("ui-undo-this-restore"),
-                    crate::i18n::text("ui-return-to-the-configuration-before-this-restore"),
-                    crate::i18n::text("ui-undo-restore"),
-                    Action::Change(Event::RestoreBackupPath(path.clone())),
-                );
-            }
-        });
-        form.footer_link(crate::i18n::text("ui-advanced-options"), Action::BackupAdvanced);
-    }
-    if view.busy {
-        for control in &mut s.controls[first_control..] {
-            if !matches!(
-                control.action,
-                Action::BackupPolicy(_)
-                    | Action::Dropdown(_)
-                    | Action::Page(_)
-                    | Action::BackupAdvanced
-                    | Action::BackupStatus
-            ) {
-                control.enabled = false;
-            }
-        }
-    }
+    });
+
+    backup_controls(&mut s.controls[first_control..], view);
 }
+
 pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, offset: usize) {
+    let first_control = s.controls.len();
     let mut form = SettingsForm::new(
         s,
         width,
@@ -1574,49 +1575,27 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
         crate::i18n::text("ui-open-folder"),
         Action::Change(Event::OpenBackups),
     );
-    form.section(crate::i18n::text("ui-backup-history"));
-    if view.records.is_empty() {
-        form.info(
-            crate::i18n::text("ui-no-backups"),
-            "",
-        );
-    } else {
-        form.group(|form| {
-            for record in view.records.iter().skip(offset).take(6) {
-                form.button(
-                    &record.date,
-                    &format!(
-                        "{} · {}",
-                        record.kind.label(),
-                        folder::size_text(Some(record.bytes), false)
-                    ),
-                    crate::i18n::text("ui-manage"),
-                    Action::BackupRecord(record.path.clone()),
-                );
-            }
-        });
-    }
-    if view.records.len() > 6 {
+    form.backup_section_header(
+        crate::i18n::text("ui-backup-history"),
+        backup_count(view).as_deref(),
+        Vec::new(),
+    );
+    backup_rows(&mut form, view, offset, BACKUP_PAGE_SIZE);
+    if view.records.len() > BACKUP_PAGE_SIZE {
         form.pager(
             &crate::i18n::format(
                 "ui-total",
                 &[
-                    ("arg0", format!("{}", offset / 6 + 1)),
-                    ("arg1", format!("{}", view.records.len().div_ceil(6).max(1))),
-                    ("arg2", format!("{}", view.records.len())),
+                    ("arg0", (offset / BACKUP_PAGE_SIZE + 1).to_string()),
+                    ("arg1", view.records.len().div_ceil(BACKUP_PAGE_SIZE).to_string()),
+                    ("arg2", view.records.len().to_string()),
                 ],
             ),
             (Action::BackupPage(-1), offset > 0),
-            (Action::BackupPage(1), offset + 6 < view.records.len()),
+            (Action::BackupPage(1), offset + BACKUP_PAGE_SIZE < view.records.len()),
         );
     }
-    if view.busy {
-        for c in &mut s.controls {
-            if matches!(c.action, Action::BackupRecord(_)) {
-                c.enabled = false;
-            }
-        }
-    }
+    backup_controls(&mut s.controls[first_control..], view);
 }
 
 #[cfg(test)]

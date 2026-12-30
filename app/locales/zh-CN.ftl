@@ -705,9 +705,6 @@ ui-about = { "关于" }
 # 管理备份
 ui-manage-backups = { "管理备份" }
 
-# 高级选项
-ui-advanced-options = { "高级选项" }
-
 # 配色
 ui-colors = { "配色" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "重新读取
 # 重新加载
 ui-reload = { "重新加载" }
 
-# 导出当前配置
-ui-export-configuration = { "导出当前配置" }
-
 backup-status-pending = { "尚未获取备份状态" }
+backup-protection-title = { "配置保护" }
+backup-status-protected = { "自动备份已开启" }
+backup-status-manual-only = { "仅手动备份" }
+backup-status-busy = { "执行中" }
+backup-status-failed = { "操作失败" }
+backup-latest-summary = { "最近备份：" }{ $date }{ "（" }{ $kind }{ "）· 共 " }{ $count }{ " 份" }
+backup-empty-summary = { "尚无备份。选择「立即备份」可保存当前设置和布局。" }
+backup-export-short = { "导出配置" }
+backup-recent-title = { "最近备份" }
+backup-count-badge = { "共 " }{ $count }{ " 份" }
+backup-view-all = { "查看全部" }
+backup-empty-history-hint = { "手动备份或开启自动备份后，记录会显示在这里。" }
+backup-policy-section = { "自动备份策略" }
+backup-maintenance-summary = { "配置文件夹、重新加载配置" }
+backup-config-folder-description = { "在资源管理器中查看本地配置文件。" }
 
 # 失败
 ui-failed = { "失败" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "手动操作" }
-
 # 立即备份
 ui-back-up-now = { "立即备份" }
 
 # 从文件恢复…
 ui-restore-from-file = { "从文件恢复…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "查看、恢复、导出或删除已有备份。" }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "撤销本次恢复" }

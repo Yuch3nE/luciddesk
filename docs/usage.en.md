@@ -239,16 +239,16 @@ If an option is missing, verify your version and OS details in **Settings → Ab
 
 ### Save a backup
 
-Open **Settings → Backup & restore** and click **Back up now** to create a manual snapshot anytime. **Automatic backups** are enabled by default whenever settings or layouts change (unchanged contents are skipped); the default minimum interval is 5 minutes and the default retention is 10 snapshots, both configurable.
+Open **Settings → Backup & restore** to check backup status. Click **Back up now** to create a manual snapshot, or choose **Export** or **Backup folder**. **Automatic backups** are on by default. LucidDesk saves changes to settings and layouts and skips unchanged snapshots. Under **Automatic backup policy**, you can adjust the minimum interval (5 minutes by default) and the number of automatic backups to keep (10 by default).
 
-Click **Manage backups** to view, restore, export, or delete history. Before moving to a new PC, export a backup copy and transfer your original files separately.
+**Recent backups** shows the three newest snapshots. Select **Restore…** to review a snapshot before restoring it. Use the **…** menu to export or delete it. Select **View all** to browse the full history. Before moving to a new PC, export a backup copy and transfer your original files separately.
 
 ### Restore a backup
 
-1. Click **Restore from file…** (or pick a snapshot in **Manage backups**) and select a backup file.
+1. In **Recent backups** or **Backup history**, click **Restore…** next to the snapshot you want. For a backup stored elsewhere, click **Restore from file…** and select the file.
 2. Review the integrity check and confirm. LucidDesk automatically saves a **Before restore** snapshot before applying the backup.
 3. Verify your panels and folder paths. To use search or file preview, make sure the corresponding app is running.
-4. To revert, click **Undo this restore** or restore the **Before restore** snapshot from history.
+4. To revert, click **Undo restore…** near the top of **Backup & restore**, or restore the corresponding **Before restore** snapshot from history.
 
 > **Note:** Restoring replaces current settings and layouts without merging. Backups include settings and panel layouts only—not your original files, individual plugin settings, or external tools.
 
@@ -259,7 +259,7 @@ Editing settings while a restore is being prepared cancels that restore; stop ed
 
 Choose **Open configuration folder** from the tray menu to open your active directory; backups live in its `backups` subfolder. Installed and standard ZIP builds default to `%LOCALAPPDATA%\LucidDesk`; portable builds default to `data` beside the app.
 
-Under **Settings → Backup & restore → Advanced options**, you can open the configuration folder, reload configuration from disk, or **Export configuration**. Automatic backups keep 10 snapshots by default (configurable to 10, 20, or 50); UI restores keep the current pre-restore snapshot plus up to 4 earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
+Use **Export** under **Settings → Backup & restore**, or expand **Configuration maintenance** at the bottom to open the configuration folder or reload settings from disk. You can keep 10, 20, or 50 automatic backups. After a successful restore and reload through the app, LucidDesk keeps the new **Before restore** snapshot and up to four earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
 
 Backup files have no fixed size cap. When creating, exporting, or restoring large backups, keep sufficient free space on the drives holding your system temp folder, backup folder, and workspace. If space runs out or verification fails, LucidDesk reports an error and keeps any existing exported file; if a pre-restore snapshot cannot be created, the restore stops safely.
 

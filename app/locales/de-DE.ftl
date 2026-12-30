@@ -705,9 +705,6 @@ ui-about = { "Info" }
 # 管理备份
 ui-manage-backups = { "Sicherungen verwalten" }
 
-# 高级选项
-ui-advanced-options = { "Erweiterte Optionen" }
-
 # 配色
 ui-colors = { "Farben" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "Konfiguratio
 # 重新加载
 ui-reload = { "Neu laden" }
 
-# 导出当前配置
-ui-export-configuration = { "Konfiguration exportieren" }
-
 backup-status-pending = Der Sicherungsstatus wurde noch nicht geladen.
+backup-protection-title = { "Konfigurationsschutz" }
+backup-status-protected = { "Auto-Sicherung aktiv" }
+backup-status-manual-only = { "Nur manuell" }
+backup-status-busy = { "Wird ausgeführt" }
+backup-status-failed = { "Fehlgeschlagen" }
+backup-latest-summary = { "Letzte Sicherung: " }{ $date }{ " (" }{ $kind }{ ") · " }{ $count }{ " gesamt" }
+backup-empty-summary = { "Noch keine Sicherungen vorhanden. Erstellen Sie jetzt Ihre erste Sicherung." }
+backup-export-short = { "Exportieren" }
+backup-recent-title = { "Letzte Sicherungen" }
+backup-count-badge = { $count }{ " gesamt" }
+backup-view-all = { "Alle anzeigen" }
+backup-empty-history-hint = { "Manuelle und automatische Sicherungen erscheinen hier." }
+backup-policy-section = { "Automatische Sicherung" }
+backup-maintenance-summary = { "Konfigurationsordner, neu laden" }
+backup-config-folder-description = { "Öffnet den lokalen Konfigurationsordner im Explorer." }
 
 # 失败
 ui-failed = { "Fehlgeschlagen" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "Ältere automatisc
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "Manuelle Aktionen" }
-
 # 立即备份
 ui-back-up-now = { "Jetzt sichern" }
 
 # 从文件恢复…
 ui-restore-from-file = { "Aus Datei wiederherstellen…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "Sicherungen anzeigen, wiederherstellen, exportieren oder löschen." }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "Wiederherstellung rückgängig" }

@@ -705,9 +705,6 @@ ui-about = { "關於" }
 # 管理备份
 ui-manage-backups = { "管理備份" }
 
-# 高级选项
-ui-advanced-options = { "進階選項" }
-
 # 配色
 ui-colors = { "配色" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "讀取磁碟
 # 重新加载
 ui-reload = { "重新載入" }
 
-# 导出当前配置
-ui-export-configuration = { "匯出目前設定" }
-
 backup-status-pending = 尚未取得備份狀態
+backup-protection-title = { "設定保護" }
+backup-status-protected = { "自動備份已開啟" }
+backup-status-manual-only = { "僅手動備份" }
+backup-status-busy = { "執行中" }
+backup-status-failed = { "操作失敗" }
+backup-latest-summary = { "最近備份：" }{ $date }{ "（" }{ $kind }{ "）· 共 " }{ $count }{ " 份" }
+backup-empty-summary = { "尚無備份。選擇「立即備份」即可儲存目前的設定和版面配置。" }
+backup-export-short = { "匯出設定" }
+backup-recent-title = { "最近備份" }
+backup-count-badge = { "共 " }{ $count }{ " 份" }
+backup-view-all = { "檢視全部" }
+backup-empty-history-hint = { "手動備份或開啟自動備份後，紀錄會顯示在這裡。" }
+backup-policy-section = { "自動備份原則" }
+backup-maintenance-summary = { "設定資料夾、重新載入設定" }
+backup-config-folder-description = { "在檔案總管中檢視本機設定檔。" }
 
 # 失败
 ui-failed = { "失敗" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限時自
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "手動操作" }
-
 # 立即备份
 ui-back-up-now = { "立即備份" }
 
 # 从文件恢复…
 ui-restore-from-file = { "從檔案還原…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "檢視、還原、匯出或刪除現有備份。" }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "撤銷此次還原" }

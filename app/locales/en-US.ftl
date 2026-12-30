@@ -705,9 +705,6 @@ ui-about = { "About" }
 # 管理备份
 ui-manage-backups = { "Manage backups" }
 
-# 高级选项
-ui-advanced-options = { "Advanced options" }
-
 # 配色
 ui-colors = { "Colors" }
 
@@ -998,10 +995,22 @@ ui-read-configuration-from-disk-and-apply-it-to-this-workspace = { "Read configu
 # 重新加载
 ui-reload = { "Reload" }
 
-# 导出当前配置
-ui-export-configuration = { "Export configuration" }
-
 backup-status-pending = Backup status has not been loaded.
+backup-protection-title = { "Configuration protection" }
+backup-status-protected = { "Auto backup on" }
+backup-status-manual-only = { "Manual only" }
+backup-status-busy = { "Working" }
+backup-status-failed = { "Failed" }
+backup-latest-summary = { "Latest: " }{ $date }{ " (" }{ $kind }{ ") · " }{ $count }{ " total" }
+backup-empty-summary = { "No backups yet. Create your first snapshot to protect settings and layouts." }
+backup-export-short = { "Export" }
+backup-recent-title = { "Recent backups" }
+backup-count-badge = { $count }{ " total" }
+backup-view-all = { "View all" }
+backup-empty-history-hint = { "Manual and automatic backups will appear here." }
+backup-policy-section = { "Automatic backup policy" }
+backup-maintenance-summary = { "Config folder, reload from disk" }
+backup-config-folder-description = { "Open the local configuration directory in File Explorer." }
 
 # 失败
 ui-failed = { "Failed" }
@@ -1031,17 +1040,11 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "Older automatic ba
 
 # 最近 {} 份
 
-# 手动操作
-ui-manual-actions = { "Manual actions" }
-
 # 立即备份
 ui-back-up-now = { "Back up now" }
 
 # 从文件恢复…
 ui-restore-from-file = { "Restore from file…" }
-
-# 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "View, restore, export, or delete existing backups." }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "Undo this restore" }

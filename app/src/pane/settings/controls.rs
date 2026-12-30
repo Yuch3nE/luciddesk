@@ -199,7 +199,6 @@ pub(super) enum ControlKind {
     SectionDisclosure { summary_width: f32 },
     BackButton,
     Row,
-    ForwardRow,
     FooterLink,
     ResetPill,
     ResourceTile(&'static str),
@@ -212,7 +211,7 @@ pub(super) enum ControlKind {
 }
 impl ControlKind {
     pub fn is_row(self) -> bool {
-        matches!(self, Self::Row | Self::ForwardRow)
+        matches!(self, Self::Row)
     }
 }
 
@@ -282,6 +281,13 @@ impl Control {
             return false;
         }
         match (&self.action, &other.action) {
+            // A history refresh may put another file behind the same button.
+            (Action::Change(super::Event::RestoreBackupPath(a)), Action::Change(super::Event::RestoreBackupPath(b)))
+            | (Action::BackupRecord(a), Action::BackupRecord(b)) => a == b,
+            (Action::BackupPage(a), Action::BackupPage(b)) => a == b,
+            (Action::Dropdown(a), Action::Dropdown(b))
+                if matches!(a.first(), Some((_, Action::BackupPolicy(_), _))) =>
+                    a.iter().map(|item| &item.0).eq(b.iter().map(|item| &item.0)),
             (Action::PluginPage(a), Action::PluginPage(b))
             | (Action::PluginEnabled(a, _), Action::PluginEnabled(b, _)) => a == b,
             _ => true,
@@ -498,15 +504,6 @@ impl Scene {
     pub fn row(&mut self, x: f32, y: f32, width: f32, label: &str, action: Action) {
         self.control(
             ControlKind::Row,
-            Rect::from_xywh(x, y, width, Style::ROW_HEIGHT),
-            label,
-            action,
-            false,
-        );
-    }
-    pub fn forward_row(&mut self, x: f32, y: f32, width: f32, label: &str, action: Action) {
-        self.control(
-            ControlKind::ForwardRow,
             Rect::from_xywh(x, y, width, Style::ROW_HEIGHT),
             label,
             action,

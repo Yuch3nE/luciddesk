@@ -59,6 +59,7 @@ impl Tokens {
     pub const STATUS_PILL_GOOD: usize = 24;
     pub const STATUS_PILL_ACCENT: usize = 25;
     pub const STATUS_PILL_ERROR: usize = 26;
+    pub const STATUS_PILL_NEUTRAL: usize = 27;
 }
 
 struct RowNote<'a> {
@@ -662,7 +663,389 @@ impl<'a> SettingsForm<'a> {
         self.scene.control(ControlKind::QuietButton(copy_icon), copy_bounds, copy_label, Action::CopyDiagnostics, false);
         bottom
     }
+    /// Two-tier backup protection overview card with semantic badge, quick actions, and scope footer.
+    pub fn backup_overview(&mut self, view: &recovery::View, policy: recovery::Policy) {
+        use luciddesk_window::controls::BadgeTone;
+        use recovery::Status;
 
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let badge_size = 36.0;
+        let badge_advance = badge_size + 12.0;
+        let text_left = left + badge_advance;
+
+        let failed = matches!(view.status, Status::Failed(_));
+        let (pill_key, tone, pill_style, icon) = if view.busy {
+            ("backup-status-busy", BadgeTone::Accent, Tokens::STATUS_PILL_ACCENT, style::SYNC_ICON)
+        } else if failed {
+            ("backup-status-failed", BadgeTone::Danger, Tokens::STATUS_PILL_ERROR, style::WARNING)
+        } else if policy.enabled {
+            ("backup-status-protected", BadgeTone::Success, Tokens::STATUS_PILL_GOOD, style::SHIELD_ICON)
+        } else {
+            ("backup-status-manual-only", BadgeTone::Neutral, Tokens::STATUS_PILL_NEUTRAL, style::SHIELD_ICON)
+        };
+        let title = crate::i18n::text("backup-protection-title");
+        let pill_label = crate::i18n::text(pill_key);
+        let description = Self::backup_summary(view);
+
+        let button = |key, action, kind| {
+            let label = crate::i18n::text(key);
+            let width = (text_width(label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+            (label, action, kind, width)
+        };
+        let details = failed.then(|| button("ui-view-details", Action::BackupStatus, ControlKind::Button));
+        let create = button("ui-back-up-now", Action::Change(Event::CreateBackup), ControlKind::PrimaryButton);
+        let gap = style::BUTTON_GAP;
+        let actions_total_w = create.3 + details.as_ref().map_or(0.0, |button| gap + button.3);
+
+        let title_w = text_width(title, 14.0).ceil() + 2.0;
+        let pill_h = 22.0;
+        let pill_w = text_width_with_weight(pill_label, 12.0, windows::canvas::FontWeight(600)).ceil() + 28.0;
+        let heading_w = title_w + 8.0 + pill_w;
+        let text_area = (inner - badge_advance).max(1.0);
+        let available_inline = inner - badge_advance - Tokens::INSET - actions_total_w;
+        let stacked = available_inline < Tokens::MIN_LABEL_WIDTH.max(heading_w.min(220.0));
+        let available = if stacked { text_area } else { available_inline };
+        let inline_pill = heading_w <= available;
+        let title_h = text_height(title, 14.0, available).max(pill_h);
+        let heading_h = if inline_pill { title_h } else { title_h + 4.0 + pill_h };
+        let desc_h = text_height(&description, 12.0, available).max(18.0);
+        let text_block_h = heading_h + 3.0 + desc_h;
+        let pad_y = 14.0;
+
+        let (upper_h, title_top, badge_top, btn_top, btn_start_x) = if stacked {
+            let header_h = text_block_h.max(badge_size);
+            let title_top = top + pad_y + ((header_h - text_block_h) * 0.5).max(0.0);
+            let badge_top = top + pad_y + ((header_h - badge_size) * 0.5).max(0.0);
+            let btn_top = top + pad_y + header_h + 10.0;
+            (btn_top + Tokens::CONTROL_HEIGHT + pad_y - top, title_top, badge_top, btn_top, left)
+        } else {
+            let height = (text_block_h.max(badge_size) + 2.0 * pad_y).max(68.0);
+            let title_top = top + (height - text_block_h) * 0.5;
+            let badge_top = top + (height - badge_size) * 0.5;
+            let btn_top = top + (height - Tokens::CONTROL_HEIGHT) * 0.5;
+            (height, title_top, badge_top, btn_top, left + inner - actions_total_w)
+        };
+
+        let badge_rect = Rect::from_xywh(left, badge_top, badge_size, badge_size);
+        let use_spinner = view.busy && self.scene.activity.is_none();
+        self.scene.icon_badges.push((badge_rect, if use_spinner { "" } else { icon }, tone));
+        if use_spinner {
+            self.scene.activity = Some(badge_rect);
+        }
+
+        self.scene.text(Rect::from_xywh(text_left, title_top, title_w.min(available), title_h), title, 1);
+        let pill_top = if inline_pill { title_top + (title_h - pill_h) * 0.5 } else { title_top + title_h + 4.0 };
+        let pill_left = if inline_pill { text_left + title_w + 8.0 } else { text_left };
+        let pill = Rect::from_xywh(pill_left, pill_top, pill_w.min(available), pill_h);
+        self.scene.status_pills.push((pill, tone));
+        self.scene.text(
+            Rect::from_xywh(pill.left + 19.0, pill.top, (pill.right - pill.left - 27.0).max(1.0), pill_h),
+            pill_label,
+            pill_style,
+        );
+        self.scene.text(
+            Rect::from_xywh(text_left, title_top + heading_h + 3.0, available, desc_h),
+            description,
+            Tokens::SUPPORTING_TEXT,
+        );
+
+        let mut bx = btn_start_x;
+        let mut by = btn_top;
+        for (label, action, kind, bw) in details.into_iter().chain([create]) {
+            if stacked && bx > left && bx + bw > left + inner {
+                bx = left;
+                by += Tokens::CONTROL_HEIGHT + gap;
+            }
+            self.scene.control(kind, Rect::from_xywh(bx, by, bw, Tokens::CONTROL_HEIGHT), label, action, false);
+            bx += bw + gap;
+        }
+        let upper_bottom = (top + upper_h).max(by + Tokens::CONTROL_HEIGHT + pad_y);
+
+        let bottom = self.backup_footer(left, upper_bottom, inner);
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, bottom - top));
+        self.y = bottom + self.row_gap();
+    }
+
+    fn backup_summary(view: &recovery::View) -> String {
+        if view.busy || !matches!(view.status, recovery::Status::Pending) {
+            view.status.render()
+        } else if let Some(latest) = view.records.first() {
+            crate::i18n::format(
+                "backup-latest-summary",
+                &[
+                    ("date", latest.date.clone()),
+                    ("kind", latest.kind.label().to_owned()),
+                    ("count", view.records.len().to_string()),
+                ],
+            )
+        } else {
+            crate::i18n::text("backup-empty-summary").to_owned()
+        }
+    }
+
+    fn backup_footer(&mut self, left: f32, upper_bottom: f32, inner: f32) -> f32 {
+        self.scene.separators.push(Rect::from_xywh(left, upper_bottom, inner, 1.0));
+        let scope = crate::i18n::text("ui-backups-contain-settings-and-layouts-not-your-actual-files");
+        let export_label = crate::i18n::text("backup-export-short");
+        let folder_label = crate::i18n::text("ui-backup-folder");
+        let export_w = (text_width(export_label, style::TEXT).ceil() + 44.0).min(inner);
+        let folder_w = (text_width(folder_label, style::TEXT).ceil() + 44.0).min(inner);
+        let footer_btns_w = export_w + 4.0 + folder_w;
+        let scope_w = text_width(scope, 12.0).ceil() + 2.0;
+        let footer_stacked = scope_w + 12.0 + footer_btns_w > inner;
+        let q_h = 28.0;
+
+        let (scope_y, scope_width, scope_h, export_x, btn_y) = if footer_stacked {
+            let height = text_height(scope, 12.0, inner).max(18.0);
+            (upper_bottom + 9.0, inner, height, left, upper_bottom + 15.0 + height)
+        } else {
+            (upper_bottom + 13.0, scope_w, 18.0, left + inner - footer_btns_w, upper_bottom + 8.0)
+        };
+        self.scene.text(Rect::from_xywh(left, scope_y, scope_width, scope_h), scope, Tokens::SUPPORTING_TEXT);
+        self.scene.control(
+            ControlKind::QuietButton(style::EXPORT_ICON),
+            Rect::from_xywh(export_x, btn_y, export_w, q_h),
+            export_label,
+            Action::Change(Event::ExportBackup),
+            false,
+        );
+        let (folder_x, folder_y) = if footer_btns_w <= inner {
+            (export_x + export_w + 4.0, btn_y)
+        } else {
+            (left, btn_y + q_h + 4.0)
+        };
+        self.scene.control(
+            ControlKind::QuietButton(style::FOLDER),
+            Rect::from_xywh(folder_x, folder_y, folder_w, q_h),
+            folder_label,
+            Action::Change(Event::OpenBackups),
+            false,
+        );
+        folder_y + q_h + if footer_stacked { 9.0 } else { 8.0 }
+    }
+
+    /// Offer the rollback snapshot while it is still available.
+    pub fn backup_undo_banner(&mut self, undo_path: std::path::PathBuf) {
+        use luciddesk_window::controls::BadgeTone;
+
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let badge_size = 32.0;
+        let badge_advance = badge_size + 12.0;
+        let text_left = left + badge_advance;
+
+        let title = crate::i18n::text("ui-undo-this-restore");
+        let desc = crate::i18n::text("ui-return-to-the-configuration-before-this-restore");
+        let btn_label = crate::i18n::text("ui-undo-restore");
+        let btn_w = (text_width(btn_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+        let available_inline = inner - badge_advance - Tokens::INSET - btn_w;
+        let stacked = available_inline < Tokens::MIN_LABEL_WIDTH;
+        let available = if stacked { (inner - badge_advance).max(1.0) } else { available_inline };
+        let title_h = text_height(title, 14.0, available).max(20.0);
+        let desc_h = text_height(desc, 12.0, available).max(18.0);
+        let text_block_h = title_h + 2.0 + desc_h;
+        let pad_y = 11.0;
+
+        let (height, title_top, badge_top, btn_bounds) = if stacked {
+            let header_h = text_block_h.max(badge_size);
+            let title_top = top + pad_y + ((header_h - text_block_h) * 0.5).max(0.0);
+            let badge_top = top + pad_y + ((header_h - badge_size) * 0.5).max(0.0);
+            let btn_top = top + pad_y + header_h + 10.0;
+            let bounds = Rect::from_xywh(left, btn_top, btn_w, Tokens::CONTROL_HEIGHT);
+            (bounds.bottom + pad_y - top, title_top, badge_top, bounds)
+        } else {
+            let height = (text_block_h.max(badge_size) + 2.0 * pad_y).max(60.0);
+            let title_top = top + (height - text_block_h) * 0.5;
+            let badge_top = top + (height - badge_size) * 0.5;
+            let bounds = Rect::from_xywh(
+                left + inner - btn_w,
+                top + (height - Tokens::CONTROL_HEIGHT) * 0.5,
+                btn_w,
+                Tokens::CONTROL_HEIGHT,
+            );
+            (height, title_top, badge_top, bounds)
+        };
+
+        self.scene.icon_badges.push((
+            Rect::from_xywh(left, badge_top, badge_size, badge_size),
+            style::RESET_ICON,
+            BadgeTone::Accent,
+        ));
+        self.scene.text(Rect::from_xywh(text_left, title_top, available, title_h), title, 1);
+        self.scene.text(Rect::from_xywh(text_left, title_top + title_h + 2.0, available, desc_h), desc, Tokens::SUPPORTING_TEXT);
+        self.scene.control(
+            ControlKind::PrimaryButton,
+            btn_bounds,
+            btn_label,
+            Action::Change(Event::RestoreBackupPath(undo_path)),
+            false,
+        );
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
+        self.y = top + height + self.row_gap();
+    }
+    /// Section heading with optional neutral count badge and right-aligned quiet action buttons.
+    pub fn backup_section_header(
+        &mut self,
+        title: &str,
+        count_badge: Option<&str>,
+        actions: Vec<(&'static str, &str, Action, bool)>,
+    ) {
+        self.y += 10.0;
+        let title_w = text_width_with_weight(title, 14.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
+        let pill_w = count_badge.map_or(0.0, |badge| {
+            NeutralPill::width(
+                text_width_with_weight(badge, NeutralPill::TEXT_SIZE, windows::canvas::FontWeight(NeutralPill::TEXT_WEIGHT)).ceil(),
+            )
+        });
+        let heading_w = title_w + if count_badge.is_some() { 8.0 + pill_w } else { 0.0 };
+        let q_h = 28.0;
+        let action_widths: Vec<f32> = actions
+            .iter()
+            .map(|(_, label, _, _)| (text_width(label, style::TEXT).ceil() + 44.0).min(self.width))
+            .collect();
+        let actions_w = action_widths.iter().sum::<f32>() + 4.0 * (actions.len().saturating_sub(1) as f32);
+        let stacked = !actions.is_empty() && heading_w + 12.0 + actions_w > self.width;
+        let row_h = 28.0;
+
+        self.scene.text(Rect::from_xywh(self.x, self.y, title_w.min(self.width), row_h), title, Tokens::FORM_SECTION);
+        if let Some(badge) = count_badge {
+            let bx = self.x + title_w + 8.0;
+            if bx + pill_w <= self.x + self.width {
+                self.scene.text(
+                    Rect::from_xywh(bx, self.y + (row_h - NeutralPill::HEIGHT) * 0.5, pill_w, NeutralPill::HEIGHT),
+                    badge,
+                    Tokens::NEUTRAL_BADGE,
+                );
+            }
+        }
+        if actions.is_empty() {
+            self.y += row_h + 4.0;
+        } else {
+            let mut ax = if stacked { self.x } else { self.x + self.width - actions_w };
+            let mut ay = if stacked { self.y + row_h + 2.0 } else { self.y };
+            for ((icon, label, action, enabled), aw) in actions.into_iter().zip(action_widths) {
+                if stacked && ax > self.x && ax + aw > self.x + self.width {
+                    ax = self.x;
+                    ay += q_h + 4.0;
+                }
+                self.scene.control(
+                    ControlKind::QuietButton(icon),
+                    Rect::from_xywh(ax, ay, aw, q_h),
+                    label,
+                    action,
+                    false,
+                );
+                self.scene.controls.last_mut().unwrap().enabled = enabled;
+                ax += aw + 4.0;
+            }
+            self.y = ay + q_h + 6.0;
+        }
+    }
+    /// Single backup history row with kind pill, size metadata, direct Restore button, and overflow menu.
+    pub fn backup_record_row(&mut self, record: &recovery::Record) {
+        let top = self.y;
+        let left = self.x + Tokens::INSET;
+        let inner = self.width - 2.0 * Tokens::INSET;
+
+        let restore_label = crate::i18n::text("ui-restore-06f9");
+        let restore_w = (text_width(restore_label, style::TEXT).ceil() + 24.0).clamp(72.0, inner);
+        let more_w = 32.0;
+        let btn_h = 30.0;
+        let gap = 6.0;
+        let actions_w = restore_w + gap + more_w;
+
+        let kind_label = record.kind.label();
+        let is_manual = record.kind == recovery::BackupKind::Manual;
+        let kind_w = if is_manual {
+            text_width_with_weight(kind_label, 12.0, windows::canvas::FontWeight(500)).ceil() + 16.0
+        } else {
+            NeutralPill::width(
+                text_width_with_weight(kind_label, NeutralPill::TEXT_SIZE, windows::canvas::FontWeight(NeutralPill::TEXT_WEIGHT)).ceil(),
+            )
+        };
+        let kind_h = if is_manual { 20.0 } else { NeutralPill::HEIGHT };
+        let date_w = text_width(&record.date, 14.0).ceil() + 2.0;
+        let size = folder::size_text(Some(record.bytes), false);
+        let available = (inner - actions_w - Tokens::INSET).max(1.0);
+        let inline_kind = date_w + 8.0 + kind_w <= available;
+        let date_h = 20.0;
+        let meta_h = 18.0;
+        let text_h = if inline_kind { date_h + 2.0 + meta_h } else { date_h + 4.0 + kind_h + 2.0 + meta_h };
+        let pad_y = 10.0;
+        let height = (text_h + 2.0 * pad_y).max(58.0);
+        let text_top = top + (height - text_h) * 0.5;
+
+        self.scene.text(Rect::from_xywh(left, text_top, date_w.min(available), date_h), &record.date, 1);
+        let kind_rect = if inline_kind {
+            Rect::from_xywh(left + date_w + 8.0, text_top + (date_h - kind_h) * 0.5, kind_w, kind_h)
+        } else {
+            Rect::from_xywh(left, text_top + date_h + 4.0, kind_w.min(available), kind_h)
+        };
+        if is_manual {
+            self.scene.meta_pills.push((kind_rect, true));
+            self.scene.text(
+                Rect::from_xywh(kind_rect.left + 7.0, kind_rect.top, (kind_rect.right - kind_rect.left - 14.0).max(1.0), kind_h),
+                kind_label,
+                Tokens::MONO_BADGE,
+            );
+        } else {
+            self.scene.text(kind_rect, kind_label, Tokens::NEUTRAL_BADGE);
+        }
+        let size_top = if inline_kind { text_top + date_h + 2.0 } else { kind_rect.bottom + 2.0 };
+        self.scene.text(Rect::from_xywh(left, size_top, available, meta_h), size, Tokens::SUPPORTING_TEXT);
+
+        let btn_y = top + (height - btn_h) * 0.5;
+        let more_x = left + inner - more_w;
+        let restore_x = more_x - gap - restore_w;
+        self.scene.control(
+            ControlKind::Button,
+            Rect::from_xywh(restore_x, btn_y, restore_w, btn_h),
+            restore_label,
+            Action::Change(Event::RestoreBackupPath(record.path.clone())),
+            false,
+        );
+        self.scene.control(
+            ControlKind::IconButton(style::MORE_ICON),
+            Rect::from_xywh(more_x, btn_y, more_w, btn_h),
+            crate::i18n::text("ui-manage"),
+            Action::BackupRecord(record.path.clone()),
+            false,
+        );
+
+        self.scene.cards.push(Rect::from_xywh(self.x, top, self.width, height));
+        self.y = top + height + self.row_gap();
+    }
+    /// Collapsible section disclosure header matching the Fluent organizer disclosure style.
+    pub fn section_disclosure(&mut self, title: &str, summary: &str, expanded: bool, action: Action) {
+        use luciddesk_window::controls::InlineControl;
+
+        self.y += 10.0;
+        let summary_w = if summary.is_empty() {
+            0.0
+        } else {
+            (text_width(summary, 12.0).ceil() + 4.0).min((self.width * 0.55).max(80.0))
+        };
+        let pad = InlineControl::SECTION_DISCLOSURE_PADDING;
+        let row_h = Tokens::CONTROL_HEIGHT;
+        self.scene.control(
+            ControlKind::SectionDisclosure { summary_width: summary_w },
+            Rect::from_xywh(self.x - pad, self.y, self.width + 2.0 * pad, row_h),
+            title,
+            action,
+            expanded,
+        );
+        if !summary.is_empty() {
+            self.scene.text(
+                Rect::from_xywh(self.x + self.width - summary_w, self.y, summary_w, row_h),
+                summary,
+                Tokens::SECONDARY_VALUE,
+            );
+        }
+        self.y += row_h + 6.0;
+    }
     /// Fit up to three resource links per row without clipping translated labels.
     pub fn resource_grid(&mut self, items: Vec<(&'static str, &str, Action)>) {
         if items.is_empty() {
@@ -940,19 +1323,6 @@ impl<'a> SettingsForm<'a> {
             reset,
             false,
         );
-    }
-    pub fn link(&mut self, title: &str, description: &str, action: Action) {
-        let open = crate::i18n::text("ui-open");
-        let width = (text_width(open, 14.0).ceil() + 42.0).max(76.0);
-        let r = self.card(title, description, width);
-        self.scene.forward_row(
-            r.left,
-            r.top,
-            r.right - r.left,
-            open,
-            action,
-        );
-        self.scene.controls.last_mut().unwrap().bounds = r;
     }
     pub fn combo(&mut self, title: &str, description: &str, label: &str, action: Action) {
         let padding = style::COMBO_TEXT_INSET + style::COMBO_CHEVRON_INSET

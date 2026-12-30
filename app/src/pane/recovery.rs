@@ -163,6 +163,12 @@ pub(super) struct View {
     pub busy: bool,
     pub undo: Option<PathBuf>,
 }
+impl View {
+    pub(super) fn allows(&self, event: &Event) -> bool {
+        !self.busy || matches!(event, Event::OpenConfigDirectory | Event::OpenBackups)
+    }
+}
+
 struct Completed {
     result: Result<Outcome, Message>,
     records: Option<Arc<[Record]>>,
@@ -998,7 +1004,7 @@ pub(super) fn request_with_success(
     }
 }
 fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
-    if view(&state.borrow()).busy {
+    if !view(&state.borrow()).allows(event) {
         return Err(Message::key("ui-a-backup-task-is-running-please-wait"));
     }
     let owner = state

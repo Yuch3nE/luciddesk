@@ -334,7 +334,7 @@ pub(super) struct Painter {
     icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows::canvas::Bitmap)>>,
     #[cfg(test)]
     icon_uploads: std::cell::Cell<usize>,
-    formats: [windows::canvas::TextFormat; Tokens::STATUS_PILL_ERROR + 1],
+    formats: [windows::canvas::TextFormat; Tokens::STATUS_PILL_NEUTRAL + 1],
     button_format: windows::canvas::TextFormat,
     selected_button_format: windows::canvas::TextFormat,
     selected_nav_format: windows::canvas::TextFormat,
@@ -440,7 +440,8 @@ impl Painter {
             label(12.0, 500, Center, NoWrap)?,
             status_pill.clone(), // STATUS_PILL_GOOD
             status_pill.clone(), // STATUS_PILL_ACCENT
-            status_pill, // STATUS_PILL_ERROR
+            status_pill.clone(), // STATUS_PILL_ERROR
+            status_pill, // STATUS_PILL_NEUTRAL
         ];
         Ok(Self {
             frame_cache: Default::default(),
@@ -867,7 +868,7 @@ impl Painter {
                             let icon = match c.action {
                                 Action::SolidReset | Action::StrengthReset
                                 | Action::Change(Event::PanelOptions(_, PanelOption::GridScale(None))) => widgets::LinkIcon::Reset,
-                                Action::BackupAdvanced | Action::Page(_) => widgets::LinkIcon::Forward,
+                                Action::Page(_) => widgets::LinkIcon::Forward,
                                 _ => widgets::LinkIcon::External,
                             };
                             widgets::FooterLink::paint(
@@ -888,10 +889,6 @@ impl Painter {
                             widgets::ResourceTile::paint(
                                 &mut widget_canvas, bounds, icon, &c.label, state, hover_amount, animation.press,
                             );
-                            return Ok(());
-                        }
-                        ControlKind::ForwardRow => {
-                            widgets::ForwardRow::paint(&mut widget_canvas, bounds, &c.label, state, hover_amount);
                             return Ok(());
                         }
                         ControlKind::Row => {
@@ -1271,7 +1268,7 @@ impl Painter {
                         Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL | Tokens::STATUS_PILL_GOOD => green,
                         Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL | Tokens::STATUS_PILL_ERROR => red,
                         Tokens::STATUS_ACCENT_SMALL | Tokens::STATUS_PILL_ACCENT | Tokens::MONO_BADGE => brush(Tone::AccentInk),
-                        0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
+                        0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::STATUS_PILL_NEUTRAL => muted,
                         _ => ink,
                     };
                     if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE) {
