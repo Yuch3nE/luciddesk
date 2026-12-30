@@ -40,7 +40,7 @@ impl Runtime {
             }
             let runtime = Rc::new(Runtime {
                 compositor: luciddesk_window::composition::compositor()?,
-                power: super::power::Monitor::for_windows_10(),
+                power: super::power::Monitor::for_current_renderer(),
                 glass: super::glass::Cache::default(),
                 material_factory: RefCell::new(None),
                 masked_material_factory: RefCell::new(None),

@@ -40,6 +40,14 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
+// Repeated power registrations and speculative wallpaper lookups retain
+// handles on Windows 10 and on Windows 11 with software rendering. The Theme
+// page can open before its first surface, so resolve the actual device here.
+fn limit_transient_resources() -> bool {
+    luciddesk_window::composition::windows_before_11()
+        || super::native_graphics::gpu_device().is_ok_and(|device| device.is_software())
+}
+
 pub(super) fn clear_thread_cache() {
     refraction::invalidate_wallpaper();
     menu_shadow::clear_thread_cache();

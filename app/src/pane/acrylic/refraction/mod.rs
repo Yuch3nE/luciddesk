@@ -55,10 +55,9 @@ pub(in crate::pane) fn warm_for_theme_page() -> Rc<GlassWarmup> {
     if !crate::pane::interface_flags::WALLPAPER_REFRACTION.get() {
         return Rc::default();
     }
-    if luciddesk_window::composition::windows_before_11() {
-        // A speculative IDesktopWallpaper query starts long-lived COM work
-        // on Win10. The sample image in Settings is self-contained, so keep
-        // only a scene requested by a real pane.
+    if super::limit_transient_resources() {
+        // The sample image is self-contained. Only a real pane needs to
+        // start the long-lived IDesktopWallpaper work.
         if let Some(shared) = THEME.with_borrow(Weak::upgrade) {
             return shared;
         }
@@ -528,10 +527,12 @@ fn live_switch_to_glass_defers_foreground_without_hiding_pane_until_lens_arrives
 }
 
 #[test]
-fn theme_page_on_windows_10_holds_only_requested_scenes() {
-    if !luciddesk_window::composition::windows_before_11() { return; }
+fn software_theme_page_holds_only_requested_scenes() {
     let _restore = static_wallpaper_only();
     let _sta = crate::pane::test_support::apartment();
+    crate::pane::native_graphics::configure(luciddesk_core::GraphicsPreferences {
+        mode: luciddesk_core::RenderMode::Software, ..Default::default()
+    });
     let main = warm_for_theme_page();
     let panel = warm_for_theme_page();
     assert!(CURRENT.with_borrow(Weak::upgrade).is_none(), "a sample alone must not start a decoder");

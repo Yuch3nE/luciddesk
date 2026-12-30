@@ -1,6 +1,5 @@
-//! Windows 10 retains USER objects and completion ports when short-lived
-//! windows repeatedly register for power saver changes. Share a registration
-//! for the lifetime of the UI thread's composition runtime.
+//! Share power saver notifications for the lifetime of the UI thread's
+//! composition runtime when per-window registrations retain USER objects.
 use crate::window_visibility::HiddenWindow;
 use std::{cell::RefCell, rc::Rc};
 use windows_sys::Win32::{
@@ -25,8 +24,8 @@ pub(super) struct Monitor {
 }
 
 impl Monitor {
-    pub(super) fn for_windows_10() -> Option<Self> {
-        if !luciddesk_window::composition::windows_before_11() { return None; }
+    pub(super) fn for_current_renderer() -> Option<Self> {
+        if !super::limit_transient_resources() { return None; }
         let listeners = Listeners::default();
         let targets = listeners.clone();
         // An activatable receiver can keep text services alive after the
@@ -60,8 +59,7 @@ pub(super) enum Subscription {
 
 impl Subscription {
     pub(super) fn new(monitor: Option<&Monitor>, hwnd: HWND) -> Self {
-        // Keep direct notification on Windows 11 and if the shared window
-        // could not be created or registered.
+        // Keep direct notification on Windows 11 hardware and on registration failure.
         let Some(monitor) = monitor.filter(|m| unsafe { IsWindow(m.window.hwnd()) != 0 }) else {
             return Self::Direct(register(hwnd));
         };
@@ -87,6 +85,23 @@ impl Drop for Subscription {
 }
 
 #[test]
+fn power_monitor_follows_renderer_switches() {
+    use crate::pane::native_graphics;
+    use luciddesk_core::{GraphicsPreferences, RenderMode};
+    let _sta = crate::pane::test_support::apartment();
+    native_graphics::configure(GraphicsPreferences { mode: RenderMode::Software, ..Default::default() });
+    let runtime = super::Runtime::shared().unwrap();
+    let receiver = runtime.power.as_ref().unwrap().window.hwnd();
+    drop(runtime);
+    assert!(native_graphics::configure(GraphicsPreferences::default()));
+    assert_eq!(unsafe { IsWindow(receiver) }, 0);
+    let device = native_graphics::gpu_device().unwrap();
+    let runtime = super::Runtime::shared().unwrap();
+    assert_eq!(runtime.power.is_some(),
+        luciddesk_window::composition::windows_before_11() || device.is_software());
+}
+
+#[test]
 fn power_changes_reach_only_live_surfaces() {
     use super::super::composition::SYSTEM_EFFECTS_CHANGED;
     use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, SendMessageW};
@@ -94,10 +109,12 @@ fn power_changes_reach_only_live_surfaces() {
     let target = || HiddenWindow::create("Power test", (0, 0), 0, 0, HWND_MESSAGE, |_, _, _, _| None).unwrap();
     let first = target();
     let second = target();
-    let monitor = Monitor::for_windows_10();
+    let monitor = Monitor::for_current_renderer();
     let subscription = Subscription::new(monitor.as_ref(), first.hwnd());
     let other = Subscription::new(monitor.as_ref(), second.hwnd());
-    if !luciddesk_window::composition::windows_before_11() {
+    if !luciddesk_window::composition::windows_before_11()
+        && !luciddesk_window::composition::graphics_status().unwrap().software
+    {
         assert!(matches!(subscription, Subscription::Direct(handle) if handle != 0));
         return;
     }

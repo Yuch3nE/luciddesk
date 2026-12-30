@@ -184,6 +184,11 @@ impl GpuDevice {
         &self.inner.d3d
     }
 
+    #[must_use]
+    pub fn is_software(&self) -> bool {
+        self.inner.software
+    }
+
     /// # Errors
     /// Returns the Direct2D context creation error.
     pub fn create_context(&self) -> Result<ID2D1DeviceContext> {
