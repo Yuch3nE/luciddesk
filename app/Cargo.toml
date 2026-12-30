@@ -44,7 +44,6 @@ windows-text = "=0.102.0"
 windows-animation = "=0.101.0"
 windows-version.workspace = true
 windows-registry.workspace = true
-fluent-bundle = "0.16"
 flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
 ring = "0.17.14"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -52,7 +51,11 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 [lints]
 workspace = true
 
+[dev-dependencies]
+fluent-bundle = "0.16"
+
 [build-dependencies]
+fluent-syntax = "0.12"
 windows.workspace = true
 embed-resource = "3.0.12"
 flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }

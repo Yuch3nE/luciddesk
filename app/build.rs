@@ -1,5 +1,7 @@
 #[path = "src/updates/changelog.rs"]
 mod changelog;
+#[path = "build/locales.rs"]
+mod locales;
 #[path = "build/shaders.rs"]
 mod shaders;
 
@@ -14,6 +16,7 @@ fn main() {
         "app/assets",
         "app/locales",
         "app/build.rs",
+        "app/build/locales.rs",
         "app/build/shaders.rs",
         "app/Cargo.toml",
         "Cargo.toml",
@@ -102,7 +105,7 @@ fn main() {
         let section = changelog::version_lines(&markdown, &version).collect::<Vec<_>>().join("\n");
         std::fs::write(out_dir.join(file), section).expect("failed to embed current release notes");
     }
-    compress_locales(&out_dir).expect("failed to compress Fluent resources");
+    locales::compile(&out_dir).expect("failed to compile Fluent resources");
     shaders::compile(&out_dir);
     for (bin, description) in [("luciddesk", "LucidDesk"), ("updater", "LucidDesk Updater")] {
         let rc = resource.replace("@BINARY@", bin).replace("@DESCRIPTION@", description);
@@ -121,19 +124,6 @@ fn main() {
             manifest.display()
         );
     }
-}
-
-fn compress_locales(out_dir: &std::path::Path) -> std::io::Result<()> {
-    use flate2::{Compression, write::DeflateEncoder};
-    use std::io::Write;
-
-    for language in ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "de-DE", "ru-RU"] {
-        let source = std::fs::read(format!("locales/{language}.ftl"))?;
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
-        encoder.write_all(&source)?;
-        std::fs::write(out_dir.join(format!("{language}.ftl.deflate")), encoder.finish()?)?;
-    }
-    Ok(())
 }
 
 fn compile_resources(path: &std::path::Path, resource: &str, bin: &str) {
