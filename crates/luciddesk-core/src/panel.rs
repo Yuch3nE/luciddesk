@@ -156,6 +156,10 @@ impl Panel {
     }
 
     pub fn pane_options(&self) -> Option<PaneOptionsOverride> { self.pane_options }
+    #[must_use]
+    pub fn display_overrides(&self) -> crate::PanelDisplayOverrides {
+        self.pane_options.unwrap_or_default().display
+    }
     pub fn set_pane_options(&mut self, value: Option<PaneOptionsOverride>) {
         self.pane_options = value.filter(|v| !v.is_empty());
     }

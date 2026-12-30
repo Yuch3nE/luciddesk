@@ -107,14 +107,13 @@ pub(super) fn next_order(previous: Option<(u8, bool)>, column: u8) -> (u8, bool)
     })
 }
 
-pub(super) fn request(state: &mut PaneApp, id: PanelId, column: u8, descending: Option<bool>) -> Result<(), String> {
+pub(super) fn request(state: &mut PaneApp, id: PanelId, column: u8) -> Result<(), String> {
     if column > 3 { return Err("invalid sort column".into()); }
     let panel = state.workspace.panel(id).ok_or("panel does not exist")?;
     if !panel.supports_tabs() { return Err("only desktop panels can be sorted".into()); }
     let previous = state.sorting.pending.get(&id).map(|p| p.order)
         .or_else(|| state.sorting.orders.borrow().get(&id).copied());
-    let order = descending.map_or_else(|| next_order(previous, column), |desc| (column, desc));
-    state.invalidate_panel_settings(id);
+    let order = next_order(previous, column);
     if column == columns::index(FolderColumn::Name) {
         cancel_pending(&mut state.sorting, id);
         return sort_by_name(state, id, order);
@@ -213,21 +212,15 @@ pub(super) fn maintain(state: &mut PaneApp) {
         (!panel_matches(state.workspace.panel(id), &pending.panel) || !snapshot_matches(&state.workspace, id, &pending.before)).then_some(id)).collect();
     for id in expired {
         invalidate(&mut state.sorting, id);
-        state.invalidate_panel_settings(id);
     }
-    let mut cleared = None;
     state.sorting.observed.retain(|id, items| {
         if state.sorting.pending.contains_key(id) && state.workspace.panel(*id).is_some() { return true; }
         let unchanged = state.workspace.panel(*id).is_some() && snapshot_matches(&state.workspace, *id, items);
         if !unchanged {
             state.sorting.orders.borrow_mut().remove(id);
-            if state.panel_settings.as_ref().is_some_and(|(target, _)| id == target) {
-                cleared = Some(*id);
-            }
         }
         unchanged
     });
-    if let Some(id) = cleared { state.invalidate_panel_settings(id); }
 }
 
 // Geometry, collapse, lock, title and theme updates do not invalidate an in-flight content sort.
@@ -376,7 +369,6 @@ pub(super) fn poll(state: &mut PaneApp) {
         }
     }).collect();
     for (id, items) in ready {
-        state.invalidate_panel_settings(id);
         let worker = state.sorting.workers.remove(&id).unwrap();
         let Some(pending) = state.sorting.pending.get(&id) else { continue; };
         if !panel_matches(state.workspace.panel(id), &pending.panel)
@@ -533,7 +525,7 @@ mod tests {
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
         let (_sender, cancel) = pending_worker(&mut state, id, (3, true));
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
         assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
         assert!(state.sorting.pending.is_empty());
         assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(0, false)));
@@ -569,14 +561,14 @@ mod tests {
     fn stale_worker_clears_old_rule_and_later_committed_changes_invalidate_new_rule() {
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
         let (sender, _) = pending_worker(&mut state, id, (3, false));
         state.workspace.desktop_items_mut()[0].set_display_name("Renamed during sorting");
         sender.send(Vec::new()).unwrap();
         poll(&mut state);
         assert!(!state.sorting.orders.borrow().contains_key(&id));
         assert!(!state.sorting.observed.contains_key(&id));
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
         let writes = state.store.change_count();
         for _ in 0..20 { super::super::refresh_views(&mut state); }
         assert_eq!(state.store.change_count(), writes);
@@ -594,8 +586,8 @@ mod tests {
         let id = PanelId::new(1);
         let (blocked, cancel) = pending_worker(&mut state, id, (3, true));
         for column in [3, 1, 2] {
-            request(&mut state, id, 0, None).unwrap();
-            request(&mut state, id, column, None).unwrap();
+            request(&mut state, id, 0).unwrap();
+            request(&mut state, id, column).unwrap();
             poll(&mut state);
             assert_eq!(state.sorting.workers.len(), 1);
             assert!(Arc::ptr_eq(&state.sorting.workers[&id].cancelled, &cancel));
@@ -612,14 +604,14 @@ mod tests {
     fn failed_name_save_restores_applied_order_after_cancelling_metadata() {
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
-        request(&mut state, id, 0, None).unwrap();
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
+        request(&mut state, id, 0).unwrap();
         let original = names(&state);
         assert_eq!(original, ["C", "B", "A"]);
         let (blocked, _) = pending_worker(&mut state, id, (3, true));
         // A panel ID outside SQLite's integer range forces a real save error.
         state.workspace.add_panel(Panel::new(PanelId::new(u64::MAX), "Invalid", RectDip::default())).unwrap();
-        assert!(request(&mut state, id, 0, None).is_err());
+        assert!(request(&mut state, id, 0).is_err());
         assert_eq!(names(&state), original);
         assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(0, true)));
         assert!(state.sorting.pending.is_empty());
@@ -666,9 +658,9 @@ mod tests {
         }
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
         let ascending = names(&state);
-        request(&mut state, id, 0, None).unwrap();
+        request(&mut state, id, 0).unwrap();
         assert_eq!(names(&state), ascending.into_iter().rev().collect::<Vec<_>>());
         assert!(!state.workspace.panel(id).unwrap().fixed_grid());
     }
@@ -694,11 +686,11 @@ mod tests {
         assert!(dir_details.folder && dir_details.kind.is_empty() && dir_details.size.is_none());
 
         state.workspace.reconcile_desktop_items(items);
-        request(&mut state, id, 3, None).unwrap();
+        request(&mut state, id, 3).unwrap();
         assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(3, true)));
         finish(&mut state);
         assert_eq!(names(&state), ["Large.lnk", "Medium.txt", "Small.txt"]);
-        request(&mut state, id, 3, None).unwrap();
+        request(&mut state, id, 3).unwrap();
         assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(3, false)));
         finish(&mut state);
         assert_eq!(names(&state), ["Small.txt", "Medium.txt", "Large.lnk"]);
@@ -707,7 +699,7 @@ mod tests {
         for _ in 0..20 { maintain(&mut state); poll(&mut state); }
         assert_eq!(state.store.change_count(), writes);
         assert_eq!(names(&state), ["Small.txt", "Medium.txt", "Large.lnk"]);
-        request(&mut state, id, 2, None).unwrap();
+        request(&mut state, id, 2).unwrap();
         state.workspace.panel_mut(id).unwrap().set_locked(true);
         finish(&mut state);
         assert!(state.workspace.panel(id).unwrap().locked());

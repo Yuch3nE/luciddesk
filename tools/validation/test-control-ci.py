@@ -23,7 +23,7 @@ FILTERS = (
     "pane::control::geometry::tests::",
     "pane::window::scheduling::tests::",
     "pane::layout_defaults::tests::",
-    "pane::settings::tests::desktop_layout_defaults_",
+    "pane::settings::tests::desktop_layout_",
     "pane::sorting::tests::",
     "pane::model::performance_tests::",
     "pane::label::cache_tests::",

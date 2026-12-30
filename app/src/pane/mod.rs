@@ -149,6 +149,7 @@ struct PaneApp {
     wake: wake::Wake,
     folders: HashMap<PanelId, folder::Source>,
     folder_images: folder::ImageCache,
+    folder_entry_mode: std::cell::Cell<Option<(u64, folder::EntryMode)>>,
     tab_models: HashMap<PanelId, GroupModel>,
     settings: Option<crate::window_visibility::HiddenWindow>,
     panel_settings: Option<(PanelId, crate::window_visibility::HiddenWindow)>,
@@ -218,6 +219,12 @@ impl ViewMode {
 #[derive(Clone, Copy)]
 enum PanelOption {
     Border(Option<bool>),
+    HeaderDivider(Option<bool>),
+    TitleBold(Option<bool>),
+    ShortcutArrows(Option<bool>),
+    FolderTitleIconColor(Option<bool>),
+    FolderEntryMode(Option<folder::EntryMode>),
+    TextShadowStyle(Option<luciddesk_core::TextShadowStyle>),
     GridScale(Option<f32>),
     Text(Option<(luciddesk_core::PanelText, luciddesk_core::AdaptiveText)>),
     TextShadow(Option<luciddesk_core::TextShadow>),
@@ -247,7 +254,7 @@ enum Event {
     SetPanelIconSize(PanelId, luciddesk_core::IconSize),
     PanelInheritView(PanelId),
     PanelInheritIconSize(PanelId),
-    PanelInheritArrangement(PanelId),
+    PanelArrangement(PanelId, Option<layout_defaults::Mode>),
     PanelInheritColumns(PanelId),
     SetIconSize(interface_flags::IconSize),
     SetSystemRendering(bool),
@@ -320,7 +327,7 @@ enum Event {
     OpenFolder,
     SortFolder(u8),
     SortPaneColumn(PanelId, u8),
-    SetSortDirection(bool),
+    SetFolderSortDirection(bool),
     ToggleFixedGrid,
     ToggleGridAlignment,
     FolderItemCreated(std::path::PathBuf),
@@ -510,7 +517,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         tab_style: interface_flags::panel_tab_style(panel.tab_style()),
         tab_underline_accent: interface_flags::TAB_UNDERLINE_ACCENT.get(),
         tab_left_aligned: panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get()),
-        header_divider: interface_flags::HEADER_DIVIDER.get(),
+        display: panel.display_overrides(),
         show_background: panel.show_background(),
         app_theme: state.workspace.appearance_or_default().0,
         theme: panel.theme(),
@@ -784,6 +791,7 @@ fn save_state(
             metadata,
         )
         .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("e", format!("{}", e))]))?;
+    shortcut::sync(state);
     state.refresh_panel_settings();
     Ok(())
 }

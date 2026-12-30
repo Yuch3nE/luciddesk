@@ -258,9 +258,13 @@ mod compatibility_tests {
                 let choices: Vec<_> = page
                     .controls
                     .iter()
-                    .filter_map(|control| {
-                        if let Action::Change(Event::Material(value)) = control.action {
-                            Some((value, control.selected))
+                    .flat_map(|control| match &control.action {
+                        Action::Dropdown(options) => options.as_ref(),
+                        _ => &[][..],
+                    })
+                    .filter_map(|(_, action, selected)| {
+                        if let Action::Change(Event::Material(value)) = action {
+                            Some((*value, *selected))
                         } else {
                             None
                         }
@@ -376,19 +380,91 @@ mod compatibility_tests {
     }
 }
 
-fn title_weight_toggle(form: &mut SettingsForm<'_>, folder: bool) {
-    let bold = interface_flags::title_bold(folder).get();
-    let description = if folder {
-        ""
+// The global row edits its default. The panel row uses the same toggle and edits only the override.
+fn display_toggle(
+    form: &mut SettingsForm<'_>,
+    title: &str,
+    description: &str,
+    global: bool,
+    change: Event,
+    local: Option<(&Panel, Option<bool>)>,
+    edit: fn(Option<bool>) -> PanelOption,
+) {
+    if let Some((panel, value)) = local {
+        let effective = value.unwrap_or(global);
+        form.global_state(value.is_none(), Event::PanelOptions(panel.id(), edit(None)));
+        form.toggle(title, "", effective, Action::Change(Event::PanelOptions(panel.id(), edit(Some(!effective)))));
     } else {
-        crate::i18n::text("pane-title-bold-description")
-    };
-    form.toggle(
-        crate::i18n::text("pane-title-bold"),
-        description,
-        bold,
-        Action::Change(Event::SetTitleBold { folder, bold: !bold }),
+        form.toggle(title, description, global, Action::Change(change));
+    }
+}
+
+pub(super) fn shortcut_arrows(form: &mut SettingsForm<'_>, panel: Option<&Panel>) {
+    let enabled = interface_flags::SHORTCUT_ARROWS.get();
+    display_toggle(
+        form, crate::i18n::text("shortcut-arrows-title"), "", enabled, Event::SetShortcutArrows(!enabled),
+        panel.map(|p| (p, p.display_overrides().shortcut_arrows)), PanelOption::ShortcutArrows,
     );
+}
+
+fn title_appearance(form: &mut SettingsForm<'_>, folder: bool, panel: Option<&Panel>) {
+    use crate::i18n::text;
+    let bold = interface_flags::title_bold(folder).get();
+    display_toggle(
+        form, text("pane-title-bold"), if folder { "" } else { text("pane-title-bold-description") },
+        bold, Event::SetTitleBold { folder, bold: !bold },
+        panel.map(|p| (p, p.display_overrides().title_bold)), PanelOption::TitleBold,
+    );
+    if folder {
+        let color = interface_flags::FOLDER_TITLE_ICON_COLOR.get();
+        display_toggle(
+            form, text("folder-title-icon-color"), text("folder-title-icon-color-description"),
+            color, Event::SetFolderTitleIconColor(!color),
+            panel.map(|p| (p, p.display_overrides().folder_title_icon_color)), PanelOption::FolderTitleIconColor,
+        );
+    }
+}
+
+fn header_divider(form: &mut SettingsForm<'_>, panel: Option<&Panel>) {
+    display_toggle(
+        form, crate::i18n::text("ui-header-divider"), "",
+        interface_flags::HEADER_DIVIDER.get(), Event::ToggleHeaderDivider,
+        panel.map(|p| (p, p.display_overrides().header_divider)), PanelOption::HeaderDivider,
+    );
+}
+
+pub(super) fn folder_navigation(form: &mut SettingsForm<'_>, mode: folder::EntryMode, panel: Option<&Panel>) {
+    use crate::i18n::text;
+    let mut choices = [
+        (text("ui-this-panel"), folder::EntryMode::Inline),
+        (text("ui-file-explorer"), folder::EntryMode::Explorer),
+    ].into_iter().map(|(label, choice)| {
+        let action = match panel {
+            Some(p) => Action::Change(Event::PanelOptions(p.id(), PanelOption::FolderEntryMode(Some(choice)))),
+            None => Action::FolderEntryMode(choice),
+        };
+        (label, action, mode == choice)
+    }).collect();
+    if let Some(p) = panel {
+        form.add_global_choice(
+            &mut choices,
+            Event::PanelOptions(p.id(), PanelOption::FolderEntryMode(None)),
+            p.display_overrides().open_subfolders_in_explorer.is_none(),
+        );
+    }
+    if panel.is_none() { form.section(text("ui-folder-navigation")); }
+    form.dropdown(text("ui-open-subfolders-in"), if panel.is_some() { "" } else { text("folder-entry-mode-hint") }, choices);
+}
+
+pub(super) fn folder_columns(
+    form: &mut SettingsForm<'_>, visible: u8, description: &str,
+    toggle: impl Fn(luciddesk_api::FolderColumn) -> Action,
+) {
+    use crate::pane::columns;
+    form.checkboxes(crate::i18n::text("folder-columns-title"), description,
+        columns::ORDER.into_iter().skip(1).map(|column| (
+            columns::label(column), toggle(column), visible & columns::bit(column) != 0,
+        )).collect());
 }
 
 pub(super) fn folder_defaults(
@@ -398,35 +474,9 @@ pub(super) fn folder_defaults(
     mode: folder::EntryMode,
 ) {
     let mut form = SettingsForm::new(s, width, "");
-    form.section(crate::i18n::text("ui-folder-navigation"));
-    form.dropdown(
-        crate::i18n::text("ui-open-subfolders-in"),
-        crate::i18n::text("ui-used-on-double-click-or-enter-in-all-folder-panels"),
-        [
-            (
-                crate::i18n::text("ui-this-panel"),
-                folder::EntryMode::Inline,
-            ),
-            (
-                crate::i18n::text("ui-file-explorer"),
-                folder::EntryMode::Explorer,
-            ),
-        ]
-        .into_iter()
-        .map(|(label, choice)| (label, Action::FolderEntryMode(choice), mode == choice))
-        .collect(),
-    );
+    folder_navigation(&mut form, mode, None);
     form.section(crate::i18n::text("ui-appearance"));
-    form.group(|form| {
-        title_weight_toggle(form, true);
-        let color = interface_flags::FOLDER_TITLE_ICON_COLOR.get();
-        form.toggle(
-            crate::i18n::text("folder-title-icon-color"),
-            crate::i18n::text("folder-title-icon-color-description"),
-            color,
-            Action::Change(Event::SetFolderTitleIconColor(!color)),
-        );
-    });
+    form.group(|form| title_appearance(form, true, None));
     form.section(crate::i18n::text("folder-view-section"));
     form.group(|form| {
         form.choices(
@@ -447,18 +497,11 @@ pub(super) fn folder_defaults(
             .collect(),
         );
         if value.list {
-            form.checkboxes(
-                crate::i18n::text("folder-columns-title"),
-                crate::i18n::text("folder-columns-description"),
-                crate::pane::columns::ORDER.into_iter().skip(1).map(|column| {
-                    let bit = crate::pane::columns::bit(column);
-                    (
-                        crate::pane::columns::label(column),
-                        Action::FolderDefaults(folder::Defaults { columns: value.columns ^ bit, ..value }),
-                        value.columns & bit != 0,
-                    )
-                }).collect(),
-            );
+            folder_columns(form, value.columns, crate::i18n::text("folder-columns-description"), |column| {
+                Action::FolderDefaults(folder::Defaults {
+                    columns: value.columns ^ crate::pane::columns::bit(column), ..value
+                })
+            });
         }
         form.button(
             crate::i18n::text("ui-reset-view-defaults"),
@@ -527,11 +570,18 @@ pub(super) struct SceneOptions<'a> {
     pub plugin: Option<&'a str>,
     pub panel_theme: Option<PanelTheme>,
     pub editing_theme: bool,
+    pub arrangement: layout_defaults::Mode,
 }
 
 impl Default for SceneOptions<'_> {
     fn default() -> Self {
-        Self { show_mica: !windows_before_11(), plugin: None, panel_theme: None, editing_theme: false }
+        Self {
+            show_mica: !windows_before_11(),
+            plugin: None,
+            panel_theme: None,
+            editing_theme: false,
+            arrangement: layout_defaults::Mode::default(),
+        }
     }
 }
 
@@ -579,7 +629,7 @@ fn text_readability(
     panel: Option<&Panel>,
 ) {
     use luciddesk_core::{AdaptiveText, PanelText};
-    form.section(crate::i18n::text("ui-text-readability"));
+    if panel.is_none() { form.section(crate::i18n::text("ui-text-readability")); }
     form.group(|form| {
         let color_event = |text: PanelText, adaptive: Option<AdaptiveText>| match panel {
             Some(panel) => Event::PanelOptions(
@@ -633,22 +683,16 @@ fn text_readability(
             "",
             color_choices,
         );
-        if panel.is_some() {
-            form.footer_link(
-                crate::i18n::text("ui-advanced-options"),
-                Action::Page(panel_window::TEXT_ADVANCED),
-            );
-        } else {
-            text_effects(form, options, None);
-        }
+        text_effects(form, options, panel);
     });
 }
 
-pub(super) fn text_effects(
+fn text_effects(
     form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions, panel: Option<&Panel>,
 ) {
     use luciddesk_core::{TextShadow, TextShadowStyle};
-    let mut shadows = [
+    use crate::i18n::text;
+    let shadows = [
         ("ui-automatic", TextShadow::Auto),
         ("ui-text-shadow-on", TextShadow::On),
         ("ui-text-shadow-off", TextShadow::Off),
@@ -657,44 +701,32 @@ pub(super) fn text_effects(
             Some(p) => Event::PanelOptions(p.id(), PanelOption::TextShadow(Some(mode))),
             None => Event::SetTextShadow(mode),
         };
-        (crate::i18n::text(label), Action::Change(event), options.text_shadow == mode)
+        (text(label), Action::Change(event), options.text_shadow == mode)
     }).collect();
-    let shadow_title = crate::i18n::text("ui-text-shadow");
-    let shadow_description = crate::i18n::text("ui-text-shadow-description");
-    let protection_title = crate::i18n::text("ui-text-contrast-backing");
-    let protection_description = crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency");
-    if let Some(panel) = panel {
-        let local = panel.pane_options().unwrap_or_default();
-        form.add_global_choice(
-            &mut shadows,
-            Event::PanelOptions(panel.id(), PanelOption::TextShadow(None)),
-            local.text_shadow.is_none(),
-        );
-        form.dropdown(shadow_title, shadow_description, shadows);
-        form.inherited_bool(
-            protection_title, protection_description, local.text_protection, options.text_protection,
-            |value| Event::PanelOptions(panel.id(), PanelOption::TextProtection(value)),
-        );
-        return;
-    }
-    form.choices(shadow_title, shadow_description, shadows);
+    let local = panel.and_then(Panel::pane_options).unwrap_or_default();
+    let hint = |key| if panel.is_some() { "" } else { text(key) };
+    layout_choices(form, text("ui-text-shadow"), hint("ui-text-shadow-description"), shadows, panel.map(|p| {
+        (Event::PanelOptions(p.id(), PanelOption::TextShadow(None)), local.text_shadow.is_none())
+    }));
     form.reveal("text-shadow-style", options.text_shadow != TextShadow::Off, |form| {
-        form.choices(
-            crate::i18n::text("ui-text-shadow-style"),
-            crate::i18n::text("ui-text-shadow-style-description"),
-            [
-                ("ui-text-shadow-style-windows", TextShadowStyle::Windows),
-                ("ui-text-shadow-style-soft", TextShadowStyle::Soft),
-            ].into_iter().map(|(label, style)| (
-                crate::i18n::text(label),
-                Action::Change(Event::SetTextShadowStyle(style)),
-                options.text_shadow_style == style,
-            )).collect(),
-        );
+        let styles = [
+            ("ui-text-shadow-style-windows", TextShadowStyle::Windows),
+            ("ui-text-shadow-style-soft", TextShadowStyle::Soft),
+        ].into_iter().map(|(label, style)| {
+            let event = match panel {
+                Some(p) => Event::PanelOptions(p.id(), PanelOption::TextShadowStyle(Some(style))),
+                None => Event::SetTextShadowStyle(style),
+            };
+            (text(label), Action::Change(event), options.text_shadow_style == style)
+        }).collect();
+        layout_choices(form, text("ui-text-shadow-style"), hint("ui-text-shadow-style-description"), styles,
+            panel.map(|p| (Event::PanelOptions(p.id(), PanelOption::TextShadowStyle(None)),
+                local.display.text_shadow_style.is_none())));
     });
-    form.toggle(
-        protection_title, protection_description, options.text_protection,
-        Action::Change(Event::ToggleTextProtection),
+    display_toggle(
+        form, text("ui-text-contrast-backing"), text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
+        options.text_protection, Event::ToggleTextProtection,
+        panel.map(|p| (p, local.text_protection)), PanelOption::TextProtection,
     );
 }
 
@@ -837,7 +869,7 @@ fn appearance_choices(
     if let Some((event, follows)) = inheritance {
         form.add_global_choice(&mut choices, event, follows);
     }
-    form.choices(title, "", choices);
+    form.dropdown(title, "", choices);
 }
 
 #[derive(Clone, Copy)]
@@ -852,7 +884,7 @@ fn theme_presets(form: &mut SettingsForm<'_>, selected: ThemePreset) {
     let whole_app = Unified(PanelTheme::Wallpaper);
     let wallpaper = if selected == whole_app { whole_app } else { WallpaperPanels };
     let choice = |label, preset| (text(label), Action::ThemePreset(preset), selected == preset);
-    form.choices(text("ui-theme"), "", vec![
+    form.dropdown(text("ui-theme"), "", vec![
         choice("ui-system-default", Unified(PanelTheme::System)),
         choice("ui-theme-wallpaper", wallpaper),
         choice("ui-light", Unified(PanelTheme::Light)),
@@ -886,7 +918,7 @@ impl ThemeTarget<'_> {
                 let preset = if editing { ThemePreset::Custom } else { ThemePreset::current(selected, panel_theme) };
                 theme_presets(form, preset);
                 form.reveal("theme-custom", preset == ThemePreset::Custom, |form| {
-                    form.choices(
+                    form.dropdown(
                         crate::i18n::text("ui-app-theme"),
                         crate::i18n::text("ui-app-theme-description"),
                         modes.into_iter().map(|(name, mode)| {
@@ -901,7 +933,7 @@ impl ThemeTarget<'_> {
                     choices.extend(modes.map(|(name, mode)| {
                         (name, Action::Change(Event::DefaultPanelTheme(Some(mode))), panel_theme == Some(mode))
                     }));
-                    form.choices(title, "", choices);
+                    form.dropdown(title, "", choices);
                 });
             }
             ThemeTarget::Panel(p) => appearance_choices(
@@ -914,6 +946,26 @@ impl ThemeTarget<'_> {
     }
 }
 
+fn panel_border(form: &mut SettingsForm<'_>, effective: bool, panel: Option<&Panel>) {
+    display_toggle(
+        form, crate::i18n::text("ui-show-border"), "", effective, Event::ToggleBorder,
+        panel.map(|p| (p, p.pane_options().and_then(|o| o.border))), PanelOption::Border,
+    );
+}
+
+pub(super) fn panel_text(form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions, panel: &Panel, grouped: bool) {
+    if !panel.is_search() {
+        form.group(|form| {
+            // Tab captions have their own typography and do not draw a standalone title.
+            if !grouped {
+                title_appearance(form, panel.folder().is_some(), Some(panel));
+            }
+            header_divider(form, Some(panel));
+        });
+    }
+    text_readability(form, options, Some(panel));
+}
+
 pub(super) fn theme_materials(
     s: &mut Scene, width: f32, appearance: (PanelTheme, Backdrop),
     options: luciddesk_core::PaneOptions, show_mica: bool, target: ThemeTarget<'_>,
@@ -922,13 +974,14 @@ pub(super) fn theme_materials(
         ThemeTarget::Panel(panel) => (Some(panel), panel.theme()),
         ThemeTarget::Global { panel_theme, .. } => (None, panel_theme.unwrap_or(appearance.0)),
     };
+    let show_background = panel.is_none_or(Panel::show_background);
     let preview_dark = theme::is_dark(preview_theme);
     s.preview_dark = Some(preview_dark);
     // A portable configuration may have been saved on Windows 11. Reflect the
     // downlevel acrylic fallback without rewriting the persisted preference.
     let material_strength = appearance.1.strength();
     let appearance = (appearance.0, visible_material(appearance.1, show_mica));
-    let mut form = SettingsForm::new(s, width, "");
+    let mut form = if panel.is_some() { SettingsForm::panel(s, width) } else { SettingsForm::new(s, width, "") };
     // Rendering mode controls the window manager for every panel.
     if show_mica && panel.is_none() {
         form.choices(
@@ -976,6 +1029,18 @@ pub(super) fn theme_materials(
                 },
             );
         }
+        if let Some(panel) = panel {
+            panel_border(form, options.border, Some(panel));
+            form.toggle(
+                crate::i18n::text("ui-panel-background"),
+                if show_background { "" } else { crate::i18n::text("ui-panel-background-description") },
+                show_background,
+                Action::Change(Event::PanelShowBackground(panel.id(), !show_background)),
+            );
+            if !show_background {
+                return;
+            }
+        }
         let solid = if matches!(appearance.1, Backdrop::Solid { .. }) {
             appearance.1
         } else {
@@ -1010,15 +1075,10 @@ pub(super) fn theme_materials(
             })
             .collect(),
         );
-        if let Some(panel) = panel {
-            form.toggle(
-                crate::i18n::text("ui-panel-background"),
-                crate::i18n::text("ui-panel-background-description"),
-                panel.show_background(),
-                Action::Change(Event::PanelShowBackground(panel.id(), !panel.show_background())),
-            );
-        }
     });
+    if !show_background {
+        return;
+    }
     form.section(crate::i18n::text("ui-effects-preview"));
     form.group(|form| {
         let name = match appearance.1.base() {
@@ -1049,14 +1109,17 @@ pub(super) fn theme_materials(
                     &format!("{value}%"),
                     Action::Opacity(value),
                 );
-                form.footer_link(crate::i18n::text("ui-reset-solid-color"), Action::SolidReset);
+                // Keep the row stable during slider previews by using the saved panel value.
+                if panel.is_none_or(|p| p.backdrop() != Backdrop::solid_default(preview_dark)) {
+                    form.footer_link(crate::i18n::text("ui-reset-solid-color"), Action::SolidReset);
+                }
             },
         );
         form.reveal("material-strength", material_strength.is_some(), |form| {
             let value = material_strength.unwrap_or(50);
             form.slider(
                 crate::i18n::text("ui-effect-strength"),
-                crate::i18n::text("ui-from-transparent-to-dense-the-center-is-the-default"),
+                if panel.is_some() { "" } else { crate::i18n::text("ui-from-transparent-to-dense-the-center-is-the-default") },
                 Slider::centered(f32::from(value), 100.0),
                 &if value == 50 {
                     crate::i18n::text("ui-default").into()
@@ -1065,7 +1128,9 @@ pub(super) fn theme_materials(
                 },
                 Action::Strength(value),
             );
-            form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
+            if panel.is_none_or(|p| p.backdrop().strength() != Some(50)) {
+                form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
+            }
         });
     });
     if panel.is_none() {
@@ -1092,8 +1157,8 @@ pub(super) fn theme_materials(
                 (crate::i18n::text("ui-menu-immersive"), Action::Change(Event::SetImmersiveMenu(true)), immersive),
             ],
         );
+        text_readability(&mut form, options, None);
     }
-    text_readability(&mut form, options, panel);
 }
 
 pub(super) fn scene_with_mica(
@@ -1103,7 +1168,7 @@ pub(super) fn scene_with_mica(
     search_enabled: bool,
     appearance: (PanelTheme, Backdrop),
     options: luciddesk_core::PaneOptions,
-    SceneOptions { show_mica, plugin, panel_theme, editing_theme }: SceneOptions<'_>,
+    SceneOptions { show_mica, plugin, panel_theme, editing_theme, arrangement }: SceneOptions<'_>,
 ) -> Scene {
     let content_x = Tokens::content_x();
     let mut s = Scene::empty(visible_material(appearance.1, show_mica), content_x, TITLE_HEIGHT);
@@ -1141,129 +1206,8 @@ pub(super) fn scene_with_mica(
     if page == 0 {
         theme_materials(&mut s, width, appearance, options, show_mica,
             ThemeTarget::Global { panel_theme, editing: editing_theme });
-    } else if page == 1 {
-        let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
-        let mut form = SettingsForm::new(&mut s, width, "");
-        form.section(crate::i18n::text("ui-panel-shape"));
-        form.group(|form| {
-            if system_rendering {
-                form.dropdown(
-                    crate::i18n::text("ui-corner-style"),
-                    crate::i18n::text("ui-system-corner-style-description"),
-                    vec![
-                        (crate::i18n::text("ui-corners-square"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Square)), interface_flags::system_corners() == interface_flags::SystemCorners::Square),
-                        (crate::i18n::text("ui-corners-standard"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Round)), interface_flags::system_corners() == interface_flags::SystemCorners::Round),
-                        (crate::i18n::text("ui-corners-small"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Small)), interface_flags::system_corners() == interface_flags::SystemCorners::Small),
-                    ],
-                );
-            } else {
-                form.slider(
-                    crate::i18n::text("ui-corner-radius"),
-                    "",
-                    Slider::linear(options.corner_radius, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS),
-                    &format!("{:.1}", options.corner_radius),
-                    Action::Radius(options.corner_radius),
-                );
-            }
-            form.toggle(
-                crate::i18n::text("ui-show-border"),
-                "",
-                options.border,
-                Action::Change(Event::ToggleBorder),
-            );
-            form.dropdown(
-                crate::i18n::text("ui-tab-style"),
-                "",
-                vec![
-                    (crate::i18n::text("ui-tab-style-tab"), Action::Change(Event::SetTabStyle(PanelTabStyle::Tab)), interface_flags::tab_style() == PanelTabStyle::Tab),
-                    (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(PanelTabStyle::Button)), interface_flags::tab_style() == PanelTabStyle::Button),
-                ],
-            );
-            form.toggle(
-                crate::i18n::text("ui-tab-underline-accent"),
-                crate::i18n::text("ui-tab-underline-accent-description"),
-                interface_flags::TAB_UNDERLINE_ACCENT.get(),
-                Action::Change(Event::ToggleTabUnderlineAccent),
-            );
-            form.dropdown(
-                crate::i18n::text("ui-tab-alignment"),
-                "",
-                vec![
-                    (crate::i18n::text("ui-tab-alignment-fill"), Action::Change(Event::SetTabLeftAligned(false)), !interface_flags::TAB_LEFT_ALIGNED.get()),
-                    (crate::i18n::text("ui-tab-alignment-left"), Action::Change(Event::SetTabLeftAligned(true)), interface_flags::TAB_LEFT_ALIGNED.get()),
-                ],
-            );
-            form.toggle(
-                crate::i18n::text("ui-header-divider"),
-                "",
-                interface_flags::HEADER_DIVIDER.get(),
-                Action::Change(Event::ToggleHeaderDivider),
-            );
-            if show_mica {
-                form.toggle(
-                    crate::i18n::text("compact-menu-title"),
-                    crate::i18n::text("compact-menu-description"),
-                    interface_flags::COMPACT_MENU.get(),
-                    Action::Change(Event::ToggleCompactMenu),
-                );
-            }
-        });
-        form.section(crate::i18n::text("ui-folding"));
-        form.group(|form| {
-            form.toggle(
-                crate::i18n::text("ui-hover-restore"),
-                crate::i18n::text("ui-hover-restore-description"),
-                interface_flags::AUTO_HIDE_HOVER.get(),
-                Action::Change(Event::ToggleAutoHideHover),
-            );
-        });
-        form.section(crate::i18n::text("ui-text-icons"));
-        form.group(|form| {
-            title_weight_toggle(form, false);
-            form.toggle(
-                crate::i18n::text("title-emoji-rendering"),
-                crate::i18n::text("title-emoji-rendering-description"),
-                interface_flags::TITLE_EMOJI.get(),
-                Action::Change(Event::SetTitleEmojiColor(
-                    !interface_flags::TITLE_EMOJI.get(),
-                )),
-            );
-        });
-        form.section(crate::i18n::text("panel-icons-section"));
-        form.group(|form| {
-            let arrows = interface_flags::SHORTCUT_ARROWS.get();
-            form.toggle(
-                crate::i18n::text("shortcut-arrows-title"),
-                "",
-                arrows,
-                Action::Change(Event::SetShortcutArrows(!arrows)),
-            );
-            form.slider(
-                crate::i18n::text("ui-icon-grid-scale"),
-                crate::i18n::text("ui-adjust-icon-size-and-spacing-together"),
-                Slider::centered(grid_slider_position(options.grid_scale), 1.0),
-                &format!("{:.0}%", options.grid_scale),
-                Action::GridSize(options.grid_scale),
-            );
-        });
-        form.section(crate::i18n::text("panel-snapping-section"));
-        form.group(|form| {
-            form.toggle(
-                crate::i18n::text("ui-edge-snapping"),
-                crate::i18n::text("ui-snap-to-nearby-panels-and-screen-edges-when-moving"),
-                options.snap,
-                Action::Change(Event::ToggleSnap),
-            );
-            if options.snap {
-                form.slider(
-                    crate::i18n::text("ui-snap-gap"),
-                    crate::i18n::text("ui-snap-gap-description"),
-                    Slider::linear(snap::gap() as f32, snap::MAX_GAP as f32),
-                    &snap::gap().to_string(),
-                    Action::SnapGap(snap::gap()),
-                );
-            }
-        });
+    } else if page == PANEL_LAYOUT_PAGE {
+        panel_layout(&mut SettingsForm::new(&mut s, width, ""), show_mica, options, arrangement);
     } else if page == 3 {
         let value = peek::settings();
         file_preview(&mut s, width, value, peek::cached_availability(value.provider));
@@ -1705,66 +1649,234 @@ pub(super) fn fonts_status(
     }
 }
 
-pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults::Mode) {
-    let bottom = s
-        .cards
-        .iter()
-        .map(|r| r.bottom)
-        .chain(
-            s.controls
-                .iter()
-                .filter(|c| c.bounds.left >= Tokens::content_x())
-                .map(|c| c.bounds.bottom),
-        )
-        .fold(100.0_f32, f32::max);
-    let mut form = SettingsForm::continuation(s, width, bottom + Tokens::GAP);
-    form.section(crate::i18n::text("panel-view-defaults-section"));
+// Panel rows keep the same segmented control as global settings, prepending
+// "Use global" and displaying the active global value in a title pill when inheriting.
+fn layout_choices<'a>(
+    form: &mut SettingsForm<'a>,
+    title: &str,
+    description: &str,
+    mut choices: Vec<(&'a str, Action, bool)>,
+    inheritance: Option<(Event, bool)>,
+) {
+    if let Some((event, follows)) = inheritance {
+        form.add_global_choice(&mut choices, event, follows);
+    }
+    form.choices(title, description, choices);
+}
+
+pub(super) fn arrangement(
+    form: &mut SettingsForm<'_>,
+    mode: layout_defaults::Mode,
+    panel: Option<&Panel>,
+) {
+    use crate::i18n::text;
+    use layout_defaults::Mode;
+
+    let choices = [
+        (Mode::Compact, "panel-layout-compact"),
+        (Mode::Grid, "panel-layout-grid"),
+        (Mode::Free, "panel-layout-free"),
+    ].into_iter().map(|(choice, key)| {
+        let action = match panel {
+            Some(panel) => Action::Change(Event::PanelArrangement(panel.id(), Some(choice))),
+            None => Action::LayoutDefaults(choice),
+        };
+        (text(key), action, mode == choice)
+    }).collect();
+    let description = if panel.is_some() {
+        ""
+    } else {
+        text(match mode {
+            Mode::Compact => "panel-layout-compact-description",
+            Mode::Grid => "panel-layout-grid-description",
+            Mode::Free => "panel-layout-free-description",
+        })
+    };
+    layout_choices(form, text("panel-arrangement"), description, choices, panel.map(|p| {
+        (Event::PanelArrangement(p.id(), None), p.view_inheritance().arrangement)
+    }));
+}
+
+pub(super) fn icon_size(form: &mut SettingsForm<'_>, panel: Option<&Panel>) {
+    use crate::i18n::text;
+    use luciddesk_core::IconSize;
+
+    let current = panel.map_or_else(interface_flags::icon_size, |p| p.icon_display().size);
+    let choices = [
+        ("icon-size-small", IconSize::Small),
+        ("icon-size-medium", IconSize::Medium),
+        ("icon-size-large", IconSize::Large),
+    ].into_iter().map(|(key, size)| {
+        let event = match panel {
+            Some(p) => Event::SetPanelIconSize(p.id(), size),
+            None => Event::SetIconSize(size),
+        };
+        (text(key), Action::Change(event), current == size)
+    }).collect();
+    layout_choices(form, text("icon-size-title"), "", choices, panel.map(|p| {
+        (Event::PanelInheritIconSize(p.id()), p.view_inheritance().icon_size)
+    }));
+}
+
+pub(super) fn tab_layout(form: &mut SettingsForm<'_>, panel: Option<&Panel>) {
+    use crate::i18n::text;
+
+    let style = interface_flags::panel_tab_style(panel.and_then(Panel::tab_style));
+    let styles = [
+        ("ui-tab-style-tab", PanelTabStyle::Tab),
+        ("ui-tab-style-button", PanelTabStyle::Button),
+    ].into_iter().map(|(key, value)| {
+        let event = match panel {
+            Some(p) => Event::PanelTabStyle(p.id(), Some(value)),
+            None => Event::SetTabStyle(value),
+        };
+        (text(key), Action::Change(event), style == value)
+    }).collect();
+    layout_choices(form, text("ui-tab-style"), "", styles, panel.map(|p| {
+        (Event::PanelTabStyle(p.id(), None), p.tab_style().is_none())
+    }));
+
+    let left = panel.and_then(Panel::tab_left_aligned)
+        .unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
+    let alignments = [("ui-tab-alignment-fill", false), ("ui-tab-alignment-left", true)]
+        .into_iter().map(|(key, value)| {
+            let event = match panel {
+                Some(p) => Event::PanelTabLeftAligned(p.id(), Some(value)),
+                None => Event::SetTabLeftAligned(value),
+            };
+            (text(key), Action::Change(event), left == value)
+        }).collect();
+    layout_choices(form, text("ui-tab-alignment"), "", alignments, panel.map(|p| {
+        (Event::PanelTabLeftAligned(p.id(), None), p.tab_left_aligned().is_none())
+    }));
+}
+
+pub(super) fn grid_scale(form: &mut SettingsForm<'_>, scale: f32, description: &str) {
+    use crate::i18n::text;
+    form.slider(
+        text("ui-icon-grid-scale"),
+        description,
+        Slider::centered(grid_slider_position(scale), 1.0),
+        &format!("{scale:.0}%"),
+        Action::GridSize(scale),
+    );
+}
+
+fn panel_shape(form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions, show_mica: bool) {
+    use crate::i18n::text;
+    let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
+    form.section(text("ui-panel-shape"));
     form.group(|form| {
-        form.toggle(
-            crate::i18n::text("icon-only-title"),
-            crate::i18n::text("icon-only-description"),
-            interface_flags::ICON_ONLY.get(),
-            Action::Change(Event::ToggleIconOnly),
-        );
-        if interface_flags::ICON_ONLY.get() {
-            form.choices(
-                crate::i18n::text("icon-size-title"),
+        if system_rendering {
+            form.dropdown(
+                text("ui-corner-style"),
+                text("ui-system-corner-style-description"),
+                vec![
+                    (text("ui-corners-square"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Square)), interface_flags::system_corners() == interface_flags::SystemCorners::Square),
+                    (text("ui-corners-standard"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Round)), interface_flags::system_corners() == interface_flags::SystemCorners::Round),
+                    (text("ui-corners-small"), Action::Change(Event::SetSystemCorners(interface_flags::SystemCorners::Small)), interface_flags::system_corners() == interface_flags::SystemCorners::Small),
+                ],
+            );
+        } else {
+            form.slider(
+                text("ui-corner-radius"),
                 "",
-                [
-                    ("icon-size-small", interface_flags::IconSize::Small),
-                    ("icon-size-medium", interface_flags::IconSize::Medium),
-                    ("icon-size-large", interface_flags::IconSize::Large),
-                ].into_iter().map(|(key, size)| (
-                    crate::i18n::text(key),
-                    Action::Change(Event::SetIconSize(size)),
-                    interface_flags::icon_size() == size,
-                )).collect(),
+                Slider::linear(options.corner_radius, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS),
+                &format!("{:.1}", options.corner_radius),
+                Action::Radius(options.corner_radius),
             );
         }
+        panel_border(form, options.border, None);
+        header_divider(form, None);
+        title_appearance(form, false, None);
         form.toggle(
-            crate::i18n::text("ui-align-icons-to-grid"),
-            crate::i18n::text("desktop-default-align-description"),
-            mode != layout_defaults::Mode::Free,
-            Action::LayoutDefaults(mode.toggle_align()),
-        );
-        form.toggle(
-            crate::i18n::text("ui-auto-arrange-icons"),
-            crate::i18n::text("desktop-default-arrange-description"),
-            mode == layout_defaults::Mode::Compact,
-            Action::LayoutDefaults(mode.toggle_auto_arrange()),
+            text("title-emoji-rendering"),
+            text("title-emoji-rendering-description"),
+            interface_flags::TITLE_EMOJI.get(),
+            Action::Change(Event::SetTitleEmojiColor(
+                !interface_flags::TITLE_EMOJI.get(),
+            )),
         );
     });
 }
 
-pub(super) fn panel_reset(s: &mut Scene, width: f32) {
-    let bottom = s.cards.iter().map(|r| r.bottom)
-        .chain(s.controls.iter().filter(|c| c.bounds.left >= Tokens::content_x()).map(|c| c.bounds.bottom))
-        .fold(100.0_f32, f32::max);
-    let mut form = SettingsForm::continuation(s, width, bottom + 16.0);
+fn panel_layout(
+    form: &mut SettingsForm<'_>,
+    show_mica: bool,
+    options: luciddesk_core::PaneOptions,
+    mode: layout_defaults::Mode,
+) {
+    use crate::i18n::text;
+
+    form.section(text("panel-view-defaults-section"));
+    form.group(|form| {
+        arrangement(form, mode, None);
+        grid_scale(form, options.grid_scale, text("ui-adjust-icon-size-and-spacing-together"));
+        let icon_only = interface_flags::ICON_ONLY.get();
+        form.toggle(
+            text("icon-only-title"),
+            text("icon-only-description"),
+            icon_only,
+            Action::Change(Event::ToggleIconOnly),
+        );
+        form.reveal("layout-icon-size", icon_only, |form| icon_size(form, None));
+        shortcut_arrows(form, None);
+    });
+
+    form.section(text("panel-snapping-section"));
+    form.group(|form| {
+        form.toggle(
+            text("ui-edge-snapping"),
+            text("ui-snap-to-nearby-panels-and-screen-edges-when-moving"),
+            options.snap,
+            Action::Change(Event::ToggleSnap),
+        );
+        form.reveal("layout-snap-gap", options.snap, |form| {
+            let gap = snap::gap();
+            form.slider(
+                text("ui-snap-gap"),
+                text("ui-snap-gap-description"),
+                Slider::linear(gap as f32, snap::MAX_GAP as f32),
+                &format!("{gap} px"),
+                Action::SnapGap(gap),
+            );
+        });
+    });
+
+    panel_shape(form, options, show_mica);
+    form.section(text("ui-tabs"));
+    form.group(|form| {
+        tab_layout(form, None);
+        form.toggle(
+            text("ui-tab-underline-accent"),
+            text("ui-tab-underline-accent-description"),
+            interface_flags::TAB_UNDERLINE_ACCENT.get(),
+            Action::Change(Event::ToggleTabUnderlineAccent),
+        );
+    });
+
+    form.section(text("panel-window-behavior"));
+    form.group(|form| {
+        form.toggle(
+            text("ui-hover-restore"),
+            text("ui-hover-restore-description"),
+            interface_flags::AUTO_HIDE_HOVER.get(),
+            Action::Change(Event::ToggleAutoHideHover),
+        );
+        if show_mica {
+            form.toggle(
+                text("compact-menu-title"),
+                text("compact-menu-description"),
+                interface_flags::COMPACT_MENU.get(),
+                Action::Change(Event::ToggleCompactMenu),
+            );
+        }
+    });
+
     form.button(
-        crate::i18n::text("ui-reset-panel-layout"),
-        crate::i18n::text("panel-reset-description"),
-        crate::i18n::text("ui-reset"),
+        text("ui-reset-panel-layout"),
+        text("panel-reset-description"),
+        text("ui-reset"),
         Action::Change(Event::ResetPaneOptions),
     );
 }

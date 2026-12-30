@@ -176,12 +176,14 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             match saved {
                 Ok(()) => {
                     *context.folder_entry_mode = *value;
+                    state.borrow().refresh_panel_settings();
                     invalidate = true;
                 }
                 Err(error) => window::error_for(hwnd, &error),
             }
         }
         Action::LayoutDefaults(value) => {
+            if *context.layout_defaults == *value { return false; }
             let saved = events::view_defaults::arrangement(&mut state.borrow_mut(), *value);
             match saved {
                 Ok(()) => {

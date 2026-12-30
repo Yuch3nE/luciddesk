@@ -898,7 +898,7 @@ impl Drawing {
                             if entry.folder { folder_icon } else { accent },
                         );
                     }
-                    if crate::pane::interface_flags::SHORTCUT_ARROWS.get()
+                    if model.shortcut_arrows()
                         && !entry.folder && crate::pane::shortcut::has_extension(&entry.path)
                     {
                         self.arrow.draw(target, slot, s, false)?;

@@ -168,7 +168,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut options = state.borrow().workspace.pane_options();
     let mut folder_defaults = folder::Defaults::load(&state.borrow().store).map_err(|e| e.to_string())?;
     let mut layout_defaults = layout_defaults::Mode::load(&state.borrow().store)?;
-    let mut folder_entry_mode = folder::EntryMode::load(&state.borrow().store)?;
+    let mut folder_entry_mode = folder::EntryMode::current(&state.borrow())?;
     let (mut show_panels_enabled, mut show_panels_shortcut, mut chosen_language) = {
         let owner = state.borrow();
         (
@@ -597,7 +597,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     backup_policy = recovery::Policy::load(&state.store).unwrap_or(backup_policy);
                     folder_defaults = folder::Defaults::load(&state.store).unwrap_or_default();
                     layout_defaults = layout_defaults::Mode::load(&state.store).unwrap_or_default();
-                    folder_entry_mode = folder::EntryMode::load(&state.store).unwrap_or_default();
+                    folder_entry_mode = folder::EntryMode::current(&state).unwrap_or_default();
                     show_panels_enabled = show_hotkey::enabled(&state.store);
                     show_panels_shortcut = show_hotkey::settings(&state.store);
                     classification_summary = classification::summary(&state.store);
@@ -703,7 +703,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             search_enabled,
                             appearance,
                             options,
-                            layout::SceneOptions { panel_theme, editing_theme, ..Default::default() },
+                            layout::SceneOptions { panel_theme, editing_theme, arrangement: layout_defaults, ..Default::default() },
                         ) };
                     if let Some(id) = &selected_plugin {
                         if let Some((loaded, document)) = &plugin_document && loaded == id {
@@ -724,10 +724,6 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             language: &chosen_language,
                             graphics: graphics::View::capture(&graphics_preferences, &mut graphics_adapters),
                         });
-                    }
-                    if page == 1 {
-                        layout::desktop_defaults(&mut body, w, layout_defaults);
-                        layout::panel_reset(&mut body, w);
                     }
                     if page == 16 {
                         classification::settings_entry(&mut body, w, classification_summary);

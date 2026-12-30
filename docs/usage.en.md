@@ -37,8 +37,22 @@ Click **…** in the panel header or right-click empty panel space to open the p
 
 ### Per-panel settings, collapsing, and drag-and-drop
 
-- **Customize an individual panel:** Open **… → Settings for this panel** to adjust layout and view options. Theme, material, border visibility, overall scale, panel text, text shadow, and text contrast backing follow global settings by default; expand on hover, tab style, and tab alignment also follow global settings and are shared across tabs in the same window. Any explicit choice stays pinned even if it matches the global value. Choose **Use global** to resume syncing, or **Reset this panel** (with confirmation) to clear custom layout and appearance settings at once.
-- **Overall scale & global framing:** Under **Panel layout → Overall scale**, drag the slider or select **Keep the current scale for this panel**. Corner radius, edge snapping, header divider, and shadow style are configured globally.
+Open **… → Settings for this panel** to customize the current panel. A value you choose stays fixed even if it matches the current global value.
+
+- For **dropdowns and segmented buttons**, select **Use global**. The current global value appears next to the setting name.
+- For **switches, sliders, and checkbox groups**, a gray **Use global** label means the setting follows the global value. After you make a change, click the **Use global** button with the reset icon to restore that setting.
+
+Choose **Reset this panel** and confirm to clear local layout and appearance choices. In a tab group, this also restores global values for tab style, tab alignment, and expand on hover.
+
+| Group | Page | Options |
+| --- | --- | --- |
+| Panel | **General** | Rename the panel or tab. Folder panels can open the current folder or change the mapped folder. Lock, always on top, auto-collapse, and hover behavior apply to the whole window. Auto-collapse always enables hover expansion and hides the separate choice. |
+| Panel | **Panel layout** | Choose a view, arrangement, icon size, and shortcut arrows. In **Icons and names**, drag **Icon scale** to change size and spacing together. Folder panels also offer subfolder behavior, sorting, and list columns. |
+| Appearance | **Theme & materials** | Set the theme, border, and background. Turning off **Show background** hides the material controls and preview while preserving your choices. |
+| Appearance | **Title & text** | Choose bold titles, a header divider, text color, shadows, and contrast backing. A tab group has a tab bar and hides the standalone title weight option. |
+
+Search panels put **Show shortcut arrows** under **General** and text settings under **Text readability**. Arrows are off by default. Change the default under **Settings → Panel layout → Icon display and arrangement**. Corner radius and edge snapping apply globally.
+
 - **Expand on hover & auto-collapse:** Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel and collapse it again when the pointer leaves. With **Auto-collapse** enabled, the panel collapses ~600 ms after the pointer leaves and expands ~120 ms after hovering the title bar (if manually collapsed while hovering the title bar, move away and back once to trigger). Turning off auto-collapse restores your last manual choice.
 - **Drag to external apps:** Drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert paths). Dragging an icon across another window and back onto a panel places it where you release it.
 
@@ -65,7 +79,7 @@ Use the **Desktop organization** window to automatically sort newly added icons 
 
 ### Find or hide panels
 
-- **Show all panels:** Click the tray icon or right-click and choose **Show panels**. You can also enable a global shortcut under **Settings → Panel layout → Show all panels** (preset: `Ctrl + Shift + D`).
+- Click the tray icon or right-click and choose **Show panels** to bring the panels to the front. Under **Settings → General → Desktop actions**, turn on **Enable global shortcut** to use `Ctrl + Shift + D` by default.
   This brings panels forward temporarily. When you switch apps, ordinary panels return to the desktop. To keep a panel above other windows, toggle **Always on top** in that panel’s **…** menu. Tabs in the same window share this setting. Turning it off leaves other windows unchanged. Exiting the Windows snipping overlay (`Win + Shift + S`) also leaves the setting intact.
 - **Double-click to hide desktop:** Enable under **Settings → General → Desktop gestures**. Double-click empty desktop space to hide all icons and panels; double-click again or click the tray icon to restore them.
 
@@ -97,7 +111,7 @@ On translucent panels, tab highlights and drop indicators adapt to the panel tex
 2. Double-click (or press `Enter`) to open a subfolder; press `Alt + ←` to go back.
 3. Under **View** in the panel menu, switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** view. In list view, click column headers to sort or use **Columns** to customize additional columns.
 
-Contents refresh automatically when files change; press `F5` to refresh manually. Under **Settings → Folder panels**, you can change **Open subfolders in** (this panel or File Explorer) and toggle **Colored folder icon** next to folder panel titles.
+Contents refresh automatically when files change. Press `F5` to refresh manually. Set the default for **Open subfolders in** under **Settings → Folder panels**. To open subfolders in File Explorer for Downloads alone, choose **File Explorer** under **Settings for this panel → Panel layout → Open subfolders in**. While browsing a subfolder, **General** shows both the current path and the mapped folder. **Bold titles** and **Colored folder icon** under **Title & text** inherit the folder panel defaults.
 
 > **File operation notice:** Dropping files in copies them to the current directory. Delete, cut, rename, and paste modify real files. Closing a folder panel does not delete the directory.
 
@@ -172,7 +186,7 @@ Choose **Follow theme** to stop switching text colors with the wallpaper, or sel
 
 With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text gets no white shadow or individual light background. If some file names are hard to read over dark patches, try **Wallpaper (Local)** or enable **Text contrast backing**. Select **On** to give dark text a soft light shadow.
 
-Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. With backing on, the panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
+Open **Settings for this panel → Title & text** to customize **Text shadow**, **Shadow style**, and **Text contrast backing**. Turning shadows off hides the style selector and keeps your choice. With backing on, the panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Set their defaults under **Settings → Theme & materials**.
 
 Liquid Glass and translucent solid colors sample the wallpaper. Acrylic and Mica sample it when the current theme and material strength allow it to affect readability. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors. Fine patterns, moving content and other windows can cause actual contrast to differ from the estimate.
 
@@ -182,15 +196,23 @@ In **Settings → General → Graphics**, **GPU acceleration** is on by default.
 
 ### Global defaults and individual panels
 
-**Settings → Panel layout → Icon display and arrangement** controls the icons-only mode, icon size and desktop panel arrangement. **Settings → Folder panels** controls the default folder view and visible columns. Each change applies immediately to panels that use the global value for that setting.
+Use **Settings → Panel layout → Icon display and arrangement** to set the default view, icon size, and arrangement. Desktop panels support three arrangements.
 
-Changing a setting in a panel’s context menu or **Settings for this panel → View** pins just that setting. For example, you can pin the icon size while the view still follows the global choice. Grid alignment and automatic arrangement form one setting. Folder columns can follow the global selection independently of column widths and sorting.
+| Arrangement | How icons are placed |
+| --- | --- |
+| **Auto arrange** (default) | Fills gaps in the current order. Use **Sort by** in the panel context menu to change the order. |
+| **Grid** | Keeps icons in their assigned cells and preserves gaps. |
+| **Free** | Lets you place icons anywhere, including on top of each other. |
 
-Choose **Use global** under **Settings for this panel → View** to resume syncing an individual setting. Choose **Reset this panel** to restore all inherited settings together.
+The panel context menu still uses **Auto arrange icons** and **Align to grid**. Auto arrange enables grid alignment. Leave only grid alignment on to keep gaps. Turn off grid alignment to place icons freely.
+
+Open **Settings for this panel → Panel layout** and select **Grid** under **Arrangement** to keep this panel on a grid. Icon size can still follow the global value. Select **Use global** in the same row to sync the arrangement again.
+
+**Settings → Folder panels** controls the default folder view and visible columns. Folder panels also offer **Sort by** and **Sort direction** under **Panel layout**. In list view you can choose which columns to show. Choose **Use global** to resume syncing one setting, or **Reset this panel** to restore all inherited settings together.
 
 When you first open an older workspace or backup without inheritance records, LucidDesk compares the view, icon size, arrangement and visible columns with the saved global defaults. Matching settings follow the global values. Other settings keep their values. From then on, choosing a value in the panel settings pins it even if it matches the global value.
 
-**Overall scale** (`50%–200%`) applies only to icons with filenames and does not stack with **Icons only** sizes.
+**Icons and names** uses **Icon scale** (`50%–200%`). **Icons only** uses **Icon size** (small, medium, or large). Switching views preserves each setting. List view hides icon sizing and arrangement controls.
 
 ### Fonts and language
 

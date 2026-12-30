@@ -136,6 +136,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let language_changed = crate::i18n::initialize(&s.store)?;
         fonts::load(&s.store)?;
         interface_flags::load(&s.store)?;
+        crate::pane::shortcut::sync(&s);
         let graphics_changed = native_graphics::load(&s.store)?;
         if graphics_changed {
             s.invalidate_organizer();

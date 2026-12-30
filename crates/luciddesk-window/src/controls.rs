@@ -108,7 +108,7 @@ pub enum Alignment {
     Icon,
     ActionIcon,
     Supporting,
-    Badge,
+    Pill,
 }
 
 pub trait Canvas {
@@ -1374,44 +1374,102 @@ impl ResourceTile {
     }
 }
 
-/// Informational capsule badge with leading info glyph.
-pub struct TitleBadge;
+/// Borderless soft neutral capsule for quiet inline status hints such as "Use global".
+pub struct NeutralPill;
 
-impl TitleBadge {
-    pub const TEXT_SIZE: f32 = 12.0;
-    pub const MIN_HEIGHT: f32 = 22.0;
-    const PADDING: f32 = 8.0;
-    const ICON_WIDTH: f32 = 14.0;
-    const GAP: f32 = 4.0;
-    const TEXT_START: f32 = Self::PADDING + Self::ICON_WIDTH + Self::GAP;
-    pub const HORIZONTAL_SPACE: f32 = Self::TEXT_START + Self::PADDING;
+impl NeutralPill {
+    pub const TEXT_SIZE: f32 = 11.0;
+    pub const TEXT_WEIGHT: i32 = 500;
+    pub const HEIGHT: f32 = 20.0;
+    pub const PADDING_X: f32 = 6.0;
+    pub const HORIZONTAL_SPACE: f32 = 2.0 * Self::PADDING_X;
 
-    pub fn text_width(width: f32) -> f32 {
-        (width - Self::HORIZONTAL_SPACE).max(1.0)
+    #[must_use]
+    pub fn width(text_width: f32) -> f32 {
+        text_width + Self::HORIZONTAL_SPACE
     }
 
-    pub fn paint(canvas: &mut impl Canvas, bounds: Bounds, label: &str) {
+    pub fn paint(canvas: &mut impl Canvas, bounds: Bounds, label: &str, enabled: bool) {
         let palette = canvas.palette();
-        // Keep the ends clear of wrapped labels even on tall, narrow badges.
-        let radius = bounds.height.min(Self::MIN_HEIGHT) * 0.5;
-        let fill = palette.neutral(if palette.dark { 0.065 } else { 0.05 });
-        canvas.fill_rgba(bounds, radius, fill);
+        let radius = bounds.height * 0.5;
+        let alpha = match (palette.dark, enabled) {
+            (true, true) => 0.072,
+            (true, false) => 0.042,
+            (false, true) => 0.055,
+            (false, false) => 0.032,
+        };
+        canvas.fill_rgba(bounds, radius, palette.neutral(alpha));
+        let inset = (Self::PADDING_X - 2.0).max(0.0);
+        let text_bounds = if bounds.width > 2.0 * inset {
+            bounds.inset(inset, 0.0)
+        } else {
+            bounds
+        };
         canvas.text(
-            Bounds::new(bounds.x + Self::PADDING, bounds.y, Self::ICON_WIDTH, bounds.height),
-            style::INFO,
-            Alignment::Icon,
-            Tone::Info,
-        );
-        canvas.text(
-            Bounds::new(
-                bounds.x + Self::TEXT_START,
-                bounds.y,
-                Self::text_width(bounds.width),
-                bounds.height,
-            ),
+            text_bounds,
             label,
-            Alignment::Badge,
-            Tone::Muted,
+            Alignment::Pill,
+            if enabled { Tone::Muted } else { Tone::Disabled },
+        );
+    }
+}
+
+/// Interactive accent-tinted capsule with a leading reset glyph to restore global inheritance.
+pub struct ResetPill;
+
+impl ResetPill {
+    pub const HEIGHT: f32 = NeutralPill::HEIGHT;
+    pub const ICON_WIDTH: f32 = 12.0;
+    pub const ICON_GAP: f32 = 3.0;
+    const TEXT_START: f32 = NeutralPill::PADDING_X + Self::ICON_WIDTH + Self::ICON_GAP;
+    pub const HORIZONTAL_SPACE: f32 = Self::TEXT_START + NeutralPill::PADDING_X;
+
+    #[must_use]
+    pub fn width(text_width: f32) -> f32 {
+        text_width + Self::HORIZONTAL_SPACE
+    }
+
+    pub fn paint(
+        canvas: &mut impl Canvas,
+        bounds: Bounds,
+        label: &str,
+        state: State,
+        hover: f32,
+        press: f32,
+    ) {
+        let hover = if state.enabled { hover.clamp(0.0, 1.0) } else { 0.0 };
+        let press = if state.enabled { press.clamp(0.0, 1.0) } else { 0.0 };
+        let palette = canvas.palette();
+        let radius = bounds.height * 0.5;
+        let fill = if state.enabled {
+            let alpha = if palette.dark {
+                0.13 + 0.08 * hover - 0.04 * press
+            } else {
+                0.09 + 0.06 * hover - 0.03 * press
+            };
+            Palette::rgba(palette.accent, alpha.clamp(0.0, 1.0))
+        } else {
+            palette.neutral(if palette.dark { 0.042 } else { 0.032 })
+        };
+        canvas.fill_rgba(bounds, radius, fill);
+        if state.enabled && state.focused {
+            canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
+        }
+        let tone = if state.enabled { Tone::AccentInk } else { Tone::Disabled };
+        canvas.icon_transformed(
+            Bounds::new(bounds.x + NeutralPill::PADDING_X, bounds.y, Self::ICON_WIDTH, bounds.height),
+            style::RESET_ICON,
+            tone,
+            0.0,
+            0.0,
+            -0.48 * hover,
+        );
+        let text_w = (bounds.width - Self::HORIZONTAL_SPACE + 2.0).max(1.0);
+        canvas.text(
+            Bounds::new(bounds.x + Self::TEXT_START - 1.0, bounds.y, text_w, bounds.height),
+            label,
+            Alignment::Pill,
+            tone,
         );
     }
 }
@@ -2052,19 +2110,30 @@ mod tests {
     }
 
     #[test]
-    fn title_badge_uses_neutral_glass_and_separates_the_info_icon_from_the_label() {
+    fn inheritance_pills_keep_their_label_clear_of_the_reset_icon() {
         for dark in [true, false] {
-            let mut canvas = RecordingCanvas { dark, ..Default::default() };
-            let bounds = Bounds::new(12.0, 8.0, 118.0, TitleBadge::MIN_HEIGHT);
-            TitleBadge::paint(&mut canvas, bounds, "New panels only");
-            let [r, g, b, alpha] = canvas.colors[0].1;
-            assert!(r == g && g == b && alpha > 0.0 && alpha < 1.0);
-            let (icon, icon_tone) = canvas.labels[0];
-            let (text, text_tone) = canvas.labels[1];
-            assert_eq!((icon_tone, text_tone), (Tone::Info, Tone::Muted));
-            assert!(icon.x + icon.width < text.x);
-            assert_eq!(text.width, TitleBadge::text_width(bounds.width));
-            assert_eq!(icon.x - bounds.x, bounds.x + bounds.width - text.x - text.width);
+            for enabled in [true, false] {
+                let mut canvas = RecordingCanvas { dark, ..Default::default() };
+                let bounds = Bounds::new(12.0, 8.0, NeutralPill::width(54.0), NeutralPill::HEIGHT);
+                NeutralPill::paint(&mut canvas, bounds, "Use global", enabled);
+                let [r, g, b, alpha] = canvas.colors[0].1;
+                assert!((r - g).abs() < f32::EPSILON && (g - b).abs() < f32::EPSILON);
+                assert!(alpha > 0.0 && alpha < 1.0);
+                assert_eq!(canvas.labels[0].1, if enabled { Tone::Muted } else { Tone::Disabled });
+                assert_eq!(canvas.icons.len(), 0);
+
+                let bounds = Bounds::new(12.0, 8.0, ResetPill::width(54.0), ResetPill::HEIGHT);
+                let state = State { enabled, active: true, focused: true };
+                ResetPill::paint(&mut canvas, bounds, "Use global", state, 1.0, 0.0);
+                assert_eq!(canvas.icons, [style::RESET_ICON]);
+                let (icon, icon_tone) = canvas.labels[1];
+                let (text, text_tone) = canvas.labels[2];
+                let tone = if enabled { Tone::AccentInk } else { Tone::Disabled };
+                assert_eq!((icon_tone, text_tone), (tone, tone));
+                assert!(icon.x + icon.width < text.x && text.x + text.width <= bounds.x + bounds.width);
+                assert_eq!((icon.y, icon.height), (text.y, text.height));
+                assert_eq!(!canvas.strokes.is_empty(), enabled);
+            }
         }
     }
 
@@ -2236,7 +2305,8 @@ mod tests {
             0.0,
             false,
         );
-        TitleBadge::paint(&mut canvas, Bounds::new(0.0, 40.0, 120.0, 20.0), "New only");
+        NeutralPill::paint(&mut canvas, Bounds::new(0.0, 40.0, 120.0, NeutralPill::HEIGHT), "Use global", true);
+        ResetPill::paint(&mut canvas, Bounds::new(130.0, 40.0, 80.0, ResetPill::HEIGHT), "Use global", active, 1.0, 0.0);
         BackButton::paint(&mut canvas, Bounds::new(0.0, 70.0, 96.0, 32.0), "Back", 12.0, active, 1.0, 0.0);
         FooterLink::paint(&mut canvas, Bounds::new(0.0, 110.0, 200.0, 32.0), "Reset", LinkIcon::Reset, active, 1.0);
         SearchField::paint(&mut canvas, Bounds::new(0.0, 150.0, 220.0, 32.0), "Search fonts", true, active);
@@ -2254,7 +2324,6 @@ mod tests {
             1.0,
             0.0,
         );
-        assert!(canvas.icons.contains(&style::INFO.to_owned()));
         assert!(canvas.icons.contains(&style::BACK_ARROW.to_owned()));
         assert!(canvas.icons.contains(&style::RESET_ICON.to_owned()));
         assert!(canvas.icons.contains(&style::SEARCH_ICON.to_owned()));

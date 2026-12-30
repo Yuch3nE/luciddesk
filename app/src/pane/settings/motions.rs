@@ -45,7 +45,7 @@ impl FrameTimer {
 
 #[derive(Default)]
 pub(super) struct ToggleMotions {
-    tracks: HashMap<usize, (Control, ToggleMotion)>,
+    tracks: Vec<(Control, ToggleMotion)>,
     pub positions: HashMap<usize, f32>,
 }
 
@@ -165,19 +165,23 @@ impl ToggleMotions {
     }
 
     pub fn frame(&mut self, scene: &Scene, now: Instant, enabled: bool) -> bool {
-        self.tracks.retain(|index, (old, _)| {
-            scene.controls.get(*index).is_some_and(|new| old.same_toggle(new))
-        });
         self.positions.clear();
         let mut playing = false;
-        for (index, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle()) {
+        // A reset button may shift control indices without changing the order of switches.
+        let switches = scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle());
+        for (slot, (index, control)) in switches.enumerate() {
             let to = f32::from(u8::from(control.selected));
-            let (_, motion) = self.tracks.entry(index)
-                .or_insert_with(|| (control.clone(), ToggleMotion::settled(to, now)));
-            let value = motion.retarget(to, now, enabled);
+            let settled = || (control.clone(), ToggleMotion::settled(to, now));
+            if slot == self.tracks.len() {
+                self.tracks.push(settled());
+            } else if !self.tracks[slot].0.same_toggle(control) {
+                self.tracks[slot] = settled();
+            }
+            let value = self.tracks[slot].1.retarget(to, now, enabled);
             playing |= (value - to).abs() > 0.0001;
             self.positions.insert(index, value);
         }
+        self.tracks.truncate(self.positions.len());
         playing
     }
 }
@@ -582,6 +586,7 @@ impl InterfaceMotion {
                             | ControlKind::ForwardRow
                             | ControlKind::BackButton
                             | ControlKind::FooterLink
+                            | ControlKind::ResetPill
                             | ControlKind::ResourceTile(_)
                     ));
             if !hoverable && disclosure.is_none() && !check && !selectable {
@@ -875,6 +880,33 @@ mod tests {
         assert!(motion.animate_brand(&scene, at(120), true));
         assert!(!motion.animate_brand(&scene, at(130), false));
         assert!(!motion.animate_brand(&scene, at(140), true));
+    }
+
+    #[test]
+    fn reset_button_insertion_and_removal_preserve_switch_motion() {
+        use crate::pane::animation::TOGGLE_DURATION;
+        let _sta = crate::pane::test_support::apartment();
+        let now = Instant::now();
+        let mut scene = Scene::empty(Backdrop::Mica, 16.0, 48.0);
+        let bounds = Rect::from_xywh(240.0, 40.0, 46.0, 24.0);
+        let mut tracks = ToggleMotions::default();
+        scene.toggle(bounds, Action::CliEnabled(true), false, true);
+        assert!(!tracks.frame(&scene, now, true));
+        scene.controls.clear();
+        scene.control(ControlKind::ResetPill, Rect::from_xywh(80.0, 40.0, 80.0, 20.0),
+            "Use global", Action::Page(0), false);
+        scene.toggle(bounds, Action::CliEnabled(false), true, true);
+        assert!(tracks.frame(&scene, now, true));
+        let halfway = now + TOGGLE_DURATION / 2;
+        assert!(tracks.frame(&scene, halfway, true));
+        let progress = tracks.positions[&1];
+        assert!(progress > 0.0 && progress < 1.0);
+        scene.controls.remove(0);
+        assert!(tracks.frame(&scene, halfway, true));
+        assert_eq!(tracks.positions[&0], progress);
+        assert!(!tracks.positions.contains_key(&1));
+        assert!(!tracks.frame(&scene, now + TOGGLE_DURATION, true));
+        assert_eq!(tracks.positions[&0], 1.0);
     }
 
     #[test]

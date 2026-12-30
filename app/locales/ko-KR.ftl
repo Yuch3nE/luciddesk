@@ -37,7 +37,6 @@ ui-panel-background-description = { "끄면 패널 재질을 숨기고 바탕 �
 ui-reset-panel-settings = { "이 패널 초기화" }
 ui-reset-panel-confirm = ‘{ $panel }’ 패널을 기본값으로 복원할까요? 이 패널의 사용자 지정 레이아웃, 보기 및 모양 설정이 삭제됩니다.
 ui-reset-panel-shared = 이 창의 모든 탭에서 탭 스타일, 탭 정렬, 마우스 오버 시 펼치기도 전역 설정으로 돌아갑니다.
-panel-pin-scale = 이 패널의 현재 배율 고정
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk 종료" }
@@ -126,7 +125,6 @@ ui-lock-panel = { "패널 잠금" }
 # 自动收起
 ui-auto-collapse = { "자동 접기" }
 # 折叠后悬停恢复
-ui-folding = { "접기" }
 ui-hover-restore = { "마우스 오버 시 펼치기" }
 ui-hover-restore-description = { "접힌 패널 위에 포인터를 두면 펼치고, 포인터가 떠나면 다시 접습니다." }
 
@@ -657,7 +655,7 @@ pane-title-bold-description = 일반 패널의 제목을 굵게 표시합니다.
 ui-open-subfolders-in = { "하위 폴더 열기 방식" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "모든 폴더 패널에서 두 번 클릭하거나 Enter를 누를 때 적용됩니다." }
+folder-entry-mode-hint = 하위 폴더를 두 번 클릭하거나 Enter 키를 누를 때의 기본 동작입니다.
 
 # 面板内打开
 ui-this-panel = { "이 패널" }
@@ -751,11 +749,14 @@ ui-follow-global = { "전역 설정" }
 panel-general = 일반
 panel-name = 패널 이름
 panel-window-behavior = 창 동작
-panel-window-shared = 잠금, 항상 위에 표시, 자동 접기는 이 창의 모든 탭에 적용됩니다.
-panel-content = 콘텐츠
+panel-title-text = 제목 및 텍스트
+panel-tab-name = 탭 이름
+panel-window-shared = 이 창의 모든 탭에 적용
+panel-auto-collapse-hint = 마우스가 벗어나면 접고 제목 표시줄에 올리면 펼칩니다.
+panel-manual-hover-hint = 직접 접은 패널을 일시적으로 펼칩니다.
 panel-current-folder = 현재 폴더
 panel-folder-root = 연결된 폴더
-panel-arrangement = 아이콘 정렬
+panel-arrangement = 정렬 방식
 panel-sort-direction = 정렬 방향
 panel-sort-ascending = 오름차순
 panel-sort-descending = 내림차순
@@ -858,14 +859,11 @@ ui-tab-style = { "탭 스타일" }
 ui-tab-style-tab = { "탭" }
 ui-tab-style-button = { "버튼" }
 ui-tab-underline-accent = { "탭 밑줄에 강조 색 사용" }
-ui-tab-underline-accent-description = { "탭 스타일에만 적용됩니다. 끄면 밑줄이 제목과 같은 색으로 표시됩니다." }
+ui-tab-underline-accent-description = 탭 스타일에만 적용합니다. 끄면 제목 색을 사용합니다.
 ui-tab-alignment = { "탭 정렬" }
 ui-tab-alignment-fill = { "채우기" }
 ui-tab-alignment-left = { "왼쪽 정렬" }
 ui-header-divider = { "제목 구분선" }
-
-# 文字与图标
-ui-text-icons = { "텍스트 모양" }
 
 # 面板文字
 ui-panel-text = { "패널 텍스트" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "사용자 지정 강조 색" }
 ui-reset-accent-color = { "시스템 강조 색 따르기" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "전체 배율" }
+ui-icon-grid-scale = 아이콘 배율
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = 아이콘 크기와 간격을 함께 조정합니다(아이콘 전용 모드는 제외).
+ui-adjust-icon-size-and-spacing-together = 이름이 표시된 아이콘의 크기와 간격
 
 # 恢复面板布局
 ui-reset-panel-layout = { "레이아웃 초기화" }
@@ -1154,7 +1152,7 @@ tray-update-available = 업데이트 가능 (v{ $version })
 ui-rename-panel = { "이름 바꾸기" }
 
 compact-menu-title = Windows 11 스타일 메뉴 사용
-compact-menu-description = 바탕 화면 패널, 폴더 패널 및 검색 결과의 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 클래식 메뉴가 표시됩니다.
+compact-menu-description = 끄면 다음에 마우스 오른쪽 단추를 클릭할 때 기존 메뉴가 열립니다.
 # 수동 업데이트
 update-title = 소프트웨어 업데이트
 update-store-managed = 이 버전의 업데이트는 Microsoft Store에서 관리합니다.
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = 격자에 맞춤
 
 ui-sort-by = 정렬 기준
 
-desktop-default-align-description = 끄면 자유롭게 배치할 수 있으며 자동 정렬도 꺼집니다.
-desktop-default-arrange-description = 아이콘을 빈틈없이 배치하고 격자에 맞춥니다.
+panel-layout-compact = 자동 정렬
+panel-layout-grid = 격자 맞춤
+panel-layout-free = 자유 배치
+panel-layout-compact-description = 빈칸을 자동으로 채웁니다.
+panel-layout-grid-description = 격자에 맞추고 빈칸을 유지합니다.
+panel-layout-free-description = 원하는 곳에 배치할 수 있습니다.
 monitor-title = 시스템 모니터
 
 monitor-settings = 시스템 모니터 설정
@@ -1250,6 +1252,7 @@ error-unknown = { "오류 세부 정보가 제공되지 않았습니다." }
 
 error-open-item = { "선택한 항목을 열 수 없습니다.\u000A\u000A항목:\u000A" }{ $path }{ "\u000A\u000A오류 세부 정보:\u000A" }{ $error }
 
+settings-nav-panel = 패널
 settings-nav-basics = 기본 설정
 settings-nav-appearance = 패널 및 모양
 settings-nav-files = 파일 및 정리
@@ -1285,7 +1288,7 @@ update-restart = 새 버전 { $version } 검증이 완료되었습니다. 지금
 
 
 ui-snap-gap = 스냅 간격
-ui-snap-gap-description = 스냅 시 패널 사이와 화면 가장자리 간의 간격입니다(단위: 픽셀, 0은 빈틈없이 맞춤).
+ui-snap-gap-description = 0으로 설정하면 간격이 사라집니다.
 
 
 ui-rendering-mode = 렌더링 모드
@@ -1317,7 +1320,7 @@ icon-size-small = 작게
 icon-size-medium = 중간
 icon-size-large = 크게
 
-panel-icons-section = 아이콘 표시
+panel-view-sorting-section = 보기 및 정렬
 shortcut-arrows-title = 바로 가기 화살표 표시
 
 panel-snapping-section = { "이동 및 맞춤" }

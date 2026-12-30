@@ -1049,6 +1049,7 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
     }
     refresh_views(&mut s);
     // Control plans persist their own transaction instead of calling save_state.
+    shortcut::sync(&s);
     s.refresh_panel_settings();
     s.wake.notify();
     drop(s);

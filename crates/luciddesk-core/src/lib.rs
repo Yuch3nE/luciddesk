@@ -26,7 +26,7 @@ mod workspace;
 
 pub use appearance::{
     AccentColor, AdaptiveText, Backdrop, BackdropKind, GraphicsPreferences, PaneOptions,
-    PaneOptionsOverride, PanelText, PanelTheme, RenderMode, TextShadow, TextShadowStyle,
+    PaneOptionsOverride, PanelDisplayOverrides, PanelText, PanelTheme, RenderMode, TextShadow, TextShadowStyle,
     TunableMaterial,
 };
 pub use geometry::{GridPosition, PointDip, RectDip};

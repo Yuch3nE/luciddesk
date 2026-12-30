@@ -43,6 +43,8 @@ pub(super) fn handle(
                 let mut s = state.borrow_mut();
                 view_defaults::reset_layout(&mut s)?;
                 interface_flags::load(&s.store)?;
+                shortcut::sync(&s);
+                s.refresh_panel_settings();
                 shell_menu::prewarm_if_enabled();
                 for view in &s.views {
                     let mut model = view.model.borrow_mut();
@@ -60,14 +62,17 @@ pub(super) fn handle(
         }
         Event::SetTitleEmojiColor(enabled) | Event::SetShortcutArrows(enabled) => {
             let s = state.borrow();
-            let flag = if matches!(event, Event::SetShortcutArrows(_)) {
-                &interface_flags::SHORTCUT_ARROWS
-            } else {
-                &interface_flags::TITLE_EMOJI
-            };
+            let arrows = matches!(event, Event::SetShortcutArrows(_));
+            let flag = if arrows { &interface_flags::SHORTCUT_ARROWS } else { &interface_flags::TITLE_EMOJI };
             flag.save(&s.store, enabled)?;
             for view in &s.views {
-                window::common::invalidate(view.window.hwnd().cast());
+                if !arrows || view.model.borrow().display.shortcut_arrows.is_none() {
+                    window::common::invalidate(view.window.hwnd().cast());
+                }
+            }
+            if arrows {
+                shortcut::sync(&s);
+                s.refresh_panel_settings();
             }
             Ok(false)
         }
@@ -75,23 +80,27 @@ pub(super) fn handle(
             let s = state.borrow();
             interface_flags::title_bold(folder).save(&s.store, bold)?;
             for view in &s.views {
-                let matches_kind = s.workspace.panel(view.id).is_some_and(|panel| {
-                    !panel.is_monitor() && !panel.is_search() && panel.folder().is_some() == folder
+                let matches_kind = s.workspace.panel(view.id).is_some_and(|p| {
+                    !p.is_monitor() && !p.is_search() && p.folder().is_some() == folder
+                        && p.display_overrides().title_bold.is_none()
                 });
                 if matches_kind {
-                    unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
+                    window::common::invalidate(view.window.hwnd().cast());
                 }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         Event::SetFolderTitleIconColor(color) => {
             let s = state.borrow();
             interface_flags::FOLDER_TITLE_ICON_COLOR.save(&s.store, color)?;
             for view in &s.views {
-                if view.model.borrow().folder.is_some() {
-                    unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
+                let model = view.model.borrow();
+                if model.folder.is_some() && model.display.folder_title_icon_color.is_none() {
+                    window::common::invalidate(view.window.hwnd().cast());
                 }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         Event::ToggleCompactMenu => {
@@ -169,11 +178,8 @@ pub(super) fn handle(
             let value = !interface_flags::HEADER_DIVIDER.get();
             interface_flags::HEADER_DIVIDER.save(&s.store, value)?;
             for view in &s.views {
-                let mut model = view.model.borrow_mut();
-                model.header_divider = value;
-                drop(model);
-                unsafe {
-                    InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
+                if view.model.borrow().display.header_divider.is_none() {
+                    window::common::invalidate(view.window.hwnd().cast());
                 }
             }
             s.refresh_panel_settings();
@@ -247,23 +253,18 @@ pub(super) fn handle(
             {
                 return Ok(false);
             }
-            sorting::request(&mut state.borrow_mut(), target, column, None)?;
+            sorting::request(&mut state.borrow_mut(), target, column)?;
             Ok(false)
         }
         Event::SortFolder(column) => {
             folder::sort(&mut state.borrow_mut(), id, column)?;
             Ok(false)
         }
-        Event::SetSortDirection(descending) => {
+        Event::SetFolderSortDirection(descending) => {
             let mut s = state.borrow_mut();
             if let Some(source) = s.folders.get(&id) {
                 let (column, old) = source.sort;
                 if descending != old { folder::set_sort(&mut s, id, (column, descending))?; }
-            } else if s.workspace.panel(id).is_some_and(Panel::supports_tabs) {
-                let current = s.sorting.orders.borrow().get(&id).copied();
-                if current.is_none_or(|(_, old)| old != descending) {
-                    sorting::request(&mut s, id, current.map_or(0, |order| order.0), Some(descending))?;
-                }
             }
             Ok(false)
         }
@@ -374,7 +375,7 @@ pub(super) fn handle(
         Event::PanelInheritMaterial(target) => panel_settings::apply(state, target, panel_settings::Change::InheritMaterial),
         Event::PanelInheritView(target) => panel_settings::apply(state, target, panel_settings::Change::InheritView),
         Event::PanelInheritIconSize(target) => panel_settings::apply(state, target, panel_settings::Change::InheritIconSize),
-        Event::PanelInheritArrangement(target) => panel_settings::apply(state, target, panel_settings::Change::InheritArrangement),
+        Event::PanelArrangement(target, mode) => panel_settings::apply(state, target, panel_settings::Change::Arrangement(mode)),
         Event::PanelInheritColumns(target) => panel_settings::apply(state, target, panel_settings::Change::InheritColumns),
         Event::PanelResetSettings(target) => panel_settings::apply(state, target, panel_settings::Change::Reset),
         Event::Settings => {

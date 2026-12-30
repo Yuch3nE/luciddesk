@@ -230,6 +230,36 @@ impl Default for PaneOptions {
     }
 }
 
+/// Sparse display and browsing preferences. Keep these separate from retired
+/// `panel_header_divider` and `text_shadow_style` overrides in older workspaces.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PanelDisplayOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcut_arrows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_divider: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_title_icon_color: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_subfolders_in_explorer: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_shadow_style: Option<TextShadowStyle>,
+}
+
+impl PanelDisplayOverrides {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.shortcut_arrows.is_none()
+            && self.title_bold.is_none()
+            && self.header_divider.is_none()
+            && self.folder_title_icon_color.is_none()
+            && self.open_subfolders_in_explorer.is_none()
+            && self.text_shadow_style.is_none()
+    }
+}
+
 /// Per-panel sparse overrides for [`PaneOptions`]. `None` fields inherit the
 /// workspace global value. Text color and its adaptive mode form one choice.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -252,12 +282,15 @@ pub struct PaneOptionsOverride {
     pub text_shadow: Option<TextShadow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_shadow_style: Option<TextShadowStyle>,
+    #[serde(default, skip_serializing_if = "PanelDisplayOverrides::is_empty")]
+    pub display: PanelDisplayOverrides,
 }
 
 impl PaneOptionsOverride {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.corner_radius.is_none()
+        self.display.is_empty()
+            && self.corner_radius.is_none()
             && self.grid_scale.is_none()
             && self.border.is_none()
             && self.snap.is_none()
@@ -289,6 +322,7 @@ impl PaneOptionsOverride {
             adaptive_text: self.adaptive_text.unwrap_or(base.adaptive_text),
             text_protection: self.text_protection.unwrap_or(base.text_protection),
             text_shadow: self.text_shadow.unwrap_or(base.text_shadow),
+            text_shadow_style: self.display.text_shadow_style.unwrap_or(base.text_shadow_style),
             // Keep legacy radius, snap and shadow style in storage only.
             ..base
         }
@@ -338,6 +372,7 @@ impl From<PaneOptions> for PaneOptionsOverride {
             text_protection: Some(options.text_protection),
             text_shadow: Some(options.text_shadow),
             text_shadow_style: Some(options.text_shadow_style),
+            display: PanelDisplayOverrides::default(),
         }
     }
 }

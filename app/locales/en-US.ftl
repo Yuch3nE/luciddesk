@@ -37,7 +37,6 @@ ui-panel-background-description = { "Turn off to hide the panel material and sho
 ui-reset-panel-settings = { "Reset this panel" }
 ui-reset-panel-confirm = Reset “{ $panel }” to its defaults? This will clear its custom layout, view, and appearance settings.
 ui-reset-panel-shared = All tabs in this window will also use the global settings for tab style, tab alignment, and expand on hover.
-panel-pin-scale = Keep the current scale for this panel
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Exit LucidDesk" }
@@ -126,9 +125,8 @@ ui-lock-panel = { "Lock panel" }
 # 自动收起
 ui-auto-collapse = { "Auto-collapse" }
 # 折叠后悬停恢复
-ui-folding = { "Folding" }
 ui-hover-restore = { "Expand on hover" }
-ui-hover-restore-description = { "Expand a collapsed panel when the pointer rests on it and collapse it again after the pointer leaves." }
+ui-hover-restore-description = Expand on hover and collapse when the pointer leaves.
 
 # 始终置顶
 ui-always-on-top = { "Always on top" }
@@ -657,7 +655,7 @@ pane-title-bold-description = Use a heavier weight for standard panel titles.
 ui-open-subfolders-in = { "Open subfolders in" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "Used on double-click or Enter in all folder panels." }
+folder-entry-mode-hint = Default action when you double-click a subfolder or press Enter.
 
 # 面板内打开
 ui-this-panel = { "This panel" }
@@ -751,11 +749,14 @@ ui-follow-global = { "Use global" }
 panel-general = General
 panel-name = Panel name
 panel-window-behavior = Window behavior
-panel-window-shared = Locking, always on top and auto-collapse apply to all tabs in this window.
-panel-content = Content
+panel-title-text = Title & text
+panel-tab-name = Tab name
+panel-window-shared = Shared by all tabs in this window
+panel-auto-collapse-hint = Move the pointer away to collapse. Hover over the title bar to expand.
+panel-manual-hover-hint = Peek at a panel you collapsed manually.
 panel-current-folder = Current folder
 panel-folder-root = Mapped folder
-panel-arrangement = Icon arrangement
+panel-arrangement = Arrangement
 panel-sort-direction = Sort direction
 panel-sort-ascending = Ascending
 panel-sort-descending = Descending
@@ -858,14 +859,11 @@ ui-tab-style = { "Tab style" }
 ui-tab-style-tab = { "Tab" }
 ui-tab-style-button = { "Button" }
 ui-tab-underline-accent = { "Use accent color for tab underlines" }
-ui-tab-underline-accent-description = { "Applies to the Tab style. Turn off to match the title color." }
+ui-tab-underline-accent-description = For tabs only. Turn off to use the title color.
 ui-tab-alignment = { "Tab alignment" }
 ui-tab-alignment-fill = { "Fill" }
 ui-tab-alignment-left = { "Left aligned" }
 ui-header-divider = { "Header divider" }
-
-# 文字与图标
-ui-text-icons = { "Text appearance" }
 
 # 面板文字
 ui-panel-text = { "Panel text" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "Custom accent color" }
 ui-reset-accent-color = { "Follow system accent" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "Overall scale" }
+ui-icon-grid-scale = Icon scale
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = Scale icons and spacing in panels showing file names. Icon-only panels are unaffected.
+ui-adjust-icon-size-and-spacing-together = Size and spacing for icons with names.
 
 # 恢复面板布局
 ui-reset-panel-layout = { "Reset layout defaults" }
@@ -1154,7 +1152,7 @@ tray-update-available = Update available (v{ $version })
 ui-rename-panel = { "Rename" }
 
 compact-menu-title = Use Windows 11 context menus
-compact-menu-description = Use compact menus for items in desktop panels, folder panels and search results. Turn off to use classic menus next time.
+compact-menu-description = Turn off to use classic menus on the next right-click.
 # Software updates
 update-title = Software updates
 update-store-managed = Microsoft Store manages updates for this version.
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = Align to grid
 
 ui-sort-by = Sort by
 
-desktop-default-align-description = Turn off to place icons freely and disable auto arrange.
-desktop-default-arrange-description = Pack icons without gaps and enable grid alignment.
+panel-layout-compact = Auto arrange
+panel-layout-grid = Grid
+panel-layout-free = Free
+panel-layout-compact-description = Fill gaps automatically.
+panel-layout-grid-description = Keep empty grid cells.
+panel-layout-free-description = Place icons anywhere.
 monitor-title = System monitor
 
 monitor-settings = System monitor settings
@@ -1250,6 +1252,7 @@ error-unknown = { "No error details were provided." }
 
 error-open-item = { "Unable to open the selected item.\u000A\u000AItem:\u000A" }{ $path }{ "\u000A\u000AError details:\u000A" }{ $error }
 
+settings-nav-panel = Panel
 settings-nav-basics = Basics
 settings-nav-appearance = Panels & appearance
 settings-nav-files = Files & organize
@@ -1285,7 +1288,7 @@ update-restart = Version { $version } is verified and ready. Restart LucidDesk n
 
 
 ui-snap-gap = Snap gap
-ui-snap-gap-description = Space between snapped panels and screen edges in pixels (0 for no gap).
+ui-snap-gap-description = Set to 0 to snap without a gap.
 
 
 ui-rendering-mode = Rendering mode
@@ -1317,7 +1320,7 @@ icon-size-small = Small
 icon-size-medium = Medium
 icon-size-large = Large
 
-panel-icons-section = Icon display
+panel-view-sorting-section = View and sorting
 shortcut-arrows-title = Show shortcut arrows
 
 panel-snapping-section = { "Moving and snapping" }

@@ -37,7 +37,6 @@ ui-panel-background-description = { "オフにするとパネルの素材を非�
 ui-reset-panel-settings = { "このパネルをリセット" }
 ui-reset-panel-confirm = 「{ $panel }」を既定の設定に戻しますか？ このパネルのレイアウト、表示、外観のカスタム設定が消去されます。
 ui-reset-panel-shared = このウィンドウのすべてのタブで、タブのスタイルと配置、ホバーで展開の設定も全体設定に戻ります。
-panel-pin-scale = このパネルの拡大率を現在の値に固定
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk を終了" }
@@ -126,7 +125,6 @@ ui-lock-panel = { "パネルを固定" }
 # 自动收起
 ui-auto-collapse = { "自動で折りたたむ" }
 # 折叠后悬停恢复
-ui-folding = { "折りたたみ" }
 ui-hover-restore = { "ホバーで展開" }
 ui-hover-restore-description = { "折りたたんだパネルにポインターを重ねると展開し、離れると再び折りたたみます。" }
 
@@ -657,7 +655,7 @@ pane-title-bold-description = 通常のパネルのタイトルを太字で表�
 ui-open-subfolders-in = { "サブフォルダーの開き方" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "すべてのフォルダーパネルでダブルクリックまたは Enter 時に適用されます。" }
+folder-entry-mode-hint = ダブルクリックまたは Enter キーでサブフォルダーを開くときの既定の動作です。
 
 # 面板内打开
 ui-this-panel = { "このパネル" }
@@ -751,11 +749,14 @@ ui-follow-global = { "全体設定" }
 panel-general = 一般
 panel-name = パネル名
 panel-window-behavior = ウィンドウの動作
-panel-window-shared = ロック、最前面表示、自動折りたたみはこのウィンドウのすべてのタブに適用されます。
-panel-content = コンテンツ
+panel-title-text = タイトルと文字
+panel-tab-name = タブ名
+panel-window-shared = このウィンドウの全タブで共有
+panel-auto-collapse-hint = マウスが離れると折りたたみ、タイトルバーに戻すと展開します。
+panel-manual-hover-hint = 手動で折りたたんだパネルを一時的に展開します。
 panel-current-folder = 現在のフォルダー
 panel-folder-root = 割り当てたフォルダー
-panel-arrangement = アイコンの配置
+panel-arrangement = 配置方法
 panel-sort-direction = 並べ替えの方向
 panel-sort-ascending = 昇順
 panel-sort-descending = 降順
@@ -858,14 +859,11 @@ ui-tab-style = { "タブのスタイル" }
 ui-tab-style-tab = { "タブ" }
 ui-tab-style-button = { "ボタン" }
 ui-tab-underline-accent = { "下線にアクセントカラーを使う" }
-ui-tab-underline-accent-description = { "「タブ」スタイルにのみ適用されます。オフにすると下線はタイトルと同じ色になります。" }
+ui-tab-underline-accent-description = タブ形式にのみ適用。オフにするとタイトルと同じ色を使います。
 ui-tab-alignment = { "タブの配置" }
 ui-tab-alignment-fill = { "均等に配置" }
 ui-tab-alignment-left = { "左揃え" }
 ui-header-divider = { "タイトルの区切り線" }
-
-# 文字与图标
-ui-text-icons = { "文字の表示" }
 
 # 面板文字
 ui-panel-text = { "パネルの文字" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "カスタムアクセントカラー" }
 ui-reset-accent-color = { "システム設定に戻す" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "全体の拡大率" }
+ui-icon-grid-scale = アイコン倍率
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = アイコンのサイズと間隔をまとめて調整します（アイコンのみモードには影響しません）。
+ui-adjust-icon-size-and-spacing-together = 名前付きアイコンのサイズと間隔。
 
 # 恢复面板布局
 ui-reset-panel-layout = { "レイアウトをリセット" }
@@ -1154,7 +1152,7 @@ tray-update-available = 利用可能な更新 (v{ $version })
 ui-rename-panel = { "名前を変更" }
 
 compact-menu-title = Windows 11 スタイルのメニューを使用
-compact-menu-description = デスクトップパネル、フォルダーパネル、検索結果の項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
+compact-menu-description = オフにすると次の右クリックから従来のメニューを表示します。
 # 手動更新
 update-title = ソフトウェアの更新
 update-store-managed = このバージョンの更新は Microsoft Store が管理します。
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = グリッドに合わせる
 
 ui-sort-by = 並べ替え
 
-desktop-default-align-description = オフにすると自由に配置でき、自動整列もオフになります。
-desktop-default-arrange-description = アイコンを隙間なく並べ、グリッドに合わせます。
+panel-layout-compact = 自動整列
+panel-layout-grid = グリッド
+panel-layout-free = 自由配置
+panel-layout-compact-description = 空きを自動で詰めます。
+panel-layout-grid-description = マス目に合わせ、空きを残せます。
+panel-layout-free-description = 好きな位置に配置できます。
 monitor-title = システムモニター
 
 monitor-settings = システムモニター設定
@@ -1250,6 +1252,7 @@ error-unknown = { "エラーの詳細は提供されていません。" }
 
 error-open-item = { "選択した項目を開けません。\u000A\u000A項目：\u000A" }{ $path }{ "\u000A\u000Aエラーの詳細：\u000A" }{ $error }
 
+settings-nav-panel = パネル
 settings-nav-basics = 基本設定
 settings-nav-appearance = パネルと外観
 settings-nav-files = ファイルと整理
@@ -1285,7 +1288,7 @@ update-restart = 新バージョン { $version } の検証が完了しました�
 
 
 ui-snap-gap = スナップ間隔
-ui-snap-gap-description = スナップ後のパネル間や画面端との間隔（単位：ピクセル、0 で隙間なし）。
+ui-snap-gap-description = 0 にすると隙間を空けずに配置します。
 
 
 ui-rendering-mode = 描画モード
@@ -1317,7 +1320,7 @@ icon-size-small = 小
 icon-size-medium = 中
 icon-size-large = 大
 
-panel-icons-section = アイコン表示
+panel-view-sorting-section = 表示と並べ替え
 shortcut-arrows-title = ショートカットの矢印を表示
 
 panel-snapping-section = { "移動とスナップ" }

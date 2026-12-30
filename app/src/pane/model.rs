@@ -89,7 +89,7 @@ pub struct GroupModel {
     pub tab_style: PanelTabStyle,
     pub tab_underline_accent: bool,
     pub tab_left_aligned: bool,
-    pub header_divider: bool,
+    pub display: luciddesk_core::PanelDisplayOverrides,
     pub show_background: bool,
     pub(super) material_preview: Option<luciddesk_core::Backdrop>,
     pub title: String,
@@ -112,6 +112,14 @@ pub struct GroupModel {
 }
 
 impl GroupModel {
+    pub(super) fn shortcut_arrows(&self) -> bool {
+        interface_flags::SHORTCUT_ARROWS.resolve(self.display.shortcut_arrows)
+    }
+
+    pub(super) fn header_divider(&self) -> bool {
+        interface_flags::HEADER_DIVIDER.resolve(self.display.header_divider)
+    }
+
     /// A committed appearance supersedes any pending slider preview.
     pub(super) fn apply_appearance(
         &mut self, app_theme: luciddesk_core::PanelTheme, mode: luciddesk_core::PanelTheme,

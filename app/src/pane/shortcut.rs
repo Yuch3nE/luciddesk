@@ -99,6 +99,7 @@ impl Overlay {
 
 enum Source {
     Off,
+    Reload,
     Loading(mpsc::Receiver<Vec<Overlay>>),
     Ready(Vec<Overlay>),
 }
@@ -112,21 +113,31 @@ thread_local! {
 pub(super) fn invalidate() {
     SOURCE.with_borrow_mut(|source| {
         if matches!(source, Source::Ready(_)) {
-            *source = Source::Off;
+            *source = Source::Reload;
         }
     });
+}
+
+// Idle runtime wakes must not rescan the workspace for per-panel overrides.
+pub(super) fn poll(app: &PaneApp) {
+    if SOURCE.with_borrow(|s| matches!(s, Source::Loading(_) | Source::Reload)) {
+        sync(app);
+    }
 }
 
 // The first Shell lookup can take tens of milliseconds. Only the pixels
 // cross threads. The normal runtime wake drains completion without a timer.
 pub(super) fn sync(app: &PaneApp) {
     let repaint = SOURCE.with_borrow_mut(|source| {
-        if !SHORTCUT_ARROWS.get() {
+        let enabled = app.workspace.panels().iter().any(|panel| {
+            !panel.is_monitor() && SHORTCUT_ARROWS.resolve(panel.display_overrides().shortcut_arrows)
+        });
+        if !enabled {
             *source = Source::Off;
             return false;
         }
         match source {
-            Source::Off => {
+            Source::Off | Source::Reload => {
                 let (sender, receiver) = mpsc::channel();
                 let wake = app.wake.clone();
                 let worker = std::thread::Builder::new()
@@ -184,6 +195,11 @@ pub(super) fn pixels(extent: u32) -> Option<Arc<Pixels>> {
         Some((Arc::clone(&item.pixels), side))
     })?;
     Scaler::default().cached(&image, side, side).ok()
+}
+
+#[cfg(test)]
+pub(super) fn active_for_test() -> bool {
+    SOURCE.with_borrow(|s| !matches!(s, Source::Off))
 }
 
 #[cfg(test)]

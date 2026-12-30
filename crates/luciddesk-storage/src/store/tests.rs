@@ -1241,6 +1241,55 @@ fn newer_schema_is_rejected_before_writing() {
 }
 
 #[test]
+fn panel_display_choices_survive_reopen_and_backup_without_reactivating_legacy_fields() {
+    use luciddesk_core::{Panel, PanelDisplayOverrides, PanelId, RectDip, TextShadowStyle};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let id = PanelId::new(1);
+    let mut store = WorkspaceStore::open(&path).unwrap();
+    let mut workspace = Workspace::new();
+    let mut panel = Panel::new(id, "Files", RectDip::default());
+    panel.set_folder(Some(dir.path().to_owned()));
+    panel.set_header_divider(Some(false));
+    workspace.add_panel(panel).unwrap();
+    store.save_workspace(&workspace).unwrap();
+    store.save_preference("panel_options:1", r#"{"v":2,"text_shadow_style":"soft","border":false}"#).unwrap();
+    let mut workspace = store.load_workspace().unwrap();
+    let panel = workspace.panel(id).unwrap();
+    assert_eq!(panel.header_divider(), Some(false));
+    assert_eq!(panel.display_overrides(), PanelDisplayOverrides::default());
+    assert_eq!(workspace.panel_options(id).text_shadow_style, TextShadowStyle::Windows);
+
+    let display = PanelDisplayOverrides {
+        shortcut_arrows: Some(true), title_bold: Some(false), header_divider: Some(true),
+        folder_title_icon_color: Some(false), open_subfolders_in_explorer: Some(true),
+        text_shadow_style: Some(TextShadowStyle::Soft),
+    };
+    let mut options = panel.pane_options().unwrap();
+    options.display = display;
+    workspace.panel_mut(id).unwrap().set_pane_options(Some(options));
+    store.save_workspace(&workspace).unwrap();
+    drop(store);
+
+    let mut store = WorkspaceStore::open(&path).unwrap();
+    let backup = store.capture_backup().unwrap().finish().unwrap();
+    for loaded in [store.load_workspace().unwrap(), backup.load_workspace().unwrap()] {
+        assert_eq!(loaded.panel(id).unwrap().display_overrides(), display);
+        assert_eq!(loaded.panel_options(id).text_shadow_style, TextShadowStyle::Soft);
+        assert!(!loaded.panel_options(id).border);
+    }
+    options.display = PanelDisplayOverrides::default();
+    workspace.panel_mut(id).unwrap().set_pane_options(Some(options));
+    store.save_workspace(&workspace).unwrap();
+    let raw = store.preference("panel_options:1").unwrap().unwrap();
+    assert!(!raw.contains("display"));
+    let loaded = store.load_workspace().unwrap();
+    assert_eq!(loaded.panel_options(id).text_shadow_style, TextShadowStyle::Windows);
+    assert!(!loaded.panel_options(id).border);
+}
+
+#[test]
 fn sparse_panel_options_round_trip_and_legacy_snapshots_inherit_matching_globals() {
     use luciddesk_core::{PaneOptions, PaneOptionsOverride, Panel, PanelId, RectDip, TextShadow};
     let mut store = WorkspaceStore::open_in_memory().unwrap();

@@ -1,4 +1,4 @@
-//! Global icon arrangement and transitions for ordinary desktop panels.
+//! Icon arrangement and position conversions shared by global and per-panel settings.
 use super::{fixed_grid, free_layout};
 use luciddesk_core::{Panel, PanelId, Workspace};
 use luciddesk_storage::WorkspaceStore;
@@ -30,9 +30,15 @@ impl Mode {
         }
     }
 
+    pub fn current(panel: &Panel) -> Self {
+        if panel.free_layout() { Self::Free }
+        else if panel.fixed_grid() { Self::Grid }
+        else { Self::Compact }
+    }
+
     /// Convert existing positions the same way as the context menu. Merely
     /// changing the flags would reinterpret a compact row as one very wide grid.
-    pub fn inherit(self, workspace: &mut Workspace, id: PanelId) -> Result<(), String> {
+    pub fn set(self, workspace: &mut Workspace, id: PanelId, follow_global: bool) -> Result<(), String> {
         let Some(panel) = workspace.panel(id).filter(|p| p.supports_tabs()) else {
             return Ok(());
         };
@@ -42,16 +48,12 @@ impl Mode {
         if workspace.panel(id).unwrap().free_layout() != (self == Self::Free) {
             free_layout::toggle(workspace, id)?;
         }
-        self.apply(workspace.panel_mut(id).unwrap());
+        // Picking the effective mode explicitly pins it without moving any icons.
+        let panel = workspace.panel_mut(id).unwrap();
+        let mut inheritance = panel.view_inheritance();
+        inheritance.arrangement = follow_global;
+        panel.set_view_inheritance(inheritance);
         Ok(())
-    }
-
-    pub fn toggle_auto_arrange(self) -> Self {
-        if self == Self::Compact { Self::Grid } else { Self::Compact }
-    }
-
-    pub fn toggle_align(self) -> Self {
-        if self == Self::Free { Self::Grid } else { Self::Free }
     }
 
     pub fn apply(self, panel: &mut Panel) {
@@ -67,10 +69,25 @@ mod tests {
     use luciddesk_core::{PanelId, RectDip};
 
     #[test]
-    fn toggles_keep_auto_arrangement_aligned_and_allow_free_positions() {
-        for mode in [Mode::Compact, Mode::Grid, Mode::Free] {
-            assert_eq!(mode.toggle_auto_arrange(), if mode == Mode::Compact { Mode::Grid } else { Mode::Compact });
-            assert_eq!(mode.toggle_align(), if mode == Mode::Free { Mode::Grid } else { Mode::Free });
+    fn every_mode_can_be_selected_pinned_and_inherited_independently() {
+        let modes = [Mode::Compact, Mode::Grid, Mode::Free];
+        let id = PanelId::new(1);
+        for from in modes {
+            for to in modes {
+                let mut workspace = Workspace::new();
+                let mut panel = Panel::new(id, "Layout", RectDip::default());
+                from.apply(&mut panel);
+                let original = panel.view_inheritance();
+                workspace.add_panel(panel).unwrap();
+                for follow in [false, true] {
+                    to.set(&mut workspace, id, follow).unwrap();
+                    let panel = workspace.panel(id).unwrap();
+                    assert_eq!(Mode::current(panel), to);
+                    assert_eq!(panel.view_inheritance().arrangement, follow);
+                    assert_eq!(panel.view_inheritance().mode, original.mode);
+                    assert_eq!(panel.view_inheritance().icon_size, original.icon_size);
+                }
+            }
         }
     }
 

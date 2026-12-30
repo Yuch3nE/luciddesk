@@ -111,7 +111,7 @@ impl Frame<'_, '_> {
             self.header_buttons(header)?;
         }
         self.tabs(header)?;
-        if model.header_divider && !model.collapsed && self.height > HEADER + 1.0 {
+        if model.header_divider() && !model.collapsed && self.height > HEADER + 1.0 {
             self.divider(HEADER);
         }
         header.buttons.finish_frame();
@@ -141,8 +141,8 @@ impl Frame<'_, '_> {
         } else {
             0.0
         };
-        let bold =
-            model.monitor.is_some() || interface_flags::title_bold(model.folder.is_some()).get();
+        let bold = model.monitor.is_some()
+            || interface_flags::title_bold(model.folder.is_some()).resolve(model.display.title_bold);
 
         let title = header.layout_title(
             self.formats,
@@ -170,7 +170,7 @@ impl Frame<'_, '_> {
         let offset = *offset;
         if icon_width > 0.0 {
             let bounds = Rect::from_xywh(group_left, 0.0, 16.0, HEADER);
-            let colored = interface_flags::FOLDER_TITLE_ICON_COLOR.get()
+            let colored = interface_flags::FOLDER_TITLE_ICON_COLOR.resolve(model.display.folder_title_icon_color)
                 && self
                     .formats
                     .folder_title_emoji

@@ -624,6 +624,57 @@ fn diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options() {
     assert!(!controls[1].enabled);
 }
 
+// Pick from the owned popup on this UI thread. GetForegroundWindow can point at a
+// different desktop, and the previous popup may still be animating out.
+fn drive_dropdown(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    keys: Vec<u16>,
+    open: impl FnOnce(),
+) {
+    let completed = Rc::new(Cell::new(false));
+    let observed = Rc::clone(&completed);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let driver = windows_window::Window::new("Dropdown test driver")
+        .style(WS_POPUP)
+        .size(1, 1)
+        .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        .on_message(move |_, message, _, lp| {
+            if unsafe { crate::window_visibility::defer_show(message, lp, false) } || message == WM_DESTROY {
+                return Some(0);
+            }
+            if message != WM_TIMER { return None; }
+            // The nested popup loop can block the outer pump until dismissed.
+            if std::time::Instant::now() >= deadline {
+                observed.set(false);
+                controls::cancel_dropdown(hwnd);
+                return Some(0);
+            }
+            if observed.get() { return None; }
+            unsafe {
+                let popup = GetActiveWindow();
+                if !popup.is_null() && GetWindow(popup, GW_OWNER) == hwnd && IsWindowVisible(popup) != 0 {
+                    for &key in &keys {
+                        PostMessageW(popup, WM_KEYDOWN, usize::from(key), 0);
+                    }
+                    observed.set(true);
+                }
+            }
+            Some(0)
+        })
+        .create()
+        .unwrap();
+    assert_ne!(unsafe { SetTimer(driver.hwnd().cast(), 1, 25, None) }, 0);
+    open();
+    while std::time::Instant::now() < deadline {
+        // The picker runs a nested loop, then posts its selection back to the owner.
+        windows_window::pump();
+        if completed.get() && !controls::has_dropdown(hwnd) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    unsafe { KillTimer(driver.hwnd().cast(), 1); }
+    assert!(completed.get() && !controls::has_dropdown(hwnd), "dropdown did not open and close");
+}
+
 #[test]
 #[ignore = "Opens settings and dropdown menus on the interactive desktop"]
 fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
@@ -745,75 +796,10 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
     unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0); }
     assert_eq!(unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 0, 0) }, 0);
     for cancel in [true, false] {
-        let completed = Rc::new(std::cell::Cell::new(false));
-        let observed = Rc::clone(&completed);
-        let driver = windows_window::Window::new("Dropdown test driver")
-            .style(WS_POPUP)
-            .size(1, 1)
-            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-            .on_message(move |_, message, _, lp| {
-                if unsafe { crate::window_visibility::defer_show(message, lp, false) } {
-                    return Some(0);
-                }
-                if message == WM_DESTROY {
-                    return Some(0);
-                }
-                if message != WM_TIMER || observed.get() {
-                    return None;
-                }
-                unsafe {
-                    // The previous popup can still be visible while its close animation runs.
-                    // Send keys only to the foreground dropdown owned by this settings window.
-                    let popup = GetForegroundWindow();
-                    if !popup.is_null() && GetWindow(popup, GW_OWNER) == hwnd && IsWindowVisible(popup) != 0 {
-                        if !cancel {
-                            for _ in 0..2 {
-                                PostMessageW(popup, WM_KEYDOWN, VK_DOWN as usize, 0);
-                            }
-                        }
-                        PostMessageW(
-                            popup,
-                            WM_KEYDOWN,
-                            if cancel { VK_ESCAPE } else { VK_RETURN } as usize,
-                            0,
-                        );
-                        observed.set(true);
-                    }
-                }
-                Some(0)
-            })
-            .create()
-            .unwrap();
-        unsafe {
-            SetTimer(driver.hwnd().cast(), 1, 25, None);
-            SendMessageW(
-                hwnd,
-                WM_KEYDOWN,
-                if cancel { VK_RETURN } else { VK_F4 } as usize,
-                0,
-            );
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline {
-            unsafe {
-                let mut message = MSG::default();
-                while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-            }
-            if completed.get() && (cancel || level() == Level::Info) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        unsafe {
-            KillTimer(driver.hwnd().cast(), 1);
-        }
-        assert!(
-            completed.get(),
-            "dropdown was not opened by the focused control"
-        );
+        let keys = if cancel { vec![VK_ESCAPE] } else { vec![VK_DOWN, VK_DOWN, VK_RETURN] };
+        drive_dropdown(hwnd, keys, || unsafe {
+            SendMessageW(hwnd, WM_KEYDOWN, usize::from(if cancel { VK_RETURN } else { VK_F4 }), 0);
+        });
         assert_eq!(level(), if cancel { Level::Error } else { Level::Info });
         assert_eq!(unsafe { GetForegroundWindow() }, hwnd, "popup must return foreground to settings");
         assert_eq!(unsafe { GetFocus() }, hwnd, "popup must return keyboard focus to settings");
@@ -839,39 +825,31 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
 }
 
 #[test]
-fn desktop_layout_defaults_show_both_toggles_and_their_linked_actions() {
-    for mode in [
-        layout_defaults::Mode::Compact,
-        layout_defaults::Mode::Grid,
-        layout_defaults::Mode::Free,
-    ] {
-        let mut body = scene(
+fn desktop_layout_selects_one_mode_and_exposes_all_three_actions() {
+    use layout_defaults::Mode;
+    let modes = [Mode::Compact, Mode::Grid, Mode::Free];
+    for arrangement in modes {
+        let body = layout::scene_with_mica(
             900.0,
             600.0,
-            1,
+            PANEL_LAYOUT_PAGE,
             false,
             (PanelTheme::Dark, Backdrop::Acrylic),
             luciddesk_core::PaneOptions::default(),
+            layout::SceneOptions { arrangement, ..Default::default() },
         );
-        layout::desktop_defaults(&mut body, 900.0, mode);
         assert!(body.controls.iter().any(|control| {
             matches!(control.action, Action::Change(Event::SetShortcutArrows(next)) if next != control.selected)
         }));
-        let controls: Vec<_> = body
-            .controls
-            .iter()
-            .filter(|c| matches!(c.action, Action::LayoutDefaults(_)))
-            .collect();
-        assert_eq!(controls.len(), 2);
-        assert!(controls.iter().all(|c| c.enabled));
-        assert_eq!(controls[0].selected, mode != layout_defaults::Mode::Free);
-        assert_eq!(controls[1].selected, mode == layout_defaults::Mode::Compact);
-        assert!(
-            matches!(controls[0].action, Action::LayoutDefaults(next) if next == mode.toggle_align())
-        );
-        assert!(
-            matches!(controls[1].action, Action::LayoutDefaults(next) if next == mode.toggle_auto_arrange())
-        );
+        let controls: Vec<_> = body.controls.iter().filter_map(|c| {
+            if let Action::LayoutDefaults(mode) = c.action {
+                assert!(c.enabled);
+                Some((mode, c.selected))
+            } else {
+                None
+            }
+        }).collect();
+        assert_eq!(controls, modes.map(|mode| (mode, mode == arrangement)));
     }
 }
 
@@ -1338,18 +1316,15 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
 fn panel_options_text_fits_default_and_minimum_window() {
     for (width, height) in [(800.0, MIN_HEIGHT), (900.0, DEFAULT_HEIGHT as f32)] {
         let s = with_titlebar(
-            { let mut body = scene(
+            layout::scene_with_mica(
                 width,
                 height - TITLE_HEIGHT,
                 1,
                 false,
                 (PanelTheme::Dark, Backdrop::Mica),
                 Default::default(),
-            );
-                layout::desktop_defaults(&mut body, width, layout_defaults::Mode::Free);
-                layout::panel_reset(&mut body, width);
-                body
-            },
+                layout::SceneOptions { arrangement: layout_defaults::Mode::Free, ..Default::default() },
+            ),
             width,
             false,
         );
@@ -1484,7 +1459,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                 for scale in [1.0, 1.5, 2.0] {
                     for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
                         for dark in [false, true] {
-                            let mut body = scene(
+                            let mut body = layout::scene_with_mica(
                                 viewport_width,
                                 viewport_height - TITLE_HEIGHT,
                                 page,
@@ -1510,11 +1485,8 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                     },
                                     ..Default::default()
                                 },
+                                layout::SceneOptions { arrangement: layout_defaults::Mode::Free, ..Default::default() },
                             );
-                            if page == 1 {
-                                layout::desktop_defaults(&mut body, viewport_width, layout_defaults::Mode::Free);
-                                layout::panel_reset(&mut body, viewport_width);
-                            }
                             if matches!(page, 6 | 9 | 10) {
                                 let view = recovery::View {
                                     status: recovery::Status::Info(recovery::Message::Text("手动备份成功 · 上次备份：今天 14:32".into())),
@@ -2256,14 +2228,16 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
 }
 
 #[test]
-fn title_badge_icon_and_text_share_a_visible_center() {
+fn reset_pill_icon_and_text_share_a_visible_center() {
+    use luciddesk_window::controls::ResetPill;
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let painter = Painter::new().unwrap();
     let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
     // Exercise both whole and half-DIP origins from centered card layouts.
     for y in [64.0, 96.5, 129.0, 161.5] {
-        scene.text(Rect::from_xywh(48.0, y, 118.0, 22.0), "仅影响新增面板", Tokens::TITLE_BADGE);
+        scene.control(ControlKind::ResetPill, Rect::from_xywh(48.0, y, 80.0, ResetPill::HEIGHT),
+            "跟随全局", Action::Page(1), false);
     }
     for scale in [1.0, 1.25, 1.5, 2.0] {
         let width = (240.0 * scale) as u32;
@@ -2274,7 +2248,8 @@ fn title_badge_icon_and_text_share_a_visible_center() {
                 None, None, &Default::default(),
             ).unwrap();
             let pixels = bitmap.pixels().unwrap();
-            for (badge, _, _) in scene.text.iter().filter(|(_, _, token)| *token == Tokens::TITLE_BADGE) {
+            for control in &scene.controls {
+                let badge = control.bounds;
                 // The green channel distinguishes both glyph colors from the background.
                 let center = |left: f32, right: f32| {
                     let x = |offset: f32| ((badge.left + offset) * scale).round() as u32;
@@ -2286,8 +2261,8 @@ fn title_badge_icon_and_text_share_a_visible_center() {
                     let top = rows.next().unwrap();
                     (top + rows.next_back().unwrap() + 1) as f32 * 0.5
                 };
-                let icon = center(4.0, 24.0);
-                let label = center(25.0, 116.0);
+                let icon = center(3.0, 19.0);
+                let label = center(20.0, 78.0);
                 assert!((icon - label).abs() <= 0.5, "scale={scale} dark={dark} icon={icon} label={label}");
             }
         }
@@ -2295,8 +2270,8 @@ fn title_badge_icon_and_text_share_a_visible_center() {
 }
 
 #[test]
-fn title_badge_aligns_with_the_heading_and_reserves_room_when_wrapped() {
-    use luciddesk_window::controls::TitleBadge;
+fn inherited_value_aligns_with_the_heading_and_reserves_room_when_wrapped() {
+    use luciddesk_window::controls::NeutralPill;
     let _sta = crate::pane::test_support::apartment();
     for (width, label, inline) in [
         (800.0, "仅影响新增面板", true),
@@ -2304,7 +2279,9 @@ fn title_badge_aligns_with_the_heading_and_reserves_room_when_wrapped() {
     ] {
         let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
         let mut form = SettingsForm::new(&mut scene, width, "");
-        form.title_badge(label).info("Default view", "Description");
+        let mut choices = vec![(label, Action::Page(1), true)];
+        form.add_global_choice(&mut choices, Event::PanelInheritView(PanelId::new(1)), true);
+        form.dropdown("Default view", "Description", choices);
         let rect = |text: &str| scene.text.iter().find(|(_, s, _)| s == text).unwrap().0;
         let title = rect("Default view");
         let badge = rect(label);
@@ -2312,13 +2289,13 @@ fn title_badge_aligns_with_the_heading_and_reserves_room_when_wrapped() {
         assert!(badge.left >= card.left + Tokens::INSET);
         assert!(badge.right <= card.right - Tokens::INSET);
         assert!(badge.bottom < rect("Description").top);
-        assert!(badge.bottom - badge.top >= TitleBadge::MIN_HEIGHT);
+        assert_eq!(badge.bottom - badge.top, NeutralPill::HEIGHT);
         if inline {
             assert_eq!(title.top + title.bottom, badge.top + badge.bottom);
             assert!(badge.left >= title.left + components::text_width("Default view", 14.0) + Tokens::GAP);
         } else {
             assert!(badge.top > title.bottom);
-            assert!(badge.bottom - badge.top > TitleBadge::MIN_HEIGHT);
+            assert!(badge.bottom < scene.controls[0].bounds.top);
         }
     }
 }
@@ -2329,28 +2306,31 @@ fn narrow_choices_use_one_combo_and_keep_selection_and_action() {
     for width in [800.0, 260.0, 800.0] {
         let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
         let mut form = SettingsForm::new(&mut scene, width, "");
-        form.title_badge("Global").choices("Theme", "", vec![
+        let mut choices = vec![
             ("System", Action::Page(1), false),
             ("Light", Action::Page(2), true),
             ("Dark", Action::Page(3), false),
-        ]);
+        ];
+        form.add_global_choice(&mut choices, Event::PanelInheritTheme(PanelId::new(1)), true);
+        form.choices("Theme", "", choices);
         assert_eq!(scene.cards.len(), 1);
-        assert!(scene.text.iter().any(|(_, label, _)| label == "Global"));
+        assert!(scene.text.iter().any(|(_, label, token)| *token == Tokens::NEUTRAL_BADGE && label == "Light"));
         if width == 800.0 {
             assert_eq!(scene.segment_tracks.len(), 1);
-            assert_eq!(scene.controls.len(), 3);
-            assert!(scene.controls[1].selected);
+            assert_eq!(scene.controls.len(), 4);
+            assert!(scene.controls[0].selected);
         } else {
             assert!(scene.segment_tracks.is_empty());
             assert_eq!(scene.controls.len(), 1);
             let combo = &scene.controls[0];
             assert!(matches!(combo.kind, ControlKind::Combo));
-            assert_eq!(combo.label, "Light");
+            assert_eq!(combo.label, crate::i18n::text("ui-follow-global"));
             assert!(combo.bounds.left >= scene.cards[0].left && combo.bounds.right <= scene.cards[0].right);
             let Action::Dropdown(items) = &combo.action else { panic!("missing choices") };
-            assert_eq!(items.len(), 3);
-            assert!(matches!(items[1], (_, Action::Page(2), true)));
-            assert!(matches!(items[2], (_, Action::Page(3), false)));
+            assert_eq!(items.len(), 4);
+            assert!(matches!(items[0], (_, Action::Change(Event::PanelInheritTheme(_)), true)));
+            assert!(matches!(items[2], (_, Action::Page(2), false)));
+            assert!(matches!(items[3], (_, Action::Page(3), false)));
         }
     }
 }
@@ -2402,7 +2382,11 @@ fn new_workspace_selects_system_theme_system_accent_and_acrylic() {
                 ..Default::default()
             },
         );
-        let selected = || page.controls.iter().filter(|c| c.selected).map(|c| &c.action);
+        let selected = || page.controls.iter().flat_map(|c| match &c.action {
+            Action::Dropdown(options) => options.iter().filter(|(_, _, s)| *s).map(|(_, a, _)| a).collect::<Vec<_>>(),
+            _ if c.selected => vec![&c.action],
+            _ => Vec::new(),
+        });
         assert!(selected().any(|a| matches!(a, Action::ThemePreset(Unified(PanelTheme::System)))));
         assert!(selected().any(|a| matches!(a, Action::Change(Event::SetAccentColor(AccentColor::System)))));
         assert!(selected().any(|a| matches!(a, Action::Change(Event::Material(Backdrop::Acrylic)))));
@@ -2493,6 +2477,35 @@ fn material_choices_reach_the_preview_with_their_strength() {
 }
 
 #[test]
+fn layout_segments_update_inherited_panels_in_the_open_settings_window() {
+    use layout_defaults::Mode;
+    let _sta = crate::pane::test_support::apartment();
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let id = PanelId::new(1);
+    let other = PanelId::new(2);
+    Mode::Grid.set(&mut state.borrow_mut().workspace, other, false).unwrap();
+    host::show_at(&state, id, PANEL_LAYOUT_PAGE).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    for mode in [Mode::Free, Mode::Grid, Mode::Compact] {
+        let point = control_position(&state, hwnd, PANEL_LAYOUT_PAGE,
+            |action| matches!(action, Action::LayoutDefaults(value) if *value == mode), 0.5);
+        unsafe {
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+        }
+        let app = state.borrow();
+        assert_eq!(Mode::load(&app.store).unwrap(), mode);
+        let saved = app.store.load_workspace().unwrap();
+        assert_eq!(Mode::current(saved.panel(id).unwrap()), mode);
+        assert!(saved.panel(id).unwrap().view_inheritance().arrangement);
+        assert_eq!(Mode::current(saved.panel(other).unwrap()), Mode::Grid);
+        assert!(!saved.panel(other).unwrap().view_inheritance().arrangement);
+    }
+    unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+}
+
+#[test]
 fn corner_slider_drags_to_both_limits_and_saves() {
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
@@ -2550,7 +2563,7 @@ fn control_position(
     state: &Rc<RefCell<PaneApp>>,
     hwnd: windows_sys::Win32::Foundation::HWND,
     page: usize,
-    predicate: fn(&Action) -> bool,
+    mut predicate: impl FnMut(&Action) -> bool,
     fraction: f32,
 ) -> isize {
     unsafe {
@@ -2618,12 +2631,36 @@ fn control_position(
     }
 }
 
+fn select_appearance_option(
+    state: &Rc<RefCell<PaneApp>>,
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    matches_option: impl Fn(&Action) -> bool,
+) {
+    let mut index = None;
+    let point = control_position(state, hwnd, 0, |action| {
+        let Action::Dropdown(options) = action else { return false; };
+        index = options.iter().position(|(_, action, _)| matches_option(action));
+        index.is_some()
+    }, 0.5);
+    let mut keys = vec![VK_HOME];
+    keys.extend(std::iter::repeat_n(VK_DOWN, index.unwrap()));
+    keys.push(VK_RETURN);
+    drive_dropdown(hwnd, keys, || unsafe {
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+    });
+    unsafe { SendMessageW(hwnd, WM_PAINT, 0, 0); }
+}
+
 pub(in crate::pane) fn exercise_theme_presets(
     state: &Rc<RefCell<PaneApp>>,
     hwnd: windows_sys::Win32::Foundation::HWND,
 ) {
     use ThemePreset::{Unified, WallpaperPanels};
     use PanelTheme::{Dark, System, Wallpaper};
+    let select_theme = |preset: ThemePreset| {
+        select_appearance_option(state, hwnd, |a| matches!(a, Action::ThemePreset(value) if *value == preset));
+    };
     let click = |predicate: fn(&Action) -> bool| {
         let point = control_position(state, hwnd, 0, predicate, 0.5);
         unsafe {
@@ -2637,13 +2674,13 @@ pub(in crate::pane) fn exercise_theme_presets(
         assert_eq!(saved.appearance_or_default().0, app);
         assert_eq!(saved.panel_theme_override(), panel);
     };
-    click(|a| matches!(a, Action::ThemePreset(WallpaperPanels)));
+    select_theme(WallpaperPanels);
     check(System, Some(Wallpaper));
     click(|a| matches!(a, Action::ThemePreset(Unified(Wallpaper))));
     check(Wallpaper, None);
     click(|a| matches!(a, Action::ThemePreset(WallpaperPanels)));
     check(System, Some(Wallpaper));
-    click(|a| matches!(a, Action::ThemePreset(Unified(Dark))));
+    select_theme(Unified(Dark));
     check(Dark, None);
 }
 
@@ -2695,26 +2732,25 @@ fn assert_material_batch_before_paint(state: &RefCell<PaneApp>, latest: Backdrop
 }
 
 pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
+    use luciddesk_core::BackdropKind;
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     let point =
-        |page, predicate, fraction| control_position(&state, hwnd, page, predicate, fraction);
-    let alternate: fn(&Action) -> bool = if windows_before_11() {
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::LiquidGlass)))
-    } else {
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Mica)))
+        |page, predicate: fn(&Action) -> bool, fraction| control_position(&state, hwnd, page, predicate, fraction);
+    let alternate = if windows_before_11() { BackdropKind::LiquidGlass } else { BackdropKind::Mica };
+    let select_material = |kind| {
+        select_appearance_option(&state, hwnd, |a| matches!(a,
+            Action::Change(Event::Material(value)) if value.kind() == kind
+        ));
+        assert_eq!(state.borrow().workspace.appearance_or_default().1.kind(), kind);
     };
     let click = |p| unsafe {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 1, p);
         SendMessageW(hwnd, WM_LBUTTONUP, 0, p);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
     };
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Acrylic))),
-        0.5,
-    ));
+    select_material(BackdropKind::Acrylic);
     let before = state.borrow().store.change_count();
     let slider = point(0, |a| matches!(a, Action::Strength(_)), 0.75);
     unsafe {
@@ -2741,18 +2777,12 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
             .1,
         adjusted
     );
-    click(point(0, alternate, 0.5));
-    assert_eq!(state.borrow().workspace.appearance().unwrap().1.base(),
-        if windows_before_11() { Backdrop::LiquidGlass } else { Backdrop::Mica });
+    select_material(alternate);
     assert_eq!(
         state.borrow().workspace.appearance().unwrap().1.strength(),
         Some(50)
     );
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Acrylic))),
-        0.5,
-    ));
+    select_material(BackdropKind::Acrylic);
     assert_eq!(state.borrow().workspace.appearance().unwrap().1, adjusted);
     click(point(0, |a| matches!(a, Action::StrengthReset), 0.5));
     assert_eq!(
@@ -2769,11 +2799,7 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
             Some(value)
         );
     }
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Solid { .. }))),
-        0.5,
-    ));
+    select_material(BackdropKind::Solid);
     click(point(0, |a| matches!(a, Action::SolidColor), 0.5));
     click(point(7, |a| matches!(a, Action::StyleInput(false)), 0.5));
     unsafe {
@@ -2838,12 +2864,8 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     assert_ne!(stepped, solid);
     assert_eq!(saved(), stepped);
     assert_material_batch_before_paint(&state, stepped);
-    click(point(0, alternate, 0.5));
-    click(point(
-        0,
-        |a| matches!(a, Action::Change(Event::Material(Backdrop::Solid { .. }))),
-        0.5,
-    ));
+    select_material(alternate);
+    select_material(BackdropKind::Solid);
     assert_eq!(state.borrow().workspace.appearance().unwrap().1, stepped);
     unsafe {
         SendMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -2936,10 +2958,6 @@ fn all_languages_layout_and_render_without_control_overflow() {
                     layout::SceneOptions { panel_theme: panel, ..Default::default() },
                 );
                 match page {
-                    1 => {
-                        layout::desktop_defaults(&mut body, width, layout_defaults::Mode::default());
-                        layout::panel_reset(&mut body, width);
-                    }
                     5 => layout::about_status(&mut body, width, true),
                     8 => layout::folder_defaults(
                         &mut body,
@@ -4146,8 +4164,7 @@ fn icon_defaults_keep_existing_panels_scale_available() {
     let options = luciddesk_core::PaneOptions { grid_scale: 150.0, ..Default::default() };
     for enabled in [false, true, false] {
         interface_flags::ICON_ONLY.save(&store, enabled).unwrap();
-        let mut s = scene(800.0, 600.0, 1, false, (PanelTheme::Dark, Backdrop::Mica), options);
-        layout::desktop_defaults(&mut s, 800.0, layout_defaults::Mode::default());
+        let s = scene(800.0, 600.0, 1, false, (PanelTheme::Dark, Backdrop::Mica), options);
         let size_choices: Vec<_> = s.controls.iter().filter(|c|
             matches!(c.action, Action::Change(Event::SetIconSize(_)))).collect();
         let scales: Vec<_> = s.controls.iter().filter(|c|
@@ -4374,38 +4391,34 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
 }
 
 #[test]
-fn tab_style_dropdown_exposes_tab_and_button() {
-    let body = scene(800.0, 600.0, 1, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
+fn tab_style_segments_expose_tab_and_button() {
+    let body = scene(800.0, 600.0, PANEL_LAYOUT_PAGE, false, (PanelTheme::Light, Backdrop::Mica), luciddesk_core::PaneOptions::default());
     let underline = body.controls.iter().find(|control| {
         matches!(control.action, Action::Change(Event::ToggleTabUnderlineAccent))
     }).expect("tab underline accent switch");
     assert_eq!(underline.selected, interface_flags::TAB_UNDERLINE_ACCENT.get());
-    let options = body.controls.iter().find_map(|control| {
-        let Action::Dropdown(options) = &control.action else { return None; };
-        options.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetTabStyle(_))))
-            .then_some(options)
-    }).expect("tab style dropdown");
-    assert_eq!(options.len(), 2);
-    for (index, (_, action, selected)) in options.iter().enumerate() {
-        let Action::Change(Event::SetTabStyle(style)) = action else { panic!("style action"); };
-        assert_eq!(*style, if index == 0 { PanelTabStyle::Tab } else { PanelTabStyle::Button });
-        assert_eq!(*selected, *style == interface_flags::tab_style());
-    }
+    let options: Vec<_> = body.controls.iter().filter_map(|c| match c.action {
+        Action::Change(Event::SetTabStyle(style)) => {
+            assert!(matches!(c.kind, ControlKind::Segment) && c.enabled);
+            Some((style, c.selected))
+        }
+        _ => None,
+    }).collect();
+    assert_eq!(options, [PanelTabStyle::Tab, PanelTabStyle::Button]
+        .map(|style| (style, style == interface_flags::tab_style())));
 }
+
 #[test]
-fn tab_alignment_dropdown_exposes_both_modes_and_current_selection() {
-    let body = scene(800.0, 600.0, 1, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
-    let options = body.controls.iter().find_map(|control| {
-        let Action::Dropdown(options) = &control.action else { return None; };
-        options.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetTabLeftAligned(_))))
-            .then_some(options)
-    }).expect("tab alignment dropdown");
-    assert_eq!(options.len(), 2);
-    for (index, (_, action, selected)) in options.iter().enumerate() {
-        let Action::Change(Event::SetTabLeftAligned(left)) = action else { panic!("alignment action"); };
-        assert_eq!(*left, index == 1);
-        assert_eq!(*selected, *left == interface_flags::TAB_LEFT_ALIGNED.get());
-    }
+fn tab_alignment_segments_expose_both_modes_and_current_selection() {
+    let body = scene(800.0, 600.0, PANEL_LAYOUT_PAGE, false, (PanelTheme::Light, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+    let options: Vec<_> = body.controls.iter().filter_map(|c| match c.action {
+        Action::Change(Event::SetTabLeftAligned(left)) => {
+            assert!(matches!(c.kind, ControlKind::Segment) && c.enabled);
+            Some((left, c.selected))
+        }
+        _ => None,
+    }).collect();
+    assert_eq!(options, [false, true].map(|left| (left, left == interface_flags::TAB_LEFT_ALIGNED.get())));
 }
 
 fn preserve_accent_color() -> impl Drop {

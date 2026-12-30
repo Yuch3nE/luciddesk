@@ -419,6 +419,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             window::prepare_close(v.window.hwnd().cast());
         }
         s.workspace = workspace;
+        shortcut::sync(&s);
         s.last_organize = None;
         s.invalidate_organizer();
         let runtime = s.runtime.as_mut().unwrap();
@@ -605,7 +606,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                                 runtime.last_attempt = Instant::now() - reconnect_delay(0);
                             }
                         }
-                        shortcut::sync(&s);
+                        shortcut::poll(&s);
                         sorting::poll(&mut s);
                         let folder_renames = folder::poll(&mut s);
                         if s.session.is_some() {

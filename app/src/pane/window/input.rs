@@ -173,7 +173,7 @@ fn preview_at(
         } else {
             image::item_pixels(source, &item.label, grid, s, style)
         }?;
-        if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
+        if item.details.shortcut && m.shortcut_arrows() {
             image::add_shortcut_arrow(&mut pixels, source, grid, s, m.is_list());
         }
         Some((pixels, origin(index)))

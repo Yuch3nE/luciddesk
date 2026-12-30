@@ -532,7 +532,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         tab_style: PanelTabStyle::Tab,
         tab_underline_accent: false,
         tab_left_aligned: false,
-        header_divider: true,
+        display: luciddesk_core::PanelDisplayOverrides::default(),
         show_background: true,
         app_theme: luciddesk_core::PanelTheme::Dark,
         theme: luciddesk_core::PanelTheme::Dark,
@@ -609,6 +609,7 @@ pub(super) fn test_state() -> PaneApp {
         wake: Default::default(),
         folders: HashMap::new(),
         folder_images: Default::default(),
+        folder_entry_mode: std::cell::Cell::new(None),
         tab_models: HashMap::new(),
         settings: None,
         panel_settings: None,
@@ -1023,7 +1024,16 @@ fn activation_releases_state_and_model_before_shell_reentry() {
     let file = model.borrow().items.iter().position(|item| item.label == "file.txt").unwrap();
     assert_eq!(folder::entry_mode::navigation_target(&state.borrow(), id, file).unwrap(), None);
     assert_eq!(folder::entry_mode::navigation_target(&state.borrow(), id, index).unwrap(), Some(child.clone()));
+    let override_open = |mode| handle(&state, id,
+        Event::PanelOptions(id, PanelOption::FolderEntryMode(mode))).unwrap();
+    // Pin today's default, change the global default, then resume following it.
+    override_open(Some(folder::EntryMode::Inline));
     folder::EntryMode::Explorer.save(&state.borrow().store).unwrap();
+    assert_eq!(folder::entry_mode::navigation_target(&state.borrow(), id, index).unwrap(), Some(child.clone()));
+    override_open(None);
+    assert_eq!(folder::entry_mode::navigation_target(&state.borrow(), id, index).unwrap(), None);
+    folder::EntryMode::Inline.save(&state.borrow().store).unwrap();
+    override_open(Some(folder::EntryMode::Explorer));
     let opened = Rc::new(std::cell::Cell::new(false));
     let observed = Rc::clone(&opened);
     let reentrant = Rc::clone(&state);
@@ -1046,7 +1056,7 @@ fn activation_releases_state_and_model_before_shell_reentry() {
         while !opened.get() && PeekMessageW(&mut message, hwnd, window::RUN_POSTED_ACTION, window::RUN_POSTED_ACTION, PM_REMOVE) != 0 { DispatchMessageW(&message); }
     }
     assert!(opened.get());
-    folder::EntryMode::Inline.save(&state.borrow().store).unwrap();
+    override_open(None);
     events::activate_item_with(&state, id, index, |_, _| panic!("Inline folders must stay in the pane")).unwrap();
     assert_eq!(state.borrow().folders[&id].path, child);
     assert_eq!(state.borrow().workspace.panel(id).unwrap().folder(), Some(root.path()));

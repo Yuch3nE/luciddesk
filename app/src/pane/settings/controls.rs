@@ -201,6 +201,7 @@ pub(super) enum ControlKind {
     Row,
     ForwardRow,
     FooterLink,
+    ResetPill,
     ResourceTile(&'static str),
     Navigation(&'static str),
     Caption,
@@ -234,6 +235,9 @@ pub(super) enum ControlId {
     Link(&'static str),
     Command(super::classification::Command),
     Change(std::mem::Discriminant<super::Event>),
+    PanelOption(std::mem::Discriminant<super::PanelOption>),
+    FolderColumn(u8),
+    ColorPreset(u32),
     Dropdown(Option<std::mem::Discriminant<Action>>),
     ChangeDropdown(std::mem::Discriminant<super::Event>),
     PanelDropdown(std::mem::Discriminant<super::PanelOption>),
@@ -250,6 +254,11 @@ impl Control {
             Action::Window(command) => ControlId::Window(*command),
             Action::ProjectLink(link) => ControlId::Link(link),
             Action::Classification(command) => ControlId::Command(*command),
+            Action::Change(super::Event::PanelOptions(_, option)) => {
+                ControlId::PanelOption(discriminant(option))
+            }
+            Action::Change(super::Event::ToggleFolderColumn(column)) => ControlId::FolderColumn(*column),
+            Action::ColorPreset(color) => ControlId::ColorPreset(*color),
             Action::Change(event) => ControlId::Change(discriminant(event)),
             Action::Dropdown(options) => match options.first().map(|o| &o.1) {
                 Some(Action::Change(super::Event::PanelOptions(_, option))) =>
@@ -267,6 +276,9 @@ impl Control {
         if std::mem::discriminant(&self.kind) != std::mem::discriminant(&other.kind)
             || self.id() != other.id()
         {
+            return false;
+        }
+        if matches!(self.kind, ControlKind::Segment) && self.label != other.label {
             return false;
         }
         match (&self.action, &other.action) {
@@ -292,7 +304,14 @@ impl Control {
 impl Scene {
     pub(super) fn general_focus(&self, old: &Self, index: usize) -> Option<usize> {
         let prior = old.controls.get(index)?;
-        self.controls.iter().position(|c| c.enabled && c.same_control(prior))
+        let find = |control: &Control| self.controls.iter().position(|c| c.enabled && c.same_control(control));
+        let current = find(prior);
+        // A successful reset replaces the button with passive text. Keep the
+        // focus on the setting that followed the button in the original row.
+        if current.is_none() && matches!(prior.kind, ControlKind::ResetPill) {
+            return find(old.controls.get(index + 1)?);
+        }
+        current
     }
 
     pub(super) fn general_pointer_still_valid(&self, old: &Self, index: usize) -> bool {
@@ -590,7 +609,7 @@ fn dropdown_action(options: &[(String, Action, bool)], index: usize) -> Option<A
     options.get(index)
         // Repeating a sort field reverses its direction, just like the panel menu.
         .filter(|(_, action, selected)| !selected || matches!(action,
-            Action::Change(super::Event::SortPaneColumn(..) | super::Event::SortFolder(_))))
+            Action::Change(super::Event::SortFolder(_))))
         .map(|(_, action, _)| action.clone())
 }
 

@@ -101,6 +101,42 @@ fn staged_previews_have_a_byte_budget_and_expire_without_another_request() {
 }
 
 #[test]
+fn shortcut_overlay_follows_creation_and_removal_of_the_only_inheriting_panel() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut app = crate::pane::tests::test_state();
+    for id in [1, 2].map(PanelId::new) {
+        let panel = app.workspace.panel_mut(id).unwrap();
+        let mut options = panel.pane_options().unwrap_or_default();
+        options.display.shortcut_arrows = Some(false);
+        panel.set_pane_options(Some(options));
+    }
+    app.store.save_workspace(&app.workspace).unwrap();
+    let _restore = interface_flags::shortcut_arrows_guard();
+    interface_flags::SHORTCUT_ARROWS.save(&app.store, true).unwrap();
+    shortcut::sync(&app);
+    assert!(!shortcut::active_for_test());
+
+    let state = Rc::new(RefCell::new(app));
+    let mut snapshot = Snapshot::new();
+    let mut commit = |ops| {
+        let plan = preview(&mut snapshot, &mut state.borrow_mut(), ops);
+        let reply = snapshot.respond_with_preview(&mut state.borrow_mut(), &apply(&plan), None);
+        let response = snapshot.finish_effect(&state, reply);
+        assert!(response.ok, "{response:?}");
+        shortcut::poll(&state.borrow());
+    };
+    commit(json!([{"op":"pane.create","ref":"new","title":"New"}]));
+    let new_id = state.borrow().views.iter()
+        .find(|view| view.model.borrow().shortcut_arrows())
+        .expect("the new panel must inherit shortcut arrows").id;
+    assert!(shortcut::active_for_test());
+
+    commit(json!([{"op":"pane.remove","pane_id":new_id.get().to_string()}]));
+    assert!(state.borrow().workspace.panel(new_id).is_none());
+    assert!(!shortcut::active_for_test());
+}
+
+#[test]
 fn create_preview_copies_layout_defaults_and_explicit_updates_override_them() {
     let mut state = super::super::super::tests::test_state();
     let mut snapshot = Snapshot::new();

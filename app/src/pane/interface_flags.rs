@@ -275,6 +275,7 @@ pub(super) struct Flag { key: &'static str, default: bool, value: AtomicBool }
 impl Flag {
     const fn new(key: &'static str, default: bool) -> Self { Self { key, default, value: AtomicBool::new(default) } }
     pub fn get(&self) -> bool { self.value.load(Ordering::Relaxed) }
+    pub fn resolve(&self, local: Option<bool>) -> bool { local.unwrap_or_else(|| self.get()) }
     pub fn load(&self, store: &WorkspaceStore) -> Result<(), String> {
         let value = store.preference(self.key).map_err(|e| e.to_string())?;
         self.value.store(value.as_deref().map_or(self.default, |value| value != "false"), Ordering::Relaxed);
@@ -288,6 +289,23 @@ impl Flag {
 }
 
 #[cfg(test)]
+pub(super) fn shortcut_arrows_guard() -> impl Drop {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+    static LOCK: Mutex<()> = Mutex::new(());
+    struct Restore {
+        previous: bool,
+        _lock: MutexGuard<'static, ()>,
+    }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHORTCUT_ARROWS.value.store(self.previous, Ordering::Relaxed);
+        }
+    }
+    let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    Restore { previous: SHORTCUT_ARROWS.get(), _lock: lock }
+}
+
+#[cfg(test)]
 mod event_tests {
     use super::*;
     use crate::pane::{Event, PanelId, events, tests::test_state};
@@ -298,14 +316,8 @@ mod event_tests {
         use crate::pane::{GroupModel, Item, ItemDetails, assets::Pixels, render::Renderer, tests::test_model};
         use std::sync::Arc;
 
-        struct Restore(bool);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                SHORTCUT_ARROWS.value.store(self.0, Ordering::Relaxed);
-            }
-        }
         let _sta = crate::pane::test_support::apartment();
-        let _restore = Restore(SHORTCUT_ARROWS.get());
+        let _restore = shortcut_arrows_guard();
         let state = Rc::new(RefCell::new(test_state()));
         let apply = |event| events::handle(&state, PanelId::new(1), event).unwrap();
         SHORTCUT_ARROWS.load(&state.borrow().store).unwrap();
@@ -352,12 +364,34 @@ mod event_tests {
                 }
             }
             assert!(changed > 20);
+            model.display.shortcut_arrows = Some(false);
+            assert!(pixels(&model) == before, "panel opt-out must beat global arrows");
+            model.display.shortcut_arrows = None;
             model.items[0].details.shortcut = false;
             assert!(pixels(&model) == before, "the same icon on a non-link must be unchanged");
             apply(Event::SetShortcutArrows(false));
             crate::pane::shortcut::sync(&state.borrow());
             assert!(crate::pane::shortcut::pixels(32).is_none());
         }
+        // The global flag is off and the last texture was released. A single
+        // opt-in must start the loader and keep the overlay until reset.
+        let id = PanelId::new(1);
+        apply(Event::PanelOptions(id, crate::pane::PanelOption::ShortcutArrows(Some(true))));
+        assert!(!SHORTCUT_ARROWS.get());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::pane::shortcut::pixels(32).is_none() {
+            crate::pane::shortcut::poll(&state.borrow());
+            assert!(std::time::Instant::now() < deadline, "local shortcut overlay wasn't loaded");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        model.display = state.borrow().workspace.panel(id).unwrap().display_overrides();
+        model.items[0].details.shortcut = true;
+        let explicit = renderer.pixels(640, 420, 2.0, &model).unwrap();
+        model.display = state.borrow().workspace.panel(PanelId::new(2)).unwrap().display_overrides();
+        assert!(renderer.pixels(640, 420, 2.0, &model).unwrap() != explicit);
+        apply(Event::PanelResetSettings(id));
+        assert!(crate::pane::shortcut::pixels(32).is_none());
+
         apply(Event::SetShortcutArrows(true));
         apply(Event::ResetPaneOptions);
         assert!(!SHORTCUT_ARROWS.get());
@@ -404,6 +438,8 @@ mod event_tests {
             let desktop = renderer.pixels(360, 160, 1.0, &ordinary).unwrap();
             apply(true);
             let colored = renderer.pixels(360, 160, 1.0, &folder).unwrap();
+            folder.display.folder_title_icon_color = Some(false);
+            assert!(renderer.pixels(360, 160, 1.0, &folder).unwrap() == monochrome);
             assert_eq!(desktop, renderer.pixels(360, 160, 1.0, &ordinary).unwrap());
 
             let changed: Vec<_> = monochrome.chunks_exact(4).zip(colored.chunks_exact(4))

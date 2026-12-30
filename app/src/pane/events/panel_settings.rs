@@ -13,7 +13,7 @@ pub(super) enum Change {
     InheritMaterial,
     InheritView,
     InheritIconSize,
-    InheritArrangement,
+    Arrangement(Option<layout_defaults::Mode>),
     InheritColumns,
     Reset,
 }
@@ -45,8 +45,13 @@ pub(super) fn apply(
     let panel = s.workspace.panel(target)
         .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
     if panel.is_monitor() { return Ok(false); }
-    let arrangement = (panel.supports_tabs() && matches!(change, Change::Reset | Change::InheritArrangement))
-        .then(|| layout_defaults::Mode::load(&s.store)).transpose()?;
+    let arrangement = match change {
+        Change::Arrangement(Some(mode)) if panel.supports_tabs() => Some((mode, false)),
+        Change::Reset | Change::Arrangement(None) if panel.supports_tabs() => {
+            Some((layout_defaults::Mode::load(&s.store)?, true))
+        }
+        _ => None,
+    };
     let folder_defaults = (panel.folder().is_some()
         && matches!(change, Change::Reset | Change::InheritView | Change::InheritColumns))
         .then(|| folder::Defaults::load(&s.store)).transpose().map_err(|e| e.to_string())?;
@@ -112,6 +117,14 @@ pub(super) fn apply(
                     let mut overrides = panel.pane_options().unwrap_or_default();
                     match option {
                         PanelOption::Border(value) => overrides.border = value,
+                        PanelOption::HeaderDivider(value) => overrides.display.header_divider = value,
+                        PanelOption::TitleBold(value) => overrides.display.title_bold = value,
+                        PanelOption::ShortcutArrows(value) => overrides.display.shortcut_arrows = value,
+                        PanelOption::FolderTitleIconColor(value) => overrides.display.folder_title_icon_color = value,
+                        PanelOption::FolderEntryMode(value) => {
+                            overrides.display.open_subfolders_in_explorer = value.map(|mode| mode == folder::EntryMode::Explorer);
+                        }
+                        PanelOption::TextShadowStyle(value) => overrides.display.text_shadow_style = value,
                         PanelOption::GridScale(value) => {
                             let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
                             overrides.grid_scale = value.map(|v| v.round().clamp(min, max));
@@ -131,7 +144,7 @@ pub(super) fn apply(
                 Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
                 Change::InheritView => panel.inherit_view(list, icons.icon_only),
                 Change::InheritIconSize => panel.inherit_icon_size(icons.size),
-                Change::InheritArrangement | Change::InheritColumns => {}
+                Change::Arrangement(_) | Change::InheritColumns => {}
                 Change::TabStyle(_)
                 | Change::TabLeftAligned(_)
                 | Change::AutoHideHover(_)
@@ -139,8 +152,8 @@ pub(super) fn apply(
             }
         }
     }
-    if let Some(mode) = arrangement
-        && let Err(error) = mode.inherit(&mut s.workspace, target)
+    if let Some((mode, follow_global)) = arrangement
+        && let Err(error) = mode.set(&mut s.workspace, target, follow_global)
     {
         s.workspace = old;
         return Err(error);
@@ -362,9 +375,11 @@ mod tests {
         edit(PanelOption::Text(Some((PanelText::Auto, AdaptiveText::Local))));
         edit(PanelOption::TextShadow(Some(TextShadow::Auto)));
         edit(PanelOption::TextProtection(Some(false)));
+        edit(PanelOption::TextShadowStyle(Some(TextShadowStyle::Windows)));
         for event in [
             Event::ToggleBorder, Event::SetIconGrid(150.0),
             Event::SetTextColor(PanelText::Dark, None), Event::SetTextShadow(TextShadow::Off),
+            Event::SetTextShadowStyle(TextShadowStyle::Soft),
             Event::ToggleTextProtection, Event::SetCornerRadius(12.0),
         ] {
             handle(&state, id, event).unwrap();
@@ -373,6 +388,7 @@ mod tests {
         let global = saved.pane_options();
         assert_eq!(saved.panel_options(other), global);
         assert_eq!(global.text, PanelText::Dark);
+        assert_eq!(global.text_shadow_style, TextShadowStyle::Soft);
         assert_eq!(current(), PaneOptions {
             corner_radius: 12.0, adaptive_text: AdaptiveText::Local, ..PaneOptions::DEFAULT
         });
@@ -383,6 +399,8 @@ mod tests {
         assert_eq!(current().grid_scale, 100.0);
         edit(PanelOption::GridScale(None));
         edit(PanelOption::TextProtection(None));
+        edit(PanelOption::TextShadowStyle(None));
+        assert_eq!(current().text_shadow_style, TextShadowStyle::Soft);
         edit(PanelOption::TextShadow(None));
         edit(PanelOption::Border(None));
         assert_eq!(current(), global);
@@ -465,6 +483,10 @@ mod tests {
             let panel = app.workspace.panel_mut(target).unwrap();
             panel.set_pane_options(Some(luciddesk_core::PaneOptionsOverride {
                 border: Some(true),
+                display: luciddesk_core::PanelDisplayOverrides {
+                    title_bold: Some(false), shortcut_arrows: Some(true), header_divider: Some(false),
+                    text_shadow_style: Some(luciddesk_core::TextShadowStyle::Soft), ..Default::default()
+                },
                 ..Default::default()
             }));
             panel.set_tab_style(Some(PanelTabStyle::Button));
@@ -539,7 +561,7 @@ mod tests {
             let model = s.views[0].model.borrow();
             assert_eq!(model.tab_style, interface_flags::panel_tab_style(Some(other_style)));
             assert_eq!(model.tab_left_aligned, !global_left);
-            assert_eq!(model.header_divider, global_divider);
+            assert_eq!(model.header_divider(), global_divider);
             assert_eq!(model.auto_hide_hover, !global_hover);
         }
 
@@ -575,9 +597,18 @@ mod tests {
             let model = s.views[0].model.borrow();
             assert_eq!(model.tab_style, global_style);
             assert_eq!(model.tab_left_aligned, global_left);
-            assert_eq!(model.header_divider, global_divider);
+            assert_eq!(model.header_divider(), global_divider);
             assert_eq!(model.auto_hide_hover, global_hover);
         }
+
+        // Content overrides remain scoped to the clicked tab, even while it is inactive.
+        handle(&state, inactive, Event::PanelOptions(inactive,
+            PanelOption::HeaderDivider(Some(!global_divider)))).unwrap();
+        assert_eq!(state.borrow().views[0].model.borrow().header_divider(), global_divider);
+        tabs::select(&state, active, inactive).unwrap();
+        assert_eq!(state.borrow().views[0].model.borrow().header_divider(), !global_divider);
+        tabs::select(&state, inactive, active).unwrap();
+        assert_eq!(state.borrow().views[0].model.borrow().header_divider(), global_divider);
 
         // Resetting the inactive tab clears shared tab-bar overrides and refreshes the live view
         // without wiping the active tab's own theme override.

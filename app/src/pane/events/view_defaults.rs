@@ -140,10 +140,7 @@ fn commit_layout(
         .panels()
         .iter()
         .filter(|p| p.supports_tabs() && p.view_inheritance().arrangement)
-        .filter(|p| {
-            p.fixed_grid() != (mode != layout_defaults::Mode::Compact)
-                || p.free_layout() != (mode == layout_defaults::Mode::Free)
-        })
+        .filter(|p| layout_defaults::Mode::current(p) != mode)
         .map(Panel::id)
         .collect();
     let mut updates = preferences.to_vec();
@@ -163,7 +160,7 @@ fn commit_layout(
         }
         let result = targets
             .iter()
-            .try_for_each(|&id| mode.inherit(&mut state.workspace, id))
+            .try_for_each(|&id| mode.set(&mut state.workspace, id, true))
             .and_then(|()| save_state(state, false, &[], &updates));
         if let Err(error) = result {
             state.workspace = previous;
@@ -243,6 +240,53 @@ mod tests {
                 assert_eq!(restored.placement(), item.placement());
                 assert_eq!(restored.pane_position(), item.pane_position());
             }
+        }
+    }
+
+    #[test]
+    fn pinning_the_current_arrangement_keeps_free_positions_until_following_again() {
+        use crate::pane::{Event, events};
+        use luciddesk_core::PointDip;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = with_items();
+        let id = PanelId::new(1);
+        arrangement(&mut app, Mode::Free).unwrap();
+        let point = PointDip::new(27.5, 237.25);
+        app.workspace.desktop_items_mut()[0].set_pane_position(Some(point));
+        app.store.save_workspace(&app.workspace).unwrap();
+        let before = app.workspace.desktop_items().to_vec();
+        let state = Rc::new(RefCell::new(app));
+        let select = |mode| events::handle(&state, id, Event::PanelArrangement(id, mode)).unwrap();
+
+        select(Some(Mode::Free));
+        let changes = state.borrow().store.change_count();
+        select(Some(Mode::Free));
+        assert_eq!(state.borrow().store.change_count(), changes);
+        arrangement(&mut state.borrow_mut(), Mode::Grid).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let panel = saved.panel(id).unwrap();
+        assert!(!panel.view_inheritance().arrangement);
+        assert_eq!(Mode::current(panel), Mode::Free);
+        for item in &before {
+            let restored = saved.desktop_item(item.identity()).unwrap();
+            assert_eq!(restored.pane_position(), item.pane_position());
+            assert_eq!(restored.placement(), item.placement());
+        }
+
+        select(None);
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let panel = saved.panel(id).unwrap();
+        assert!(panel.view_inheritance().arrangement);
+        assert_eq!(Mode::current(panel), Mode::Grid);
+        assert!(saved.desktop_items().iter().all(|item| item.pane_position().is_none()));
+        let mut occupied = std::collections::HashSet::new();
+        for item in saved.desktop_items() {
+            let DesktopPlacement::Pane { pane_id, position } = item.placement() else {
+                panic!("item left the panel");
+            };
+            assert_eq!(*pane_id, id);
+            assert!(occupied.insert((position.column, position.row)));
         }
     }
 

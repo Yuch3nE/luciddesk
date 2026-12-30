@@ -37,7 +37,6 @@ ui-panel-background-description = { "关闭后隐藏面板材质，直接透出�
 ui-reset-panel-settings = { "恢复此面板默认" }
 ui-reset-panel-confirm = 将“{ $panel }”恢复为默认设置吗？此面板的自定义布局、视图和外观设置将被清除。
 ui-reset-panel-shared = 此窗口中所有标签页的标签样式、标签栏对齐和悬停展开也将恢复为全局设置。
-panel-pin-scale = 固定当前缩放比例
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "退出 LucidDesk" }
@@ -126,7 +125,6 @@ ui-lock-panel = { "锁定面板" }
 # 自动收起
 ui-auto-collapse = { "自动收起" }
 # 折叠后悬停恢复
-ui-folding = { "面板收起" }
 ui-hover-restore = { "悬停展开" }
 ui-hover-restore-description = { "鼠标悬停在已收起的面板上时自动展开，移开后重新收起。" }
 
@@ -657,7 +655,7 @@ pane-title-bold-description = 加粗普通面板的标题。
 ui-open-subfolders-in = { "子文件夹打开方式" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "适用于所有文件夹面板中的双击与 Enter 操作。" }
+folder-entry-mode-hint = 双击子文件夹或按 Enter 时使用的默认方式。
 
 # 面板内打开
 ui-this-panel = { "在面板内打开" }
@@ -751,11 +749,14 @@ ui-follow-global = { "跟随全局" }
 panel-general = 常规
 panel-name = 面板名称
 panel-window-behavior = 窗口行为
-panel-window-shared = 锁定、置顶和自动收起适用于此窗口中的所有标签页。
-panel-content = 内容
+panel-title-text = 标题与文字
+panel-tab-name = 标签页名称
+panel-window-shared = 窗口行为（所有标签页）
+panel-auto-collapse-hint = 鼠标移出时收起，移入标题栏时展开。
+panel-manual-hover-hint = 手动收起后，悬停在标题栏上可临时展开。
 panel-current-folder = 当前文件夹
 panel-folder-root = 映射文件夹
-panel-arrangement = 图标排列
+panel-arrangement = 排列方式
 panel-sort-direction = 排序方向
 panel-sort-ascending = 升序
 panel-sort-descending = 降序
@@ -858,14 +859,11 @@ ui-tab-style = { "标签样式" }
 ui-tab-style-tab = { "标签页" }
 ui-tab-style-button = { "按钮" }
 ui-tab-underline-accent = { "下划线跟随主题色" }
-ui-tab-underline-accent-description = { "仅对“标签页”样式生效。关闭时，下划线与标题同色。" }
+ui-tab-underline-accent-description = 仅用于标签页样式，关闭后与标题同色。
 ui-tab-alignment = { "标签栏对齐" }
 ui-tab-alignment-fill = { "铺满" }
 ui-tab-alignment-left = { "左对齐" }
 ui-header-divider = { "标题分隔线" }
-
-# 文字与图标
-ui-text-icons = { "文字外观" }
 
 # 面板文字
 ui-panel-text = { "面板文字" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "自定义主题色" }
 ui-reset-accent-color = { "恢复跟随系统" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "整体缩放" }
+ui-icon-grid-scale = 图标缩放
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = 同时缩放图标大小与排列间距（纯图标模式不受影响）。
+ui-adjust-icon-size-and-spacing-together = 显示文件名时，同步调整大小和间距。
 
 # 恢复面板布局
 ui-reset-panel-layout = { "恢复布局默认值" }
@@ -1154,7 +1152,7 @@ tray-update-available = 有可用更新 (v{ $version })
 ui-rename-panel = { "重命名" }
 
 compact-menu-title = 使用 Windows 11 风格右键菜单
-compact-menu-description = { "使用精简右键菜单；关闭后下次打开恢复经典菜单。" }
+compact-menu-description = 关闭后，下次右键时显示经典菜单。
 # 手动更新
 update-title = 软件更新
 update-store-managed = 此版本由 Microsoft Store 管理更新。
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = 对齐到网格
 
 ui-sort-by = 排序方式
 
-desktop-default-align-description = 关闭后可自由放置图标，同时关闭自动排列。
-desktop-default-arrange-description = 紧凑排列图标，同时开启网格对齐。
+panel-layout-compact = 自动排列
+panel-layout-grid = 网格对齐
+panel-layout-free = 自由摆放
+panel-layout-compact-description = 按顺序排列，自动填补空位。
+panel-layout-grid-description = 图标对齐网格，可保留空位。
+panel-layout-free-description = 可将图标放在任意位置。
 monitor-title = 系统监控
 
 monitor-settings = 系统监控设置
@@ -1250,6 +1252,7 @@ error-unknown = { "未提供错误详情。" }
 
 error-open-item = { "无法打开所选项目。\u000A\u000A项目：\u000A" }{ $path }{ "\u000A\u000A错误详情：\u000A" }{ $error }
 
+settings-nav-panel = 面板
 settings-nav-basics = 基础设置
 settings-nav-appearance = 面板与外观
 settings-nav-files = 文件与整理
@@ -1285,7 +1288,7 @@ update-restart = 新版本 { $version } 已校验完成。是否立即重启 Luc
 
 
 ui-snap-gap = 吸附间距
-ui-snap-gap-description = 面板之间及与屏幕边缘的吸附间距（像素，0 为紧贴）。
+ui-snap-gap-description = 设为 0 时紧贴面板或屏幕边缘。
 
 
 ui-rendering-mode = 渲染模式
@@ -1317,7 +1320,7 @@ icon-size-small = 小
 icon-size-medium = 中
 icon-size-large = 大
 
-panel-icons-section = 图标显示
+panel-view-sorting-section = 视图与排序
 shortcut-arrows-title = 显示快捷方式箭头
 
 panel-snapping-section = { "移动与吸附" }

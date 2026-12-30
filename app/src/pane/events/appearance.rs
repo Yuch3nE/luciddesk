@@ -232,6 +232,7 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
         return Err(error);
     }
     refresh_options(&s);
+    s.refresh_panel_settings();
     if let Some(window) = &s.settings {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);

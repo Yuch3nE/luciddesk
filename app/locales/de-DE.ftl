@@ -37,7 +37,6 @@ ui-panel-background-description = { "Deaktivieren blendet das Panelmaterial aus 
 ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
 ui-reset-panel-confirm = „{ $panel }“ auf die Standardwerte zurücksetzen? Die benutzerdefinierten Einstellungen für Layout, Ansicht und Darstellung dieses Panels werden gelöscht.
 ui-reset-panel-shared = Für alle Tabs in diesem Fenster gelten dann auch wieder die globalen Einstellungen für Tab-Stil, Tab-Ausrichtung und Aufklappen beim Zeigen.
-panel-pin-scale = Aktuelle Skalierung für dieses Panel beibehalten
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk beenden" }
@@ -126,9 +125,8 @@ ui-lock-panel = { "Panel sperren" }
 # 自动收起
 ui-auto-collapse = { "Automatisch einklappen" }
 # 折叠后悬停恢复
-ui-folding = { "Einklappen" }
 ui-hover-restore = { "Beim Zeigen aufklappen" }
-ui-hover-restore-description = { "Ein eingeklapptes Fenster beim Zeigen aufklappen und nach dem Verlassen wieder einklappen." }
+ui-hover-restore-description = Beim Zeigen aufklappen, beim Verlassen wieder einklappen.
 
 # 始终置顶
 ui-always-on-top = { "Immer im Vordergrund" }
@@ -657,7 +655,7 @@ pane-title-bold-description = Titel normaler Panels fett anzeigen.
 ui-open-subfolders-in = { "Unterordner öffnen in" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "Gilt bei Doppelklick oder Enter in allen Ordnerpanels." }
+folder-entry-mode-hint = Standardaktion beim Doppelklick auf einen Unterordner oder bei der Eingabetaste.
 
 # 面板内打开
 ui-this-panel = { "Diesem Panel" }
@@ -751,11 +749,14 @@ ui-follow-global = { "Global" }
 panel-general = Allgemein
 panel-name = Panelname
 panel-window-behavior = Fensterverhalten
-panel-window-shared = Sperren, immer im Vordergrund und automatisches Einklappen gelten für alle Tabs dieses Fensters.
-panel-content = Inhalt
+panel-title-text = Titel und Text
+panel-tab-name = Tabname
+panel-window-shared = Für alle Tabs dieses Fensters
+panel-auto-collapse-hint = Beim Verlassen einklappen, über der Titelleiste ausklappen.
+panel-manual-hover-hint = Manuell eingeklappte Panels kurz öffnen.
 panel-current-folder = Aktueller Ordner
 panel-folder-root = Zugeordneter Ordner
-panel-arrangement = Symbolanordnung
+panel-arrangement = Anordnung
 panel-sort-direction = Sortierrichtung
 panel-sort-ascending = Aufsteigend
 panel-sort-descending = Absteigend
@@ -858,14 +859,11 @@ ui-tab-style = { "Tab-Stil" }
 ui-tab-style-tab = { "Tab" }
 ui-tab-style-button = { "Schaltfläche" }
 ui-tab-underline-accent = { "Tab-Unterstreichung in Akzentfarbe" }
-ui-tab-underline-accent-description = { "Nur für den Stil „Tab“. Sonst hat die Linie die Farbe des Titels." }
+ui-tab-underline-accent-description = Nur bei Tabs. Ausgeschaltet wird die Titelfarbe verwendet.
 ui-tab-alignment = { "Tab-Ausrichtung" }
 ui-tab-alignment-fill = { "Ausfüllen" }
 ui-tab-alignment-left = { "Linksbündig" }
 ui-header-divider = { "Titeltrennlinie" }
-
-# 文字与图标
-ui-text-icons = { "Textdarstellung" }
 
 # 面板文字
 ui-panel-text = { "Paneltext" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "Eigene Akzentfarbe" }
 ui-reset-accent-color = { "Systemfarbe verwenden" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "Gesamtskalierung" }
+ui-icon-grid-scale = Symbolgröße
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = Symbolgröße und Abstände gemeinsam skalieren (reine Symbol-Panels bleiben unverändert).
+ui-adjust-icon-size-and-spacing-together = Größe und Abstand bei Symboltext.
 
 # 恢复面板布局
 ui-reset-panel-layout = { "Layout zurücksetzen" }
@@ -1154,7 +1152,7 @@ tray-update-available = Update verfügbar (v{ $version })
 ui-rename-panel = { "Umbenennen" }
 
 compact-menu-title = Windows-11-Kontextmenüs verwenden
-compact-menu-description = Kompakte Kontextmenüs für Elemente in Desktop- und Ordnerpanels sowie in Suchergebnissen verwenden. Nach dem Ausschalten erscheint beim nächsten Öffnen das klassische Menü.
+compact-menu-description = Ausschalten, um beim nächsten Rechtsklick das klassische Menü zu öffnen.
 # Manuelle Updates
 update-title = Softwareupdates
 update-store-managed = Der Microsoft Store verwaltet Updates für diese Version.
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = Am Raster ausrichten
 
 ui-sort-by = Sortieren nach
 
-desktop-default-align-description = Ausschalten erlaubt freie Symbolpositionen und deaktiviert die automatische Anordnung.
-desktop-default-arrange-description = Symbole lückenlos anordnen und am Raster ausrichten.
+panel-layout-compact = Automatisch
+panel-layout-grid = Raster
+panel-layout-free = Frei
+panel-layout-compact-description = Lücken schließen.
+panel-layout-grid-description = Lücken zulassen.
+panel-layout-free-description = Frei positionieren.
 monitor-title = Systemmonitor
 
 monitor-settings = Systemmonitor-Einstellungen
@@ -1250,6 +1252,7 @@ error-unknown = { "Es wurden keine Fehlerdetails angegeben." }
 
 error-open-item = { "Das ausgewählte Element kann nicht geöffnet werden.\u000A\u000AElement:\u000A" }{ $path }{ "\u000A\u000AFehlerdetails:\u000A" }{ $error }
 
+settings-nav-panel = Panel
 settings-nav-basics = Grundeinstellungen
 settings-nav-appearance = Panels & Darstellung
 settings-nav-files = Dateien & Ordnung
@@ -1285,7 +1288,7 @@ update-restart = Version { $version } wurde überprüft. LucidDesk jetzt neu sta
 
 
 ui-snap-gap = Einrastabstand
-ui-snap-gap-description = Abstand zwischen eingerasteten Panels und Bildschirmrändern in Pixeln (0 = kein Abstand).
+ui-snap-gap-description = Bei 0 bleibt kein Abstand.
 
 
 ui-rendering-mode = Darstellungsmodus
@@ -1317,8 +1320,8 @@ icon-size-small = Klein
 icon-size-medium = Mittel
 icon-size-large = Groß
 
-panel-icons-section = Symboldarstellung
-shortcut-arrows-title = Verknüpfungspfeile anzeigen
+panel-view-sorting-section = Ansicht und Sortierung
+shortcut-arrows-title = Verknüpfungspfeile
 
 panel-snapping-section = { "Verschieben und Einrasten" }
 

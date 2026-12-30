@@ -96,7 +96,7 @@ impl Frame<'_, '_> {
         } else {
             return Ok(());
         };
-        if item.details.shortcut && crate::pane::interface_flags::SHORTCUT_ARROWS.get() {
+        if item.details.shortcut && self.model.shortcut_arrows() {
             view.arrow.draw(self.target, slot, scale, hidden)?;
         }
         Ok(())

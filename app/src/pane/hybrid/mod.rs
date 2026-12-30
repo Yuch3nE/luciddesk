@@ -221,6 +221,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         wake: Default::default(),
         folders: HashMap::new(),
         folder_images: Default::default(),
+        folder_entry_mode: std::cell::Cell::new(None),
         tab_models: HashMap::new(),
         settings: None,
         panel_settings: None,

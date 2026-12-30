@@ -1,4 +1,4 @@
-//! Global folder-pane activation policy. Missing preferences keep inline browsing.
+//! Folder activation policy. Per-panel choices override the global default.
 use super::*;
 
 const KEY: &str = "folder_entry_mode";
@@ -11,6 +11,26 @@ pub(in crate::pane) enum EntryMode {
 }
 
 impl EntryMode {
+    // Both settings windows and folder activation use the same workspace snapshot.
+    // Painting or hovering a dropdown never needs a read per frame.
+    pub(in crate::pane) fn current(state: &PaneApp) -> Result<Self, String> {
+        let revision = state.store.change_count();
+        if let Some((saved, mode)) = state.folder_entry_mode.get() && saved == revision {
+            return Ok(mode);
+        }
+        let mode = Self::load(&state.store)?;
+        state.folder_entry_mode.set(Some((revision, mode)));
+        Ok(mode)
+    }
+
+    pub(in crate::pane) fn for_panel(state: &PaneApp, panel: &Panel) -> Result<Self, String> {
+        match panel.display_overrides().open_subfolders_in_explorer {
+            Some(true) => Ok(Self::Explorer),
+            Some(false) => Ok(Self::Inline),
+            None => Self::current(state),
+        }
+    }
+
     pub(in crate::pane) fn load(store: &WorkspaceStore) -> Result<Self, String> {
         let value = store.preference(KEY).map_err(|error| error.to_string())?;
         Ok(match value.as_deref() {
@@ -49,13 +69,13 @@ pub(in crate::pane) fn navigation_target(
         .get(index)
         .filter(|item| item.details.folder)
         .and_then(|item| item.identity.file_system_path());
-    // Read only on folder activation: settings take effect immediately without
-    // per-view copies or additional work in the rendering and polling paths.
-    if target.is_some() && EntryMode::load(&state.store)? == EntryMode::Inline {
-        Ok(target.map(Path::to_path_buf))
-    } else {
-        Ok(None)
+    if let Some(path) = target
+        && let Some(panel) = state.workspace.panel(id)
+        && EntryMode::for_panel(state, panel)? == EntryMode::Inline
+    {
+        return Ok(Some(path.to_path_buf()));
     }
+    Ok(None)
 }
 
 #[cfg(test)]

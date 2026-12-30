@@ -2,7 +2,7 @@
 use super::*;
 use super::super::control_style as style;
 pub(super) use super::super::control_style::Palette;
-use luciddesk_window::controls::{Bounds, Scrollbar, TitleBadge};
+use luciddesk_window::controls::{Bounds, NeutralPill, ResetPill, Scrollbar};
 
 pub(super) fn widget_bounds(rect: Rect) -> Bounds {
     Bounds::new(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
@@ -38,11 +38,12 @@ impl Tokens {
     const MIN_LABEL_WIDTH: f32 = 96.0;
     const DESCRIPTION_HEIGHT: f32 = 18.0;
     const INLINE_DESCRIPTION: usize = 0;
+    const SUPPORTING_TEXT: usize = 6;
     pub const VALUE_TEXT: usize = 7;
     pub const CONTROL_TEXT: usize = 9;
     pub const STATUS_GOOD: usize = 10;
     pub const STATUS_ERROR: usize = 11;
-    pub const TITLE_BADGE: usize = 12;
+    pub const NEUTRAL_BADGE: usize = 12;
     pub const CAPTION_TEXT: usize = 13;
     pub const CAPTION_ICON: usize = 14;
     pub const SECTION_TITLE: usize = 15;
@@ -55,12 +56,28 @@ impl Tokens {
     pub const STATUS_ERROR_SMALL: usize = 21;
     pub const STATUS_ACCENT_SMALL: usize = 22;
     pub const MONO_BADGE: usize = 23;
-    pub const NEUTRAL_BADGE: usize = 24;
+}
+
+struct RowNote<'a> {
+    label: &'a str,
+    width: f32,
+    reset: Option<Action>,
+}
+
+impl<'a> RowNote<'a> {
+    fn new(label: &'a str, reset: Option<Action>) -> Self {
+        let text = text_width_with_weight(
+            label, NeutralPill::TEXT_SIZE, windows::canvas::FontWeight(NeutralPill::TEXT_WEIGHT),
+        ).ceil();
+        let width = if reset.is_some() { ResetPill::width(text) } else { NeutralPill::width(text) };
+        Self { label, width, reset }
+    }
 }
 
 pub(super) struct SettingsForm<'a> {
     scene: &'a mut Scene,
-    title_badge: Option<String>,
+    note: Option<RowNote<'a>>,
+    combo_width: f32,
     in_group: bool,
     x: f32,
     width: f32,
@@ -98,7 +115,8 @@ impl<'a> SettingsForm<'a> {
         let x = scene.content_left;
         Self {
             scene,
-            title_badge: None,
+            note: None,
+            combo_width: 232.0,
             in_group: false,
             x,
             width: (width - x - right_margin).min(Tokens::MAX_WIDTH),
@@ -106,56 +124,41 @@ impl<'a> SettingsForm<'a> {
         }
     }
     pub fn new(scene: &'a mut Scene, width: f32, description: &str) -> Self {
-        let x = scene.content_left;
-        let width = (width - x - Tokens::MARGIN).min(Tokens::MAX_WIDTH);
-        let y = if description.is_empty() {
-            68.0
-        } else {
-            let description_height = text_height(description, 12.0, width).max(20.0);
-            scene.text(
-                Rect::from_xywh(x, 60.0, width, description_height),
+        let mut form = Self::continuation(scene, width, 68.0);
+        if !description.is_empty() {
+            let height = text_height(description, 12.0, form.width).max(20.0);
+            form.scene.text(
+                Rect::from_xywh(form.x, 60.0, form.width, height),
                 description,
-                6,
+                Tokens::SUPPORTING_TEXT,
             );
-            60.0 + description_height + 16.0
-        };
-        Self {
-            scene,
-            title_badge: None,
-            in_group: false,
-            x,
-            width,
-            y,
+            form.y = 60.0 + height + 16.0;
         }
+        form
+    }
+    /// Panel forms share the standard global settings control metrics.
+    pub fn panel(scene: &'a mut Scene, width: f32) -> Self {
+        Self::new(scene, width, "")
     }
     fn row_gap(&self) -> f32 {
         if self.in_group { 0.0 } else { Tokens::GAP }
     }
-    /// Annotate the next setting, reserving space for the badge in its title row.
-    pub fn title_badge(&mut self, label: &str) -> &mut Self {
-        self.title_badge = Some(label.to_owned());
-        self
+    /// Show a quiet "Use global" pill beside the title while inheriting, or a
+    /// clickable reset pill in the same spot once customized.
+    pub fn global_state(&mut self, follows: bool, reset: Event) {
+        let label = crate::i18n::text("ui-follow-global");
+        self.note = Some(RowNote::new(label, (!follows).then_some(Action::Change(reset))));
     }
-    /// When inheriting, show the effective choice in the title and select "Use global".
-    pub fn add_global_choice(
-        &mut self, choices: &mut Vec<(&str, Action, bool)>, event: Event, follows: bool,
+    /// Prepend "Use global" as an option and show the current global value in
+    /// a quiet soft pill beside the title while inheriting.
+    pub fn add_global_choice<'label: 'a>(
+        &mut self, choices: &mut Vec<(&'label str, Action, bool)>, event: Event, follows: bool,
     ) {
         if follows && let Some((label, _, selected)) = choices.iter_mut().find(|choice| choice.2) {
-            self.title_badge(label);
+            self.note = Some(RowNote::new(label, None));
             *selected = false;
         }
         choices.insert(0, (crate::i18n::text("ui-follow-global"), Action::Change(event), follows));
-    }
-    pub fn inherited_bool(
-        &mut self, title: &str, description: &str, local: Option<bool>, effective: bool,
-        event: impl Fn(Option<bool>) -> Event,
-    ) {
-        let mut choices = vec![
-            (crate::i18n::text("ui-text-shadow-on"), Action::Change(event(Some(true))), effective),
-            (crate::i18n::text("ui-text-shadow-off"), Action::Change(event(Some(false))), !effective),
-        ];
-        self.add_global_choice(&mut choices, event(None), local.is_none());
-        self.dropdown(title, description, choices);
     }
     /// Group related setting rows in one card with inset separators.
     pub fn group(&mut self, content: impl FnOnce(&mut Self)) {
@@ -324,15 +327,14 @@ impl<'a> SettingsForm<'a> {
         action_width: f32,
         activity: bool,
     ) -> Rect {
-        let badge = self.title_badge.take();
+        let note = self.note.take();
+        let has_note = note.is_some();
         let title_width = super::components::text_width(title, 14.0);
-        let badge_natural = badge
-            .as_ref()
-            .map_or(0.0, |label| text_width(label, TitleBadge::TEXT_SIZE).ceil() + TitleBadge::HORIZONTAL_SPACE);
+        let badge_natural = note.as_ref().map_or(0.0, |n| n.width);
         let inner = self.width - 2.0 * Tokens::INSET;
         let available_inline = inner - action_width - Tokens::INSET;
         // A short title such as "Theme" can share a row with all five choices.
-        let label_min = if description.is_empty() && badge.is_none() && !activity {
+        let label_min = if description.is_empty() && !has_note && !activity {
             title_width.ceil().min(Tokens::MIN_LABEL_WIDTH)
         } else {
             Tokens::MIN_LABEL_WIDTH
@@ -345,16 +347,13 @@ impl<'a> SettingsForm<'a> {
         };
         let indicator_width = if activity { 28.0 } else { 0.0 };
         let title_text_width = (text_width - indicator_width).max(1.0);
-        let badge_width = badge.as_ref().map_or(0.0, |_| badge_natural.min(title_text_width));
+        let badge_width = badge_natural.min(title_text_width);
         let badge_inline = title_width + Tokens::GAP + badge_width <= title_text_width;
-        let badge_height = badge.as_ref().map_or(0.0, |label| {
-            let lines = text_height(label, TitleBadge::TEXT_SIZE, TitleBadge::text_width(badge_width));
-            (lines + 4.0).max(TitleBadge::MIN_HEIGHT)
-        });
+        let badge_height = if has_note { NeutralPill::HEIGHT } else { 0.0 };
         let title_line_height = text_height(title, 14.0, title_text_width)
             .max(20.0)
             .max(if badge_inline { badge_height } else { 0.0 });
-        let title_height = title_line_height + if badge.is_some() && !badge_inline {
+        let title_height = title_line_height + if has_note && !badge_inline {
             badge_height + 4.0
         } else { 0.0 };
         let description_height = if description.is_empty() {
@@ -402,12 +401,18 @@ impl<'a> SettingsForm<'a> {
             self.scene.activity = Some(Rect::from_xywh(self.x + self.width - Tokens::INSET - indicator_width,
                 title_top, indicator_width, title_line_height));
         }
-        if let Some(label) = badge {
-            self.scene.text(Rect::from_xywh(
+        if let Some(note) = note {
+            let bounds = Rect::from_xywh(
                 self.x + Tokens::INSET + if badge_inline { title_width + Tokens::GAP } else { 0.0 },
                 title_top + if badge_inline { (title_line_height - badge_height) / 2.0 } else { title_line_height + 4.0 },
-                badge_width, badge_height,
-            ), label, Tokens::TITLE_BADGE);
+                badge_width,
+                badge_height,
+            );
+            if let Some(action) = note.reset {
+                self.scene.control(ControlKind::ResetPill, bounds, note.label, action, false);
+            } else {
+                self.scene.text(bounds, note.label, Tokens::NEUTRAL_BADGE);
+            }
         }
         if !description.is_empty() {
             let bounds = Rect::from_xywh(
@@ -419,7 +424,7 @@ impl<'a> SettingsForm<'a> {
             if action_width > 0.0 {
                 self.scene.inline_description(bounds, description, Tokens::INLINE_DESCRIPTION);
             } else {
-                self.scene.text(bounds, description, 6);
+                self.scene.text(bounds, description, Tokens::SUPPORTING_TEXT);
             }
         }
         let action_left = if stacked {
@@ -848,15 +853,12 @@ impl<'a> SettingsForm<'a> {
         self.scene.controls.last_mut().unwrap().bounds = r;
     }
     pub fn combo(&mut self, title: &str, description: &str, label: &str, action: Action) {
-        // Keep the standard column for short labels and let card_layout stack
-        // the control when a long model name does not fit beside the description.
         let padding = style::COMBO_TEXT_INSET + style::COMBO_CHEVRON_INSET
             + style::ICON_SIZE + style::ICON_GAP;
-        let desired = (text_width(label, style::TEXT).ceil() + padding).max(232.0);
-        let width = (self.width - 2.0 * Tokens::INSET).clamp(1.0, desired);
+        let available = (self.width - 2.0 * Tokens::INSET).max(1.0);
+        let width = (text_width(label, style::TEXT).ceil() + padding).max(self.combo_width).min(available);
         let r = self.card(title, description, width);
-        self.scene
-            .control(ControlKind::Combo, r, label, action, false);
+        self.scene.control(ControlKind::Combo, r, label, action, false);
     }
     pub fn into_content(self) -> (&'a mut Scene, Rect) {
         (self.scene, Rect::from_xywh(self.x, self.y, self.width, 0.0))
@@ -1174,7 +1176,7 @@ impl<'a> SettingsForm<'a> {
         let card = *self.scene.cards.last().unwrap();
         let inner = self.width - 2.0 * Tokens::INSET + 4.0;
         let min_cell = options.iter().map(|(label, _, _)| text_width(label, 14.0) + Tokens::CHECKBOX_INSET)
-            .fold(160.0_f32, f32::max);
+            .fold(144.0_f32, f32::max);
         let columns = ((inner + Tokens::GAP) / (min_cell + Tokens::GAP)).floor().max(1.0) as usize;
         let columns = columns.min(options.len());
         let cell = (inner - Tokens::GAP * (columns - 1) as f32) / columns as f32;
@@ -1201,16 +1203,33 @@ impl<'a> SettingsForm<'a> {
     ) {
         let track_pad = 3.0;
         let segment_gap = 2.0;
+        let chrome = segment_gap * choices.len().saturating_sub(1) as f32 + 2.0 * track_pad;
+        let inner = self.width - 2.0 * Tokens::INSET;
         let cell = choices
             .iter()
             .map(|(label, _, _)| {
                 text_width_with_weight(label, 14.0, windows::canvas::FontWeight(500)) + 26.0
             })
             .fold(72.0_f32, f32::max);
-        let needed = cell * choices.len() as f32
-            + segment_gap * choices.len().saturating_sub(1) as f32
-            + 2.0 * track_pad;
-        if needed > self.width - 2.0 * Tokens::INSET {
+        let uniform_needed = cell * choices.len() as f32 + chrome;
+        let title_budget = (text_width(title, 14.0).ceil()
+            + self.note.as_ref().map_or(0.0, |note| Tokens::GAP + note.width))
+        .max(Tokens::MIN_LABEL_WIDTH);
+        let inline_budget = inner - Tokens::INSET - title_budget;
+        let widths: Vec<f32> = if uniform_needed <= inline_budget {
+            vec![cell; choices.len()]
+        } else {
+            // Fit each segment to its label before wrapping the title note or stacking the row.
+            choices
+                .iter()
+                .map(|(label, _, _)| {
+                    (text_width_with_weight(label, 14.0, windows::canvas::FontWeight(500)).ceil() + 16.0)
+                        .max(56.0)
+                })
+                .collect()
+        };
+        let needed = widths.iter().sum::<f32>() + chrome;
+        if needed > inner {
             let start = self.scene.controls.len();
             self.dropdown_with_placeholder(title, description, choices, "—");
             for control in &mut self.scene.controls[start..] {
@@ -1220,23 +1239,17 @@ impl<'a> SettingsForm<'a> {
         }
         let r = self.card(title, description, needed);
         let first = self.scene.controls.len();
-        let inner_width = r.right - r.left - 2.0 * track_pad;
-        let count = choices.len();
-        let width = (inner_width - segment_gap * count.saturating_sub(1) as f32) / count as f32;
         let height = Tokens::CONTROL_HEIGHT - 2.0 * track_pad;
-        for (index, (label, action, selected)) in choices.into_iter().enumerate() {
+        let mut x = r.left + track_pad;
+        for ((label, action, selected), width) in choices.into_iter().zip(widths) {
             self.scene.segment(
-                Rect::from_xywh(
-                    r.left + track_pad + index as f32 * (width + segment_gap),
-                    r.top + track_pad,
-                    width,
-                    height,
-                ),
+                Rect::from_xywh(x, r.top + track_pad, width, height),
                 label,
                 action,
                 selected,
             );
             self.scene.controls.last_mut().unwrap().enabled = enabled;
+            x += width + segment_gap;
         }
         self.scene.segment_tracks.push(SegmentTrack {
             bounds: r,

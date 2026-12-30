@@ -34,10 +34,9 @@ ui-panel-settings = { "Настройки этой панели" }
 
 ui-panel-background = { "Показывать фон" }
 ui-panel-background-description = { "Отключите, чтобы скрыть материал панели и показать рабочий стол." }
-ui-reset-panel-settings = { "Сбросить настройки панели" }
+ui-reset-panel-settings = { "Сбросить настройки" }
 ui-reset-panel-confirm = Восстановить настройки по умолчанию для панели «{ $panel }»? Пользовательские настройки разметки, вида и оформления этой панели будут удалены.
 ui-reset-panel-shared = Для всех вкладок этого окна также будут восстановлены общие настройки стиля и выравнивания вкладок и разворачивания при наведении.
-panel-pin-scale = Закрепить текущий масштаб для этой панели
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Выйти из LucidDesk" }
@@ -126,9 +125,8 @@ ui-lock-panel = { "Закрепить панель" }
 # 自动收起
 ui-auto-collapse = { "Автосворачивание" }
 # 折叠后悬停恢复
-ui-folding = { "Сворачивание" }
-ui-hover-restore = { "Разворачивать при наведении" }
-ui-hover-restore-description = { "Разворачивать свёрнутую панель при наведении курсора и сворачивать её снова после того, как курсор уйдёт." }
+ui-hover-restore = { "Показ при наведении" }
+ui-hover-restore-description = Развернуть при наведении и свернуть при уходе указателя.
 
 # 始终置顶
 ui-always-on-top = { "Поверх всех окон" }
@@ -657,7 +655,7 @@ pane-title-bold-description = Выделять заголовки обычных
 ui-open-subfolders-in = { "Открывать подпапки в" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "Применяется при двойном щелчке или Enter во всех панелях папок." }
+folder-entry-mode-hint = Действие по умолчанию при двойном щелчке по подпапке или нажатии Enter.
 
 # 面板内打开
 ui-this-panel = { "Этой панели" }
@@ -751,11 +749,14 @@ ui-follow-global = { "Общие" }
 panel-general = Общие
 panel-name = Имя панели
 panel-window-behavior = Поведение окна
-panel-window-shared = Блокировка, отображение поверх окон и автосворачивание действуют для всех вкладок этого окна.
-panel-content = Содержимое
+panel-title-text = Заголовок и текст
+panel-tab-name = Имя вкладки
+panel-window-shared = Для всех вкладок окна
+panel-auto-collapse-hint = Уведите курсор для сворачивания, наведите на заголовок для показа.
+panel-manual-hover-hint = Для свёрнутых вручную панелей.
 panel-current-folder = Текущая папка
 panel-folder-root = Подключённая папка
-panel-arrangement = Расположение значков
+panel-arrangement = Расположение
 panel-sort-direction = Порядок сортировки
 panel-sort-ascending = По возрастанию
 panel-sort-descending = По убыванию
@@ -858,14 +859,11 @@ ui-tab-style = { "Стиль вкладок" }
 ui-tab-style-tab = { "Вкладка" }
 ui-tab-style-button = { "Кнопка" }
 ui-tab-underline-accent = { "Акцентный цвет подчёркивания" }
-ui-tab-underline-accent-description = { "Только для стиля «Вкладка». Если выключено, цвет линии совпадает с цветом заголовка." }
-ui-tab-alignment = { "Выравнивание вкладок" }
+ui-tab-underline-accent-description = Только для вкладок. Если выключено, используется цвет заголовка.
+ui-tab-alignment = Позиция вкладок
 ui-tab-alignment-fill = { "По ширине" }
 ui-tab-alignment-left = { "По левому краю" }
 ui-header-divider = { "Разделитель заголовка" }
-
-# 文字与图标
-ui-text-icons = { "Оформление текста" }
 
 # 面板文字
 ui-panel-text = { "Текст панели" }
@@ -905,10 +903,10 @@ ui-accent-custom-color = { "Свой акцентный цвет" }
 ui-reset-accent-color = { "Использовать системный" }
 
 # 图标网格缩放
-ui-icon-grid-scale = { "Общий масштаб" }
+ui-icon-grid-scale = Масштаб
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = Одновременно масштабирует значки и интервалы (режим «Только значки» не затрагивается).
+ui-adjust-icon-size-and-spacing-together = Для значков с подписями.
 
 # 恢复面板布局
 ui-reset-panel-layout = { "Сбросить макет" }
@@ -1154,7 +1152,7 @@ tray-update-available = Доступно обновление (v{ $version })
 ui-rename-panel = { "Переименовать" }
 
 compact-menu-title = Использовать меню Windows 11
-compact-menu-description = Использовать компактное меню для элементов панелей рабочего стола, панелей папок и результатов поиска. После отключения при следующем открытии появится классическое меню.
+compact-menu-description = Отключите, чтобы открыть классическое меню в следующий раз.
 # Обновление вручную
 update-title = Обновление программы
 update-store-managed = Обновлениями этой версии управляет Microsoft Store.
@@ -1205,7 +1203,7 @@ startup-working = Обновление состояния автозагрузк
 startup-package-invalid = Не удалось проверить идентификатор пакета или метку MSIX. Настройки автозагрузки недоступны для чтения и изменения.
 
 title-emoji-rendering = Цветные эмодзи
-title-emoji-rendering-description = Показывать эмодзи в заголовках панелей и вкладок в цвете. Изменения применяются сразу.
+title-emoji-rendering-description = Цветные эмодзи в заголовках панелей и вкладок.
 
 ui-desktop-connection-warning = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать.\u000ALucidDesk автоматически попытается восстановить соединение.\u000A\u000AСведения о подключении:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "Расположение журнала диагностики:\u000A" }{ $path }
@@ -1230,8 +1228,12 @@ ui-align-icons-to-grid = Выровнять по сетке
 
 ui-sort-by = Сортировать по
 
-desktop-default-align-description = Отключение разрешает свободное размещение и отключает авторасстановку.
-desktop-default-arrange-description = Расставлять значки без промежутков и выравнивать по сетке.
+panel-layout-compact = Авто
+panel-layout-grid = По сетке
+panel-layout-free = Свободно
+panel-layout-compact-description = Заполнять пробелы.
+panel-layout-grid-description = Оставлять пропуски.
+panel-layout-free-description = В любом месте.
 monitor-title = Системный монитор
 
 monitor-settings = Настройки системного монитора
@@ -1250,6 +1252,7 @@ error-unknown = { "Сведения об ошибке отсутствуют." }
 
 error-open-item = { "Не удалось открыть выбранный объект.\u000A\u000AОбъект:\u000A" }{ $path }{ "\u000A\u000AСведения об ошибке:\u000A" }{ $error }
 
+settings-nav-panel = Панель
 settings-nav-basics = Основные настройки
 settings-nav-appearance = Панели и оформление
 settings-nav-files = Файлы и порядок
@@ -1285,7 +1288,7 @@ update-restart = Версия { $version } проверена. Перезапу�
 
 
 ui-snap-gap = Зазор при привязке
-ui-snap-gap-description = Зазор между привязанными панелями и краями экрана (в пикселях; 0 — вплотную).
+ui-snap-gap-description = При 0 зазора нет.
 
 
 ui-rendering-mode = Режим отрисовки
@@ -1317,12 +1320,12 @@ icon-size-small = Маленький
 icon-size-medium = Средний
 icon-size-large = Большой
 
-panel-icons-section = Отображение значков
-shortcut-arrows-title = Показывать стрелки ярлыков
+panel-view-sorting-section = Вид и сортировка
+shortcut-arrows-title = Стрелки ярлыков
 
 panel-snapping-section = { "Перемещение и привязка" }
 
-panel-reset-description = Сбросить форму панелей, текст, значки, их расположение и привязку.
+panel-reset-description = Сбросить вид, раскладку значков и привязку.
 
 menu-icons-with-names = Значки и имена
 menu-icons-only = Только значки

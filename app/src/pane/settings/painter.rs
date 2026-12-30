@@ -258,7 +258,12 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         match alignment {
             widgets::Alignment::Center => self.pass.clipped_cached_text(label, &self.painter.button_format, &bounds, brush),
             widgets::Alignment::SelectedCenter => self.pass.clipped_cached_text(label, &self.painter.selected_button_format, &bounds, brush),
-            widgets::Alignment::Badge => self.pass.clipped_cached_text(label, &self.painter.formats[Tokens::TITLE_BADGE], &bounds, brush),
+            widgets::Alignment::Pill => {
+                let opacity = if tone == Tone::Muted { 0.86 } else { 1.0 };
+                canvas::with_brush_opacity(brush, opacity, || {
+                    self.pass.clipped_cached_text(label, &self.painter.formats[Tokens::NEUTRAL_BADGE], &bounds, brush);
+                });
+            }
             widgets::Alignment::Leading => {
                 let format = if let Some((format, width)) = self.leading_text {
                     bounds.right = (bounds.right - width).max(bounds.left + 1.0);
@@ -329,7 +334,7 @@ pub(super) struct Painter {
     icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows::canvas::Bitmap)>>,
     #[cfg(test)]
     icon_uploads: std::cell::Cell<usize>,
-    formats: [windows::canvas::TextFormat; Tokens::NEUTRAL_BADGE + 1],
+    formats: [windows::canvas::TextFormat; Tokens::MONO_BADGE + 1],
     button_format: windows::canvas::TextFormat,
     selected_button_format: windows::canvas::TextFormat,
     selected_nav_format: windows::canvas::TextFormat,
@@ -420,7 +425,7 @@ impl Painter {
             label(Style::TEXT_SIZE, 400, Leading, NoWrap)?,
             status.clone(), // STATUS_GOOD
             status.clone(), // STATUS_ERROR
-            label(widgets::TitleBadge::TEXT_SIZE, 400, Leading, Wrap)?,
+            label(widgets::NeutralPill::TEXT_SIZE, widgets::NeutralPill::TEXT_WEIGHT, Center, NoWrap)?,
             label(13.0, 400, Leading, NoWrap)?,
             icon(12.0)?,
             label(Tokens::SECTION_TITLE_SIZE, 600, Leading, Wrap)?,
@@ -432,7 +437,6 @@ impl Painter {
             inline, // STATUS_ERROR_SMALL
             label(12.0, 500, Leading, NoWrap)?,
             label(12.0, 500, Center, NoWrap)?,
-            label(11.0, 500, Center, NoWrap)?,
         ];
         Ok(Self {
             frame_cache: Default::default(),
@@ -859,12 +863,20 @@ impl Painter {
                             let icon = match c.action {
                                 Action::SolidReset | Action::StrengthReset
                                 | Action::Change(Event::PanelOptions(_, PanelOption::GridScale(None))) => widgets::LinkIcon::Reset,
-                                Action::Change(Event::PanelOptions(_, PanelOption::GridScale(Some(_)))) => widgets::LinkIcon::Pin,
                                 Action::BackupAdvanced | Action::Page(_) => widgets::LinkIcon::Forward,
                                 _ => widgets::LinkIcon::External,
                             };
                             widgets::FooterLink::paint(
                                 &mut widget_canvas, bounds, &c.label, icon, state, hover_amount,
+                            );
+                            return Ok(());
+                        }
+                        ControlKind::ResetPill => {
+                            let mut pill = bounds;
+                            pill.y = snap(pill.y);
+                            pill.height = snap(pill.height);
+                            widgets::ResetPill::paint(
+                                &mut widget_canvas, pill, &c.label, state, hover_amount, animation.press,
                             );
                             return Ok(());
                         }
@@ -1234,13 +1246,11 @@ impl Painter {
                     let reveal = s.reveal_region(index, |region| &region.text);
                     let _reveal_clip = reveal.map(reveal_clip);
                     let _reveal_opacity = reveal.and_then(reveal_opacity);
-                    if *size == Tokens::TITLE_BADGE {
-                        // Snap the entire badge before positioning its glyphs. At fractional
-                        // DPI the icon and body fonts can round their baselines differently.
-                        let mut badge = components::widget_bounds(*r);
-                        badge.y = snap(badge.y);
-                        badge.height = snap(badge.height);
-                        widgets::TitleBadge::paint(&mut WidgetCanvas { ..widget_canvas }, badge, text);
+                    if *size == Tokens::NEUTRAL_BADGE {
+                        let mut pill = components::widget_bounds(*r);
+                        pill.y = snap(pill.y);
+                        pill.height = snap(pill.height);
+                        widgets::NeutralPill::paint(&mut WidgetCanvas { ..widget_canvas }, pill, text, true);
                         return;
                     }
                     if matches!(*size, 4 | 5) {
@@ -1257,10 +1267,10 @@ impl Painter {
                         Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL => green,
                         Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL => red,
                         Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE => brush(Tone::AccentInk),
-                        0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::NEUTRAL_BADGE => muted,
+                        0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
                         _ => ink,
                     };
-                    if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
+                    if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE) {
                         t.clipped_tabular_text(text, &self.formats[*size], r, text_brush);
                     } else {
                         t.clipped_cached_text(text, &self.formats[*size], r, text_brush);
