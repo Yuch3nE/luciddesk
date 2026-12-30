@@ -1,6 +1,6 @@
 # WinGet 发布
 
-首个包标识为 `Yuchen95.LucidDesk`，使用 GitHub Release 中的正式 x64 Inno Setup EXE，当前仅声明当前用户安装。清单中的 `/CURRENTUSER` 固定安装范围；静默参数采用 WinGet 对 `InstallerType: inno` 的内置支持。
+包标识为 `Yuchen95.LucidDesk`，使用 GitHub Release 中的正式 x64 Inno Setup EXE。0.30.1 及更早版本的清单仅声明当前用户安装（`/CURRENTUSER`）。[0.30.2 清单](https://github.com/microsoft/winget-pkgs/pull/520541) 还声明了所有用户安装（`/ALLUSERS`）。静默参数采用 WinGet 对 `InstallerType: inno` 的内置支持。
 
 0.20.1 清单提交：[microsoft/winget-pkgs #446565](https://github.com/microsoft/winget-pkgs/pull/446565)。提交记录不代表已经合并或可从公共源安装；以该 PR 的审核状态为准。
 
@@ -49,4 +49,6 @@ Release 安装包发布完成后，更新版本、固定下载地址和 SHA256�
 wingetcreate update Yuchen95.LucidDesk --version <版本> --urls <正式EXE地址>
 ```
 
-检查生成结果并完成安装测试后再提交。主程序发布不会自动更新 WinGet 源；本仓库 CI 尚未接入清单自动提交。
+检查生成的 `AppsAndFeaturesEntries`。如果 `DisplayVersion` 与 `PackageVersion` 相同，删除该条目中的 `DisplayVersion`。如果条目只剩与顶层相同的 `ProductCode`，删除该条目。列表为空时一并删除 `AppsAndFeaturesEntries`。
+
+完成清单校验和安装测试后再提交。主程序发布不会自动更新 WinGet 源；本仓库 CI 尚未接入清单自动提交。
