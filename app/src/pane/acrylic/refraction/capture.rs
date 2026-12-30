@@ -453,6 +453,8 @@ fn is_occluded_by_foreground(
 #[ignore = "Starts a real Windows Graphics Capture session on a test window"]
 fn last_subscriber_hands_off_once_then_capture_stops() {
     use crate::pane::interface_flags::LIVE_REFRACTION;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus};
+
     struct Restore(luciddesk_storage::WorkspaceStore, bool);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -462,14 +464,25 @@ fn last_subscriber_hands_off_once_then_capture_stops() {
 
     let _sta = crate::pane::test_support::apartment();
     // Windows 10 rejects tool and no-activate windows as capture targets.
-    // SW_SHOWNOACTIVATE still keeps the fixture from taking focus.
+    // The builder normally calls SW_SHOWNORMAL before create() returns.
+    let original = unsafe { (GetActiveWindow(), GetFocus()) };
     let window = windows_window::Window::new("Capture lifetime test")
         .size(96, 64)
         .style(WS_POPUP)
+        .visible(false)
         .create()
         .unwrap();
     let host = window.hwnd() as usize;
-    unsafe { ShowWindow(window.hwnd().cast(), SW_SHOWNOACTIVATE) };
+    unsafe {
+        let hwnd = window.hwnd().cast();
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN) - 128;
+        assert_ne!(SetWindowPos(hwnd, HWND_BOTTOM, x, 0, 96, 64, SWP_NOACTIVATE), 0);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        assert_ne!(IsWindowVisible(hwnd), 0);
+        assert_ne!(GetForegroundWindow(), hwnd);
+        assert_eq!((GetActiveWindow(), GetFocus()), original);
+    }
     let restore = Restore(
         luciddesk_storage::WorkspaceStore::open_in_memory().unwrap(),
         LIVE_REFRACTION.get(),
