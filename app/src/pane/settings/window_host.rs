@@ -1,13 +1,21 @@
 //! Composition and show lifecycle shared by all settings windows.
 use super::*;
+use crate::pane::window::common;
 use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
 use std::cell::Cell;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 const FINISH_RAISE: u32 = WM_APP + 218;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RevealMode {
+    Hidden,
+    Open,
+    Restore,
+}
+
 enum Reveal {
-    WaitingForPaint { hidden: bool, started: std::time::Instant },
+    WaitingForPaint { mode: RevealMode, started: std::time::Instant },
     Cloaked(PendingReveal),
     Hidden(PreparedReveal),
 }
@@ -115,6 +123,17 @@ impl WindowHost {
     pub fn reveal_message(&mut self, hwnd: HWND, msg: u32, wp: usize) -> bool {
         match msg {
             WM_SIZE if wp == SIZE_MINIMIZED as usize => {
+                // A second minimize can interrupt either the paint or the commit.
+                // Never let the previous reveal uncover or activate it later.
+                if self.reveal.take().is_some() {
+                    unsafe {
+                        KillTimer(hwnd, REVEAL_TIMER);
+                        let _ = cloak(hwnd, false);
+                    }
+                    if let Some(surface) = &self.surface {
+                        let _ = surface.opacity(1.0);
+                    }
+                }
                 // DWM's restore animation replays the scene behind the window
                 // at minimization. Let the compositor sample the current scene.
                 if !self.skip_restore_snapshot
@@ -129,41 +148,36 @@ impl WindowHost {
                 return false;
             }
             WM_SIZE if self.skip_restore_snapshot && unsafe { IsIconic(hwnd) == 0 } => {
-                // Keep native transitions for subsequent minimize and close.
                 self.skip_restore_snapshot = false;
-                luciddesk_window::composition::set_window_transitions(hwnd, true);
-                if self.reveal.is_none()
-                    && animations_enabled()
+                // The last accepted frame predates the new stacking order.
+                // Paint again while cloaked, then commit the material and fade.
+                if unsafe { cloak(hwnd, true) }.is_ok() {
+                    self.presented = false;
+                    common::invalidate(hwnd);
+                    self.prepare_reveal(hwnd, RevealMode::Restore);
+                } else if animations_enabled()
                     && let Some(surface) = &self.surface
                 {
                     let _ = surface.fade_in();
                 }
+                luciddesk_window::composition::set_window_transitions(hwnd, true);
                 return false;
             }
             PREPARE_REVEAL => {
-                // A compositor commit can complete even when DXGI deferred the
-                // first Present. Let the existing paint retry supply that frame.
-                let hidden = wp != 0;
-                if !self.presented
-                    && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
-                {
-                    self.reveal = Some(Reveal::WaitingForPaint {
-                        hidden,
-                        started: std::time::Instant::now(),
-                    });
-                } else {
-                    self.start_reveal(hwnd, hidden);
+                if !self.skip_restore_snapshot && self.reveal.is_none() {
+                    let mode = if wp != 0 { RevealMode::Hidden } else { RevealMode::Open };
+                    self.prepare_reveal(hwnd, mode);
                 }
             }
             WM_TIMER if wp == REVEAL_TIMER => {
                 let surface = self.surface.as_ref();
                 let playing = match &mut self.reveal {
-                    Some(Reveal::WaitingForPaint { hidden, started }) => {
+                    Some(Reveal::WaitingForPaint { mode, started }) => {
                         if self.presented || started.elapsed().as_secs() >= 1 {
-                            let hidden = *hidden;
+                            let mode = *mode;
                             unsafe { KillTimer(hwnd, REVEAL_TIMER) };
-                            self.start_reveal(hwnd, hidden);
-                        } else if *hidden {
+                            self.start_reveal(hwnd, mode);
+                        } else if *mode == RevealMode::Hidden {
                             // Invalidation alone need not paint an invisible HWND.
                             unsafe { PostMessageW(hwnd, WM_PAINT, 0, 0) };
                         }
@@ -182,15 +196,30 @@ impl WindowHost {
         true
     }
 
-    fn start_reveal(&mut self, hwnd: HWND, hidden: bool) {
+    fn prepare_reveal(&mut self, hwnd: HWND, mode: RevealMode) {
+        // A compositor commit can complete even when DXGI deferred the
+        // first Present. Let the existing paint retry supply that frame.
+        if !self.presented
+            && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
+        {
+            self.reveal = Some(Reveal::WaitingForPaint {
+                mode,
+                started: std::time::Instant::now(),
+            });
+        } else {
+            self.start_reveal(hwnd, mode);
+        }
+    }
+
+    fn start_reveal(&mut self, hwnd: HWND, mode: RevealMode) {
         let surface = self.surface.as_ref();
-        if hidden {
+        if mode == RevealMode::Hidden {
             self.reveal = PreparedReveal::start(hwnd, surface).map(Reveal::Hidden);
             if self.reveal.is_none() {
                 show_prepared_window(hwnd, &self.prepared);
             }
         } else {
-            self.reveal = PendingReveal::start(hwnd, surface).map(Reveal::Cloaked);
+            self.reveal = PendingReveal::start(hwnd, surface, mode).map(Reveal::Cloaked);
         }
     }
 
@@ -281,13 +310,13 @@ impl WindowHost {
         // The pending commit belongs to the retired tree. Even if its replacement
         // painted immediately, request a new commit before uncovering the HWND.
         if recreated || self.surface.is_none() {
-            let hidden = match &self.reveal {
-                Some(Reveal::Cloaked(_)) => false,
-                Some(Reveal::Hidden(pending)) if pending.first_frame.is_some() => true,
+            let mode = match &self.reveal {
+                Some(Reveal::Cloaked(pending)) => pending.mode,
+                Some(Reveal::Hidden(pending)) if pending.first_frame.is_some() => RevealMode::Hidden,
                 _ => return,
             };
             self.reveal = Some(Reveal::WaitingForPaint {
-                hidden,
+                mode,
                 started: std::time::Instant::now(),
             });
         }
@@ -366,6 +395,7 @@ fn raises_over_window(hwnd: HWND, after: HWND) -> bool {
 }
 
 struct PendingReveal {
+    mode: RevealMode,
     started: std::time::Instant,
     ready: Box<dyn Fn() -> bool>,
     fade: bool,
@@ -375,6 +405,7 @@ impl PendingReveal {
     fn start(
         hwnd: windows_sys::Win32::Foundation::HWND,
         surface: Option<&composition::Surface>,
+        mode: RevealMode,
     ) -> Option<Self> {
         // Only a shared tree can fade its content and background together.
         let fade = animations_enabled()
@@ -386,6 +417,7 @@ impl PendingReveal {
             .unwrap_or_else(|| Box::new(|| true));
         if unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0 {
             return Some(Self {
+                mode,
                 started: std::time::Instant::now(),
                 ready,
                 fade,
@@ -394,11 +426,19 @@ impl PendingReveal {
         if let Some(surface) = surface {
             let _ = surface.opacity(1.0);
         }
+        Self::uncloak(hwnd, mode);
+        None
+    }
+
+    fn uncloak(hwnd: HWND, mode: RevealMode) {
         unsafe {
             let _ = cloak(hwnd, false);
-            SetForegroundWindow(hwnd);
+            // Windows has already handled activation on restore. The user
+            // may have focused another window while the commit was pending.
+            if mode == RevealMode::Open {
+                SetForegroundWindow(hwnd);
+            }
         }
-        None
     }
 
     fn tick(
@@ -425,11 +465,8 @@ impl PendingReveal {
                 return true;
             }
         }
-        unsafe {
-            KillTimer(hwnd, REVEAL_TIMER);
-            let _ = cloak(hwnd, false);
-            SetForegroundWindow(hwnd);
-        }
+        unsafe { KillTimer(hwnd, REVEAL_TIMER) };
+        Self::uncloak(hwnd, self.mode);
         if self.fade
             && let Some(surface) = surface
             && (timed_out || surface.fade_in().is_err())
@@ -706,6 +743,7 @@ fn only_live_settings_backdrops_skip_the_minimized_snapshot() {
     for material in [
         Backdrop::solid_default(true),
         Backdrop::Mica,
+        Backdrop::MicaAlt,
         Backdrop::Acrylic,
         Backdrop::LiquidGlass,
     ] {
@@ -713,12 +751,40 @@ fn only_live_settings_backdrops_skip_the_minimized_snapshot() {
         let live = !composition::downlevel_transient_windows()
             && !matches!(material, Backdrop::Solid { .. });
         // WM_SIZE must still reach the normal layout handler.
+        host.presented = true;
         assert!(!host.reveal_message(hwnd, WM_SIZE, 0));
         assert!(!host.skip_restore_snapshot);
+        assert!(!host.revealing());
         assert!(!host.reveal_message(hwnd, WM_SIZE, SIZE_MINIMIZED as usize));
         assert_eq!(host.skip_restore_snapshot, live, "{material:?}");
         assert!(!host.reveal_message(hwnd, WM_SIZE, 0));
         assert!(!host.skip_restore_snapshot);
+        assert_eq!(host.revealing(), live, "{material:?}");
+        if live {
+            // The old frame cannot release the cloak, even after a timer tick.
+            assert!(cloaked(hwnd));
+            host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+            assert!(matches!(host.reveal, Some(Reveal::WaitingForPaint {
+                mode: RevealMode::Restore, ..
+            })));
+            host.presented = true;
+            host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+            assert!(matches!(host.reveal, Some(Reveal::Cloaked(_))));
+            assert!(cloaked(hwnd));
+            // Interrupt the in-flight commit and ignore its queued timer.
+            host.reveal_message(hwnd, WM_SIZE, SIZE_MINIMIZED as usize);
+            host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+            assert!(!host.revealing() && !cloaked(hwnd));
+            host.reveal_message(hwnd, WM_SIZE, 0);
+            assert!(host.revealing() && cloaked(hwnd));
+            host.presented = true;
+            host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+            let Some(Reveal::Cloaked(pending)) = &mut host.reveal else { panic!() };
+            pending.ready = Box::new(|| false);
+            pending.started -= std::time::Duration::from_secs(2);
+            host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+            assert!(!host.revealing() && !cloaked(hwnd));
+        }
     }
 }
 
@@ -782,7 +848,7 @@ fn settings_wait_for_accepted_glass_frame_before_reveal() {
     assert!(host.surface.is_none());
     assert!(!host.presented);
     host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
-    assert!(matches!(host.reveal, Some(Reveal::WaitingForPaint { hidden: false, .. })));
+    assert!(matches!(host.reveal, Some(Reveal::WaitingForPaint { mode: RevealMode::Open, .. })));
     host.recovery = composition::PaintRecovery::default();
     paint(&mut host);
     host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
