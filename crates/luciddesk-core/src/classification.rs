@@ -254,6 +254,12 @@ mod tests {
         rule.extensions[0] = "docx".into();
         assert!(!rule.matches(&item));
         rule.extensions.clear();
+        // Users can still write capture groups even though we only need a boolean.
+        let mut localized = report();
+        localized.set_display_name("报告2026-Ä");
+        rule.name_regex = Some(r"^(?<name>\p{Han}+)(\d+)-(ä|ö)$".into());
+        assert!(rule.matches(&localized));
+        assert!(!rule.matches(&item));
         rule.name_regex = Some("^Report\\.PDF$".into());
         assert!(
             !rule.matches(&item),
