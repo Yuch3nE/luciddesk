@@ -40,7 +40,7 @@ struct Release {
     names: Vec<String>,
     // Rows that were absent from the initial snapshot and observed after AddObject.
     added: HashSet<String>,
-    positions: Option<Vec<Item>>,
+    positions: Option<Result<Vec<Item>>>,
     visible: bool,
 }
 
@@ -72,6 +72,17 @@ struct Additions {
 }
 
 type Progress = std::result::Result<Option<Box<Batch>>, ApplyError>;
+
+// A retry must never replay AddObject or a partially applied position batch.
+fn read_layout(mut read: impl FnMut() -> Result<Vec<Item>>) -> Result<Vec<Item>> {
+    for _ in 0..2 {
+        match read() {
+            Err(error) if error.code() == windows::Win32::Foundation::ERROR_RETRY.to_hresult() => {}
+            result => return result,
+        }
+    }
+    read()
+}
 
 impl Membership {
     #[cfg(test)]
@@ -178,7 +189,10 @@ impl Membership {
             && layout.mode != LayoutMode::Manual(size)
         {
             // Explorer can resize desktop icons without a display-change message.
+            let exchange = self.target.origins.take();
             self.display_changed();
+            // A new SET can be the first notice of the new icon size.
+            self.target.origins = exchange;
         }
         self.layout.stale_snapshot = false;
         if filtering && let LayoutMode::Manual(size) = layout.mode {
@@ -345,12 +359,12 @@ impl Membership {
                     .or(warning);
             }
             for name in release.names {
-                if let Some(item) = self.recovery.hidden.remove(&name)
-                    && release.added.remove(&name)
-                    && filtering
-                {
+                let Some(item) = self.recovery.hidden.remove(&name) else { continue; };
+                if filtering && release.added.remove(&name) {
                     // These are now known bystanders, including during immediate detach.
                     current.push(item);
+                } else if goal == Goal::Preview && self.recovery.manual_restore_slots.is_some() {
+                    self.recovery.revealed.push(item);
                 }
             }
 
@@ -371,6 +385,8 @@ impl Membership {
             if let Some(slots) = &mut self.recovery.manual_restore_slots {
                 slots.retain(|name, _| self.target.desired.contains(name));
             }
+            self.recovery.revealed.clear();
+            self.layout.synced_origins.retain(|name| self.target.desired.contains(name));
             let mut remaining: Vec<_> = current
                 .extract_if(.., |row| self.target.desired.contains(&row.name))
                 .collect();
@@ -397,11 +413,13 @@ impl Membership {
             // rows, like already hidden rows, still belong to the old snapshot.
             if self.layout.stale_snapshot {
                 row.position_known = false;
-            }
-            if let Some(slots) = &mut self.recovery.manual_restore_slots
-                && let Some(point) = row.saved_position()
-            {
-                row.position = *slots.entry(name.clone()).or_insert(point);
+            } else if let Some(slots) = &mut self.recovery.manual_restore_slots {
+                if let Some(&point) = slots.get(&name) {
+                    row.position = point;
+                    row.position_known = true;
+                } else if let Some(point) = row.saved_position() {
+                    slots.insert(name.clone(), point);
+                }
             }
             self.recovery.hidden.insert(name.clone(), row);
             view.remove(&self.recovery.hidden[&name])
@@ -431,6 +449,9 @@ impl Membership {
         {
             // Publish only after verifying the removals. The application
             // consumes this result only after it sees the matching ACK.
+            self.layout.synced_origins.extend(names.iter().filter(|name| {
+                self.recovery.hidden.contains_key(*name)
+            }).cloned());
             exchange.reply(names.iter().map(|name| {
                 let point = self.recovery.hidden.get(name)?.saved_position()?;
                 Some([point.x, point.y])
@@ -456,16 +477,20 @@ impl Membership {
                 return;
             }
         };
-        if remaining.is_empty() { return; }
         let saved: HashMap<_, _> = names.iter().zip(exchange.points())
             .filter_map(|(name, point)| Some((name, point?))).collect();
-        for row in remaining {
+        // A SET during display debounce can hide rows before the first exchange.
+        // Seed those rows once as well, then keep the live journal authoritative.
+        for row in self.recovery.hidden.values_mut().chain(remaining) {
             if let Some(&[x, y]) = saved.get(&row.name)
-                && !self.recovery.hidden.contains_key(&row.name)
+                && !self.layout.synced_origins.contains(&row.name)
                 && view.contains_icon(POINT { x, y }, size)
             {
                 row.position = POINT { x, y };
                 row.position_known = true;
+                if let Some(slots) = &mut self.recovery.manual_restore_slots {
+                    slots.insert(row.name.clone(), row.position);
+                }
             }
         }
     }
@@ -473,9 +498,11 @@ impl Membership {
     fn clear_layout(&mut self) {
         self.layout.manual_icon_size = None;
         self.layout.baseline.clear();
+        self.layout.synced_origins.clear();
         self.layout.baseline_order.clear();
         self.layout.automatic_order_changed = false;
         self.recovery.manual_restore_slots = None;
+        self.recovery.revealed.clear();
     }
 
     fn verify_additions(
@@ -499,14 +526,15 @@ impl Membership {
             .map(|name| &self.recovery.hidden[name])
             .collect();
         let restoring = goal == Goal::Restore;
-        let positions = if attempted && !restoring && matches!(mode, LayoutMode::Manual(_)) {
-            view.release_layout(current, &targets).ok()
+        let positions = if (attempted || restoring) && matches!(mode, LayoutMode::Manual(_)) {
+            let known = if restoring { self.recovery.revealed.as_slice() } else { current };
+            Some(read_layout(|| view.release_layout(known, &targets)))
         } else {
             None
         };
         let observed = if !attempted {
             &initial
-        } else if let Some(rows) = &positions {
+        } else if let Some(Ok(rows)) = &positions {
             &rows.iter().map(|row| row.name.clone()).collect()
         } else {
             &view
@@ -526,9 +554,13 @@ impl Membership {
                 }
             } else if !missing.contains(name) {
                 if restoring {
-                    self.recovery
-                        .hidden
-                        .retain(|name, _| !observed.contains(name) && !missing.contains(name));
+                    for (name, row) in self.recovery.hidden.extract_if(.., |name, _| {
+                        observed.contains(name) || missing.contains(name)
+                    }) {
+                        if observed.contains(&name) && self.recovery.manual_restore_slots.is_some() {
+                            self.recovery.revealed.push(row);
+                        }
+                    }
                     return Err(failure
                         .unwrap_or_else(|| ApplyError::at(changed_snapshot(), Stage::VerifyAdd)));
                 }
@@ -578,9 +610,13 @@ impl Membership {
             _ => {}
         }
         let rows = match &release.positions {
-            Some(rows) => rows.as_slice(),
-            None if goal == Goal::Restore || added => &view.snapshot(true)?,
-            None => current,
+            Some(Ok(rows)) => rows.as_slice(),
+            Some(Err(error)) if error.code() == windows::Win32::Foundation::ERROR_RETRY.to_hresult() => {
+                return Err(error.clone());
+            }
+            // Retain the independent fallback on hard errors, never on a layout race.
+            _ if goal == Goal::Restore || added => &read_layout(|| view.snapshot(true))?,
+            _ => current,
         };
         let points = match layout.mode {
             LayoutMode::Manual(size) if filtering => {
@@ -604,7 +640,7 @@ impl Membership {
                 .recovery
                 .manual_restore_slots
                 .as_ref()
-                .map_or_else(Vec::new, |slots| restore_free_slots(rows, slots, size)),
+                .map_or_else(Vec::new, |slots| restore_free_slots(rows, slots, &release.names, size)),
             LayoutMode::Automatic if self.needs_position_restore(rows, added) => {
                 self.automatic_positions(rows)
             }

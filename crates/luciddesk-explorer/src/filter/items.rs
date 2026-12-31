@@ -105,10 +105,40 @@ impl<'a> PresenceIndex<'a> {
         }
     }
 }
+// LVM_GETORIGIN is the view coordinate at client (0, 0).
+struct ViewOrigin(POINT);
+
+impl ViewOrigin {
+    fn read(hwnd: windows_sys::Win32::Foundation::HWND) -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+        const LVM_GETORIGIN: u32 = 0x1029;
+        let mut origin = POINT::default();
+        // The pointer stays on Explorer's STA. Non-icon views have no offset.
+        if unsafe { SendMessageW(hwnd, LVM_GETORIGIN, 0, (&raw mut origin) as isize) } == 0 {
+            origin = POINT::default();
+        }
+        Self(origin)
+    }
+
+    fn to_view(&self, client: windows_sys::Win32::Foundation::POINT) -> Option<POINT> {
+        Some(POINT {
+            x: client.x.checked_add(self.0.x)?,
+            y: client.y.checked_add(self.0.y)?,
+        })
+    }
+
+    fn to_client(&self, point: POINT) -> Option<windows_sys::Win32::Foundation::POINT> {
+        Some(windows_sys::Win32::Foundation::POINT {
+            x: point.x.checked_sub(self.0.x)?,
+            y: point.y.checked_sub(self.0.y)?,
+        })
+    }
+}
+
 impl View for ShellView<'_> {
     fn contains_icon(&self, point: POINT, size: u32) -> bool {
         use windows_sys::Win32::{
-            Foundation::{POINT as WinPoint, RECT as WinRect},
+            Foundation::RECT as WinRect,
             Graphics::Gdi::{ClientToScreen, MonitorFromPoint, MONITOR_DEFAULTTONULL},
             UI::WindowsAndMessaging::GetClientRect,
         };
@@ -116,10 +146,10 @@ impl View for ShellView<'_> {
         // client and reject gaps between monitors, even with matching metrics.
         let mut bounds = WinRect::default();
         let radius = (size / 2).cast_signed();
-        let mut center = WinPoint {
+        let Some(mut center) = ViewOrigin::read(self.hwnd).to_client(POINT {
             x: point.x.saturating_add(radius),
             y: point.y.saturating_add(radius),
-        };
+        }) else { return false; };
         unsafe {
             GetClientRect(self.hwnd, &raw mut bounds) != 0
                 && (bounds.left..bounds.right).contains(&center.x)
@@ -135,13 +165,16 @@ impl View for ShellView<'_> {
         Ok(read_snapshot(self.folder, positions)?.items)
     }
     fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
-        let names = current.iter().chain(released.iter().copied())
-            .map(|row| Ok((pidl_data(row)?, row.parsing_name.as_str())))
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        // Rows that appeared during AddObject still take up space, but their
-        // names are only needed if the preceding snapshot knew the PIDL.
-        read_rows(self.folder, true, |_, id| {
-            Ok(names.get(id).copied().unwrap_or_default().to_owned())
+        let mut names: HashMap<_, _> = self.clean.iter().map(|row| (row.id.as_slice(), "")).collect();
+        for row in current.iter().chain(released.iter().copied()) {
+            names.insert(pidl_data(row)?, row.parsing_name.as_str());
+        }
+        // Match present() when AddObject canonicalizes a PIDL. Unrelated rows
+        // still occupy space without needing a parsing name.
+        read_rows(self.folder, true, |pidl, id| {
+            if let Some(&name) = names.get(id) { return Ok(name.to_owned()); }
+            let target = released.iter().find(|row| unsafe { ILIsEqual(pidl, row.pidl()).as_bool() });
+            Ok(target.map_or_else(String::new, |row| row.parsing_name.clone()))
         }).map(|snapshot| snapshot.items)
     }
     fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>> {
@@ -211,26 +244,18 @@ impl View for ShellView<'_> {
         use windows_sys::Win32::{
             Foundation::POINT as WinPoint,
             Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromPoint, ScreenToClient},
-            UI::WindowsAndMessaging::SendMessageW,
         };
-        // LVM_GETORIGIN is LVM_FIRST + 41. The pointer stays on Explorer's STA.
-        const LVM_GETORIGIN: u32 = 0x1029;
         unsafe {
             let screen = WinPoint { x: drop.x, y: drop.y };
             let monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONULL);
             let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let mut origin = WinPoint::default();
+            let origin = ViewOrigin::read(self.hwnd);
             if monitor.is_null() || GetMonitorInfoW(monitor, &raw mut info) == 0 {
                 return None;
             }
-            if SendMessageW(self.hwnd, LVM_GETORIGIN, 0, (&raw mut origin) as isize) == 0 {
-                origin = WinPoint::default();
-            }
             let to_view = |mut point: WinPoint| {
-                (ScreenToClient(self.hwnd, &raw mut point) != 0).then(|| POINT {
-                    x: point.x.saturating_sub(origin.x),
-                    y: point.y.saturating_sub(origin.y),
-                })
+                if ScreenToClient(self.hwnd, &raw mut point) == 0 { return None; }
+                origin.to_view(point)
             };
             let top_left = to_view(WinPoint { x: info.rcWork.left, y: info.rcWork.top })?;
             let bottom_right = to_view(WinPoint { x: info.rcWork.right, y: info.rcWork.bottom })?;
@@ -490,76 +515,82 @@ fn slot_free(occupied: &[POINT], index: usize, target: POINT, icon_size: u32) ->
 fn append_free_slots(
     current: &[Item],
     occupied: &mut [POINT],
-    mut pending: Vec<(usize, POINT)>,
+    returning: impl Iterator<Item = (usize, Option<POINT>)>,
     icon_size: u32,
     positions: &mut Vec<(*const ITEMIDLIST, POINT)>,
 ) {
-    // Take free slots first, including any freed by earlier moves.
+    let mut movable = vec![false; current.len()];
+    let mut pending = Vec::new();
+    let mut candidates = Vec::new();
+    for (index, origin) in returning {
+        if origin == Some(occupied[index]) { continue; }
+        movable[index] = true;
+        candidates.push(index);
+        if let Some(point) = origin { pending.push((index, point)); }
+    }
+
+    // Prefer free moves. Once stuck, trade temporary slots only among returning
+    // rows, including rows without a saved origin. Each successful pass locks
+    // at least one destination, so an impossible layout cannot spin.
     loop {
         let remaining = pending.len();
         pending.retain(|&(index, origin)| {
-            if !slot_free(occupied, index, origin, icon_size) {
-                return true;
-            }
+            if !slot_free(occupied, index, origin, icon_size) { return true; }
             occupied[index] = origin;
+            movable[index] = false;
             positions.push((current[index].pidl(), origin));
             false
         });
-        if pending.is_empty() {
-            return;
-        }
-        if pending.len() == remaining {
-            break;
-        }
+        if pending.is_empty() { return; }
+        if pending.len() == remaining { break; }
     }
-    if pending.len() < 2 {
-        return;
-    }
-
-    // Explorer may have placed the returning rows on one another's slots.
-    // Resolve these swaps in memory. Only a *returning* row may give up its
-    // temporary spot, and the Shell receives just one final position per PIDL.
-    let mut movable = vec![false; current.len()];
-    for &(index, _) in &pending {
-        movable[index] = true;
-    }
-    for &(index, origin) in &pending {
-        if occupied[index] == origin {
-            movable[index] = false;
-            continue;
-        }
-        let mut blockers = occupied.iter().enumerate().filter_map(|(other, &point)| {
-            (other != index && !slots_separate(point, origin, icon_size)).then_some(other)
-        });
-        if let Some(other) = blockers.next() {
-            let spare = occupied[index];
-            if !movable[other] || blockers.next().is_some()
-                || current[index].saved_position().is_none()
-                || !slots_separate(spare, origin, icon_size)
-                || !slot_free(occupied, index, spare, icon_size)
-            {
-                continue;
+    candidates.retain(|&index| movable[index]);
+    while !pending.is_empty() {
+        let remaining = pending.len();
+        pending.retain(|&(index, origin)| {
+            let mut blockers = occupied.iter().enumerate().filter_map(|(other, &point)| {
+                (other != index && !slots_separate(point, origin, icon_size)).then_some(other)
+            });
+            if let Some(other) = blockers.next() {
+                let spare = occupied[index];
+                if !movable[other] || blockers.next().is_some()
+                    || spare.x == i32::MAX || spare.y == i32::MAX
+                    || !slots_separate(spare, origin, icon_size)
+                    || occupied.iter().enumerate().any(|(i, &point)| {
+                        i != index && i != other && !slots_separate(point, spare, icon_size)
+                    })
+                {
+                    return true;
+                }
+                occupied[other] = spare;
             }
-            occupied[other] = spare;
-        }
-        occupied[index] = origin;
-        movable[index] = false;
+            occupied[index] = origin;
+            movable[index] = false;
+            false
+        });
+        if pending.len() == remaining { break; }
     }
-    for (index, _) in pending {
+    // One final position per PIDL, regardless of how many swaps it took.
+    for index in candidates {
         if occupied[index] != current[index].position {
             positions.push((current[index].pidl(), occupied[index]));
         }
     }
 }
 
-fn restore_free_slots(current: &[Item], slots: &BTreeMap<String, POINT>, icon_size: u32) -> Vec<(*const ITEMIDLIST, POINT)> {
+fn restore_free_slots(
+    current: &[Item],
+    slots: &BTreeMap<String, POINT>,
+    released: &[String],
+    icon_size: u32,
+) -> Vec<(*const ITEMIDLIST, POINT)> {
     let mut occupied: Vec<_> = current.iter().map(|row| row.position).collect();
-    let pending = current.iter().enumerate().filter_map(|(index, row)| {
-        let origin = *slots.get(&row.name)?;
-        (origin.x != row.position.x || origin.y != row.position.y).then_some((index, origin))
-    }).collect();
+    let returning = current.iter().enumerate().filter_map(|(index, row)| {
+        let origin = slots.get(&row.name).copied();
+        (origin.is_some() || released.binary_search(&row.name).is_ok()).then_some((index, origin))
+    });
     let mut positions = Vec::new();
-    append_free_slots(current, &mut occupied, pending, icon_size, &mut positions);
+    append_free_slots(current, &mut occupied, returning, icon_size, &mut positions);
     positions
 }
 
@@ -744,12 +775,16 @@ struct FilterTarget {
 #[derive(Default)]
 struct RecoveryJournal {
     hidden: BTreeMap<String, Item>,
+    // Visible after preview or a partial restore. Keep their PIDLs for placement
+    // without treating them as missing on the next recovery attempt.
+    revealed: Vec<Item>,
     // Only managed slots survive preview and partial recovery.
     manual_restore_slots: Option<BTreeMap<String, POINT>>,
 }
 
 #[derive(Default)]
 struct LayoutState {
+    synced_origins: HashSet<String>,
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
     automatic_order_changed: bool,
@@ -906,17 +941,13 @@ impl Membership {
         }
         let dropped: BTreeSet<_> = self.target.desktop_drops.iter().flat_map(|drop| &drop.items)
             .map(|item| item.name.as_str()).collect();
-        let pending = release
-            .iter()
+        let returning = release.iter()
             .filter(|name| !dropped.contains(name.as_str()))
             .filter_map(|name| {
                 let index = *indices.get(name.as_str())?;
-                let origin = self.recovery.hidden[name].saved_position()?;
-                let here = occupied[index];
-                (here.x != origin.x || here.y != origin.y).then_some((index, origin))
-            })
-            .collect();
-        append_free_slots(current, &mut occupied, pending, icon_size, &mut positions);
+                Some((index, self.recovery.hidden[name].saved_position()))
+            });
+        append_free_slots(current, &mut occupied, returning, icon_size, &mut positions);
         positions
     }
 
@@ -937,6 +968,7 @@ impl Membership {
             .or_else(|| self.recovery.hidden.get(&old).and_then(Item::saved_position))
             .or_else(|| self.layout.baseline.get(&old).copied());
         self.recovery.hidden.remove(&old);
+        self.recovery.revealed.retain(|row| row.name != old);
         self.recovery.hidden.insert(
             new.clone(),
             Item {
@@ -948,6 +980,9 @@ impl Membership {
             },
         );
         self.target.desired.remove(&old);
+        if self.layout.synced_origins.remove(&old) {
+            self.layout.synced_origins.insert(new.clone());
+        }
         self.target.desired.insert(new.clone());
         if let Some(position) = self.layout.baseline.remove(&old) {
             self.layout.baseline.insert(new.clone(), position);
@@ -970,9 +1005,11 @@ impl Membership {
         self.user_changed_layout();
         self.target.origins = None;
         self.layout.stale_snapshot = true;
+        self.layout.synced_origins.clear();
         self.layout.manual_icon_size = None;
         self.layout.baseline.clear();
         self.recovery.manual_restore_slots = None;
+        self.recovery.revealed.clear();
         for row in self.recovery.hidden.values_mut() {
             row.position_known = false;
         }
@@ -1031,6 +1068,7 @@ mod tests {
         fail_verify_at: Option<usize>,
         fail_position: bool,
         layout_reads: usize,
+        changing_reads: usize,
         fail_layout: bool,
         manual_icon_size: Option<u32>,
         sort: Vec<SORTCOLUMN>,
@@ -1078,6 +1116,7 @@ mod tests {
         }
         fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
             self.layout_reads += 1;
+            if self.layout_reads <= self.changing_reads { return Err(changed_snapshot()); }
             if self.fail_layout { return Err(windows::Win32::Foundation::E_FAIL.into()); }
             let known: BTreeSet<_> = current.iter().chain(released.iter().copied())
                 .map(|item| item.name.as_str()).collect();
@@ -1612,6 +1651,142 @@ mod tests {
     }
 
     #[test]
+    fn view_origin_round_trips_signed_offsets_and_rejects_overflow() {
+        let client = windows_sys::Win32::Foundation::POINT { x: 120, y: 60 };
+        let origin = ViewOrigin(POINT { x: -1920, y: 250 });
+        let point = origin.to_view(client).unwrap();
+        assert_eq!(point, POINT { x: -1800, y: 310 });
+        let back = origin.to_client(point).unwrap();
+        assert_eq!((back.x, back.y), (120, 60));
+        assert!(origin.to_client(POINT { x: i32::MAX, y: 0 }).is_none());
+        assert!(ViewOrigin(POINT { x: 0, y: i32::MAX }).to_view(client).is_none());
+    }
+
+    #[test]
+    fn manual_exit_retries_only_unstable_position_reads_without_resolving_names() {
+        for changing_reads in [0, 2, 3] {
+            let mut membership = hidden();
+            membership.layout.manual_icon_size = Some(32);
+            membership.layout.baseline_order.push("a".into());
+            membership.recovery.hidden.get_mut("a").unwrap().position.x = 200;
+            let mut view = FaultView {
+                changing_reads,
+                fail_read: Some(1),
+                manual_icon_size: Some(32),
+                visible: ["unreadable".into()].into(),
+                ..Default::default()
+            };
+            let result = membership.restore_view(&mut view);
+            assert_eq!(view.reads, 0);
+            assert_eq!(view.layout_reads, (changing_reads + 1).min(3));
+            assert!(membership.recovery.hidden.is_empty() && view.visible.contains("a"));
+            if changing_reads == 3 {
+                assert_eq!(result.unwrap_err().stage, Stage::Position);
+                assert_eq!(view.position_batches.len(), 0);
+            } else {
+                result.unwrap();
+                assert_eq!(view.position_batches, [vec![(200, 0)]]);
+            }
+        }
+    }
+
+    #[test]
+    fn exit_during_preview_retains_visible_identities_without_another_name_scan() {
+        let mut membership = Membership::default();
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            visible: ["a".into(), "other".into()].into(),
+            positions: [("a".into(), POINT { x: 100, y: 50 })].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&["a".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        membership.apply_view(&mut view, true, || {}).unwrap();
+        assert!(membership.recovery.hidden.is_empty());
+        view.positions.insert("a".into(), POINT { x: 300, y: 50 });
+        view.fail_read = Some(view.reads + 1);
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.position_batches, [vec![(100, 50)]]);
+        assert!(membership.recovery.revealed.is_empty());
+    }
+
+    #[test]
+    fn manual_resume_preserves_the_original_slot_before_explorer_assigns_a_position() {
+        let mut membership = Membership::default();
+        let original = POINT { x: 150, y: 10 };
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            visible: ["a".into()].into(),
+            positions: [("a".into(), original)].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&["a".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        membership.apply_view(&mut view, true, || {}).unwrap();
+        view.positions.insert("a".into(), POINT { x: i32::MAX, y: i32::MAX });
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(membership.recovery.hidden["a"].saved_position(), Some(original));
+    }
+
+    #[test]
+    fn delayed_exchange_seeds_an_already_hidden_row_once() {
+        use crate::filter::client::test_windows::Window;
+        let controller = Window::new();
+        let mut membership = Membership::default();
+        let names = ["a".to_owned()];
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            visible: ["a".into()].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&names, vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        for (seq, size, hint, expected) in [(1, 32, 100, 100), (2, 32, 200, 100), (3, 48, 300, 300)] {
+            view.manual_icon_size = Some(size);
+            let client = OriginExchange::publish(controller.hwnd, seq, size.cast_signed(), &[Some([hint, 10])]).unwrap();
+            membership.set_desired(&names, vec![]);
+            membership.exchange_origins(&names, OriginExchange::open(controller.hwnd, seq, 1).unwrap());
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert!(view.visible.is_empty());
+            assert_eq!(client.confirmed().unwrap(), [Some([expected, 10])]);
+        }
+    }
+
+    #[test]
+    fn returning_rows_can_displace_unassigned_peers_but_never_bystanders() {
+        for restoring in [false, true] {
+            let mut membership = hidden();
+            membership.layout.baseline_order.push("a".into());
+            membership.recovery.hidden.get_mut("a").unwrap().position.x = 120;
+            let mut b = row("b");
+            b.position_known = false;
+            membership.recovery.hidden.insert("b".into(), b);
+            let mut view = FaultView {
+                manual_icon_size: Some(32),
+                visible: ["other".into()].into(),
+                positions: [("a".into(), POINT { x: 80, y: 0 }), ("b".into(), POINT { x: 105, y: 0 })].into(),
+                ..Default::default()
+            };
+            if restoring { membership.restore_view(&mut view).unwrap(); }
+            else { membership.apply_view(&mut view, false, || {}).unwrap(); }
+            assert_eq!(view.position_batches, [vec![(120, 0), (80, 0)]]);
+        }
+    }
+
+    #[test]
+    fn swap_pass_revisits_origins_after_multiple_blockers_move() {
+        let point = |x| POINT { x, y: 0 };
+        let current = ["a", "b", "c", "d", "e"].map(row);
+        let mut occupied = [300, 80, 120, 400, 200].map(point);
+        let targets = [100, 400, 200, 60, 140].map(point);
+        let returning = targets.into_iter().map(Some).enumerate();
+        let mut positions = Vec::new();
+        append_free_slots(&current, &mut occupied, returning, 32, &mut positions);
+        assert_eq!(occupied, targets);
+        assert_eq!(positions.len(), targets.len());
+    }
+
+    #[test]
     fn manual_exit_restores_cycles_of_temporary_positions_in_one_batch() {
         for count in [2, 3, 16] {
             let mut membership = Membership::default();
@@ -1996,6 +2171,7 @@ mod tests {
         assert_eq!(membership.restore_view(&mut view).unwrap_err().stage, Stage::Add);
         assert_eq!(view.visible, ["a".into(), "b".into()].into());
         view.failed_add_names.clear();
+        view.fail_read = Some(view.reads + 1);
         membership.restore_view(&mut view).unwrap();
         assert_eq!(view.visible, ["a".into(), "b".into(), "c".into()].into());
         assert_eq!(view.position_batches, [vec![(400, 200)], vec![(200, 0), (300, 0)]]);

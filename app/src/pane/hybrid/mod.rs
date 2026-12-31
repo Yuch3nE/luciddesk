@@ -41,6 +41,7 @@ pub(super) struct Session {
     // Drop the Hook before its owner HWND and before the pane windows.
     hook: Rc<FilterSession>,
     pending_origins: Option<(origins::Request, luciddesk_explorer::filter::OriginExchange)>,
+    published_layout: Option<String>,
     _icon_subscription: luciddesk_shell::DesktopChangeSubscription,
     recycle_subscription: Option<luciddesk_shell::DesktopChangeSubscription>,
     recycle_retry: Instant,
@@ -95,6 +96,11 @@ impl Session {
 
     pub(super) fn sync_confirmed(&self) -> bool {
         self.membership_pending.is_none() && self.published.borrow().is_some()
+    }
+
+    pub(super) fn layout_ready(&self) {
+        self.dirty.set(true);
+        self.wake.notify();
     }
 
     fn can_start_desktop_operation(&self) -> bool {
@@ -585,6 +591,7 @@ fn finish_connection(
         published: RefCell::new(Some(Vec::new())),
         membership_pending: None,
         pending_origins: None,
+        published_layout: None,
         desktop_drops: Vec::new(),
         sender,
         requested: Default::default(),
@@ -928,13 +935,19 @@ fn flush_workspace(s: &mut PaneApp) -> bool {
 fn publish_membership(
     published: &RefCell<Option<Vec<String>>>,
     names: Vec<String>,
-    send: impl FnOnce(&[String]) -> Result<(), String>,
+    published_layout: &mut Option<String>,
+    layout: Option<String>,
+    send: impl FnOnce(&[String], Option<String>) -> Result<(), String>,
 ) -> Result<(), String> {
-    if published.borrow().as_ref() == Some(&names) {
+    // A stable geometry needs one exchange even if a SET already hid the
+    // same names during display debounce. Never resend just to omit hints.
+    let refresh = layout.is_some() && layout != *published_layout;
+    if !refresh && published.borrow().as_ref() == Some(&names) {
         return Ok(());
     }
     published.replace(None);
-    send(&names)?;
+    send(&names, layout.clone())?;
+    *published_layout = layout;
     published.replace(Some(names));
     Ok(())
 }
@@ -960,7 +973,13 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             Ok(true) => {
                 h.membership_pending = None;
                 if let Some((request, exchange)) = h.pending_origins.take() {
-                    request.confirm(&s.store, s.runtime.as_ref(), &h.snapshot, exchange);
+                    if origins::layout(s.runtime.as_ref(), &h.snapshot) == h.published_layout {
+                        request.confirm(&s.store, exchange);
+                    } else {
+                        // The acknowledgement crossed a display change. Its reply
+                        // belongs to the old geometry, even if names still match.
+                        h.published_layout = None;
+                    }
                 }
                 h.audit.invalidate();
                 crate::pane::render_trace(format_args!(
@@ -1004,8 +1023,9 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             h.published.replace(None);
         }
     }
-    if let Err(error) = publish_membership(&h.published, names, |names| {
-        let request = origins::Request::prepare(&s.store, &s.workspace, s.runtime.as_ref(), &h.snapshot, names);
+    let layout = if names.is_empty() { None } else { origins::layout(s.runtime.as_ref(), &h.snapshot) };
+    if let Err(error) = publish_membership(&h.published, names, &mut h.published_layout, layout, |names, layout| {
+        let request = origins::Request::prepare(&s.store, &s.workspace, layout, names);
         let (fallback, exchange) = h.hook.submit_hidden_with_origins(
             names, &h.desktop_drops, h.snapshot.icon_size,
             request.as_ref().map_or(&[], |request| request.points.as_slice()),
@@ -1585,6 +1605,20 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_membership_republishes_once_per_stable_geometry() {
+        let published = RefCell::new(None);
+        let mut previous = None;
+        let mut sent = Vec::new();
+        for key in [None, None, Some("A"), Some("A"), None, Some("A"), Some("B"), Some("B")] {
+            publish_membership(
+                &published, vec!["icon".into()], &mut previous, key.map(str::to_owned),
+                |_, layout| { sent.push(layout); Ok(()) },
+            ).unwrap();
+        }
+        assert_eq!(sent, [None, Some("A".into()), Some("B".into())]);
+    }
+
+    #[test]
     fn timed_out_collection_republishes_rollback_after_partial_or_late_hiding() {
         for original in [Vec::new(), vec!["existing".to_string()]] {
             for applied in [0, 2, 3] {
@@ -1592,7 +1626,7 @@ mod tests {
                 let requested = vec!["A".to_string(), "B".to_string(), "C".to_string()];
                 let mut native = original.clone();
                 assert!(
-                    publish_membership(&published, requested.clone(), |names| {
+                    publish_membership(&published, requested.clone(), &mut None, None, |names, _| {
                         native = names[..applied].to_vec();
                         Err("injected timeout after accepting SET".into())
                     })
@@ -1601,7 +1635,7 @@ mod tests {
                 assert!(published.borrow().is_none());
                 // The first rollback can be rejected while that SET is pending.
                 assert!(
-                    publish_membership(&published, original.clone(), |_| {
+                    publish_membership(&published, original.clone(), &mut None, None, |_, _| {
                         Err("Explorer still busy".into())
                     })
                     .is_err()
@@ -1609,7 +1643,7 @@ mod tests {
                 // The timed-out SET completes later, after the app rolled back.
                 native = requested;
                 let mut sent = false;
-                publish_membership(&published, original.clone(), |names| {
+                publish_membership(&published, original.clone(), &mut None, None, |names, _| {
                     sent = true;
                     native = names.to_vec();
                     Ok(())
@@ -1617,7 +1651,7 @@ mod tests {
                 .unwrap();
                 assert!(sent, "rollback must not be skipped by the old cache");
                 assert_eq!(native, original);
-                publish_membership(&published, original.clone(), |_| {
+                publish_membership(&published, original.clone(), &mut None, None, |_, _| {
                     panic!("an acknowledged unchanged set must not be resent")
                 })
                 .unwrap();
@@ -1733,7 +1767,7 @@ mod tests {
                 assert_eq!(*published.borrow(), Some(native.clone()));
                 continue;
             }
-            publish_membership(&published, desired.clone(), |names| {
+            publish_membership(&published, desired.clone(), &mut None, None, |names, _| {
                 native = names.to_vec();
                 Ok(())
             })

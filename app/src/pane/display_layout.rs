@@ -320,9 +320,14 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             return Ok(());
         };
         if !runtime.layouts.stable_change(&current, Instant::now()) {
+            if runtime.layouts.deadline().is_none() && let Some(session) = &s.session {
+                session.layout_ready();
+            }
             return Ok(());
         }
-        initialize(&mut s, current)?
+        let changes = initialize(&mut s, current)?;
+        if let Some(session) = &s.session { session.layout_ready(); }
+        changes
     };
     let ids: Vec<_> = state.borrow().views.iter().map(|v| v.id).collect();
     for id in ids {

@@ -155,13 +155,44 @@ fn open_view(
     }
 }
 
+// FOLDERFLAGS, not a ListView extended style. Verify the actual view below.
+const FWF_SNAPTOGRID: u32 = 0x4;
+
 #[test]
 #[ignore = "requires an interactive Windows Shell session"]
 fn native_manual_exit_restores_placements_without_moving_bystanders() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    for flags in [0, FWF_SNAPTOGRID] {
+        check_manual_exit(flags);
+    }
+}
+
+// Simulate an interrupted release after AddObject but before placement.
+fn force_cycle(
+    shell: &mut ShellView<'_>,
+    membership: &Membership,
+    targets: &[String],
+    original: &BTreeMap<String, POINT>,
+    count: usize,
+) {
+    for row in membership.recovery.hidden.values() {
+        shell.add(row).unwrap();
+    }
+    let cycle: Vec<_> = targets.iter().enumerate().map(|(i, name)| {
+        let next = if i < count { (i + 1) % count } else { i };
+        (membership.recovery.hidden[name].pidl(), original[&targets[next]])
+    }).collect();
+    shell.position(&cycle).unwrap();
+    let temporary: BTreeMap<_, _> = snapshot(shell.folder).unwrap().into_iter()
+        .map(|row| (row.name, row.position)).collect();
+    assert!(targets.iter().zip(&cycle).all(|(name, (_, point))| temporary[name] == *point));
+}
+
+fn check_manual_exit(flags: u32) {
     let root = tempfile::tempdir().unwrap();
     let all = create_files(root.path(), 48);
-    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), 0);
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), flags);
+    assert_eq!(unsafe { view.GetCurrentFolderFlags().unwrap() } & FWF_SNAPTOGRID, flags);
     let mut shell = ShellView {
         hwnd,
         folder: &view,
@@ -197,7 +228,7 @@ fn native_manual_exit_restores_placements_without_moving_bystanders() {
             .all(|(row, (_, point))| original[&row.name] == *point)
     );
     let targets = &all[1..];
-    for (preview, retry) in [(false, false), (true, false), (false, true)] {
+    for (preview, cycle) in [(false, 0), (true, 0), (false, 2), (false, targets.len())] {
         let mut membership = Membership::default();
         membership.set_desired(targets, vec![]);
         membership.apply_view(&mut shell, false, || {}).unwrap();
@@ -211,32 +242,31 @@ fn native_manual_exit_restores_placements_without_moving_bystanders() {
             membership.apply_view(&mut shell, false, || {}).unwrap();
             membership.user_changed_layout();
         }
-        if retry {
-            // Model a retry after AddObject succeeded, but before placement.
-            // Force a cycle so none of the original slots is individually free.
-            for row in membership.recovery.hidden.values() {
-                shell.add(row).unwrap();
-            }
-            let cycle: Vec<_> = targets
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    let next = &targets[(i + 1) % targets.len()];
-                    (membership.recovery.hidden[name].pidl(), original[next])
-                })
-                .collect();
-            shell.position(&cycle).unwrap();
-            let temporary = positions();
-            assert!(
-                targets
-                    .iter()
-                    .zip(&cycle)
-                    .all(|(name, (_, point))| temporary[name] == *point)
-            );
+        if cycle > 0 {
+            force_cycle(&mut shell, &membership, targets, &original, cycle);
         }
         membership.restore_view(&mut shell).unwrap();
         wait_for("manual positions after exit", || positions() == original);
         assert!(membership.recovery.hidden.is_empty());
+    }
+
+    // Position a bystander one icon width away, inside the usual grid spacing.
+    // A Shell that snaps programmatic positions would displace one of the two.
+    let mut spacing = POINT::default();
+    unsafe { view.GetSpacing(&raw mut spacing).unwrap(); }
+    eprintln!("manual flags={flags:#x}, spacing={}x{}", spacing.x, spacing.y);
+    if spacing.x > 32 {
+        let mut membership = Membership::default();
+        membership.set_desired(targets, vec![]);
+        membership.apply_view(&mut shell, false, || {}).unwrap();
+        let bystander = snapshot(&view).unwrap();
+        let mut adjacent = original[&all[1]];
+        adjacent.x += 32;
+        shell.position(&[(bystander[0].pidl(), adjacent)]).unwrap();
+        membership.restore_view(&mut shell).unwrap();
+        let mut expected = original.clone();
+        expected.insert(all[0].clone(), adjacent);
+        wait_for("adjacent bystander and restored slots", || positions() == expected);
     }
 
     // Move a visible bystander into one of the vacated slots during filtering.
@@ -281,22 +311,25 @@ fn native_manual_folders_survive_fresh_shell_processes() {
             std::fs::create_dir(root.path().join(folder(index))).unwrap();
         }
         let controller = Window::new();
-        let mut saved = vec![None; COUNT];
-        // Keep only coordinates across fresh processes and native views.
-        // The third launch has a bystander on the first folder's original slot.
-        for sequence in 1..=3 {
-            let exchange = OriginExchange::publish(controller.hwnd, sequence, 32, &saved).unwrap();
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--ignored", "native_manual_folders_survive_fresh_shell_processes", "--nocapture"])
-                .env(OWNER, (controller.hwnd as usize).to_string())
-                .env("LUCIDDESK_TEST_ORIGIN_ROOT", root.path())
-                .env("LUCIDDESK_TEST_ORIGIN_SEQ", sequence.to_string())
-                .output().unwrap();
-            assert!(output.status.success(), "launch {sequence}: {}", String::from_utf8_lossy(&output.stderr));
-            saved = exchange.confirmed().unwrap();
-            for (index, position) in saved.iter().rev().enumerate() {
-                let point = slot(index);
-                assert_eq!(*position, Some([point.x, point.y]));
+        for flags in [0, FWF_SNAPTOGRID] {
+            let mut saved = vec![None; COUNT];
+            // Keep only coordinates across fresh processes and native views.
+            // The third launch has a bystander on the first folder's original slot.
+            for sequence in 1..=3 {
+                let exchange = OriginExchange::publish(controller.hwnd, sequence, 32, &saved).unwrap();
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--ignored", "native_manual_folders_survive_fresh_shell_processes", "--nocapture"])
+                    .env(OWNER, (controller.hwnd as usize).to_string())
+                    .env("LUCIDDESK_TEST_ORIGIN_FLAGS", flags.to_string())
+                    .env("LUCIDDESK_TEST_ORIGIN_ROOT", root.path())
+                    .env("LUCIDDESK_TEST_ORIGIN_SEQ", sequence.to_string())
+                    .output().unwrap();
+                assert!(output.status.success(), "launch {sequence}: {}", String::from_utf8_lossy(&output.stderr));
+                saved = exchange.confirmed().unwrap();
+                for (index, position) in saved.iter().rev().enumerate() {
+                    let point = slot(index);
+                    assert_eq!(*position, Some([point.x, point.y]));
+                }
             }
         }
         return;
@@ -308,7 +341,9 @@ fn native_manual_folders_survive_fresh_shell_processes() {
     let root = std::path::PathBuf::from(std::env::var_os("LUCIDDESK_TEST_ORIGIN_ROOT").unwrap());
     let names: Vec<_> = (0..=COUNT).map(|index| root.join(folder(index)).to_string_lossy().to_lowercase()).collect();
     let targets: Vec<_> = names[..COUNT].iter().rev().cloned().collect();
-    let (_host, view, objects, hwnd) = open_view(&root, names.len(), 0);
+    let flags = std::env::var("LUCIDDESK_TEST_ORIGIN_FLAGS").unwrap().parse().unwrap();
+    let (_host, view, objects, hwnd) = open_view(&root, names.len(), flags);
+    assert_eq!(unsafe { view.GetCurrentFolderFlags().unwrap() } & FWF_SNAPTOGRID, flags);
     let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
     assert!(matches!(shell.layout_mode(), LayoutMode::Manual(32)));
     let rows = snapshot(&view).unwrap();

@@ -9,7 +9,7 @@ pub(super) struct Request {
     pub points: Vec<Option<[i32; 2]>>,
 }
 
-fn layout(runtime: Option<&runtime::State>, snapshot: &Inventory) -> Option<String> {
+pub(super) fn layout(runtime: Option<&runtime::State>, snapshot: &Inventory) -> Option<String> {
     let monitors = runtime?.layouts.desktop_key()?;
     Some(format!(
         "{monitors}|{}:{:?}:{}",
@@ -21,14 +21,13 @@ impl Request {
     pub(super) fn prepare(
         store: &WorkspaceStore,
         workspace: &Workspace,
-        runtime: Option<&runtime::State>,
-        snapshot: &Inventory,
+        layout: Option<String>,
         names: &[String],
     ) -> Option<Self> {
         if names.is_empty() {
             return None;
         }
-        let layout = layout(runtime, snapshot)?;
+        let layout = layout?;
         let saved = store.desktop_origins(&layout).inspect_err(warn).ok()?;
         let mut members = HashMap::new();
         for item in workspace.desktop_items() {
@@ -54,16 +53,8 @@ impl Request {
         })
     }
 
-    pub(super) fn confirm(
-        self,
-        store: &WorkspaceStore,
-        runtime: Option<&runtime::State>,
-        snapshot: &Inventory,
-        exchange: OriginExchange,
-    ) {
-        if let Some(points) = exchange.confirmed()
-            && layout(runtime, snapshot).as_ref() == Some(&self.layout)
-        {
+    pub(super) fn confirm(self, store: &WorkspaceStore, exchange: OriginExchange) {
+        if let Some(points) = exchange.confirmed() {
             self.save(store, points);
         }
     }
@@ -146,8 +137,7 @@ mod tests {
             Request::prepare(
                 &app.store,
                 &app.workspace,
-                app.runtime.as_ref(),
-                snapshot,
+                layout(app.runtime.as_ref(), snapshot),
                 &names,
             )
         };
