@@ -41,7 +41,7 @@
 | `diagnostics/render.rs` | 显式启用的渲染日志 |
 | `settings/` | 主设置与单面板设置、自动分类编辑和预览、插件设置页及窗口生命周期 |
 | `native_editor.rs` | 面板重命名和设置输入框共用的 Win32 编辑辅助 |
-| `hybrid/classification.rs`、`hybrid/organize.rs` | 新增图标的自动分类、规则试匹配、一键整理预览和撤销 |
+| `hybrid/classification.rs`、`hybrid/organize.rs` | 新增图标的自动分类、规则匹配预览、一键整理预览和撤销 |
 
 ## 目录约定
 

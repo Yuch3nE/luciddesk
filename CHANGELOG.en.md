@@ -15,7 +15,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### New features
 
-- Added **Test rule** for rule editing: check how many icons a rule would group, sample matches, and how many icons earlier rules already cover, without touching your desktop.
+- Added a **match preview** for classification rules. Select **Preview** before saving to see how many icons the rule would group and a few examples. Icons that match earlier rules are counted separately. Your desktop stays unchanged.
 - Added three rule templates: **Videos**, **Audio**, and **Apps and installers**. Groups with duplicate names now show their IDs, and repeated extensions you type are merged automatically.
 - Added desktop position memory: with Windows auto arrange off, LucidDesk remembers where icons were before grouping and restores free original spots first when you return them from the menu or quit. External monitors use their own saved positions per layout when plugged in or unplugged.
 - Added per-panel settings: open **Panel settings** from the panel’s **…** menu to adjust layout, view, theme, and material independently. A folder panel can use a solid background while still following the global light/dark theme, and right-clicking a tab opens settings for that panel too.

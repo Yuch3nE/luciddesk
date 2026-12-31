@@ -53,7 +53,7 @@
 
 ## What’s new in 0.35.0
 
-- **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Test rules before saving, preview batches with **Organize now**, and undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
+- **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Select **Preview** to check a rule before saving. Use **Organize now** to preview where existing icons will go. You can undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
 - **Return icons to their original spots:** With Windows auto arrange off, positions are recorded per display layout. Returning icons after a restart or layout change restores them to free original spots; dragging out of a panel prefers the drop position without disturbing existing icons.
 - **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. With expand on hover enabled, hovering a collapsed panel reveals its contents.
 - **Rearrange tabs:** Press and hold a tab to lift it, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
@@ -97,7 +97,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Desktop panels & auto-classification
 - **Panels & tabs:** Group icons by project, merge or detach tabs freely, and choose **Tab** or **Button** styles with **Fill** or **Left aligned** placement.
-- **Automatic classification:** Group new icons by extension, keyword, regex, or icon type. Start from seven templates and select **Test rule** to preview matches before saving. Preview existing icons with **Organize now** and undo the last organization.
+- **Automatic classification:** Group new icons by extension, keyword, regex, or icon type. Start from seven templates and select **Preview** to see the match count and examples before saving. Preview existing icons with **Organize now** and undo the last organization.
 - **Flexible views & sorting:** Switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** views with auto-arrange, grid snap, free placement, and sorting.
 
 ### Folders, search & quick preview

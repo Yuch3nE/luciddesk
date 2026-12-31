@@ -73,7 +73,8 @@ Manage classification rules directly under **Settings → Automatic classificati
 1. **Manage rules:** First create the desktop panels you want as destinations, then open **Settings → Automatic classification**:
    - The overview shows whether automatic organization is on, how many rules are enabled, and whether any targets are missing. Use **Automatically organize new icons** to change the setting or **Organize now** to preview existing icons.
    - When the list is empty, choose a template under **Quick-start templates** to prefill a rule for documents, images, videos, audio, archives, apps and installers, or shortcuts. You can also use **Rule templates** or **Add rule** above the list.
-   - Choose a **Target group** and an **Icon type**. You can filter by **Extensions**, a **Keyword**, or a regular expression. Press `Ctrl + A` to select all text in a field. Click **Test rule** to preview matches.
+   - Choose a **Target group** and an **Icon type**. You can filter by **Extensions**, a **Keyword**, or a regular expression. Press `Ctrl + A` to select all text in a field.
+   - Before saving, select **Preview**. **Match preview** shows how many ungrouped icons would move to the target group and up to three examples. Icons that match an earlier rule are counted separately. Previewing does not save the rule or move any icons.
    - Each row shows the target group and conditions. You can enable, disable, edit, or delete the rule there. The first available matching rule wins. Drag the left handle or focus a row and press `Alt + ↑` or `Alt + ↓` to change its priority.
    - Deleting a rule requires confirmation. Click **Undo deletion** below the list to restore one rule or a batch of consecutive deletions.
 2. **Organize existing icons:** Click **Organize now** in **Settings → Automatic classification** or choose **Organize now** from the tray menu to open the dedicated preview window and scan unassigned desktop icons:

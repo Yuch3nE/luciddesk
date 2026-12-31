@@ -212,7 +212,7 @@ CLI 只连接本机当前用户会话中的应用。查询不会修改工作区�
 
 可通过 `help settings update --json` 读取 `data.classification_input_example`。将完整规则对象序列化为字符串，写入 UTF-8 JSON 文件的 `desktop.classification` 键。用 `settings update --input classification.json --dry-run --json` 预览，再检查 diff 和提交参数。具体匹配规则见 [自动分类](https://github.com/Yuch3nE/luciddesk/blob/main/docs/desktop-classification.md#规则与匹配机制)。
 
-如果 `capabilities --json` 的 `commands` 包含 `organize.preview`，运行 `organize preview --json` 可按已保存的规则查看当前桌面快照的一键整理结果。`groups` 按目标面板列出图标及从 1 开始的规则编号，`skipped` 列出跳过项和机器可读的 `reason`。预览只读，无提交令牌，全局自动整理关闭时也可使用。要测试尚未保存的单条规则，可在“设置 → 自动分类”的规则编辑页使用[试匹配](https://github.com/Yuch3nE/luciddesk/blob/main/docs/desktop-classification.md#保存前试匹配)。
+如果 `capabilities --json` 的 `commands` 包含 `organize.preview`，运行 `organize preview --json` 可按已保存的规则查看当前桌面快照的一键整理结果。`groups` 按目标面板列出图标及从 1 开始的规则编号，`skipped` 列出跳过项和机器可读的 `reason`。预览只读，无提交令牌，全局自动整理关闭时也可使用。要查看尚未保存的单条规则的匹配结果，可在“设置 → 自动分类”的规则编辑页点击 **预览**，详见[匹配预览](https://github.com/Yuch3nE/luciddesk/blob/main/docs/desktop-classification.md#匹配预览)。
 
 ## 面板显示
 
