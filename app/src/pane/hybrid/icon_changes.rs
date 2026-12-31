@@ -96,8 +96,25 @@ pub(super) unsafe fn capture(wparam: usize, event: SHCNE_ID) -> Vec<Change> {
 #[derive(Clone, Default)]
 pub(super) struct Pending {
     changes: BTreeSet<Change>,
+    desktop_refresh: bool,
 }
 impl Pending {
+    pub(super) fn notify(&mut self, event: SHCNE_ID, changes: Vec<Change>) {
+        // The root PIDL maps to All. Recursive subfolder notifications carry
+        // an Item and should not trigger a desktop-wide follow-up.
+        self.desktop_refresh |= (event & SHCNE_UPDATEDIR).0 != 0 && changes.contains(&Change::All);
+        self.add(changes);
+    }
+
+    pub(super) fn take_desktop_refresh(&mut self) -> bool {
+        std::mem::take(&mut self.desktop_refresh)
+    }
+
+    // The icon worker must not consume a refresh that arrived during a UI tick.
+    pub(super) fn take_icons(&mut self) -> Self {
+        Self { changes: std::mem::take(&mut self.changes), desktop_refresh: false }
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
         self.add(other.changes);
     }
@@ -228,6 +245,24 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(received.borrow().contains(&Change::Image(27)), "actual payload: {:?}", received.borrow());
+    }
+
+    #[test]
+    fn desktop_refresh_survives_coalescing_without_promoting_subfolders() {
+        let mut pending = Pending::default();
+        pending.notify(SHCNE_ASSOCCHANGED, vec![Change::All]);
+        pending.notify(SHCNE_UPDATEDIR, vec![Change::Item(vec![1])]);
+        assert!(!pending.take_desktop_refresh());
+        let root = 0u16;
+        let pair = [(&raw const root).cast::<Common::ITEMIDLIST>(), std::ptr::null()];
+        let changes = unsafe { capture(pair.as_ptr() as usize, SHCNE_UPDATEDIR) };
+        pending.notify(SHCNE_UPDATEDIR, changes);
+        pending.notify(SHCNE_UPDATEITEM, vec![Change::Item(vec![2])]);
+        let mut icons = pending.take_icons();
+        assert!(!icons.is_empty());
+        assert!(!icons.take_desktop_refresh());
+        assert!(pending.take_desktop_refresh());
+        assert!(!pending.take_desktop_refresh());
     }
 
     #[test]

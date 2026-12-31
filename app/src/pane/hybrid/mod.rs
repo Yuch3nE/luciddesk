@@ -440,7 +440,8 @@ pub(super) fn start_connection(
                 Some(0)
             } else if message == ICON_CHANGE_MESSAGE {
                 notify.set(true);
-                if (lparam as u32 & windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED.0) != 0 {
+                let event = windows::Win32::UI::Shell::SHCNE_ID(lparam as u32);
+                if (event & windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED).0 != 0 {
                     shortcut::invalidate();
                     folder::invalidate_types();
                 }
@@ -452,9 +453,8 @@ pub(super) fn start_connection(
                         &format!("icon-notify event={:x}", lparam),
                     );
                 }
-                icon_notify
-                    .borrow_mut()
-                    .add(unsafe { icon_changes::capture(wparam, windows::Win32::UI::Shell::SHCNE_ID(lparam as u32)) });
+                let changes = unsafe { icon_changes::capture(wparam, event) };
+                icon_notify.borrow_mut().notify(event, changes);
                 Some(0)
             } else if message == RECYCLE_CHANGE_MESSAGE {
                 work_ready.notify();
@@ -1260,8 +1260,11 @@ fn tick_once(s: &mut PaneApp) -> Result<(), String> {
     h.tick_deferred = false;
     h.last_tick = Instant::now();
     let mut urgent = h.dirty.replace(false);
+    let refresh = urgent && h.icons_dirty.borrow_mut().take_desktop_refresh();
     if urgent && h.organize.is_some() {
         h.audit.invalidate_snapshot();
+    } else if refresh && h.classification.enabled() {
+        h.audit.desktop_refreshed();
     } else if urgent {
         h.audit.invalidate();
     }

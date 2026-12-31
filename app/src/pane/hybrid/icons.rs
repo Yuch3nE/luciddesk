@@ -265,7 +265,7 @@ fn refresh_changed_icons(s: &mut PaneApp) -> bool {
         && h.icon_due.is_some_and(|due| Instant::now() >= due)
     {
         h.icon_due = None;
-        let pending = std::mem::take(&mut *h.icons_dirty.borrow_mut());
+        let pending = h.icons_dirty.borrow_mut().take_icons();
         let identities: Vec<_> = pane_identities(&s.workspace).cloned().collect();
         if !identities.is_empty() {
             let size = h.icon_source_size.current;

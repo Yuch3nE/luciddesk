@@ -203,6 +203,10 @@ impl DesktopAudit {
         })
     }
 
+    pub(super) fn desktop_refreshed(&mut self) {
+        self.schedule.desktop_refreshed();
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.schedule.invalidate();
     }
