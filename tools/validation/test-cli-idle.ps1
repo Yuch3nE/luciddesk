@@ -31,22 +31,16 @@ try { $null = Wait-CliIdleSnapshot -ReadState { @{snapshot='same';busy=$null} } 
 if (-not $rejected) { throw 'Missing status must not count as idle' }
 
 # Verify the measurement snapshot still detects backup additions; do not exempt them.
-$tokens=$null; $errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'support/cli-idle.ps1'),[ref]$tokens,[ref]$errors)
-if ($errors.Count) { throw ($errors -join "`n") }
-$definition=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Disk-Snapshot'},$false)
-. ([scriptblock]::Create($definition.Extent.Text))
-function Get-SharedHash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 $root=Join-Path ([IO.Path]::GetTempPath()) ('luciddesk-idle-test-' + [guid]::NewGuid().ToString('N'))
 $backup=Join-Path $root 'backups'
 [IO.Directory]::CreateDirectory($backup) | Out-Null
 try {
     $file=Join-Path $root 'workspace.db'
     [IO.File]::WriteAllText($file,'fixture')
-    $before=Disk-Snapshot
+    $before=Get-CliDiskSnapshot -Directory $root
     $new=Join-Path $backup 'auto-fixture.db'
     [IO.File]::WriteAllText($new,'backup')
-    $after=Disk-Snapshot
+    $after=Get-CliDiskSnapshot -Directory $root
     if ($before -ceq $after -or -not ($after | ConvertFrom-Json -AsHashtable).Contains('backups\auto-fixture.db')) { throw 'Measurement ignored a backup write' }
 } finally {
     if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new }

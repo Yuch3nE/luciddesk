@@ -2,20 +2,11 @@
 param([string]$TargetDirectory = 'target/plugin-tests', [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $PSScriptRoot 'support/cargo-tests.ps1')
 Push-Location -LiteralPath $repoRoot
 $previousMonitor = $env:LUCIDDESK_TEST_MONITOR_PLUGIN
 $previousExample = $env:LUCIDDESK_TEST_EXAMPLE_PLUGIN
 $previousSettings = $env:LUCIDDESK_TEST_SETTINGS_PLUGIN
-
-function Get-TestExecutable([string]$TargetName, [string[]]$Selection, [string[]]$CargoOptions) {
-    $artifacts = & cargo test @Selection @CargoOptions --no-run --message-format=json-render-diagnostics
-    if ($LASTEXITCODE -ne 0) { throw "Could not build the $TargetName test executable." }
-    $executables = @($artifacts | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object {
-        $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.target.name -eq $TargetName -and $_.executable
-    } | ForEach-Object executable)
-    if ($executables.Count -ne 1) { throw "Expected one $TargetName test executable." }
-    $executables[0]
-}
 
 try {
     # Real-DLL assertions run only after deploying this build's fixtures.
@@ -27,8 +18,8 @@ try {
     # Run host unit tests and doctests once, together with the real DLL cases below.
     & cargo test -p luciddesk-plugin-api -p luciddesk-monitor @common -- --test-threads=1
     if ($LASTEXITCODE -ne 0) { throw 'Plugin unit tests failed.' }
-    $executable = Get-TestExecutable 'luciddesk' @('-p', 'luciddesk', '--bin', 'luciddesk') $common
-    $runtimeExecutable = Get-TestExecutable 'luciddesk_plugin_host' @('-p', 'luciddesk-plugin-host', '--lib') $common
+    $executable = Get-CargoTestExecutable 'luciddesk' @('-p', 'luciddesk', '--bin', 'luciddesk') $common
+    $runtimeExecutable = Get-CargoTestExecutable 'luciddesk_plugin_host' @('-p', 'luciddesk-plugin-host', '--lib') $common
     $destination = Join-Path (Split-Path -Parent $executable) 'plugins'
     $runtimeDestination = Join-Path (Split-Path -Parent $runtimeExecutable) 'plugins'
     $filters = @('pane::settings::plugin_page::', 'pane::monitor::', 'pane::settings::plugin_content::')

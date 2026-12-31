@@ -1,6 +1,7 @@
-"""Verify MSI Skill layout without installing anything on the test host."""
+"""Verify ZIP guides and MSI Skill layout without installing anything on the test host."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,29 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.name == 'nt', 'MSI generation requires PowerShell 7 on Windows')
 class MsiPayloadTests(unittest.TestCase):
+    def test_zip_guides_resolve_from_the_package_root(self):
+        for portable in (False, True):
+            with self.subTest(portable=portable), tempfile.TemporaryDirectory() as temporary:
+                stage = Path(temporary)
+                shutil.copyfile(ROOT / 'docs/cli.md', stage / 'cli.md')
+                command = ['pwsh', '-NoProfile', '-File', str(ROOT / 'tools/packaging/stage-guides.ps1'),
+                           '-Destination', str(stage)]
+                if portable:
+                    command.append('-Portable')
+                subprocess.run(command, check=True, cwd=stage)
+                readme = 'portable.md' if portable else 'package.md'
+                self.assertEqual((stage / 'README.md').read_text(encoding='utf-8'),
+                                 (ROOT / 'docs' / readme).read_text(encoding='utf-8-sig'))
+                self.assertEqual({doc.name for doc in stage.glob('*.md')}, {
+                    'README.md', 'usage.md', 'usage.en.md', 'brand.md', 'installer.md', 'portable.md',
+                    'PRIVACY.md', 'PRIVACY.en.md', 'CHANGELOG.md', 'CHANGELOG.en.md', 'cli.md',
+                })
+                for doc in stage.glob('*.md'):
+                    links = re.findall(r'\]\(([^)\s#]+\.md)(?:#[^)]*)?\)', doc.read_text(encoding='utf-8'))
+                    for link in links:
+                        if '://' not in link:
+                            self.assertTrue((stage / link).is_file(), f'{doc.name}: {link}')
+
     def test_changed_or_unlisted_reference_is_rejected_before_staging(self):
         with tempfile.TemporaryDirectory(prefix='luciddesk-stale-skill-') as temporary:
             root = Path(temporary)

@@ -5,6 +5,10 @@ Peek works after the menu closes. Enable compact menus and configure Peek with
 the Space shortcut and one text fixture per pane in an isolated app instance.
 Does not create/delete files or start/stop the app.
 """
+if not __debug__:
+    raise SystemExit("This live test needs assertions. Disable Python -O and PYTHONOPTIMIZE.")
+
+
 import argparse
 import ctypes as c
 from ctypes import wintypes as w
@@ -166,4 +170,7 @@ if __name__ == '__main__':
     parser.add_argument('--fixtures', nargs=2, required=True, help='Exact fixture basenames')
     parser.add_argument('--rounds', type=int, default=5)
     parser.add_argument('--report', type=Path, required=True)
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error('--rounds must be positive')
+    run(args)

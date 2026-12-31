@@ -2,7 +2,10 @@
 param([string]$InnoCompiler)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $InnoCompiler) { $InnoCompiler = Join-Path $repo 'target/tooling/inno-7.1.1/ISCC.exe' }
+if (-not $InnoCompiler) {
+    . (Join-Path $PSScriptRoot '../packaging/installer-tooling.ps1')
+    $InnoCompiler = (Get-InnoTooling).Compiler
+}
 $InnoCompiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
 $source = Get-Content -LiteralPath (Join-Path $repo 'installer/LucidDesk.iss') -Raw -Encoding utf8
 function Section([string]$name) {

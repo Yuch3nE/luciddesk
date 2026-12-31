@@ -1,7 +1,6 @@
 """Batch pure tests; isolate tests that own native UI state."""
 import argparse
 import json
-import re
 from pathlib import Path
 import subprocess
 import sys
@@ -37,13 +36,19 @@ BATCHED_FILTERS = (
 
 
 def test_batches(tests):
-    pure = [name for name in tests if name.startswith(BATCHED_FILTERS)]
-    return ([pure] if pure else []) + [[name] for name in tests if name not in pure]
+    pure, isolated = [], []
+    for name in tests:
+        if name.startswith(BATCHED_FILTERS):
+            pure.append(name)
+        else:
+            isolated.append([name])
+    return ([pure] if pure else []) + isolated
 
 
 def batch_passed(result, expected):
-    summary = re.search(r"test result: ok\. (\d+) passed; 0 failed; (\d+) ignored;", result.stdout)
-    return result.returncode == 0 and summary is not None and tuple(map(int, summary.groups())) == (expected, 0)
+    summaries = [line for line in result.stdout.splitlines() if line.startswith("test result:")]
+    return (result.returncode == 0 and len(summaries) == 1
+            and summaries[0].startswith(f"test result: ok. {expected} passed; 0 failed; 0 ignored;"))
 
 
 def select_tests(listing, filters=FILTERS):
@@ -69,7 +74,7 @@ def main():
         command.append("--offline")
     if args.release:
         command.append("--release")
-    build = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True, timeout=900)
+    build = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True, timeout=900)
     executables = []
     for line in build.stdout.splitlines():
         artifact = json.loads(line)
@@ -81,7 +86,7 @@ def main():
     if len(executables) != 1:
         raise RuntimeError(f"Expected one app test binary, found {executables}")
     executable = executables[0]
-    listing = subprocess.check_output([executable, "--list"], cwd=ROOT, text=True, timeout=30)
+    listing = subprocess.check_output([executable, "--list"], cwd=ROOT, encoding="utf-8", timeout=30)
     tests = select_tests(listing)
     failed = []
     batches = test_batches(tests)
@@ -89,7 +94,8 @@ def main():
         label = ", ".join(batch)
         try:
             result = subprocess.run([executable, *batch, "--exact", "--test-threads=1"],
-                                    cwd=ROOT, capture_output=True, text=True, timeout=60 * len(batch))
+                                    cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace",
+                                    timeout=60 * len(batch))
             passed = batch_passed(result, len(batch))
             if not passed:
                 print(result.stdout + result.stderr, flush=True)

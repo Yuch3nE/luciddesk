@@ -4,6 +4,10 @@ Requires no running LucidDesk instance and an interactive Windows desktop.
 Only the test process is closed; native icons are verified after shutdown.
 Mouse messages target verified blank desktop coordinates without moving the cursor.
 """
+if not __debug__:
+    raise SystemExit("This live test needs assertions. Disable Python -O and PYTHONOPTIMIZE.")
+
+
 import argparse
 import ctypes as c
 from ctypes import wintypes as w
@@ -15,12 +19,9 @@ import subprocess
 import time
 import uuid
 
-from importlib.util import spec_from_file_location, module_from_spec
+from support.owned_windows import owned_windows
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = spec_from_file_location("startup", Path(__file__).with_name("test-startup-diagnostics.py"))
-startup = module_from_spec(spec)
-spec.loader.exec_module(startup)
 user, kernel = c.WinDLL("user32", use_last_error=True), c.WinDLL("kernel32", use_last_error=True)
 user.FindWindowExW.argtypes = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR]
 user.FindWindowExW.restype = w.HWND
@@ -193,10 +194,10 @@ def main():
 
     def pane(title):
         cli("pane", "create", "--title", title)
-        return wait(lambda: next((hwnd for hwnd, text, _ in startup.owned_windows(process.pid) if title in text), None), "Pane HWND missing")
+        return wait(lambda: next((hwnd for hwnd, text, _ in owned_windows(process.pid) if title in text), None), "Pane HWND missing")
 
     def tray():
-        return next((hwnd for hwnd, text, _ in startup.owned_windows(process.pid) if text == "LucidDesk Tray"), None)
+        return next((hwnd for hwnd, text, _ in owned_windows(process.pid) if text == "LucidDesk Tray"), None)
 
     with (data / "stdout.log").open("wb") as stdout, (data / "stderr.log").open("wb") as stderr:
         process = subprocess.Popen([str(executable)], env=environment, stdout=stdout, stderr=stderr,
@@ -208,7 +209,7 @@ def main():
             monitor = None
             if args.with_monitor:
                 monitor = wait(lambda: next((hwnd for pid in children(process.pid)
-                    for hwnd, title, _ in startup.owned_windows(pid)
+                    for hwnd, title, _ in owned_windows(pid)
                     if title.startswith("LucidDesk — ") and user.IsWindowVisible(hwnd)), None), "Monitor child window missing")
                 # Full configuration and visibility use separate IPC variants.
                 # Exercise both without changing the user's real preferences.
@@ -219,7 +220,7 @@ def main():
             shown = pane("Desktop toggle shown fixture")
             prior_hidden = pane("Desktop toggle prior hidden fixture")
             user.ShowWindow(prior_hidden, 0)
-            controller = next(hwnd for hwnd, title, _ in startup.owned_windows(process.pid)
+            controller = next(hwnd for hwnd, title, _ in owned_windows(process.pid)
                 if title == "LucidDesk Hybrid Controller")
             old_time = (kernel.GetTickCount() - 5_000) & 0xFFFFFFFF
             assert user.PostMessageW(controller, 0x8000 + 0x4a3, view, old_time)
@@ -314,7 +315,7 @@ def main():
             crash_monitor = None
             if args.with_monitor:
                 crash_monitor = wait(lambda: next((hwnd for pid in children(process.pid)
-                    for hwnd, title, _ in startup.owned_windows(pid)
+                    for hwnd, title, _ in owned_windows(pid)
                     if title.startswith("LucidDesk — ")), None), "Crash fixture monitor missing")
             double_click(view if user.IsWindowVisible(view) else parent, point)
             wait(lambda: runtime()["desktop_hidden"], "Crash fixture did not hide")

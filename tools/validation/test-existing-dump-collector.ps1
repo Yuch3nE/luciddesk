@@ -15,7 +15,8 @@ try {
     New-Item -ItemType Directory -Path $tempRoot,$archive,$unrelated,$local -Force | Out-Null
     $tempDump = Join-Path $tempRoot 'WER123.tmp.mdmp'
     $outsideDump = Join-Path $testRoot 'outside.dmp'
-    foreach ($path in @($tempDump, $outsideDump, (Join-Path $archive 'app.dmp'), (Join-Path $unrelated 'private.dmp'), (Join-Path $local 'luciddesk.exe.123.dmp'))) {
+    foreach ($path in @($tempDump, $outsideDump, (Join-Path $archive 'app.dmp'), (Join-Path $unrelated 'private.dmp'), (Join-Path $local 'luciddesk.exe.123.dmp'),
+        (Join-Path $local 'explorer.executable.private.dmp'), (Join-Path $local 'other-luciddesk.exe.123.dmp'))) {
         Set-Content -LiteralPath $path -Value 'fixture, not a real dump'
     }
     # WER event XML puts closing tags on lines that start with absolute paths.

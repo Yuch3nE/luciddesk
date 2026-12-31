@@ -3,6 +3,7 @@ param(
     [switch]$LiveDesktop
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'support/cargo-tests.ps1')
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $logs = Join-Path $repo ('target/sync-validation/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
@@ -12,12 +13,12 @@ function Invoke-SyncTest([string]$Name, [string[]]$CargoArgs) {
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     & cargo @CargoArgs *> $log
     $code = $LASTEXITCODE
-    $passed = $code -eq 0 -and (Select-String -LiteralPath $log -Pattern '^test result: ok\. 1 passed; 0 failed; 0 ignored;' -Quiet)
+    $passed = Test-SingleCargoResult -Log $log -ExitCode $code
     $results.Add([pscustomobject]@{
         Name = $Name; ExitCode = $code; Passed = $passed; Seconds = $timer.Elapsed.TotalSeconds
         Arguments = $CargoArgs; Log = $log
     })
-    $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $logs 'results.json') -Encoding utf8
+    ConvertTo-Json -InputObject $results -Depth 5 | Set-Content -LiteralPath (Join-Path $logs 'results.json') -Encoding utf8
     Write-Host "$Name : exit=$code ($([math]::Round($timer.Elapsed.TotalSeconds, 2))s)"
     if (-not $passed) {
         Get-Content -LiteralPath $log -Tail 40

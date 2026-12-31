@@ -1,12 +1,6 @@
 # Exercise the real backup helper with scripted CLI responses; never launch the GUI.
 $ErrorActionPreference = 'Stop'
-$tokens = $null; $errors = $null
-$path = Join-Path $PSScriptRoot 'support/cli-backup.ps1'
-$ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { throw ($errors -join "`n") }
-$helper = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Complete-Backup'}, $false)
-if (-not $helper) { throw 'Complete-Backup helper missing' }
-. ([scriptblock]::Create($helper.Extent.Text))
+. (Join-Path $PSScriptRoot 'support/cli-backup.ps1')
 $root = Join-Path ([IO.Path]::GetTempPath()) ('luciddesk-backup-wait-' + [guid]::NewGuid().ToString('N'))
 $cli = 'Invoke-BackupTestCli'
 function Invoke-BackupTestCli {

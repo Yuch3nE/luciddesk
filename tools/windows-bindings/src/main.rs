@@ -3,20 +3,17 @@ mod projection;
 use std::{fs, path::Path, process::Command};
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    let check = match (args.next().as_deref(), args.next()) {
+        (None, None) => false,
+        (Some("--check"), None) => true,
+        _ => {
+            eprintln!("Usage: luciddesk-windows-bindings [--check]");
+            std::process::exit(2);
+        }
+    };
     let tool = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = tool.join("../..");
-    let check = std::env::args().any(|arg| arg == "--check");
-    let temporary = root.join("target/bindings-check");
-    fs::create_dir_all(&temporary).unwrap();
-
-    let graphics = root.join("app/src/pane/native_graphics/bindings");
-    let dcomp = temporary.join("dcomp.rs");
-    windows_bindgen::builder()
-        .output(&dcomp)
-        .filter_file(tool.join("dcomp.txt"))
-        .write();
-    publish(&graphics.join("dcomp.rs"), &fs::read_to_string(dcomp).unwrap(), check);
-
     let metadata = root.join("target/windows-bindings-metadata");
     let win32 = metadata.join("Windows.Win32.winmd");
     let wdk = metadata.join("Windows.Wdk.winmd");
@@ -26,8 +23,21 @@ fn main() {
         "Run tools/windows-bindings/fetch-metadata.ps1 first"
     );
 
+    // Keep all intermediate output private to this run, including rustfmt inputs.
+    let staging = tempfile::Builder::new()
+        .prefix("bindings-")
+        .tempdir_in(root.join("target").canonicalize().unwrap())
+        .unwrap();
+    let temporary = staging.path();
+    let dcomp = temporary.join("dcomp.rs");
+    windows_bindgen::builder()
+        .output(&dcomp)
+        .filter_file(tool.join("dcomp.txt"))
+        .write();
+    let dcomp = fs::read_to_string(dcomp).unwrap();
+
     // Package output selects the upstream legacy projection for the pinned Win32 metadata.
-    let typed = tempfile::tempdir_in(temporary.canonicalize().unwrap()).unwrap();
+    let typed = tempfile::tempdir_in(temporary).unwrap();
     fs::write(typed.path().join("Cargo.toml"), "[features]\n").unwrap();
     windows_bindgen::builder()
         .inputs([&win32, &wdk, &winrt])
@@ -43,7 +53,7 @@ fn main() {
             "Windows.Win32.System.Ole.IDropSource",
             "Windows.Win32.System.Ole.IDropTarget",
             "Windows.Win32.System.Ole.IObjectWithSite",
-        "Windows.Win32.System.Ole.IOleWindow",
+            "Windows.Win32.System.Ole.IOleWindow",
             "Windows.Win32.System.WinRT.Graphics.Direct2D.IGraphicsEffectD2D1Interop",
             "Windows.Win32.UI.Shell.IContextMenu",
             "Windows.Win32.UI.Shell.IContextMenu2",
@@ -58,14 +68,9 @@ fn main() {
     prepend_generated_header(&mut generated);
     adapt_context_menu(&mut generated);
     adapt_filter_strings(&mut generated);
-    let generated = format_file(&temporary.join("winapi.rs"), &generated);
-    publish(
-        &root.join("crates/luciddesk-winapi/src/bindings.rs"),
-        &generated,
-        check,
-    );
+    let winapi = format_file(&temporary.join("winapi.rs"), &generated);
 
-    let raw = tempfile::tempdir_in(temporary.canonicalize().unwrap()).unwrap();
+    let raw = tempfile::tempdir_in(temporary).unwrap();
     fs::write(raw.path().join("Cargo.toml"), "[features]\n").unwrap();
     windows_bindgen::builder()
         .input(win32)
@@ -79,10 +84,22 @@ fn main() {
     preserve_com_import(&mut generated);
     prepend_generated_header(&mut generated);
     restore_raw_input_pointers(&mut generated);
-    let generated = format_file(&temporary.join("winapi-sys.rs"), &generated);
+    let sys = format_file(&temporary.join("winapi-sys.rs"), &generated);
+
+    // Do not overwrite any checked-in files until all three projections succeeded.
+    publish(
+        &root.join("app/src/pane/native_graphics/bindings/dcomp.rs"),
+        &dcomp,
+        check,
+    );
+    publish(
+        &root.join("crates/luciddesk-winapi/src/bindings.rs"),
+        &winapi,
+        check,
+    );
     publish(
         &root.join("crates/luciddesk-winapi-sys/src/bindings.rs"),
-        &generated,
+        &sys,
         check,
     );
 }
@@ -175,13 +192,13 @@ fn adapt_filter_strings(generated: &mut String) {
 }
 
 fn publish(destination: &Path, generated: &str, check: bool) {
-    if check {
+    let unchanged = fs::read(destination).is_ok_and(|bytes| bytes == generated.as_bytes());
+    if !unchanged {
         assert!(
-            fs::read(destination).unwrap() == generated.as_bytes(),
+            !check,
             "stale generated bindings at {}",
             destination.display()
         );
-    } else {
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::write(destination, generated).unwrap();
     }
@@ -189,6 +206,12 @@ fn publish(destination: &Path, generated: &str, check: bool) {
         "{} ({} bytes, {})",
         destination.display(),
         generated.len(),
-        if check { "verified" } else { "generated" }
+        if check {
+            "verified"
+        } else if unchanged {
+            "unchanged"
+        } else {
+            "generated"
+        }
     );
 }

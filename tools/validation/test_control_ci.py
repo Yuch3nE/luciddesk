@@ -26,6 +26,11 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(code=code, passed=passed, ignored=ignored):
                 self.assertEqual(control_ci.batch_passed(result, 3), valid)
 
+    def test_batch_rejects_ambiguous_output(self):
+        summary = "test result: ok. 1 passed; 0 failed; 0 ignored;"
+        result = SimpleNamespace(returncode=0, stdout=summary + "\n" + summary)
+        self.assertFalse(control_ci.batch_passed(result, 1))
+
     def test_selects_tests_only_and_preserves_exact_names(self):
         listing = "group::one: test\ngroup::two: test\ngroup::bench: benchmark\nother::one: test\n3 tests, 1 benchmark"
         self.assertEqual(control_ci.select_tests(listing, ("group::",)), ["group::one", "group::two"])

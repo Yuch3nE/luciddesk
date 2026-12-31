@@ -9,11 +9,57 @@ import zipfile
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", *args], text=True)
+    return subprocess.check_output(["gh", *args], encoding="utf-8")
 
 
 def standard_zip_pattern(version):
     return rf"LucidDesk-{re.escape(version)}-(?:windows-x64-standard|[0-9a-f]{{7,40}}-windows-x64-[0-9-]+)\.zip"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(stream):
+    sha = hashlib.sha256()
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        sha.update(block)
+    return sha.hexdigest()
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return digest(stream)
+
+
+def verify_zip(archive, version, sha):
+    with zipfile.ZipFile(archive) as zipped:
+        names = [item.filename for item in zipped.infolist() if not item.is_dir()]
+        manifests = [name for name in names if name.endswith("/build.json")]
+        require(len(manifests) == 1, f"{archive.name}: expected one build.json")
+        contents = set(names)
+        require(len(contents) == len(names), f"{archive.name}: duplicate ZIP entry")
+        manifest = json.loads(zipped.read(manifests[0]).decode("utf-8-sig"))
+        require(manifest["version"] == version, f"{archive.name}: version mismatch")
+        revision = manifest["revision"]
+        require(re.fullmatch(r"[0-9a-f]{7,40}", revision) and sha.startswith(revision),
+                f"{archive.name}: revision mismatch")
+        require(manifest["uncommittedChanges"] is False, f"{archive.name}: dirty build")
+        require(manifest["portable"] is archive.name.endswith("-portable.zip"),
+                f"{archive.name}: edition mismatch")
+        prefix = manifests[0].removesuffix("build.json")
+        listed = {manifests[0]}
+        for entry in manifest["files"]:
+            name = prefix + entry["file"]
+            require(name not in listed, f"{archive.name}: duplicate manifest entry {name}")
+            require(name in contents, f"{archive.name}: missing ZIP entry {name}")
+            listed.add(name)
+            with zipped.open(name) as stream:
+                require(digest(stream) == entry["sha256"], f"{archive.name}: hash mismatch for {name}")
+        # Older builds did not inventory the manuals and portable marker.
+        if manifest.get("completeFileList"):
+            require(contents == listed, f"{archive.name}: ZIP contents differ from build.json")
 
 
 def verify_packages(root, tag, sha):
@@ -21,7 +67,8 @@ def verify_packages(root, tag, sha):
     files = sorted(path for path in root.rglob("*") if path.is_file())
     archives = [path for path in files if path.name.endswith((".zip", "-setup.exe", ".msi"))]
     # CI contains two ZIPs and EXE; optionally accept builds that also include MSI.
-    assert len(archives) in (3, 4) and len(files) == 2 * len(archives), "Expected packages and matching checksums"
+    require(len(archives) in (3, 4) and len(files) == 2 * len(archives),
+            "Expected packages and matching checksums")
     expected_names = [
         standard_zip_pattern(version),
         rf"LucidDesk-{re.escape(version)}-windows-x64-portable\.zip",
@@ -30,39 +77,28 @@ def verify_packages(root, tag, sha):
     if len(archives) == 4:
         expected_names.append(rf"LucidDesk-{re.escape(version)}-windows-x64\.msi")
     for pattern in expected_names:
-        assert sum(bool(re.fullmatch(pattern, path.name)) for path in archives) == 1
+        require(sum(bool(re.fullmatch(pattern, path.name)) for path in archives) == 1,
+                f"Expected one package matching {pattern}")
     for archive in archives:
         checksum = archive.with_name(archive.name + ".sha256")
         expected, filename = checksum.read_text(encoding="utf-8-sig").strip().split(maxsplit=1)
-        assert filename.lstrip(" *") == archive.name, "Checksum filename mismatch"
-        assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected.lower()
+        require(filename.lstrip(" *") == archive.name, f"{checksum.name}: checksum filename mismatch")
+        require(file_digest(archive) == expected.lower(), f"{archive.name}: checksum mismatch")
         if archive.suffix == ".zip":
-            with zipfile.ZipFile(archive) as zipped:
-                manifests = [name for name in zipped.namelist() if name.endswith("/build.json")]
-                assert len(manifests) == 1
-                manifest = json.loads(zipped.read(manifests[0]).decode("utf-8-sig"))
-                assert manifest["version"] == version
-                assert re.fullmatch(r"[0-9a-f]{7,40}", manifest["revision"])
-                assert sha.startswith(manifest["revision"])
-                assert not manifest["uncommittedChanges"]
-                assert manifest["portable"] == archive.name.endswith("-portable.zip")
-                prefix = manifests[0].removesuffix("build.json")
-                for entry in manifest["files"]:
-                    data = zipped.read(prefix + entry["file"])
-                    assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+            verify_zip(archive, version, sha)
     return files
 
 
 def main():
     tag, run_id, sha = (os.environ[name] for name in ("RELEASE_TAG", "SOURCE_RUN_ID", "SOURCE_SHA"))
-    assert re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid version tag"
-    assert run_id.isdecimal() and re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid source build"
+    require(re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid version tag")
+    require(re.fullmatch(r"[0-9]+", run_id) and re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid source build")
     run = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
-    assert run["status"] == "completed" and run["conclusion"] == "success"
-    assert run["head_sha"] == sha and run["path"] == ".github/workflows/build.yml"
-    assert run["head_repository"]["full_name"] == os.environ["GH_REPO"]
+    require(run["status"] == "completed" and run["conclusion"] == "success", "Build did not succeed")
+    require(run["head_sha"] == sha and run["path"] == ".github/workflows/build.yml", "Unexpected source build")
+    require(run["head_repository"]["full_name"] == os.environ["GH_REPO"], "Unexpected source repository")
     release = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/releases/tags/{tag}"))
-    assert not release["draft"], "Expected a published release"
+    require(not release["draft"], "Expected a published release")
     if any(asset["name"] == "update.json" for asset in release["assets"]):
         raise ValueError("Refreshing these packages would invalidate a legacy signed update manifest")
     files = verify_packages(Path("artifacts"), tag, sha)
@@ -78,8 +114,8 @@ def main():
     by_name = {asset["name"]: asset for asset in published["assets"]}
     for path in files:
         asset = by_name[path.name]
-        assert asset["size"] == path.stat().st_size
-        assert asset["digest"] == "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        require(asset["size"] == path.stat().st_size, f"{path.name}: published size mismatch")
+        require(asset["digest"] == "sha256:" + file_digest(path), f"{path.name}: published digest mismatch")
     note = (f"<!-- refreshed-build -->\n"
             f"下载包已更新 / Packages refreshed: [`{sha[:7]}`](https://github.com/{os.environ['GH_REPO']}/commit/{sha})"
             f" · [CI #{run_id}]({run['html_url']})\n<!-- /refreshed-build -->")
@@ -87,8 +123,9 @@ def main():
     Path("release-notes.md").write_text(body.rstrip() + "\n\n" + note + "\n", encoding="utf-8")
     gh("release", "edit", tag, "--notes-file", "release-notes.md")
     old_pattern = standard_zip_pattern(tag.removeprefix("v")) + r"(?:\.sha256)?"
+    uploaded = {path.name for path in files}
     for asset in release["assets"]:
-        if asset["name"] not in {path.name for path in files} and re.fullmatch(old_pattern, asset["name"]):
+        if asset["name"] not in uploaded and re.fullmatch(old_pattern, asset["name"]):
             gh("release", "delete-asset", tag, asset["name"], "--yes")
     print(f"Updated {tag} with {len(files)} verified assets from {sha}. Tag unchanged.")
 

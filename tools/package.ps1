@@ -26,16 +26,16 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $previousRevision = $env:LUCIDDESK_BUILD_REVISION
 Push-Location -LiteralPath $repoRoot
 try {
+    . (Join-Path $PSScriptRoot 'packaging/installer-tooling.ps1')
     # Fail before compiling when a requested installer cannot be produced.
     if ($Installer -and $InstallerFormat -in @('Exe', 'Both')) {
-        if (-not $InnoCompiler) { $InnoCompiler = Join-Path $repoRoot 'target/tooling/inno-7.1.1/ISCC.exe' }
+        if (-not $InnoCompiler) { $InnoCompiler = (Get-InnoTooling).Compiler }
         if (-not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
             throw 'Run ./tools/ensure-inno.ps1 first, or pass -InnoCompiler <ISCC.exe>.'
         }
         $InnoCompiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
     }
     if ($Installer -and $InstallerFormat -in @('Msi', 'Both')) {
-        . (Join-Path $PSScriptRoot 'packaging/installer-tooling.ps1')
         $wixTools = Get-WixTooling
         & $wixTools.Compiler --version | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'WiX cannot run. Check the installed .NET runtime.' }
@@ -117,8 +117,7 @@ try {
         }
         $agentFiles = & (Join-Path $PSScriptRoot 'packaging/stage-agent-payload.ps1') -SourceRoot $repoRoot -Destination $stage
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/Refresh-App-Icon.ps1') -Destination $stage
-        $readme = if ($isPortable) { 'docs\portable.md' } else { 'docs\package.md' }
-        Copy-Item -LiteralPath (Join-Path $repoRoot $readme) -Destination (Join-Path $stage 'README.md')
+        & (Join-Path $PSScriptRoot 'packaging/stage-guides.ps1') -Destination $stage -Portable:$isPortable
         if ($isPortable) {
             'LucidDesk portable mode: store configuration in ./data.' | Set-Content -LiteralPath (Join-Path $stage 'portable') -Encoding ASCII
         }
@@ -127,22 +126,7 @@ try {
                 Copy-Item -LiteralPath $_.FullName -Destination $stage
             }
         }
-        foreach ($manual in @('usage.md', 'usage.en.md')) {
-            # Manuals live under docs/ in the repo but beside the changelog in ZIPs.
-            $manualText = Get-Content -LiteralPath (Join-Path $repoRoot "docs\$manual") -Raw
-            $manualText.Replace('(../CHANGELOG', '(CHANGELOG') | Set-Content -LiteralPath (Join-Path $stage $manual) -Encoding utf8
-        }
-        Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\brand.md') -Destination (Join-Path $stage 'brand.md')
-        foreach ($guide in @('installer.md', 'portable.md')) {
-            Copy-Item -LiteralPath (Join-Path $repoRoot "docs\$guide") -Destination (Join-Path $stage $guide)
-        }
         Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE')
-        foreach ($policy in @('PRIVACY.md', 'PRIVACY.en.md')) {
-            Copy-Item -LiteralPath (Join-Path $repoRoot $policy) -Destination $stage
-        }
-        foreach ($changelog in @('CHANGELOG.md', 'CHANGELOG.en.md')) {
-            Copy-Item -LiteralPath (Join-Path $repoRoot $changelog) -Destination (Join-Path $stage $changelog)
-        }
         # Older manifests omitted the top-level guides. Record every shipped
         # file except the manifest itself, including the portable marker.
         $tracked = @($files) + @($agentFiles) + @($pluginFiles)

@@ -11,10 +11,7 @@ if (Get-Process luciddesk -ErrorAction SilentlyContinue) { throw 'LucidDesk is a
 $cli = Join-Path $build 'luciddesk-cli.exe'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../../target/cli-e2e-$([guid]::NewGuid().ToString('N'))"))
 [IO.Directory]::CreateDirectory($root) | Out-Null
-function Get-SharedHash([string]$Path) {
-    $stream = [IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-    try { return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) } finally { $stream.Dispose() }
-}
+. (Join-Path $PSScriptRoot 'support/cli-idle-state.ps1')
 function Invoke-Cli([string[]]$Command, [switch]$AllowConflict) {
     $raw = & $cli @Command --data-dir $root --json
     $code = $LASTEXITCODE
@@ -112,7 +109,6 @@ try {
     }
     # Earlier pane mutations and startup discovery can still schedule saves.
     # Establish a quiet baseline before attributing disk changes to read-only calls.
-    . (Join-Path $PSScriptRoot 'support/cli-idle-state.ps1')
     $null = Wait-CliIdleSnapshot -ReadState {
         $state = Invoke-Cli @('status')
         $backupState = Invoke-Cli @('backup','list')
@@ -351,7 +347,8 @@ try {
         $null = Invoke-Plan @(@{op='pane.remove';pane_id=$restartPane})
         @{result='passed';old_instance=$oldContext.instance_id;new_instance=$restarted.context.instance_id;receipt_unknown=$true;token_expired=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'restart-result.json')
     }
-    & (Join-Path $PSScriptRoot 'support/cli-backup.ps1')
+    . (Join-Path $PSScriptRoot 'support/cli-backup.ps1')
+    Invoke-CliBackupScenario
     if ($IdleSeconds -gt 0) { & (Join-Path $PSScriptRoot 'support/cli-idle.ps1') }
     # Startup can precede desktop attachment, and recovery replaces the process.
     $status = Invoke-Cli @('status')

@@ -3,6 +3,10 @@
 Test app data is isolated; existing user data is hashed before/after.
 MSI lifecycle coverage lives in test-installer.ps1.
 """
+if not __debug__:
+    raise SystemExit("This live test needs assertions. Disable Python -O and PYTHONOPTIMIZE.")
+
+
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -101,7 +105,11 @@ def unload_test(args, root, checks):
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    sha = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            sha.update(block)
+    return sha.hexdigest()
 
 
 def snapshot(path):
@@ -124,7 +132,8 @@ def extract(archive, destination):
                 continue
             target = destination / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(package.read(info))
+            with package.open(info) as source, target.open("wb") as output:
+                shutil.copyfileobj(source, output)
     build = verify_payload(destination)
     assert build["portable"] is True and (destination / "portable").is_file(), archive
     return build["version"]
