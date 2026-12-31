@@ -122,7 +122,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                     style_input = None;
                                 } else {
                                     window::defer_error(0, "pane.panel-settings",
-                                        crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100").into());
+                                        crate::i18n::text("ui-invalid-hex-color").into());
                                 }
                             }
                             _ => return Some(0),

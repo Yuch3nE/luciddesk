@@ -26,7 +26,7 @@ pub(crate) fn load(width: i32, height: i32) -> Result<Icon, String> {
         )
     };
     if icon.is_null() {
-        Err(crate::i18n::format("ui-could-not-load-app-icon", &[("arg0", format!("{}", std::io::Error::last_os_error()))]))
+        Err(crate::i18n::format("ui-could-not-load-app-icon", &[("error", format!("{}", std::io::Error::last_os_error()))]))
     } else {
         Ok(unsafe { Icon::new(HICON(icon)) })
     }

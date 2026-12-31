@@ -136,8 +136,8 @@ mod tests {
                 assert_eq!(i18n::text(key), localized);
                 assert_eq!(diagnostic("  "), i18n::english("error-unknown", &[]));
                 for (key, arg) in [
-                    ("ui-could-not-load-app-icon", "arg0"),
-                    ("ui-could-not-save-group", "e"),
+                    ("ui-could-not-load-app-icon", "error"),
+                    ("ui-could-not-save-group", "error"),
                     ("update-recovery-required", "folder"),
                     ("ui-could-not-open-powertoys-peek", "error"),
                     ("ui-cannot-read-folder-check-the-path-and-permissions-n", "error"),
@@ -162,7 +162,7 @@ mod tests {
             assert!(diagnostic(&error).contains(expected));
             for locale in 0..7 {
                 i18n::with_locale(locale, || {
-                    let visible = i18n::format("ui-could-not-save-group", &[("e", error.clone())]);
+                    let visible = i18n::format("ui-could-not-save-group", &[("error", error.clone())]);
                     let detail = diagnostic(&visible);
                     assert!(detail.contains(expected) && !detail.contains(cause), "{detail}");
                 });

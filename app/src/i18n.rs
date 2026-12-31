@@ -339,7 +339,7 @@ mod tests {
         }
         let rollback = format_locale(0, "ui-restore-failed-rollback-failed-previous-backup", &[
             ("error", "restore HRESULT=0x80070005".into()),
-            ("e", "rollback HRESULT=0x80070020".into()), ("arg0", path.into()),
+            ("rollback_error", "rollback HRESULT=0x80070020".into()), ("backup_path", path.into()),
         ]);
         assert!(rollback.contains("\nrestore HRESULT=0x80070005\n\n"));
         assert!(rollback.contains("\nrollback HRESULT=0x80070020\n\n"));
@@ -347,21 +347,21 @@ mod tests {
     }
 
     #[test]
-    fn backup_failure_translations_preserve_status_marker_and_details() {
-        // Settings classifies backup failures using the localized ui-failed marker.
-        for locale in 0..SOURCES.len() {
-            let marker = format_locale(locale, "ui-failed", &[]);
+    fn backup_failure_translations_separate_details_and_keep_failure_text() {
+        const FAILURE: [&str; SOURCES.len()] =
+            ["失败", "失敗", "Failed", "失敗", "실패", "Fehlgeschlagen", "Ошибка"];
+        for (locale, marker) in FAILURE.iter().enumerate() {
             for (id, args) in [
                 ("backup-task-failed", vec![("error", "backup error 0x80070005".into())]),
-                ("configuration-operation-failed", vec![("e", "configuration error 0x80070020".into())]),
+                ("configuration-operation-failed", vec![("error", "configuration error 0x80070020".into())]),
                 ("ui-restore-failed-rollback-failed-previous-backup", vec![
                     ("error", "restore error 0x80070005".into()),
-                    ("e", "rollback error 0x80070020".into()),
-                    ("arg0", "C:\\Backups\\配置.db".into()),
+                    ("rollback_error", "rollback error 0x80070020".into()),
+                    ("backup_path", "C:\\Backups\\配置.db".into()),
                 ]),
             ] {
                 let message = format_locale(locale, id, &args);
-                assert!(message.contains(&marker), "{locale}/{id}: {message}");
+                assert!(message.lines().next().is_some_and(|line| line.contains(*marker)), "{locale}/{id}: {message}");
                 for (_, value) in &args {
                     assert!(message.contains(&format!("\n{value}")), "{locale}/{id}: {message}");
                     assert_eq!(message.matches(value.as_str()).count(), 1);

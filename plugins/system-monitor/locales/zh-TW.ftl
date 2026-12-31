@@ -16,6 +16,7 @@ monitor-select-disk = 磁碟
 monitor-select-gpu = 顯示卡
 monitor-auto = 自動選擇
 monitor-unavailable = 暫時無法取得
+monitor-device-missing = 所選裝置不可用
 monitor-collecting = 取樣中
 monitor-total-cpu = 總使用率
 monitor-read = 讀取

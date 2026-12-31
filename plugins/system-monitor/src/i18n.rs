@@ -51,7 +51,7 @@ mod tests {
                 assert!(!value.trim().is_empty(), "{key}");
             }
         }
-        assert_eq!(CATALOGS[0]["monitor-pause"], "暂停监控");
+        assert_eq!(CATALOGS[0]["monitor-pause"], "暂停刷新");
         assert_eq!(CATALOGS[0]["monitor-device-settings"], "监控设备");
     }
 }

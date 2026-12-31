@@ -206,7 +206,7 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
                         .to_string_lossy()
                         .into_owned()
                 })
-                .unwrap_or_else(|| crate::i18n::text("ui-new-group").into()),
+                .unwrap_or_else(|| crate::i18n::text("ui-new-panel-title").into()),
             display_layout::new_pane(&s.workspace, search),
         );
         panel.set_folder(path.clone());

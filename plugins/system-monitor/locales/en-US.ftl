@@ -16,6 +16,7 @@ monitor-select-disk = Disk
 monitor-select-gpu = GPU
 monitor-auto = Automatic
 monitor-unavailable = Unavailable
+monitor-device-missing = Selected device unavailable
 monitor-collecting = Collecting
 monitor-total-cpu = Total utilization
 monitor-read = Read

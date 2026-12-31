@@ -2450,6 +2450,13 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
     assert!(!has_hint(&on, "ui-panel-text-description"));
     assert!(has_hint(&on, "ui-panel-text-protected-description"));
     assert!(!has_hint(&off, "ui-panel-text-protected-description"));
+    let panel = Panel::new(PanelId::new(987_654), "Panel", RectDip::default());
+    let mut panel_scene = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
+    {
+        let mut form = super::components::SettingsForm::new(&mut panel_scene, 940.0, "");
+        layout::panel_text(&mut form, PaneOptions { text_protection: false, ..Default::default() }, &panel, false);
+    }
+    assert!(has_hint(&panel_scene, "ui-panel-text-description"));
     assert_eq!(off.cards.len(), on.cards.len());
     assert_eq!(off.cards.len(), forced.cards.len());
     assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);

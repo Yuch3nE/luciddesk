@@ -334,7 +334,7 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 
 沿用 `plan preview`、`plan apply`、`request get` 与相同 request ID 重试规则。设置回执 `scope` 为 `settings`。`commit_status:committed` 只确认保存；检查 `presentation_status:applied` 才能确认此次生效处理完成。若为 `failed`，读取 `presentation_error`，配置仍已保存，不应重新执行原提交；修复依赖后可使用新上下文提交同值设置重新尝试生效。快捷键冲突、缺少 Everything 或预览提供程序都会明确报告。界面重绘使用正常消息循环。
 
-`settings get` 的 `runtime` 同时返回当前日志等级、图标缩放、圆角、搜索窗口可见性、预览实际启用状态与快捷键状态。窗口外观更新保留普通/文件夹面板实例及临时收起状态；改变图标缩放会重置网格滚动，和 GUI 操作一致。
+`settings get` 的 `runtime` 同时返回当前日志级别、图标缩放、圆角、搜索窗口可见性、预览实际启用状态与快捷键状态。窗口外观更新保留桌面面板和文件夹面板实例及临时收起状态；改变图标缩放会重置网格滚动，和 GUI 操作一致。
 
 ## 显示器与面板几何
 

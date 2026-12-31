@@ -160,7 +160,7 @@ pub(super) fn add(
             return Err(crate::i18n::text("ui-only-group-panels-support-tabs").into());
         }
         let next = next_panel_id(&s)?;
-        let mut panel = Panel::new(next, crate::i18n::text("ui-new-group"), source.rect());
+        let mut panel = Panel::new(next, crate::i18n::text("ui-new-panel-title"), source.rect());
         layout_defaults::Mode::load(&s.store)?.apply(&mut panel);
         let previous = s.workspace.clone();
         s.workspace.add_panel(panel).map_err(|e| e.to_string())?;

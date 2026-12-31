@@ -484,7 +484,7 @@ impl Search {
                 self.failed = false;
                 self.hovered = None;
                 self.status = if self.entries.is_empty() {
-                    Some(crate::i18n::text("ui-no-matching-files-found").into())
+                    Some(crate::i18n::text("ui-no-matching-files").into())
                 } else {
                     None
                 };
@@ -668,9 +668,9 @@ impl Search {
             return crate::i18n::text("ui-loading-failed-click-to-retry").into();
         }
         if self.selection.is_empty() {
-            crate::i18n::format("ui-results", &[("arg0", format!("{}", self.total))])
+            crate::i18n::format("ui-results", &[("count", format!("{}", self.total))])
         } else {
-            crate::i18n::format("ui-results-selected", &[("arg0", format!("{}", self.total)), ("arg1", format!("{}", self.selection.len()))])
+            crate::i18n::format("ui-results-selected", &[("total", format!("{}", self.total)), ("selected", format!("{}", self.selection.len()))])
         }
     }
 }

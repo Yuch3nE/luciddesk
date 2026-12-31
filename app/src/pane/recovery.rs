@@ -103,7 +103,7 @@ impl Message {
                     // Reload and rollback can return a resolved error. File paths
                     // and user data in the other arguments must remain verbatim.
                     let text = match value {
-                        Self::Text(text) if diagnostic && matches!(*name, "error" | "e") => crate::error_report::diagnostic(text),
+                        Self::Text(text) if diagnostic && matches!(*name, "error" | "rollback_error") => crate::error_report::diagnostic(text),
                         _ => value.render_with(diagnostic),
                     };
                     (*name, text)
@@ -635,7 +635,7 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
                 let current = view(&state.borrow());
                 let message = current.records.first().map_or_else(
                     || Message::key("ui-no-backup-history"),
-                    |record| Message::format("ui-last-backup", [("arg0", record.date.clone().into())]),
+                    |record| Message::format("ui-last-backup", [("date", record.date.clone().into())]),
                 );
                 set_status(state, Status::Info(message));
             }
@@ -786,7 +786,7 @@ fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<(), Message> 
         let path = save_snapshot(&snapshot, &directory, kind)?;
         let warning = if automatic { cleanup(&directory, kind, policy.keep, &path) } else { None };
         let message = Message::format("ui-backup-completed", [
-            ("arg0", Message::key(kind.key())),
+            ("kind", Message::key(kind.key())),
             ("warning", warning.unwrap_or_else(|| String::new().into())),
         ]);
         Ok(Outcome::BackupSaved(message, revision))
@@ -820,10 +820,10 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
     let missing = if input.missing.is_empty() {
         String::new()
     } else {
-        crate::i18n::format("ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept", &[("arg0", format!("{}", input.missing.join("\n")))])
+        crate::i18n::format("ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept", &[("paths", format!("{}", input.missing.join("\n")))])
     };
     let version = input.version.as_deref().unwrap_or_else(|| crate::i18n::text("ui-legacy-backup"));
-    let text = crate::i18n::format("ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres", &[("arg0", input.count.to_string()), ("arg1", version.into()), ("arg2", input.original.display().to_string()), ("missing", missing)]);
+    let text = crate::i18n::format("ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres", &[("panel_count", input.count.to_string()), ("version", version.into()), ("backup_path", input.original.display().to_string()), ("missing", missing)]);
     if !crate::error_report::confirm(owner, crate::i18n::text("ui-restore-backup"), &text)
     {
         state
@@ -858,7 +858,7 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
         })
     })();
     if let Err(e) = result {
-        set_status(state, Status::Failed(Message::format("ui-restore-not-performed", [("e", e)])));
+        set_status(state, Status::Failed(Message::format("ui-restore-not-performed", [("error", e)])));
     }
 }
 fn apply_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput, rollback: PathBuf, revision: u64) {
@@ -907,11 +907,11 @@ impl RestoreFailure {
         let error = Message::Text(self.error.clone());
         if let Some(e) = &self.rollback_error {
             return Message::format("ui-restore-failed-rollback-failed-previous-backup", [
-                ("error", error), ("e", e.clone().into()), ("arg0", rollback.display().to_string().into()),
+                ("error", error), ("rollback_error", e.clone().into()), ("backup_path", rollback.display().to_string().into()),
             ]);
         }
         match self.status {
-            RestoreStatus::NotCommitted => Message::format("ui-restore-not-performed", [("e", error)]),
+            RestoreStatus::NotCommitted => Message::format("ui-restore-not-performed", [("error", error)]),
             RestoreStatus::RolledBack => Message::format("ui-restore-failed-rolled-back", [("error", error)]),
             _ => Message::format("backup-task-failed", [("error", error)]),
         }
@@ -992,7 +992,7 @@ pub(super) fn request_with_success(
                 Err(e) => {
                     let detail = e.render();
                     let diagnostic = e.diagnostic();
-                    update_status(&state, Status::Failed(Message::format("configuration-operation-failed", [("e", e)])));
+                    update_status(&state, Status::Failed(Message::format("configuration-operation-failed", [("error", e)])));
                     let owner = state.borrow().settings.as_ref().map_or(0, |w| w.hwnd() as isize);
                     crate::error_report::with_detail(owner, event.error_component(),
                         crate::i18n::text("error-operation-title"), &detail, &diagnostic);
@@ -1138,7 +1138,7 @@ fn export(state: &Rc<RefCell<PaneApp>>, source: Option<&Path>, path: PathBuf) ->
             BackupExport::Snapshot(capture) => (finish_snapshot(capture)?, None),
         };
         snapshot.export_backup_replace(&path)?;
-        Ok(Outcome::Saved(Message::format("ui-exported", [("arg0", path.display().to_string().into())])))
+        Ok(Outcome::Saved(Message::format("ui-exported", [("path", path.display().to_string().into())])))
     })
 }
 
@@ -1185,15 +1185,15 @@ fn ensure_distinct_backup_destination(
 mod tests {
     #[test]
     fn nested_backup_failures_render_separately_for_the_ui_and_the_log() {
-        let message = Message::format("configuration-operation-failed", [("e", Message::key("backup-config-missing"))]);
+        let message = Message::format("configuration-operation-failed", [("error", Message::key("backup-config-missing"))]);
         let english = crate::i18n::english("configuration-operation-failed",
-            &[("e", crate::i18n::english("backup-config-missing", &[]))]);
+            &[("error", crate::i18n::english("backup-config-missing", &[]))]);
         for locale in 0..7 {
             crate::i18n::with_locale(locale, || {
                 assert!(message.render().contains(crate::i18n::text("backup-config-missing")));
                 assert_eq!(message.diagnostic(), english);
                 let resolved = crate::i18n::text("backup-config-missing").to_owned().into();
-                let nested = Message::format("configuration-operation-failed", [("e", resolved)]);
+                let nested = Message::format("configuration-operation-failed", [("error", resolved)]);
                 assert_eq!(nested.diagnostic(), english);
             });
         }
@@ -1685,7 +1685,7 @@ mod tests {
             cleanup(root.path(), BackupKind::Automatic, 1, protected)
                 .unwrap()
                 .render()
-                .contains("清理失败")
+                .contains("未能删除")
         );
         drop(held);
     }

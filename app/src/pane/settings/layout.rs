@@ -83,11 +83,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
             let status = show_hotkey::status();
             form.shortcut(
                 crate::i18n::text("ui-global-shortcut"),
-                if status.is_empty() {
-                    crate::i18n::text("ui-works-globally-esc-cancels-recording")
-                } else {
-                    &status
-                },
+                &status,
                 &show_hotkey::label(settings.show_panels_shortcut),
                 Action::ShowPanelsShortcut,
                 Action::ShowPanelsReset,
@@ -679,9 +675,7 @@ fn text_readability(
                 panel.pane_options().unwrap_or_default().inherits_text(),
             );
         }
-        let description = if panel.is_some() {
-            ""
-        } else if options.text_protection {
+        let description = if options.text_protection {
             crate::i18n::text("ui-panel-text-protected-description")
         } else {
             crate::i18n::text("ui-panel-text-description")
@@ -783,7 +777,7 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
     form.preview(
         &crate::i18n::format(
             "ui-panel-preview",
-            &[("arg0", format!("{}", (opacity * 100.0).round() as u8))],
+            &[("opacity", format!("{}", (opacity * 100.0).round() as u8))],
         ),
         color,
         opacity,
@@ -1587,9 +1581,9 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
             &crate::i18n::format(
                 "ui-total",
                 &[
-                    ("arg0", (offset / BACKUP_PAGE_SIZE + 1).to_string()),
-                    ("arg1", view.records.len().div_ceil(BACKUP_PAGE_SIZE).to_string()),
-                    ("arg2", view.records.len().to_string()),
+                    ("page", (offset / BACKUP_PAGE_SIZE + 1).to_string()),
+                    ("pages", view.records.len().div_ceil(BACKUP_PAGE_SIZE).to_string()),
+                    ("count", view.records.len().to_string()),
                 ],
             ),
             (Action::BackupPage(-1), offset > 0),

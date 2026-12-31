@@ -16,6 +16,7 @@ monitor-select-disk = Диск
 monitor-select-gpu = Видеокарта
 monitor-auto = Автоматически
 monitor-unavailable = Недоступно
+monitor-device-missing = Выбранное устройство недоступно
 monitor-collecting = Сбор данных
 monitor-total-cpu = Общая загрузка
 monitor-read = Чтение

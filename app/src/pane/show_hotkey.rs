@@ -15,7 +15,7 @@ pub(super) fn settings(store: &WorkspaceStore) -> Shortcut {
 fn check_preview_conflict(value: Shortcut) -> Result<(), String> {
     let preview = peek::settings();
     if preview.enabled && value.key == preview.key && value.modifiers == preview.modifiers {
-        return Err(peek::conflict_error());
+        return Err(crate::i18n::text("ui-shortcut-conflict-with-preview").into());
     }
     Ok(())
 }
@@ -148,9 +148,9 @@ impl Registration {
         if self.desired.is_none() {
             crate::i18n::text("show-panels-disabled").into()
         } else if self.registered {
-            crate::i18n::text("ui-works-globally-esc-cancels-recording").into()
+            crate::i18n::text("ui-global-shortcut-active").into()
         } else {
-            crate::i18n::format("ui-is-unavailable-choose-another-shortcut", &[("arg0", label(self.desired.unwrap()))])
+            crate::i18n::format("ui-is-unavailable-choose-another-shortcut", &[("shortcut", label(self.desired.unwrap()))])
         }
     }
 

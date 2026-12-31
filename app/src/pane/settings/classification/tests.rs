@@ -508,7 +508,7 @@ fn classification_shows_saved_batch_undo_and_reports_the_outcome() {
         assert_preview_button(&body, "organizer-return-to-preview");
         assert_summary(&body, t(title), icon, &[
             (&restored.to_string(), t("organizer-restored")),
-            (&skipped.to_string(), t("organizer-skipped")),
+            (&skipped.to_string(), t("organizer-undo-not-restored")),
         ]);
     }
 }

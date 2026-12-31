@@ -822,7 +822,7 @@ fn save_state(
             folders,
             metadata,
         )
-        .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("e", format!("{}", e))]))?;
+        .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("error", format!("{}", e))]))?;
     shortcut::sync(state);
     state.refresh_panel_settings();
     Ok(())

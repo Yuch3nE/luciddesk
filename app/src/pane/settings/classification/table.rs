@@ -412,7 +412,7 @@ pub(super) fn draw_result(
             };
             draw_summary(
                 scene, bounds, title, Some(icon), None,
-                &[(restored, t("organizer-restored")), (skipped, t("organizer-skipped"))], undo,
+                &[(restored, t("organizer-restored")), (skipped, t("organizer-undo-not-restored"))], undo,
             );
         }
     }

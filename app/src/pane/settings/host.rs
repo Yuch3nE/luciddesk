@@ -475,12 +475,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                                 }
                                 style_input = None;
                             } else {
-                                crate::error_report::input_hint(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"));
+                                crate::error_report::input_hint(hwnd, crate::i18n::text("ui-invalid-hex-color"));
                             }
                         } else if let Some(value) = edited_solid(appearance.1, *percentage, text) {
                             if let Err(error) = handle(&state, selected, Event::Material(value)) { error_in(hwnd as isize, "settings.material", &error); }
                             style_input = None;
-                        } else { crate::error_report::input_hint(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100")); }
+                        } else { crate::error_report::input_hint(hwnd, crate::i18n::text("ui-invalid-hex-color")); }
                     } else { return Some(0); }
                     scene_key = None;
                     common::invalidate(hwnd);

@@ -16,6 +16,7 @@ monitor-select-disk = ディスク
 monitor-select-gpu = GPU
 monitor-auto = 自動選択
 monitor-unavailable = 取得できません
+monitor-device-missing = 選択したデバイスは利用できません
 monitor-collecting = 計測中
 monitor-total-cpu = 全体の使用率
 monitor-read = 読込

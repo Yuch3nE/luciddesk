@@ -9,7 +9,7 @@
 | 你的情况 | 阅读 |
 | --- | --- |
 | 日常安装、更新或卸载 | [安装版](installer.md) |
-| 查看本版更新内容、切换更新线路或核对 SHA-256 | [更新软件](usage.md#检查更新) · [Update LucidDesk](usage.en.md#update-luciddesk) |
+| 查看本版更新内容、切换更新来源或核对 SHA-256 | [更新软件](usage.md#检查更新) · [Update LucidDesk](usage.en.md#update-luciddesk) |
 | 解压运行，配置保存在用户目录 | [普通 ZIP](package.md) |
 | 希望配置随程序一起携带 | [便携版](portable.md) |
 | 换电脑或恢复布局 | [备份与恢复](usage.md#数据与备份) |

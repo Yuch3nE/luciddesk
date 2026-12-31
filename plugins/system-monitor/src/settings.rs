@@ -137,7 +137,7 @@ pub(crate) fn draw(options: &Preferences) -> Page {
             {
                 devices.push((
                     Some(id.clone()),
-                    crate::i18n::text("monitor-unavailable").into(),
+                    crate::i18n::text("monitor-device-missing").into(),
                 ));
             }
             form.dropdown(

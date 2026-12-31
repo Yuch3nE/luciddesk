@@ -63,7 +63,7 @@ pub(super) fn prewarm_if_enabled() {
 pub(super) fn defer(action: impl FnOnce() + 'static) {
     if let Err(error) = super::window::try_defer_action(move || dispatch(action)) {
         crate::error_report::with_cause(0, "shell.menu.schedule", crate::i18n::text("error-operation-title"),
-            &crate::error_report::open_failed(crate::i18n::text("ui-group-menu")), &error);
+            &crate::error_report::open_failed(crate::i18n::text("ui-context-menu")), &error);
     }
 }
 

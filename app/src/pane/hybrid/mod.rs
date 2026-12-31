@@ -213,7 +213,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             PanelId::new(1),
             title
                 .clone()
-                .unwrap_or_else(|| crate::i18n::text("ui-new-group").into()),
+                .unwrap_or_else(|| crate::i18n::text("ui-new-panel-title").into()),
             display_layout::new_pane(&workspace, false),
         );
         layout_defaults::Mode::load(&store)?.apply(&mut pane);

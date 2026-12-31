@@ -16,6 +16,7 @@ monitor-select-disk = 디스크
 monitor-select-gpu = GPU
 monitor-auto = 자동 선택
 monitor-unavailable = 사용할 수 없음
+monitor-device-missing = 선택한 장치를 사용할 수 없음
 monitor-collecting = 측정 중
 monitor-total-cpu = 전체 사용률
 monitor-read = 읽기
