@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.34.0](https://img.shields.io/badge/Version-0.34.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Version: 0.35.0](https://img.shields.io/badge/Version-0.35.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -46,23 +46,23 @@
 
 <br />
 
-**LucidDesk** is built natively with **Rust, Win32, and Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to preview layout changes and apply them safely.
+**LucidDesk** is built natively with **Rust · Win32 · Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to preview layout changes before applying them.
 
 > [!NOTE]
 > **Original files stay untouched on disk.** Desktop panels and automatic classification only store icon references—drag icons back to the desktop anytime, and closing a panel never deletes files. Only explicit file-menu actions (Delete, Rename, Cut) or dropping/pasting into a folder panel act on real files.
 
-## What’s new in 0.34.0
+## What’s new in 0.35.0
 
-- **Organize desktop icons:** Manage rules in Settings, test them against your icons, then preview the whole batch with **Organize now**. New icons match rules sooner after Explorer refreshes the desktop in batches.
-- **Return icons to their original spots:** With Windows auto arrange off, LucidDesk remembers icon positions for each display layout across restarts and restores icons to their original spots when available. When you drag icons out of a panel, it tries to place them where you drop them without moving other desktop icons.
-- **Customize each panel:** Override individual settings such as icon size, shortcut arrows, theme and material. Other options can still follow the global defaults. Hover over a collapsed panel to peek inside.
-- **Rearrange tabs:** Press and hold a tab to lift it, then reorder it, move it to another panel or drop it on the desktop to create a separate panel.
+- **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Test rules before saving, preview batches with **Organize now**, and undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
+- **Return icons to their original spots:** With Windows auto arrange off, positions are recorded per display layout. Returning icons after a restart or layout change restores them to free original spots; dragging out of a panel prefers the drop position without disturbing existing icons.
+- **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. With expand on hover enabled, hovering a collapsed panel reveals its contents.
+- **Rearrange tabs:** Press and hold a tab to lift it, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
 - **Windows 11 file context menus:** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
-- **Liquid Glass and wallpaper themes:** Refract static or live wallpaper along panel edges. Text can change color across a single filename to stay readable.
-- **Show desktop:** Fixes a crash when `Win + D` minimizes Settings, and an issue where panels appeared above restored apps after `Win + D` was pressed twice in quick succession.
-- **Standalone updates:** LucidDesk checks GitHub and CNB in parallel and prefers the newer stable release. You can also choose either source manually.
+- **Liquid Glass and wallpaper themes:** Panel edges refract static or live wallpaper; filenames crossing light/dark wallpaper boundaries can switch text color in segments.
+- **Show desktop is more reliable:** `Win + D` (the Windows Show desktop shortcut) minimizes all windows to reveal the desktop and restores them on the next press. Fixed a crash when it minimized Settings, and panels covering restored apps after rapid toggles.
+- **Standalone auto source selection:** Checks GitHub and CNB concurrently, preferring the newer stable release and then the faster source, with optional manual source pinning.
 
-[Read the full 0.34.0 changelog](CHANGELOG.en.md#0340--2026-12-31)
+[Read the full 0.35.0 changelog](CHANGELOG.en.md#0350--2027-01-01)
 
 <a id="getting-started"></a>
 
@@ -70,7 +70,7 @@
 
 We recommend **[installing LucidDesk from Microsoft Store](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** for automatic installation and updates.
 
-To pick an install folder, run without installing, or carry settings with you, download a standalone build from our **[website (CNB or GitHub)](https://luciddesk.bbkingdom365.com/#download)** or **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)**:
+To choose an install folder, run without installing, or keep settings alongside the app, download a standalone release from our **[website (CNB or GitHub)](https://luciddesk.bbkingdom365.com/#download)** or **[GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest)**:
 
 | Package | Best for | Settings location |
 | :--- | :--- | :--- |
@@ -79,7 +79,7 @@ To pick an install folder, run without installing, or carry settings with you, d
 | **Standard ZIP** (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
 
 1. **Launch:** Open the Store edition from the Start menu, or run the installer / extract the entire ZIP and launch `luciddesk.exe`.
-2. **Create a panel:** Right-click the LucidDesk tray icon near the clock, choose **New desktop panel** (or **New folder panel…**), and drag desktop icons in.
+2. **Create a panel:** Right-click the LucidDesk tray icon in the bottom-right corner of the taskbar, choose **New desktop panel** (or **New folder panel…**), and drag desktop icons into it.
 3. **Customize:** Drag the header to move and edges to resize; click **…** in the header (or right-click empty space) for view, sorting, and per-panel appearance.
 
 > Closing Settings does not quit LucidDesk—use **Exit LucidDesk** in the tray menu. See the [user manual](docs/usage.en.md) and [online installation guide](https://luciddesk.bbkingdom365.com/installation/).
@@ -97,16 +97,16 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Desktop panels & auto-classification
 - **Panels & tabs:** Group icons by project, merge or detach tabs freely, and choose **Tab** or **Button** styles with **Fill** or **Left aligned** placement.
-- **Automatic classification:** Group new icons by extension, keyword, regex or icon type. Start with one of seven templates and select **Test rule** to see examples before saving. Preview existing icons with **Organize now** before applying, and undo the last organization if needed.
+- **Automatic classification:** Group new icons by extension, keyword, regex, or icon type. Start from seven templates and select **Test rule** to preview matches before saving. Preview existing icons with **Organize now** and undo the last organization.
 - **Flexible views & sorting:** Switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** views with auto-arrange, grid snap, free placement, and sorting.
 
 ### Folders, search & quick preview
-- **Folder panels:** Pin favorite directories onto the desktop to browse subfolders, syncing File Explorer’s hidden-item and extension settings with optional colored folder headers and auto-refresh.
-- **Everything search:** Connect to local Everything 1.5 / 1.4 with incremental background refresh, full query syntax, `Ctrl + Enter` folder jump, and path copy.
-- **Spacebar quick preview:** Press Space on any selected file to preview with **QuickLook** or **PowerToys Peek**.
+- **Folder panels:** Browse folders directly on the desktop with subfolder navigation, File Explorer hidden-item and extension settings sync, colored header folder icons, and auto-refresh.
+- **Everything search:** Connect to local Everything 1.4 / 1.5 with incremental background refresh, query syntax, `Ctrl + Enter` to open file location, and path copy.
+- **Spacebar quick preview:** Press Space on a selected file to preview with **QuickLook** or **PowerToys Peek**.
 
 ### Native materials & focus
-- **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom Solid colors—overridable per panel.
+- **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom solid colors, overridable per panel.
 - **Adaptive text:** Use wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
 - **Focus & Windows integration:** Double-click to hide icons and panels, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11-style context menus, GPU acceleration, and startup management.
 
@@ -134,7 +134,7 @@ Everything search and Spacebar preview are off by default and rely on separately
 
 ## Agents and the command line
 
-No built-in LLM or API keys required—connect your external AI agent to inspect, preview, and organize your desktop safely:
+No built-in LLM or API keys required—connect an external AI agent, describe what you want in natural language, and review a preview before applying:
 
 1. Open **Settings → General → Automation** and confirm **Allow CLI and Agent control** is enabled (on by default).
 2. Click **Copy prompt** under **Set up Agent skills** and send it to your agent to install or update the `luciddesk-control` skill (files are verified before copying; copying changes nothing on your desktop).
@@ -147,10 +147,10 @@ Use the terminal to list panels or preview a change.
 .\luciddesk-cli.exe pane create --title "Work" --agent
 ```
 
-- **Find commands:** Run `pane` to browse commands or `pane update --help` for arguments and examples.
-- **Preview changes:** `--agent` returns JSON with compact lists and stops at preview for shortcuts. Review the diff and follow the [CLI guide](docs/cli.md#english-quick-start) to submit. Scripts can still use `--json` for full output. Include `--dry-run` with `--json` to preview a shortcut without submitting it.
-- **Updating & manual setup:** Use **Copy prompt** again after upgrading, or preview the update offline with `skill install --dest <skills-parent> --agent`. Compare and back up copies with local edits or no manifest first. See the [Skill installation and CLI toggle guide](docs/cli.md#cli-控制开关与-skill-安装).
-- **Docs & privacy:** See the [CLI quick start](docs/cli.md#english-quick-start) and [bundled skill](skills/luciddesk-control/SKILL.md). External agents may send queried filenames and paths to their provider; see the [privacy policy](PRIVACY.en.md).
+- **Find commands:** Type `pane` to list subcommands, or `pane update --help` for options and examples.
+- **Preview changes:** `--agent` returns compact JSON and keeps shortcut changes at preview. Review the full diff and follow the [CLI guide](docs/cli.md#english-quick-start) to apply. Scripts can use `--json` for full output and `--dry-run` to keep shortcut changes at preview.
+- **Updating & manual setup:** Copy the prompt again after upgrading, or preview offline with `skill install --dest <skills-parent> --agent`. Compare and back up older copies without a manifest or with local edits first. See the [installation guide](docs/cli.md#cli-控制开关与-skill-安装).
+- **Docs & privacy:** Full commands in the [CLI guide](docs/cli.md) (Chinese) and skill details in [luciddesk-control](skills/luciddesk-control/SKILL.md). External agents may send queried filenames and paths to their provider; see the [privacy policy](PRIVACY.en.md).
 
 <a id="screenshots"></a>
 
@@ -242,7 +242,7 @@ All screenshots automatically adapt to your GitHub light/dark theme. Click **Lig
 ## Upgrading and backups
 
 > [!TIP]
-> Save or export a backup in **Settings → Backup & restore** before upgrading. Backups include settings and layouts only—**never your original files**. Transfer referenced files separately when moving PCs; see [backup and restore](docs/usage.en.md#backup-and-restore).
+> Save or export a backup in **Settings → Backup & restore** before upgrading. Backups include settings and panel layouts only—**never your original files**. Transfer referenced files separately when moving PCs; see [backup and restore](docs/usage.en.md#backup-and-restore).
 
 - **Microsoft Store edition:** Managed automatically by the Store. Open **Settings → About → View in Microsoft Store** to open the listing.
 - **Standalone editions** can check for updates under **Settings → About → Software updates**. Select **View update → Download update**, wait for SHA-256 verification, then select **Install and restart**. [Learn how to choose a source and verify a download](docs/usage.en.md#update-luciddesk).
@@ -268,14 +268,14 @@ Includes **7 built-in UI languages** (简体中文, 繁體中文, English, 日�
 <details>
 <summary>Panels take a long time to appear after sign-in</summary>
 
-LucidDesk waits for the Windows desktop to finish loading and connects automatically (reconnecting if Explorer restarts), deferring warnings for the first 30 seconds. If the app is running without panels, check **Desktop connection** and copy diagnostics in **Settings → About**. If the tray icon is also missing, check Task Manager—Windows may delay startup apps on its own.
+LucidDesk waits for the Windows desktop to finish loading and connects automatically (reconnecting if Explorer restarts), deferring error prompts for the first 30 seconds after startup or a disconnect. If the app is running without panels, check **Desktop connection** and copy diagnostics in **Settings → About**. If the tray icon is also missing, check Task Manager for Windows-delayed startup.
 
 </details>
 
 <details>
 <summary>Icons take a long time to update after dragging</summary>
 
-Desktop panels only change icon grouping and should update right away, whereas dropping files into a folder panel copies real files and depends on file size and disk speed. If a desktop panel shows an unexpected delay, check **Desktop connection** in **Settings → About** and report the drag direction, panel type, wait time, and diagnostics.
+Desktop panels only update icon grouping and refresh immediately, whereas dropping files into a folder panel copies real files and depends on size and disk speed. For noticeable desktop panel delays, check **Desktop connection** in **Settings → About** and report with diagnostics, drag direction, panel type, and wait time.
 
 </details>
 
@@ -289,7 +289,7 @@ Click the tray icon to show all panels. If **Double-click to hide icons and pane
 <details>
 <summary>Desktop panels cannot connect</summary>
 
-Check **Desktop connection** in **Settings → About** and click **Reconnect**; avoid running another desktop organizer at the same time. If it stays disconnected, click **Copy diagnostics** to include with your report.
+Check **Desktop connection** in **Settings → About** and click **Reconnect**, avoiding concurrent desktop organizers. If it stays disconnected, click **Copy diagnostics** and include the copied details with your report.
 
 </details>
 

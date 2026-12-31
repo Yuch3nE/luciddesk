@@ -1,4 +1,5 @@
 """Regression checks for version-specific bilingual Release notes."""
+from datetime import date
 import importlib.util
 import json
 from pathlib import Path
@@ -10,6 +11,48 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("release_notes", ROOT / "tools/release/release-notes.py")
 notes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(notes)
+
+
+def changelog_structure(text, headings, baseline):
+    """Check the working tree here, before website deployment mixes in older tagged history."""
+    releases = {}
+    sections = None
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            if line in ("## 未发布", "## Unreleased") and not releases:
+                continue
+            match = re.fullmatch(r"## (\d+\.\d+\.\d+) · (.+)", line)
+            if not match:
+                raise ValueError(f"Invalid version heading on line {number}: {line}")
+            version, stamp = match.groups()
+            if version in releases:
+                raise ValueError(f"Duplicate version {version}")
+            if version == "0.2.0" and stamp == baseline:
+                stamp = None
+            elif date.fromisoformat(stamp).isoformat() != stamp:
+                raise ValueError(f"Invalid date for {version}")
+            sections = {}
+            releases[version] = (stamp, sections)
+        elif sections is None or not line.strip() or re.fullmatch(r"<!--.*-->", line.strip()):
+            continue
+        elif line.lstrip().startswith("#"):
+            title = line.removeprefix("### ")
+            if not line.startswith("### ") or title not in headings:
+                raise ValueError(f"{version} line {number}: unexpected heading {line}")
+            index = headings.index(title)
+            if sections and index <= max(sections):
+                raise ValueError(f"{version} line {number}: repeated or out-of-order {title}")
+            sections[index] = 0
+        elif line.startswith("- ") and line[2:].strip():
+            if not sections:
+                raise ValueError(f"{version} line {number}: item before heading")
+            sections[index] += 1
+        elif sections or re.match(r"\s*[-*+]\s", line):
+            raise ValueError(f"{version} line {number}: expected a top-level bullet")
+    for version, (_, sections) in releases.items():
+        if not sections or not all(sections.values()):
+            raise ValueError(f"{version}: empty release or section")
+    return releases
 
 
 class ReleaseNotesTests(unittest.TestCase):
@@ -95,6 +138,24 @@ class ReleaseNotesTests(unittest.TestCase):
         for ver in versions(zh):
             for tag in (ver, "v" + ver):
                 notes.bilingual(zh, en, tag, "Yuch3nE/luciddesk")
+
+    def test_bilingual_section_order_and_counts(self):
+        zh = changelog_structure((ROOT / "CHANGELOG.md").read_text(encoding="utf-8-sig"),
+                                 ("升级提示", "新功能", "改进", "性能", "修复"), "功能基线，未单独发布")
+        en = changelog_structure((ROOT / "CHANGELOG.en.md").read_text(encoding="utf-8-sig"),
+                                 ("Upgrading", "New features", "Improvements", "Performance", "Fixes"),
+                                 "Feature baseline, not released separately")
+        self.assertEqual(list(zh), list(en))
+        for version in zh:
+            with self.subTest(version=version):
+                self.assertEqual(zh[version], en[version], "Mismatched release dates or section counts")
+
+    def test_invalid_changelog_sections(self):
+        heading = "## 1.2.3 · 2026-12-31\n"
+        for body in ["### Fixes\n", "### Other\n- x", "- x", "### Fixes\n  - x",
+                     "### Fixes\n- x\n### Fixes\n- y", "### Fixes\n- x\n### Performance\n- y"]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                changelog_structure(heading + body, ("Performance", "Fixes"), "")
 
     def test_website_document_versions_match_release(self):
         version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]

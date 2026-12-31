@@ -2,7 +2,7 @@
 
 第一次使用，从[中文使用手册](usage.md)或 [English manual](usage.en.md)开始。官网[使用指南](https://luciddesk.bbkingdom365.com/guide/)使用发布版本的双语手册。
 
-以下使用文档对应仓库中的 **0.34.0** 版本。官网按最新正式版[导入手册](development/website-deployment.md#更新内容与保护)，内容可能与开发分支不同。找不到选项时，先检查“设置 → 关于”中的版本，并使用与主程序配套的 CLI。
+以下使用文档对应仓库中的 **0.35.0** 版本。官网按最新正式版[导入手册](development/website-deployment.md#更新内容与保护)，内容可能与开发分支不同。找不到选项时，先检查“设置 → 关于”中的版本，并使用与主程序配套的 CLI。
 
 ## 安装、更新与迁移
 
