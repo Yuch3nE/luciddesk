@@ -1528,9 +1528,10 @@ classification-template-shortcuts = 바로 가기
 classification-template-videos = 동영상
 classification-template-audio = 오디오
 classification-template-installers = 앱 및 설치 파일
-classification-test = 규칙 테스트
+classification-test = 미리 보기
+classification-test-title = 일치 결과 미리 보기
 classification-test-count = 활성화 시 그룹에 속하지 않은 아이콘 { $count }개와 일치
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = 이 규칙에도 일치하지만 앞선 규칙이 우선 적용되는 아이콘 { $count }개
 classification-choose-target = 그룹 선택
 classification-run = 지금 정리

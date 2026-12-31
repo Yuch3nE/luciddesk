@@ -1528,9 +1528,10 @@ classification-template-shortcuts = 捷徑
 classification-template-videos = 影片
 classification-template-audio = 音訊
 classification-template-installers = 程式與安裝套件
-classification-test = 測試比對
+classification-test = 預覽
+classification-test-title = 比對預覽
 classification-test-count = 啟用後可比對到 { $count } 個未分組圖示
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = 另有 { $count } 個也符合本規則，但會被前面的規則優先比對
 classification-choose-target = 選擇群組
 classification-run = 一鍵整理

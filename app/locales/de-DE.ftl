@@ -1528,9 +1528,10 @@ classification-template-shortcuts = Verknüpfungen
 classification-template-videos = Videos
 classification-template-audio = Audio
 classification-template-installers = Programme und Installer
-classification-test = Regel testen
+classification-test = Vorschau
+classification-test-title = Treffervorschau
 classification-test-count = Bei Aktivierung passend: { $count } ungruppierte Symbole
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = Weitere passende Symbole (frühere Regeln haben Vorrang): { $count }
 classification-choose-target = Gruppe auswählen
 classification-run = Jetzt sortieren

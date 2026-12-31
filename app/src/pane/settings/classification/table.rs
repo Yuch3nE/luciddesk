@@ -1184,11 +1184,16 @@ pub(super) fn draw_editor(
         );
         height
     } else if let Some(trial) = &draft.trial {
-        let mut height = text_height_with_weight(&trial.summary, 14.0, form_width, SEMIBOLD).max(20.0);
-        scene.text(Rect::from_xywh(left, help_top, form_width, height), &trial.summary, Tokens::FORM_SECTION);
+        let title = t("classification-test-title");
+        let title_height = text_height_with_weight(title, 14.0, form_width, SEMIBOLD).max(20.0);
+        scene.text(Rect::from_xywh(left, help_top, form_width, title_height), title, Tokens::FORM_SECTION);
+        let mut height = title_height + GAP / 2.0;
+        let summary_height = text_height(&trial.summary, 14.0, form_width).max(20.0);
+        scene.text(Rect::from_xywh(left, help_top + height, form_width, summary_height), &trial.summary, 1);
+        height += summary_height;
         if !trial.examples.is_empty() {
             let line = text_height(&trial.examples, 12.0, form_width);
-            scene.text(Rect::from_xywh(left, help_top + height + GAP / 2.0, form_width, line), &trial.examples, 6);
+            scene.text(Rect::from_xywh(left, help_top + height + GAP / 2.0, form_width, line), &trial.examples, Tokens::SUPPORTING_TEXT);
             height += GAP / 2.0 + line;
         }
         height

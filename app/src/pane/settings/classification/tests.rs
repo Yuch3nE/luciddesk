@@ -797,6 +797,7 @@ fn classification_stages_align_and_render() {
                     let control = |command: Command| body.controls.iter().find(|control| command.is_control(&control.action));
                     if let Some(draft) = &editor.draft {
                         let test = control(Command::TestRule).unwrap();
+                        assert_eq!(test.label, t("classification-test"));
                         let cancel = control(Command::Cancel).unwrap();
                         let save = control(Command::Save).unwrap();
                         assert!(test.bounds.right < cancel.bounds.left && cancel.bounds.right < save.bounds.left);
@@ -804,8 +805,11 @@ fn classification_stages_align_and_render() {
                         for button in [test, cancel, save] {
                             assert!(painter.label_width(&button.label).unwrap() <= button.bounds.right - button.bounds.left);
                         }
+                        let title = t("classification-test-title");
+                        assert_eq!(body.text.iter().any(|(_, text, _)| text == title), draft.trial.is_some());
                         if let Some(trial) = &draft.trial {
                             let line = |value: &str| body.text.iter().find(|(_, text, _)| text == value).unwrap().0;
+                            assert!(line(title).bottom < line(&trial.summary).top);
                             assert!(line(&trial.summary).bottom < line(&trial.examples).top);
                         }
                     }

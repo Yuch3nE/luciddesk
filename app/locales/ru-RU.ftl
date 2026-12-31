@@ -1528,9 +1528,10 @@ classification-template-shortcuts = Ярлыки
 classification-template-videos = Видео
 classification-template-audio = Аудио
 classification-template-installers = Программы и установщики
-classification-test = Проверить
+classification-test = Предпросмотр
+classification-test-title = Предпросмотр совпадений
 classification-test-count = Совпадений среди значков вне групп после включения: { $count }
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = Также совпадают с правилом, но попадают под более ранние правила — таких значков: { $count }
 classification-choose-target = Выберите группу
 classification-run = Сортировать

@@ -1528,9 +1528,10 @@ classification-template-shortcuts = Shortcuts
 classification-template-videos = Videos
 classification-template-audio = Audio
 classification-template-installers = Apps and installers
-classification-test = Test rule
+classification-test = Preview
+classification-test-title = Match preview
 classification-test-count = Matching ungrouped icons if enabled: { $count }
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = Also matching this rule (earlier rules take priority): { $count }
 classification-choose-target = Choose a group
 classification-run = Organize now

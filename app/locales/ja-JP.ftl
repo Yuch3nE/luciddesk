@@ -1528,9 +1528,10 @@ classification-template-shortcuts = ショートカット
 classification-template-videos = 動画
 classification-template-audio = 音声
 classification-template-installers = アプリとインストーラー
-classification-test = ルールをテスト
+classification-test = プレビュー
+classification-test-title = 一致結果のプレビュー
 classification-test-count = 有効にすると未分類のアイコン { $count } 件に一致します
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = ほかに { $count } 件もこのルールに一致しますが、前のルールが優先されます
 classification-choose-target = グループを選択
 classification-run = 今すぐ整理

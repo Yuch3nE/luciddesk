@@ -1528,9 +1528,10 @@ classification-template-shortcuts = 快捷方式
 classification-template-videos = 视频
 classification-template-audio = 音频
 classification-template-installers = 程序与安装包
-classification-test = 试匹配
+classification-test = 预览
+classification-test-title = 匹配预览
 classification-test-count = 启用后可匹配 { $count } 个未分组图标
-# 试匹配中被前序规则优先命中的补充计数
+# 匹配预览中被前序规则优先命中的补充计数
 classification-test-prior = 另有 { $count } 个也符合本规则，但会被前面的规则优先匹配
 classification-choose-target = 选择分组
 classification-run = 一键整理
