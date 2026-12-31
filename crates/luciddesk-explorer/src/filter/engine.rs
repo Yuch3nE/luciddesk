@@ -229,7 +229,7 @@ impl State {
     fn arm_recovery(&self) {
         unsafe {
             KillTimer(self.hwnd, RECOVERY_TIMER);
-            let waiting = self.running.as_ref().and_then(|work| work.batch.deadline());
+            let waiting = self.running.as_ref().and_then(|work| work.batch.deadline(&self.membership));
             let retry = if self.phase.recovering() {
                 self.recovery.deadline()
             } else if self.phase == Phase::Active && self.running.is_none() && !self.read_retry.pending() {
@@ -545,8 +545,10 @@ unsafe extern "system" fn subclass(
             // Respect input on both the list and its parent during a delayed return.
             if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN
                 | WM_CONTEXTMENU | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE)
+                && state.membership.cancel_position()
             {
-                state.membership.cancel_position();
+                // A pending detach can now finish on the next work tick.
+                state.arm_recovery();
             }
             // Keyboard context menus may be delivered to the parent directly.
             if state.phase != Phase::Preview && msg == WM_CONTEXTMENU {

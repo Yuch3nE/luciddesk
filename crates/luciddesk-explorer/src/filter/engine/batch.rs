@@ -30,7 +30,7 @@ impl State {
                 SetPropW(self.hwnd, BATCH_SEQUENCE, sequence as usize as _);
             }
         }
-        let waiting = batch.deadline().is_some();
+        let waiting = batch.deadline(&self.membership).is_some();
         self.running = Some(Running { batch, finish });
         if waiting {
             self.arm_recovery();
@@ -174,7 +174,7 @@ impl State {
             || gate.before_write(),
         );
         if let Ok(Some(batch)) = result {
-            gate.retain = !batch.checking_position();
+            gate.retain = !matches!(batch, items::Batch::Check);
             if gate.retain {
                 gate.before_write();
             }

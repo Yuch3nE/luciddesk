@@ -722,7 +722,6 @@ Windows.Win32.UI.Shell.IShellItemArray
 Windows.Win32.UI.Shell.IShellItemImageFactory
 Windows.Win32.UI.Shell.IShellLinkW
 Windows.Win32.UI.Shell.IShellView
-Windows.Win32.UI.Shell.IShellView2
 Windows.Win32.UI.Shell.IShellWindows
 Windows.Win32.UI.Shell.IVirtualDesktopManager
 Windows.Win32.UI.Shell.KF_FLAG_DEFAULT

@@ -375,7 +375,6 @@ dependencies = [
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "tempfile",
- "windows-registry",
  "windows-version",
 ]
 

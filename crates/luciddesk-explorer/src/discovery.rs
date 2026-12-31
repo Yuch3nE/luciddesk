@@ -102,19 +102,6 @@ fn manager_name(name: &str) -> Option<&'static str> {
     name.eq_ignore_ascii_case("desktopdock64.dll").then_some("Stardock Fences")
 }
 
-// Fences can arrange desktop icons while DefView reports manual mode, even
-// with its zones disabled. A leftover setting alone must not affect Explorer.
-// This is only a placement hint for the current process, never an attach gate.
-pub(crate) fn fences_auto_arrange() -> bool {
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    if unsafe { GetModuleHandleW(windows_sys::w!("DesktopDock64.dll")) }.is_null() {
-        return false;
-    }
-    windows_registry::CURRENT_USER.open(r"Software\Stardock\Fences\Settings")
-        .and_then(|key| key.get_u32("DesktopAutoArrange"))
-        .ok() == Some(1)
-}
-
 fn find_module<T>(pid: u32, identify: impl Fn(&str) -> Option<T>) -> Result<Option<T>, String> {
     use windows_sys::Win32::{
         Foundation::{

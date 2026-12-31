@@ -138,6 +138,19 @@ impl ViewOrigin {
     }
 }
 
+impl ShellView<'_> {
+    fn position_with_flags(&self, rows: &[(*const ITEMIDLIST, POINT)], flags: u32) -> Result<()> {
+        let count = u32::try_from(rows.len()).map_err(|_| windows::Win32::Foundation::E_INVALIDARG)?;
+        let (ids, points): (Vec<_>, Vec<_>) = rows.iter().copied().unzip();
+        unsafe {
+            self.folder.SelectAndPositionItems(
+                count, ids.as_ptr(), Some(points.as_ptr()),
+                SVSI_POSITIONITEM.0.cast_unsigned() | flags,
+            )
+        }
+    }
+}
+
 impl View for ShellView<'_> {
     fn contains_icon(&self, point: POINT, size: u32) -> bool {
         use windows_sys::Win32::{
@@ -204,9 +217,7 @@ impl View for ShellView<'_> {
     fn add(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.AddObject(row.pidl()).map(|_| ()) } }
     fn remove(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.RemoveObject(Some(row.pidl())).map(|_| ()) } }
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()> {
-        let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
-        let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
-        unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM.0.cast_unsigned()) }
+        self.position_with_flags(rows, 0)
     }
     fn sort_columns(&self) -> Vec<SORTCOLUMN> {
         unsafe {
@@ -243,7 +254,6 @@ impl View for ShellView<'_> {
                 },
             };
             if automatic { return LayoutMode::Automatic; }
-            if crate::discovery::fences_auto_arrange() { return LayoutMode::Unmanaged; }
             let mut size = 0;
             let mut mode = FOLDERVIEWMODE::default();
             if self.folder.GetViewModeAndIconSize(&raw mut mode, &raw mut size).is_err() || size <= 0 {
@@ -818,8 +828,7 @@ struct LayoutState {
     stale_snapshot: bool,
 }
 
-// Larger returns skip per-file existence probes before notifying Shell
-// and use the view's normal full invalidation.
+// Limit synchronous file probes and use normal full invalidation for large returns.
 const SMALL_RETURN_LIMIT: usize = 16;
 
 impl Membership {
@@ -1136,7 +1145,6 @@ mod tests {
         changing_reads: usize,
         fail_layout: bool,
         manual_icon_size: Option<u32>,
-        external_arrangement: bool,
         manual_metrics: Option<(i32, i32, u32)>,
         sort: Vec<SORTCOLUMN>,
         sort_writes: Vec<Vec<SORTCOLUMN>>,
@@ -1226,7 +1234,6 @@ mod tests {
         }
         fn manual_metrics(&self) -> Option<(i32, i32, u32)> { self.manual_metrics }
         fn layout_mode(&mut self) -> LayoutMode {
-            if self.external_arrangement { return LayoutMode::Unmanaged; }
             self.manual_icon_size.map_or(LayoutMode::Automatic, LayoutMode::Manual)
         }
         fn drop_area(&mut self, drop: &DesktopDrop, _: u32) -> Option<DropArea> {
@@ -1421,7 +1428,7 @@ mod tests {
         let Some(Batch::Discover { ref names, .. }) = pending else { panic!("missing return probe") };
         assert_eq!(names, &[released.to_lowercase()]);
         let batch = pending.unwrap();
-        assert!(batch.deadline().is_some());
+        assert!(batch.deadline(&membership).is_some());
         membership.cancel_batch(&batch);
         assert_eq!(membership.recovery.hidden.len(), 4, "a notification is not proof of visibility");
     }
@@ -1587,6 +1594,27 @@ mod tests {
         membership.restore_view(&mut view).unwrap();
         assert_eq!(view.reads, 1);
     }
+    #[test]
+    fn delayed_check_requires_a_distinct_known_slot_and_expires_on_display_change() {
+        let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut item = row("a");
+        item.pidl = Some(Pidl::parse(dir.path().as_os_str()).unwrap());
+        item.position.x = i32::MAX;
+        let to = POINT { x: 200, y: 100 };
+        let rows = [item];
+        let points = [(rows[0].pidl(), to)];
+        let check = |initial| {
+            let baseline = [(rows[0].name.clone(), initial)].into();
+            placement::Check::new(32, None, &baseline, &rows, &points).unwrap()
+        };
+        assert!(check(to).is_none());
+        let mut membership = Membership { placement: check(POINT::default()), ..Default::default() };
+        assert!(membership.position_deadline().is_some());
+        membership.display_changed();
+        assert!(membership.position_deadline().is_none());
+    }
+
     #[test]
     fn presence_index_skips_known_rows_and_falls_back_for_unfamiliar_pidls() {
         let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
@@ -1841,32 +1869,6 @@ mod tests {
         view.positions.insert("a".into(), POINT { x: i32::MAX, y: i32::MAX });
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(membership.recovery.hidden["a"].saved_position(), Some(original));
-    }
-
-    #[test]
-    fn external_arrangement_owns_slots_on_partial_release_and_exit() {
-        let mut membership = Membership::default();
-        let names = ["first".to_owned(), "last".to_owned()];
-        let mut view = FaultView {
-            visible: names.clone().into(),
-            positions: [(names[1].clone(), POINT { x: 0, y: 100 })].into(),
-            manual_icon_size: Some(32),
-            ..Default::default()
-        };
-        membership.set_desired(&names, vec![]);
-        membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(view.visible.is_empty());
-        // Fences can compact the last row while Explorer still reports manual.
-        view.external_arrangement = true;
-        view.positions.clear();
-        membership.set_desired(&names[..1], vec![]);
-        membership.apply_view(&mut view, false, || {}).unwrap();
-        assert_eq!(view.visible, [names[1].clone()].into());
-        view.positions.insert(names[1].clone(), POINT { x: 0, y: 100 });
-        membership.restore_view(&mut view).unwrap();
-        assert_eq!(view.visible, names.into());
-        assert!(view.sort_writes.is_empty() && view.position_batches.is_empty());
-        assert!(membership.position_deadline().is_none());
     }
 
     #[test]

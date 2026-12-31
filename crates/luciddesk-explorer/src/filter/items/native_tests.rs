@@ -252,6 +252,43 @@ fn native_released_files_follow_bulk_deletions() {
 
 #[test]
 #[ignore = "requires an interactive Windows Shell session"]
+fn native_restore_skips_a_deleted_file_and_releases_a_cancelled_check() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let all = create_files(root.path(), SMALL_RETURN_LIMIT + 1);
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), 0);
+    let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+    let slot = cell(&view);
+    let first = snapshot(&view).unwrap().into_iter().find(|row| row.name == all[0]).unwrap();
+    shell.position(&[(first.pidl(), slot(30))]).unwrap();
+    let mut membership = Membership::default();
+    membership.set_desired(&all, vec![]);
+    run_membership(&shell, &mut membership, Goal::Filter);
+    membership.recovery.hidden.get_mut(&all[0]).unwrap().position = slot(31);
+    std::fs::remove_file(all.last().unwrap()).unwrap();
+
+    let restore = |m: &mut Membership, pending| {
+        m.run_slice(hwnd, &view, &objects, Goal::Restore, pending, || {}).unwrap()
+    };
+    let discovery = restore(&mut membership, None).unwrap();
+    assert!(matches!(discovery, Batch::Discover { attempt: 0, .. }));
+    wait_for("surviving files enumerated", || {
+        Instant::now() >= discovery.deadline(&membership).unwrap()
+            && snapshot(&view).is_ok_and(|rows| rows.len() == all.len() - 1)
+    });
+    // Once all live files are back, a deleted PIDL cannot justify a retry.
+    let check = restore(&mut membership, Some(discovery)).unwrap();
+    assert!(matches!(check, Batch::Check));
+    assert!(check.deadline(&membership).is_some());
+    assert!(membership.cancel_position());
+    assert!(check.deadline(&membership).is_none());
+    assert!(restore(&mut membership, Some(check)).is_none());
+    assert!(membership.recovery.hidden.is_empty());
+    assert_eq!(snapshot(&view).unwrap().len(), all.len() - 1);
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
 fn native_manual_exit_restores_placements_without_moving_bystanders() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
     for flags in [0, FWF_SNAPTOGRID] {
@@ -265,7 +302,10 @@ fn native_manual_exit_restores_placements_without_moving_bystanders() {
 #[ignore = "requires an interactive Windows Shell session"]
 fn native_manual_return_checks_the_final_slot() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
-    for (goal, restarted) in [(Goal::Filter, false), (Goal::Restore, false), (Goal::Filter, true)] {
+    for (goal, external_move) in [
+        (Goal::Filter, false), (Goal::Restore, false),
+        (Goal::Filter, true), (Goal::Restore, true),
+    ] {
         let root = tempfile::tempdir().unwrap();
         let all = create_files(root.path(), 2);
         let (_host, view, objects, hwnd) = open_view(root.path(), 2, FWF_SNAPTOGRID);
@@ -281,15 +321,14 @@ fn native_manual_return_checks_the_final_slot() {
             .map(|item| (item.name, item.position)).collect::<BTreeMap<_, _>>();
         let original = positions();
         assert!(!original.values().any(|&point| point == saved));
-        if restarted {
-            // The previous exit already restored the saved position. The
-            // older Shell slot is not visible at the start of this session.
+        if external_move {
+            // A saved slot can also be the position at session start.
             move_to(&mut shell, saved);
         }
         let mut membership = Membership::default();
         membership.set_desired(&all[..1], vec![]);
         run_membership(&shell, &mut membership, Goal::Filter);
-        if restarted {
+        if external_move {
             assert_eq!(membership.recovery.hidden[&all[0]].saved_position(), Some(saved));
         } else {
             membership.recovery.hidden.get_mut(&all[0]).unwrap().position = saved;
@@ -299,19 +338,21 @@ fn native_manual_return_checks_the_final_slot() {
         }
 
         let mut pending = None;
-        let mut rolled_back = false;
+        let mut changed = false;
         wait_for("delayed return check", || {
-            if rolled_back && goal == Goal::Filter {
+            if changed && goal == Goal::Filter {
                 membership.verify_position(hwnd, &view, &objects).unwrap();
             } else {
                 pending = membership.run_slice(hwnd, &view, &objects, goal, pending.take(), || {}).unwrap();
             }
-            if !rolled_back && membership.position_deadline().is_some() {
+            if !changed && membership.position_deadline().is_some() {
                 // A normal release acknowledges visibility immediately. An
                 // exiting controller must wait for the final position check.
-                assert_eq!(pending.as_ref().is_some_and(Batch::checking_position), goal == Goal::Restore);
+                assert_eq!(matches!(pending, Some(Batch::Check)), goal == Goal::Restore);
                 assert_eq!(positions()[&all[0]], saved);
-                if restarted {
+                if external_move {
+                    // An external move has no associated mouse or key message.
+                    // A third slot is not evidence that Shell rolled back.
                     move_to(&mut shell, cell(20));
                     assert_eq!(positions()[&all[0]], cell(20));
                 } else {
@@ -322,13 +363,13 @@ fn native_manual_return_checks_the_final_slot() {
                             rows.iter().all(|row| original.get(&row.name) == Some(&row.position)))
                     });
                 }
-                rolled_back = true;
+                changed = true;
             }
             pending.is_none() && membership.position_deadline().is_none()
         });
-        assert!(rolled_back);
+        assert!(changed);
         let mut expected = original;
-        expected.insert(all[0].clone(), saved);
+        expected.insert(all[0].clone(), if external_move { cell(20) } else { saved });
         assert_eq!(positions(), expected);
     }
 }
@@ -360,7 +401,7 @@ fn native_deleted_return_cancels_its_position_check() {
                 membership.verify_position(hwnd, &view, &objects).unwrap();
                 unsafe { view.GetItemPosition(id).unwrap() == saved }
             });
-            assert!(membership.position_deadline().is_some());
+            assert!(membership.position_deadline().is_none());
         }
         std::fs::remove_file(&all[0]).unwrap();
         wait_for("external deletion", || {
@@ -379,8 +420,8 @@ fn native_deleted_return_cancels_its_position_check() {
 fn native_manual_correction_respects_later_moves_and_stops_after_one_write() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
     let root = tempfile::tempdir().unwrap();
-    let all = create_files(root.path(), 4);
-    let (_host, view, objects, hwnd) = open_view(root.path(), 4, FWF_SNAPTOGRID);
+    let all = create_files(root.path(), 5);
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), FWF_SNAPTOGRID);
     let slot = cell(&view);
     let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
     // A hidden DefView can leave never-painted rows at LONG_MAX indefinitely.
@@ -391,54 +432,58 @@ fn native_manual_correction_respects_later_moves_and_stops_after_one_write() {
         .map(|item| (item.name, item.position)).collect::<BTreeMap<_, _>>();
     let original = positions();
     let mut membership = Membership::default();
-    membership.set_desired(&all[..3], vec![]);
+    membership.set_desired(&all[..4], vec![]);
     run_membership(&shell, &mut membership, Goal::Filter);
-    for (index, name) in all[..3].iter().enumerate() {
+    for (index, name) in all[..4].iter().enumerate() {
         membership.recovery.hidden.get_mut(name).unwrap().position = slot(index);
     }
     let mut pending = None;
     wait_for("first position write", || {
         pending = membership.run_slice(hwnd, &view, &objects, Goal::Restore, pending.take(), || {}).unwrap();
-        pending.as_ref().is_some_and(Batch::checking_position)
+        matches!(pending, Some(Batch::Check))
     });
 
-    // A rolls back, B's destination is taken by D, and C is moved to an
-    // unrelated third position. Only A may be corrected.
+    // Correct A and D together. E now occupies B's destination and C has
+    // moved to an unrelated third position.
     let edited = BTreeMap::from([
         (all[0].clone(), original[&all[0]]),
         (all[1].clone(), original[&all[1]]),
         (all[2].clone(), slot(12)),
-        (all[3].clone(), slot(1)),
+        (all[3].clone(), original[&all[3]]),
+        (all[4].clone(), slot(1)),
     ]);
     let rows = snapshot(&view).unwrap();
     let edits: Vec<_> = rows.iter().map(|row| (row.pidl(), edited[&row.name])).collect();
     shell.position(&edits).unwrap();
     assert_eq!(positions(), edited);
+    // Keep A selected, with focus on the bystander E.
+    let index = |i: usize| {
+        let row = rows.iter().position(|row| row.name == all[i]).unwrap();
+        i32::try_from(row).unwrap()
+    };
+    let selection = || unsafe {
+        (view.GetFocusedItem().unwrap(), view.ItemCount(SVGIO_SELECTION).unwrap())
+    };
+    unsafe {
+        view.SelectItem(index(0), (SVSI_SELECT.0 | SVSI_DESELECTOTHERS.0).cast_unsigned()).unwrap();
+        view.SelectItem(index(4), (SVSI_SELECT.0 | SVSI_FOCUSED.0).cast_unsigned()).unwrap();
+    }
+    assert_eq!(selection(), (index(4), 2));
 
-    let mut corrected = false;
-    wait_for("bounded position warning", || {
-        match membership.run_slice(hwnd, &view, &objects, Goal::Restore, pending.take(), || {}) {
-            Ok(Some(batch)) => pending = Some(batch),
-            Ok(None) => panic!("unresolved positions must be reported"),
-            Err(error) => {
-                assert_eq!(error.stage, Stage::VerifyPosition);
-                return true;
-            }
-        }
-        let now = positions();
-        if now[&all[0]] == slot(0) {
-            assert!(!corrected, "a second rollback must not restart correction");
-            let mut expected = edited.clone();
-            expected.insert(all[0].clone(), slot(0));
-            assert_eq!(now, expected);
-            corrected = true;
-            shell.position(&edits).unwrap();
-        }
-        false
+    wait_for("single position check", || {
+        pending = membership.run_slice(hwnd, &view, &objects, Goal::Restore, pending.take(), || {}).unwrap();
+        pending.is_none()
     });
-    assert!(corrected);
+    let mut expected = edited.clone();
+    expected.insert(all[0].clone(), slot(0));
+    expected.insert(all[3].clone(), slot(3));
+    assert_eq!(positions(), expected);
+    assert_eq!(selection(), (index(4), 2));
     assert!(membership.position_deadline().is_none());
     assert!(membership.recovery.hidden.is_empty());
+    // A later move must survive even if another timer message arrives.
+    shell.position(&edits).unwrap();
+    membership.verify_position(hwnd, &view, &objects).unwrap();
     assert_eq!(positions(), edited);
 }
 

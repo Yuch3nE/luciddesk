@@ -52,20 +52,17 @@ struct Release {
 // on owner exit loses only its plan, even if a Shell write already took effect.
 pub(in crate::filter) enum Batch {
     Discover { names: Vec<String>, due: Instant, attempt: usize },
-    Check(Instant),
+    Check,
     Apply(Box<Pass>),
 }
 
 impl Batch {
-    pub(in crate::filter) fn deadline(&self) -> Option<Instant> {
+    pub(in crate::filter) fn deadline(&self, membership: &Membership) -> Option<Instant> {
         match self {
-            Self::Discover { due, .. } | Self::Check(due) => Some(*due),
+            Self::Discover { due, .. } => Some(*due),
+            Self::Check => membership.position_deadline(),
             Self::Apply(_) => None,
         }
-    }
-
-    pub(in crate::filter) fn checking_position(&self) -> bool {
-        matches!(self, Self::Check(_))
     }
 }
 
@@ -205,12 +202,15 @@ impl Membership {
                 if Instant::now() < due {
                     return Ok(Some(Batch::Discover { names, due, attempt }));
                 }
-                // These reads only decide whether to wait. Always take a fresh
-                // transaction snapshot afterwards, even when the probe succeeds.
+                // A deleted file cannot reappear through enumeration. Bound
+                // path probes on the Shell thread and verify again in the pass.
+                let missing = names.iter()
+                    .filter_map(|name| self.recovery.hidden.get(name))
+                    .filter(|item| unsafe { folder.GetItemPosition(item.pidl()) }.is_err());
                 if let Some(&delay) = [100, 300].get(attempt)
-                    && names.iter().any(|name| self.recovery.hidden.get(name).is_some_and(|item| {
-                        unsafe { folder.GetItemPosition(item.pidl()) }.is_err()
-                    }))
+                    && missing.enumerate().any(|(index, item)| {
+                        index >= SMALL_RETURN_LIMIT || !matches!(exists(&item.parsing_name), Ok(false))
+                    })
                 {
                     return Ok(Some(Batch::Discover {
                         names, due: Instant::now() + Duration::from_millis(delay), attempt: attempt + 1,
@@ -218,10 +218,10 @@ impl Membership {
                 }
                 None
             }
-            Some(Batch::Check(_)) => {
+            Some(Batch::Check) => {
                 self.verify_position(hwnd, folder, objects)
                     .map_err(|error| ApplyError::at(error, Stage::VerifyPosition))?;
-                return Ok(self.position_deadline().map(Batch::Check));
+                return Ok(self.position_deadline().map(|_| Batch::Check));
             }
             Some(Batch::Apply(batch)) => Some(batch),
         };
@@ -254,7 +254,7 @@ impl Membership {
         // ACK. Detach must keep its view alive until verification completes.
         match result {
             Ok(Some(batch)) => Ok(Some(Batch::Apply(batch))),
-            Ok(None) if goal == Goal::Restore => Ok(self.position_deadline().map(Batch::Check)),
+            Ok(None) if goal == Goal::Restore => Ok(self.position_deadline().map(|_| Batch::Check)),
             Ok(None) => Ok(None),
             Err(error) => {
                 self.cancel_position();
