@@ -50,6 +50,25 @@ struct Watch {
     restored: Vec<usize>,
     minimized: Vec<usize>,
 }
+
+impl Watch {
+    fn has_pending_return(&self) -> bool {
+        self.panes.iter().any(|&pane| awaiting_desktop_return(pane as HWND))
+    }
+}
+
+fn mark_desktop_return(hwnd: HWND) {
+    unsafe { SetPropW(hwnd, RETURN_TO_HOST, 1usize as _); }
+}
+
+fn clear_desktop_return(hwnd: HWND) {
+    unsafe { RemovePropW(hwnd, RETURN_TO_HOST); }
+}
+
+fn awaiting_desktop_return(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, RETURN_TO_HOST).is_null() }
+}
+
 thread_local! {
     static WATCH: RefCell<Watch> = RefCell::new(Watch::default());
     static UPDATING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -106,9 +125,7 @@ fn relevant(event: u32, hwnd: HWND, object: i32, child: i32) -> bool {
         return false;
     }
     if WATCH.with_borrow(|watch| watch.desktop.contains(&(hwnd as usize))) { return true; }
-    if event == EVENT_SYSTEM_FOREGROUND
-        && WATCH.with_borrow(|watch| watch.panes.iter()
-            .any(|&pane| unsafe { !GetPropW(pane as HWND, RETURN_TO_HOST).is_null() })) {
+    if event == EVENT_SYSTEM_FOREGROUND && WATCH.with_borrow(Watch::has_pending_return) {
         return true;
     }
     has_class(hwnd, &["Progman", "WorkerW", "SHELLDLL_DefView"])
@@ -127,9 +144,7 @@ unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
     if !WATCH.with_borrow(|watch| watch.hooks.contains(&hook)) { return; }
     if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
         let pending = WATCH.with_borrow_mut(|watch| {
-            if !watch.panes.iter().any(|&pane| unsafe {
-                !GetPropW(pane as HWND, RETURN_TO_HOST).is_null()
-            }) { return false; }
+            if !watch.has_pending_return() { return false; }
             if !watch.restored.contains(&(hwnd as usize)) {
                 watch.restored.push(hwnd as usize);
             }
@@ -314,8 +329,7 @@ fn update_shortcut_owners(owner: HWND, pane_focused: bool) {
         let hwnd = pane as HWND;
         if !managed_pane(hwnd) { continue; }
         unsafe {
-            // WS_VISIBLE also includes windows on other virtual desktops.
-            if owner.is_null() || owner == hwnd || !is_visible_unpinned(hwnd) || cloaked(hwnd) {
+            if owner.is_null() || owner == hwnd || !validate_desktop_pane(hwnd) {
                 release_shortcut_owner(hwnd);
                 continue;
             }
@@ -328,7 +342,7 @@ fn update_shortcut_owners(owner: HWND, pane_focused: bool) {
                 } else if pane_focused {
                     // A second Win+D can restore apps before WorkerW ever
                     // takes focus. Accept MINIMIZEEND from this point on.
-                    SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
+                    mark_desktop_return(hwnd);
                 }
             }
         }
@@ -373,6 +387,29 @@ unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
     run_sync();
 }
 
+#[derive(PartialEq, Eq)]
+enum DesktopState {
+    Exposed,
+    Returning,
+    Undetermined,
+}
+
+impl DesktopState {
+    fn from_foreground(owner: HWND, foreground: HWND) -> Self {
+        if foreground.is_null() { return Self::Undetermined; }
+        if unsafe { GetAncestor(foreground, GA_ROOT) == owner } { return Self::Exposed; }
+        if application_boundary(foreground) { Self::Returning } else { Self::Undetermined }
+    }
+
+    // Focus can stay on the Shell or search EDIT even after applications
+    // return. Recheck the HWNDs at each sync and again when retries end.
+    fn with_restored(self, restored: &[usize]) -> Self {
+        if self == Self::Returning || restored.iter().any(|&hwnd| application_boundary(hwnd as HWND)) {
+            Self::Returning
+        } else { self }
+    }
+}
+
 fn run_sync() {
     let view = luciddesk_explorer::desktop_view().unwrap_or_default() as HWND;
     let owner = host(view, std::ptr::null_mut());
@@ -403,14 +440,13 @@ fn run_sync() {
             (watch.pending.is_none() && watch.timer == 0 && watch.retries == 0)
                 .then(|| std::mem::take(&mut watch.restored))
         }) else { return; };
-        let restored = restored.into_iter().any(|hwnd| application_boundary(hwnd as HWND));
-        if !owner.is_null() && (restored || (unsafe { GetAncestor(foreground, GA_ROOT) != owner }
-            && application_boundary(foreground))) {
+        if !owner.is_null() && DesktopState::from_foreground(owner, foreground)
+            .with_restored(&restored) == DesktopState::Returning {
             let panes = WATCH.with_borrow_mut(|watch| {
                 watch.minimized.clear();
                 watch.panes.clone()
             });
-            for pane in panes { unsafe { RemovePropW(pane as HWND, RETURN_TO_HOST); } }
+            for pane in panes { clear_desktop_return(pane as HWND); }
         }
     }
 }
@@ -433,10 +469,10 @@ pub(super) fn detach(hwnd: HWND) {
         // Move the work to a surviving pane rather than leaving it stuck pending.
         request_sync();
     }
+    clear_desktop_return(hwnd);
     unsafe {
         RemovePropW(hwnd, MANAGED);
         RemovePropW(hwnd, HOST);
-        RemovePropW(hwnd, RETURN_TO_HOST);
         RemovePropW(hwnd, REVEALED);
         RemovePropW(hwnd, SHELL_OWNED);
     }
@@ -447,9 +483,9 @@ pub(super) fn is_revealed(hwnd: HWND) -> bool {
 }
 
 pub(super) fn mark_revealed(hwnd: HWND) {
+    // An explicit reveal supersedes any previous Show Desktop recovery.
+    clear_desktop_return(hwnd);
     unsafe {
-        // An explicit reveal supersedes any previous Show Desktop recovery.
-        RemovePropW(hwnd, RETURN_TO_HOST);
         let foreground = GetForegroundWindow();
         SetPropW(hwnd, REVEALED, if foreground.is_null() { REVEAL_ACTIVE } else { foreground });
     }
@@ -500,21 +536,16 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     let owner = host(view, std::ptr::null_mut());
     let mut panes = WATCH.with_borrow(|watch| watch.panes.clone());
     let Some(mut order) = window_order() else { return; };
-    let showing_desktop = unsafe { GetAncestor(foreground, GA_ROOT) == owner };
-    let returning = !showing_desktop && application_boundary(foreground);
-    let interrupted = returning && reveal_interrupted(&panes, &order, foreground);
+    let focus = DesktopState::from_foreground(owner, foreground);
+    let interrupted = focus == DesktopState::Returning && reveal_interrupted(&panes, &order, foreground);
     if repair_native_layers(&mut panes, owner, &order) {
         // Moving one owned popup can change the ranks of its siblings too.
         let Some(updated) = window_order() else { return; };
         order = updated;
     }
     if owner.is_null() { return; }
-    // When applications are restored, focus can stay on the Shell or on
-    // the search EDIT. Neither is itself an application boundary.
-    let restored = WATCH.with_borrow(|watch| {
-        watch.restored.iter().any(|&hwnd| application_boundary(hwnd as HWND))
-    });
-    let desktop_is_exposed = showing_desktop && !restored;
+    let state = WATCH.with_borrow(|watch| focus.with_restored(&watch.restored));
+    let desktop_is_exposed = state == DesktopState::Exposed;
     // A normal (non-topmost) window can still be above applications. Check
     // the band once per snapshot, including when Explorer's host didn't move.
     let Some(host_rank) = order.rank(owner) else { return; };
@@ -531,11 +562,11 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         }
         let changed = update_host(hwnd, view, owner);
         let owned_by_shell = shell_owned(hwnd);
-        let restore_band = (returning || restored)
-            && unsafe { !GetPropW(hwnd, RETURN_TO_HOST).is_null() };
         let Some(rank) = order.rank(hwnd) else { continue; };
+        let eligible = validate_desktop_pane(hwnd);
+        let restore_band = state == DesktopState::Returning && awaiting_desktop_return(hwnd);
         let revealed = keep_reveal(hwnd, foreground, interrupted, restore_band || changed);
-        if !is_visible_unpinned(hwnd) { continue; }
+        if !eligible { continue; }
         if rank > host_rank {
             repair_in_order(hwnd, owner, &order, desktop_is_exposed);
         } else if !owned_by_shell && (restore_band || (changed && !desktop_is_exposed)) {
@@ -558,9 +589,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         }
         // An explicitly revealed pane may already be above the desktop and
         // need no upward repair, but must still return when Win+D restores apps.
-        if desktop_is_exposed {
-            unsafe { SetPropW(hwnd, RETURN_TO_HOST, 1usize as _); }
-        }
+        if desktop_is_exposed { mark_desktop_return(hwnd); }
     }
 }
 
@@ -623,7 +652,7 @@ fn prepare_shell_shortcut(foreground: HWND, shell: HWND) -> bool {
         for &pane in &watch.panes {
             let hwnd = pane as HWND;
             if shell_owned(hwnd) && is_visible_unpinned(hwnd) && unsafe { GetWindow(hwnd, GW_OWNER) == shell } {
-                unsafe { SetPropW(hwnd, RETURN_TO_HOST, 1usize as _); }
+                mark_desktop_return(hwnd);
             }
         }
     });
@@ -698,6 +727,16 @@ fn update_host(hwnd: HWND, view: HWND, owner: HWND) -> bool {
 
 fn is_visible_unpinned(hwnd: HWND) -> bool {
     drawable(hwnd) && !is_pinned(hwnd) && !native_topmost(hwnd)
+}
+
+// Keep the marker through temporary hide/minimize transitions. WS_VISIBLE
+// also includes other virtual desktops, so discard their provisional marks
+// here in posted work, never querying DWM from the keyboard hook.
+fn validate_desktop_pane(hwnd: HWND) -> bool {
+    if !is_visible_unpinned(hwnd) { return false; }
+    if !cloaked(hwnd) { return true; }
+    clear_desktop_return(hwnd);
+    false
 }
 
 pub(super) fn managed_pane(hwnd: HWND) -> bool {
@@ -836,14 +875,14 @@ fn cloaked(hwnd: HWND) -> bool {
 
 #[cfg(test)]
 fn repair_order(hwnd: HWND, owner: HWND) {
+    if !validate_desktop_pane(hwnd) { return; }
     let Some(order) = window_order() else { return; };
-    let showing_desktop = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) == owner };
+    let showing_desktop = DesktopState::from_foreground(owner, unsafe { GetForegroundWindow() }) == DesktopState::Exposed;
     repair_in_order(hwnd, owner, &order, showing_desktop);
 }
 
 fn repair_in_order(hwnd: HWND, owner: HWND, order: &WindowOrder, showing_desktop: bool) {
     unsafe {
-        if !is_visible_unpinned(hwnd) { return; }
         let (Some(pane_rank), Some(host_rank)) = (order.rank(hwnd), order.rank(owner)) else { return; };
         if host_rank >= pane_rank { return; }
         // When the icon desktop itself is foreground, everything below it is
@@ -858,9 +897,7 @@ fn repair_in_order(hwnd: HWND, owner: HWND, order: &WindowOrder, showing_desktop
             return;
         }
         let previous = GetWindow(owner, GW_HWNDPREV);
-        if place_after(hwnd, owner, desktop_anchor(previous)) && showing_desktop {
-            SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
-        }
+        place_after(hwnd, owner, desktop_anchor(previous));
     }
 }
 
@@ -1006,7 +1043,7 @@ mod tests {
         unsafe {
             for window in [host, hwnd, app] { ShowWindow(window, SW_SHOWNOACTIVATE); }
             set_layer(hwnd, false);
-            SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
+            mark_desktop_return(hwnd);
             raise_once(hwnd);
             update_host(hwnd, std::ptr::null_mut(), host);
             position(app, hwnd);
@@ -1237,7 +1274,7 @@ mod tests {
             SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
             assert!(above(hwnd, app) && above(app, host));
             assert!(!native_topmost(hwnd) && !is_pinned(hwnd));
-            assert!(GetPropW(hwnd, RETURN_TO_HOST).is_null());
+            assert!(!awaiting_desktop_return(hwnd));
             let foreground = GetForegroundWindow();
             synchronize(host);
             assert!(above(app, hwnd), "a normal pane was left above an ordinary app");
@@ -1262,7 +1299,7 @@ mod tests {
             for (front, back) in [(a, b), (b, a)] {
                 for pane in [front, back] {
                     RemovePropW(pane, DESKTOP_LAYER);
-                    SetPropW(pane, RETURN_TO_HOST, 1usize as _);
+                    mark_desktop_return(pane);
                 }
                 position(front, HWND_TOP);
                 position(back, front);
@@ -1279,6 +1316,68 @@ mod tests {
         }
     }
 
+    struct ReturnWindows {
+        pane: Window,
+        app: Window,
+        host: Window,
+        moves: Rc<std::cell::Cell<u32>>,
+    }
+
+    impl ReturnWindows {
+        fn new() -> Self {
+            let host = fixture();
+            let app = fixture();
+            let (pane, moves) = managed(host.hwnd().cast());
+            for w in [&host, &app, &pane] {
+                unsafe { ShowWindow(w.hwnd().cast(), SW_SHOWNOACTIVATE); }
+            }
+            Self { pane, app, host, moves }
+        }
+
+        fn handles(&self) -> (HWND, HWND, HWND) {
+            (self.host.hwnd().cast(), self.app.hwnd().cast(), self.pane.hwnd().cast())
+        }
+
+        fn editor(&self) -> Window {
+            let editor = fixture();
+            unsafe {
+                SetWindowLongPtrW(editor.hwnd().cast(), GWLP_HWNDPARENT, self.pane.hwnd() as isize);
+                ShowWindow(editor.hwnd().cast(), SW_SHOWNOACTIVATE);
+            }
+            editor
+        }
+
+        fn reset_order(&self) {
+            let (host, _, hwnd) = self.handles();
+            clear_desktop_return(hwnd);
+            unsafe {
+                RemovePropW(hwnd, DESKTOP_LAYER);
+                position(hwnd, HWND_TOP);
+                position(host, hwnd);
+                SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+            }
+        }
+
+        fn notify_restore(&self) {
+            let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
+            unsafe { changed(hook, EVENT_SYSTEM_MINIMIZEEND, self.app.hwnd().cast(), OBJID_WINDOW, 0, 0, 0); }
+        }
+
+        fn check_return_order(&self) {
+            let (host, app, hwnd) = self.handles();
+            unsafe {
+                position(app, hwnd);
+                position(host, app);
+            }
+            assert!(application_boundary(app) && above(hwnd, app) && above(app, host));
+            synchronize_with_foreground(host, host);
+            assert!(above(app, hwnd) && above(hwnd, host));
+            self.moves.set(0);
+            synchronize_with_foreground(host, host);
+            assert_eq!(self.moves.get(), 0, "settle retry moved an already restored pane");
+        }
+    }
+
     #[test]
     fn desktop_return_after_pane_kept_focus_does_not_require_app_activation() {
         check_desktop_return(false);
@@ -1290,27 +1389,14 @@ mod tests {
     }
 
     fn check_desktop_return(with_editor: bool) {
-        let host = fixture();
-        let app = fixture();
-        let (host, app) = (host.hwnd().cast(), app.hwnd().cast());
-        let (pane, moves) = managed(host);
-        let hwnd = pane.hwnd().cast();
-        let editor = with_editor.then(fixture);
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        let editor = with_editor.then(|| windows.editor());
+        let focused = editor.as_ref().map_or(hwnd, |w| w.hwnd().cast());
         unsafe {
-            for window in [host, app, hwnd] { ShowWindow(window, SW_SHOWNOACTIVATE); }
-            let focused = if let Some(editor) = &editor {
-                let edit = editor.hwnd().cast();
-                SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
-                ShowWindow(edit, SW_SHOWNOACTIVATE);
-                edit
-            } else { hwnd };
             let foreground = GetForegroundWindow();
             for (timeout, notify) in [(false, true), (true, true), (true, false)] {
-                RemovePropW(hwnd, DESKTOP_LAYER);
-                RemovePropW(hwnd, RETURN_TO_HOST);
-                position(hwnd, HWND_TOP);
-                position(host, hwnd);
-                SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+                windows.reset_order();
                 // Explorer minimizes the app but leaves the pane in front.
                 follow_shortcut(focused);
                 sync_shortcut(host, focused, Instant::now());
@@ -1328,10 +1414,7 @@ mod tests {
                 // The app is restored before the Shell foreground event.
                 follow_shortcut(focused);
                 ShowWindow(app, SW_SHOWNOACTIVATE);
-                if notify {
-                    let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
-                    changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
-                }
+                if notify { windows.notify_restore(); }
                 sync_shortcut(host, host, Instant::now());
                 if with_editor {
                     let handoff = WATCH.with_borrow(|w| w.shortcut.unwrap());
@@ -1339,16 +1422,11 @@ mod tests {
                     sync_shortcut(host, host, handoff.deadline);
                     assert_eq!(GetWindow(focused, GW_OWNER), hwnd);
                 }
-                position(app, hwnd);
-                position(host, app);
-                assert!(application_boundary(app) && above(hwnd, app) && above(app, host));
-                synchronize_with_foreground(host, host);
-                assert!(above(app, hwnd) && above(hwnd, host), "timeout={timeout} notification={notify}");
+                assert!(WATCH.with_borrow(|w| w.restored.contains(&(app as usize))),
+                    "timeout={timeout} notification={notify}");
+                windows.check_return_order();
                 assert_eq!(GetForegroundWindow(), foreground);
                 assert!(layer_matches(hwnd, false) && GetWindow(hwnd, GW_OWNER).is_null());
-                moves.set(0);
-                synchronize_with_foreground(host, host);
-                assert_eq!(moves.get(), 0);
                 WATCH.with_borrow_mut(|w| w.restored.clear());
             }
         }
@@ -1370,45 +1448,69 @@ mod tests {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             ShowWindow(other, SW_HIDE);
             assert!(prepare_shell_shortcut(hwnd, host));
-            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+            assert!(!awaiting_desktop_return(other));
             ShowWindow(other, SW_SHOWNOACTIVATE);
             SetPropW(other, PINNED_LAYER, 1usize as _);
             assert!(prepare_shell_shortcut(hwnd, host));
-            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+            assert!(!awaiting_desktop_return(other));
             RemovePropW(other, PINNED_LAYER);
             assert!(prepare_shell_shortcut(hwnd, host));
-            assert!(!GetPropW(other, RETURN_TO_HOST).is_null());
+            assert!(awaiting_desktop_return(other));
             mark_revealed(other);
             SetWindowLongPtrW(other, GWLP_HWNDPARENT, 0);
             assert!(prepare_shell_shortcut(hwnd, host));
-            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+            assert!(!awaiting_desktop_return(other));
+        }
+    }
+
+    #[test]
+    fn cloaked_pane_skips_temporary_ownership_and_shell_return() {
+        let fixture = ReturnWindows::new();
+        let (host, _, hwnd) = fixture.handles();
+        let cloak = |hidden: bool| unsafe {
+            crate::pane::native_graphics::set_attribute(
+                windows::Win32::Foundation::HWND(hwnd),
+                windows::Win32::Graphics::Dwm::DWMWA_CLOAK.0,
+                &i32::from(hidden),
+            ).unwrap();
+        };
+        unsafe {
+            fixture.reset_order();
+            cloak(true);
+            assert!(is_visible_unpinned(hwnd) && cloaked(hwnd));
+            update_shortcut_owners(host, true);
+            assert!(GetWindow(hwnd, GW_OWNER).is_null());
+            assert!(!awaiting_desktop_return(hwnd));
+
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+            SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+            assert!(prepare_shell_shortcut(hwnd, host));
+            assert!(awaiting_desktop_return(hwnd), "keyboard hook only checks native visibility");
+            fixture.moves.set(0);
+            synchronize_with_foreground(host, host);
+            assert_eq!(fixture.moves.get(), 0);
+            assert!(!awaiting_desktop_return(hwnd));
+            cloak(false);
+            synchronize_with_foreground(host, host);
+            assert!(awaiting_desktop_return(hwnd));
+            assert_eq!(GetWindow(hwnd, GW_OWNER), host);
         }
     }
 
     #[test]
     fn shell_owned_pane_accepts_app_restore_before_desktop_foreground() {
-        let shell = fixture();
-        let host = shell.hwnd().cast();
-        let app = fixture();
-        let app = app.hwnd().cast();
-        let (pane, _) = managed(host);
-        let hwnd = pane.hwnd().cast();
-        let editor = fixture();
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        let editor = windows.editor();
         let edit = editor.hwnd().cast();
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
             SetPropW(hwnd, SHELL_OWNED, 1usize as _);
-            SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
-            for w in [host, app, hwnd, edit] { ShowWindow(w, SW_SHOWNOACTIVATE); }
             assert!(!prepare_shell_shortcut(app, host));
             assert!(!prepare_shell_shortcut(edit, app));
-            assert!(GetPropW(hwnd, RETURN_TO_HOST).is_null());
+            assert!(!awaiting_desktop_return(hwnd));
             for focused in [edit, hwnd] {
-                RemovePropW(hwnd, DESKTOP_LAYER);
-                RemovePropW(hwnd, RETURN_TO_HOST);
-                position(hwnd, HWND_TOP);
-                position(host, hwnd);
-                SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+                windows.reset_order();
                 assert!(prepare_shell_shortcut(focused, host));
                 assert!(!defer_search_layout(hwnd, edit));
                 ShowWindow(app, SW_SHOWMINNOACTIVE);
@@ -1416,14 +1518,9 @@ mod tests {
                 synchronize_with_foreground(host, focused);
                 // No Shell foreground sync between minimizing and restoring the app.
                 ShowWindow(app, SW_SHOWNOACTIVATE);
-                let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
-                changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
+                windows.notify_restore();
                 WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
-                position(app, hwnd);
-                position(host, app);
-                assert!(above(hwnd, app) && above(app, host));
-                synchronize_with_foreground(host, host);
-                assert!(above(app, hwnd) && above(hwnd, host));
+                windows.check_return_order();
                 assert_eq!(GetWindow(hwnd, GW_OWNER), host);
                 assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
                 assert!(GetPropW(hwnd, SHORTCUT_OWNER).is_null());
@@ -1434,29 +1531,22 @@ mod tests {
 
     #[test]
     fn restored_app_covers_revealed_pane_even_when_editor_keeps_focus() {
-        let host = fixture();
-        let app = fixture();
-        let (host, app) = (host.hwnd().cast(), app.hwnd().cast());
-        let (pane, _) = managed(host);
-        let hwnd = pane.hwnd().cast();
-        let editor = fixture();
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        let editor = windows.editor();
         let edit = editor.hwnd().cast();
         unsafe {
-            SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
-            for w in [host, app, hwnd, edit] { ShowWindow(w, SW_SHOWNOACTIVATE); }
             position(hwnd, HWND_TOP);
             position(app, hwnd);
             position(host, app);
             SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
             mark_revealed(hwnd);
             assert!(above(hwnd, app) && !application_boundary(edit));
-            let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
-            let restore = || changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
-            restore();
+            windows.notify_restore();
             assert!(WATCH.with_borrow(|w| w.restored.is_empty()), "ordinary reveal stays active");
-            SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
-            restore();
-            restore();
+            mark_desktop_return(hwnd);
+            windows.notify_restore();
+            windows.notify_restore();
             WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
             synchronize_with_foreground(host, edit);
             assert!(above(app, hwnd) && above(hwnd, host));
@@ -2198,7 +2288,7 @@ mod tests {
                                 super::super::desktop_diagnostics::facts(search_hwnd),
                                 super::super::desktop_diagnostics::facts(WindowFromPoint(search_point)),
                                 super::super::desktop_diagnostics::facts(GetForegroundWindow()),
-                                is_revealed(search_hwnd), !GetPropW(search_hwnd, RETURN_TO_HOST).is_null());
+                                is_revealed(search_hwnd), awaiting_desktop_return(search_hwnd));
                         }
                         search_missing.push((started.elapsed().as_millis(), search_pixel));
                     }
@@ -2238,7 +2328,7 @@ mod tests {
                 eprintln!("returned fore={} ranks pane={:?} app={:?} host={:?} pending={} app_boundary={} timer={:?}",
                     super::super::desktop_diagnostics::facts(GetForegroundWindow()),
                     order.rank(hwnd), order.rank(app.hwnd().cast()),
-                    order.rank(host), !GetPropW(hwnd, RETURN_TO_HOST).is_null(),
+                    order.rank(host), awaiting_desktop_return(hwnd),
                     application_boundary(GetForegroundWindow()), WATCH.with(|w| (w.borrow().timer, w.borrow().pending)));
                 assert!(above(app.hwnd().cast(), hwnd), "restored application must cover the pane without a click");
                 assert_eq!(GetWindow(hwnd, GW_OWNER), expected_owner);
@@ -2337,7 +2427,7 @@ mod tests {
             position(hwnd, HWND_TOP);
             SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
             position(host.hwnd().cast(), previous);
-            SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
+            mark_desktop_return(hwnd);
             synchronize_with_foreground(host.hwnd().cast(), app.hwnd().cast());
             assert_eq!(GetWindow(host.hwnd().cast(), GW_HWNDPREV), hwnd);
             assert_eq!(GetForegroundWindow(), foreground);
@@ -2416,10 +2506,10 @@ mod tests {
             let order = window_order().unwrap();
             repair_in_order(hwnd, host.hwnd().cast(), &order, false);
             assert_eq!(GetWindow(hwnd, GW_HWNDPREV), covered.hwnd().cast());
-            repair_in_order(hwnd, host.hwnd().cast(), &order, true);
+            synchronize_with_foreground(host.hwnd().cast(), host.hwnd().cast());
             assert!(above(hwnd, host.hwnd().cast()));
             assert!(above(app.hwnd().cast(), hwnd));
-            assert!(!GetPropW(hwnd, RETURN_TO_HOST).is_null());
+            assert!(awaiting_desktop_return(hwnd));
             assert_eq!(GetForegroundWindow(), foreground);
         }
     }
