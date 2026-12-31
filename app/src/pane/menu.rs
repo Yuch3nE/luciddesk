@@ -24,7 +24,7 @@ pub(super) use panel::pane_entries;
 mod popup;
 #[cfg(test)]
 pub(super) use popup::POPUP_FINISH_REVEAL;
-pub(super) use popup::on_desktop_input;
+pub(super) use popup::{clear_dismissing_popups, on_desktop_input};
 mod viewport;
 
 #[cfg(test)]

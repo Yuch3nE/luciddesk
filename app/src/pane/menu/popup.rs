@@ -66,6 +66,16 @@ pub(in crate::pane) fn on_desktop_input(time: u32) {
     }
 }
 
+// Exit can stop the pump before the first fade tick. Each handler keeps its
+// composition surface even if Windows has already destroyed its HWND.
+pub(in crate::pane) fn clear_dismissing_popups() {
+    // Take the map before destroying windows, which can re-enter the UI.
+    let closing = DISMISSING_POPUPS.take();
+    for &timer in closing.keys() {
+        unsafe { KillTimer(std::ptr::null_mut(), timer); }
+    }
+}
+
 pub(super) fn dismiss_popup(window: HiddenWindow) {
     unsafe extern "system" fn tick(_: HWND, _: u32, timer: usize, _: u32) {
         let Some((window, mut motion)) =

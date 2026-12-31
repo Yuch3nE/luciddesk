@@ -36,6 +36,7 @@ impl Drop for GraphicsLifetime {
     fn drop(&mut self) {
         crate::pane::render_trace(format_args!("shutdown: graphics caches begin"));
         super::menu_idle::cancel();
+        super::menu::clear_dismissing_popups();
         crate::plugins::shutdown();
         super::label::clear_thread_cache();
         super::canvas::clear_font_fallback();

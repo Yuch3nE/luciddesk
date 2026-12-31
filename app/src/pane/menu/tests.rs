@@ -598,11 +598,7 @@ fn sort_menu_is_available_when_locked() {
     }
 }
 
-#[test]
-fn dismissed_popup_releases_input_and_drops_after_its_fade() {
-    let _sta = apartment();
-    let updates = Rc::new(Cell::new(0));
-    let samples = Rc::clone(&updates);
+fn begin_test_dismissal(samples: Rc<Cell<u32>>) -> HWND {
     let window = HiddenWindow::create(
         "Picker dismissal test",
         (100, 100),
@@ -625,6 +621,29 @@ fn dismissed_popup_releases_input_and_drops_after_its_fade() {
     dismiss_popup(window);
     assert_ne!(unsafe { IsWindow(hwnd) }, 0);
     assert_eq!(unsafe { IsWindowEnabled(hwnd) }, 0);
+    hwnd
+}
+
+#[test]
+fn shutdown_releases_dismissing_popups_without_another_timer_tick() {
+    let sta = apartment();
+    let updates = Rc::new(Cell::new(0));
+    let pending = begin_test_dismissal(Rc::clone(&updates));
+    let destroyed = begin_test_dismissal(Rc::clone(&updates));
+    // An owner can destroy its popup first. The timer still owns the
+    // handler and all its captured composition resources.
+    assert_ne!(unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(destroyed) }, 0);
+    assert_eq!(Rc::strong_count(&updates), 3);
+    drop(sta);
+    assert_eq!(unsafe { IsWindow(pending) }, 0);
+    assert_eq!(Rc::strong_count(&updates), 1);
+}
+
+#[test]
+fn dismissed_popup_releases_input_and_drops_after_its_fade() {
+    let _sta = apartment();
+    let updates = Rc::new(Cell::new(0));
+    let hwnd = begin_test_dismissal(Rc::clone(&updates));
     let deadline = Instant::now() + Duration::from_secs(2);
     while unsafe { IsWindow(hwnd) } != 0 && Instant::now() < deadline {
         let mut message = MSG::default();
