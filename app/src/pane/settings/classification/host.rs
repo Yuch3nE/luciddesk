@@ -235,7 +235,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                     if organizer.rule_drag_pointer(&state, hwnd, msg, point, scale) {
                         return Some(0);
                     }
-                    if let Some(control) = organizer.pointer(hwnd, msg, point, scale) {
+                    if let Some(control) = organizer.pointer(hwnd, msg, wp, point, scale) {
                         organizer.invoke(&state, hwnd, &control.action, Some(control.bounds), scale, &action_sender);
                     }
                 }
@@ -650,9 +650,6 @@ impl Organizer {
         };
         let _ = self.host.refresh_typography();
         let dark = theme::is_dark(self.appearance.0);
-        if self.tab == Tab::Rules {
-            self.editor.sync(scene, scale, dark);
-        }
         let now = Instant::now();
         self.switch_positions.clear();
         if !self.switch_motion.is_empty() {
@@ -675,6 +672,9 @@ impl Organizer {
             now,
             enabled: animations_enabled(),
         });
+        if self.tab == Tab::Rules {
+            self.editor.sync(scene, scale, dark, motion.page_enter);
+        }
         self.interface_playing = playing && self.timer.sync(hwnd, true);
         self.host.paint(hwnd, SettingsFrame {
             scene, bounds, scale, dark,
@@ -998,7 +998,7 @@ impl Organizer {
         }
     }
 
-    fn pointer(&mut self, hwnd: HWND, msg: u32, point: POINT, scale: f32) -> Option<Control> {
+    fn pointer(&mut self, hwnd: HWND, msg: u32, wp: usize, point: POINT, scale: f32) -> Option<Control> {
         let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
         let scene = self.scene.as_ref()?;
         let scroll_hover = motions::scrollbar_at(scene, x, y);
@@ -1018,12 +1018,15 @@ impl Organizer {
                 self.pressed = hit;
                 self.focus = hit;
                 self.keyboard_focus = false;
-                let hits_input = hit
-                    .and_then(|index| scene.controls.get(index))
-                    .is_some_and(|control| {
-                        matches!(control.action, Action::Classification(Command::Input(_)))
-                    });
-                if !hits_input {
+                if let Some(index) = hit
+                    && let Action::Classification(Command::Input(field)) = scene.controls[index].action
+                {
+                    if field.press(hwnd, point, wp) {
+                        self.pressed = None;
+                        redraw(hwnd);
+                        return None;
+                    }
+                } else {
                     unsafe {
                         SetFocus(hwnd);
                     }
@@ -1366,8 +1369,8 @@ fn organizer_default_size_matches_across_entries_and_mouse_click_hides_focus_rin
         y: ((row_bounds.top + row_bounds.bottom) / 2.0) as i32,
     };
     let (sender, _receiver) = mpsc::channel();
-    organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
-    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
+    organizer.pointer(hwnd, WM_LBUTTONDOWN, 1, point, 1.0);
+    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, 0, point, 1.0).unwrap();
     organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
     assert_eq!(organizer.focus, Some(index));
@@ -1395,10 +1398,10 @@ fn rule_grip_hover_updates_when_entering_and_leaving_empty_space() {
     let grip = scene.rule_rows[0].grip();
     organizer.scene = Some(scene);
 
-    organizer.pointer(hwnd, WM_MOUSEMOVE, POINT { x: grip.left as i32 + 2, y: grip.top as i32 + 2 }, 1.0);
+    organizer.pointer(hwnd, WM_MOUSEMOVE, 0, POINT { x: grip.left as i32 + 2, y: grip.top as i32 + 2 }, 1.0);
     assert_eq!(organizer.grip_hover, Some(0));
     assert_eq!(organizer.hover, None);
-    organizer.pointer(hwnd, WM_MOUSEMOVE, POINT { x: grip.right as i32 + 2, y: grip.top as i32 + 2 }, 1.0);
+    organizer.pointer(hwnd, WM_MOUSEMOVE, 0, POINT { x: grip.right as i32 + 2, y: grip.top as i32 + 2 }, 1.0);
     assert_eq!(organizer.grip_hover, None);
 }
 
@@ -1558,8 +1561,8 @@ fn skipped_disclosure_only_shows_focus_after_keyboard_interaction() {
         y: ((heading.top + heading.bottom) / 2.0) as i32,
     };
     let (sender, _receiver) = mpsc::channel();
-    organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
-    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
+    organizer.pointer(hwnd, WM_LBUTTONDOWN, 1, point, 1.0);
+    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, 0, point, 1.0).unwrap();
     organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
     assert_eq!(organizer.focus, Some(index));
@@ -1679,8 +1682,8 @@ fn long_preview_enqueue_failure_shows_the_error_and_keeps_the_preview() {
         y: ((apply.bounds.top + apply.bounds.bottom) / 2.0) as i32,
     };
     let (sender, _receiver) = mpsc::channel();
-    organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
-    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
+    organizer.pointer(hwnd, WM_LBUTTONDOWN, 1, point, 1.0);
+    let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, 0, point, 1.0).unwrap();
     organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
 

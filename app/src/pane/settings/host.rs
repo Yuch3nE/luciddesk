@@ -566,18 +566,25 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 return Some(0);
             }
             let scale = common::scale(hwnd);
-            if msg == WM_SETCURSOR && (lp as u16) as u32 == HTCLIENT && page == 11 {
-                if let Some(scene) = cached_scene.as_ref() {
-                    let mut point = windows_sys::Win32::Foundation::POINT::default();
-                    unsafe { GetCursorPos(&raw mut point); ScreenToClient(hwnd, &raw mut point); }
-                    let x = point.x as f32 / scale;
-                    let y = point.y as f32 / scale;
-                    if font_search_hit(scene, x, y) {
-                        let clear = scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch)
-                            && c.selected && x >= c.bounds.right - 40.0);
-                        unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), if clear { IDC_ARROW } else { IDC_IBEAM })); }
-                        return Some(1);
-                    }
+            if msg == WM_SETCURSOR && u32::from(lp as u16) == HTCLIENT
+                && matches!(page, 11 | 16)
+                && let Some(scene) = cached_scene.as_ref()
+            {
+                let mut point = windows_sys::Win32::Foundation::POINT::default();
+                unsafe { GetCursorPos(&raw mut point); ScreenToClient(hwnd, &raw mut point); }
+                let x = point.x as f32 / scale;
+                let y = point.y as f32 / scale;
+                if page == 16 && scene.hit_test_with_rules(x, y).is_some_and(|i| {
+                    matches!(scene.controls[i].action, Action::Classification(classification::Command::Input(_)))
+                }) {
+                    unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_IBEAM)); }
+                    return Some(1);
+                }
+                if page == 11 && font_search_hit(scene, x, y) {
+                    let clear = scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch)
+                        && c.selected && x >= c.bounds.right - 40.0);
+                    unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), if clear { IDC_ARROW } else { IDC_IBEAM })); }
+                    return Some(1);
                 }
             }
             // Hook synchronization can repaint/activate this window while the
@@ -835,7 +842,6 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             let scene = cached_scene.as_ref().unwrap();
             if !font_editor.sync(hwnd, page, scene, scale, dark) { return Some(0); }
-            classification_page.sync_inputs(page, scene, scale, dark);
 
             let interaction_before = (hover, focus, keyboard_focus, pressed, scroll_hover);
             let over_brand = interface_motion.over_brand(scene);
@@ -884,12 +890,13 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         now,
                         enabled,
                     });
+                    let input_focus = classification_page.sync_inputs(page, scene, scale, dark, motion.page_enter);
                     timer.sync(hwnd, scroll_playing || toggling || playing || reveal_motions.is_playing() || classification_page.needs_animation());
                     WindowHost::acknowledge_paint(hwnd);
                     host.paint(hwnd, SettingsFrame {
                         scene, bounds, scale, dark,
                         material: appearance.1.kind().window_backdrop(dark),
-                        hover, focus: if keyboard_focus { focus } else { None },
+                        hover, focus: input_focus.or(focus.filter(|_| keyboard_focus)),
                         toggles: &toggle_motion.positions, motion,
                     });
                 }
@@ -950,16 +957,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             common::invalidate(hwnd);
                             return Some(0);
                         }
-                        // Color-keyed EDIT pixels hit the owner; forward the click so
-                        // the native editor can position the caret and capture dragging.
                         focus = scene.controls.iter().position(|c| matches!(c.action, Action::FontSearch));
-                        let mut point = common::point(lp);
-                        unsafe {
-                            MapWindowPoints(hwnd, font_editor.hwnd, &raw mut point, 1);
-                            SetFocus(font_editor.hwnd);
-                            SendMessageW(font_editor.hwnd, WM_LBUTTONDOWN, wp,
-                                ((point.x as u16 as u32) | ((point.y as u16 as u32) << 16)) as isize);
-                        }
+                        native_editor::forward_press(hwnd, font_editor.hwnd, point, wp);
                         return Some(0);
                     }
                     if let Some((bar, offset)) = scroll_drag.pointer(hwnd, scene, msg, scroll_hover, y) {
@@ -974,7 +973,9 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     {
                         focus = Some(index);
                         keyboard_focus = false;
-                        classification_page.focus_input(field);
+                        if !field.press(hwnd, point, wp) {
+                            classification_page.focus_input(field);
+                        }
                         common::invalidate(hwnd);
                         return Some(0);
                     }

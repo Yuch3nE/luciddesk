@@ -239,6 +239,16 @@ pub(super) fn snap_rect(rect: c::Rect, scale: f32) -> c::Rect {
     }
 }
 
+/// Shared fill for settings controls and inline rename fields.
+pub(super) fn control_surface(palette: &luciddesk_window::control_style::Palette, glass: bool) -> c::ColorF {
+    if glass {
+        c::ColorF::new(1.0, 1.0, 1.0, if palette.dark { 0.065 } else { 0.74 })
+    } else {
+        let [r, g, b] = luciddesk_window::control_style::Palette::unpack_rgb(palette.button);
+        c::ColorF::new(r, g, b, 1.0)
+    }
+}
+
 /// Center the stroke inside a pixel-aligned rectangle.
 pub(super) fn inside_edge(rect: c::Rect, radius: f32, stroke: f32) -> c::RoundedRect {
     let inset = stroke * 0.5;
@@ -620,6 +630,12 @@ impl DrawPass<'_> {
             brush.brush.SetTransform(&transform);
             self.native.FillRoundedRectangle(&rounded, &*brush.brush);
         }
+    }
+
+    /// Keep control outlines one physical pixel wide at every DPI.
+    pub(super) fn draw_control_outline(&self, rect: c::Rect, radius: f32, brush: &c::Brush, scale: f32) {
+        let stroke = 1.0 / scale;
+        self.draw_rounded_rect(&inside_edge(rect, radius, stroke), brush, stroke);
     }
 
     pub(super) fn draw_elevation_border(

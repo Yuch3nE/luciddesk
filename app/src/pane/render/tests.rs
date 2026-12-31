@@ -791,7 +791,7 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_crystal_rim() {
 }
 
 #[test]
-fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
+fn tab_overlays_stay_neutral_outside_the_rename_field() {
     use crate::pane::{model::TitleEditing, tabs::drag::Lift};
     use luciddesk_core::{Backdrop, PanelId};
 
@@ -818,11 +818,21 @@ fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
                 // Read the transparent header layer before desktop composition.
                 let check = |renderer: &mut Renderer, model: &GroupModel| {
                     let pixels = renderer.pixels(360, HEADER as u32, 1.0, model).unwrap();
-                    assert!(pixels.chunks_exact(4).any(|p| p[3] > 150));
-                    for p in pixels.chunks_exact(4) {
+                    let (pixels, _) = pixels.as_chunks::<4>();
+                    assert!(pixels.iter().any(|p| p[3] > 150));
+                    let field = model.title_editing.map(|editing| model.title_edit_bounds(360.0, editing.target));
+                    for (index, pixel) in pixels.iter().enumerate() {
+                        if let Some(rect) = field {
+                            let (col, row) = ((index % 360) as f32, (index / 360) as f32);
+                            if (rect.x.round()..(rect.x + rect.width).round()).contains(&col)
+                                && (rect.y.round()..(rect.y + rect.height).round()).contains(&row)
+                            {
+                                continue;
+                            }
+                        }
                         assert!(
-                            p[0].abs_diff(p[1]) <= 1 && p[2].abs_diff(p[1]) <= 1,
-                            "unexpected color {p:?} for {style:?}, {backdrop:?}, dark={dark}"
+                            pixel[0].abs_diff(pixel[1]) <= 1 && pixel[2].abs_diff(pixel[1]) <= 1,
+                            "unexpected color {pixel:?} for {style:?}, {backdrop:?}, dark={dark}"
                         );
                     }
                 };
@@ -2795,8 +2805,30 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
     }
 }
 
+fn assert_field_outline(pixels: &[u8], width: u32, bounds: luciddesk_core::RectDip, scale: f32, rgb: u32) {
+    let snap = |v: f32| (v * scale).round() as usize;
+    let (left, right) = (snap(bounds.x), snap(bounds.x + bounds.width) - 1);
+    let (top, bottom) = (snap(bounds.y), snap(bounds.y + bounds.height) - 1);
+    let (x, y) = (left.midpoint(right), top.midpoint(bottom));
+    let pixel = |x: usize, y: usize| {
+        let at = (y * width as usize + x) * 4;
+        &pixels[at..at + 4]
+    };
+    let [red, green, blue] = luciddesk_window::control_style::Palette::unpack_rgb(rgb);
+    let expected = [blue, green, red, 1.0].map(|v| (v * 255.0).round() as u8);
+    for (px, py) in [(x, top), (x, bottom), (left, y), (right, y)] {
+        let actual = pixel(px, py);
+        assert!(
+            actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 12),
+            "field border at {px},{py} scale={scale}: {actual:?} expected {expected:?}"
+        );
+    }
+    // A second strip of accent color below the text would break this equality.
+    assert_eq!(pixel(x, bottom - 1), pixel(x, y), "extra underline at scale {scale}");
+}
+
 #[test]
-fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
+fn title_editor_uses_settings_outline_and_clears_folder_buttons() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
@@ -2831,31 +2863,22 @@ fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
         let editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
         assert_ne!(idle, editing, "title editing must render Fluent 2 input chrome");
 
-        // Normal focused state renders a Fluent 2 bottom accent indicator bar.
         let bounds = model.title_edit_bounds(420.0, None);
         let mid_x = (bounds.x + bounds.width * 0.5) as usize;
-        let bar_y = (bounds.y + bounds.height - 1.0) as usize;
-        let at = (bar_y * 420 + mid_x) * 4;
-        let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(
-            luciddesk_window::control_style::Palette::for_theme(dark).accent,
-        );
-        let expected_b = (ab * 255.0).round() as u8;
-        let expected_g = (ag * 255.0).round() as u8;
-        let expected_r = (ar * 255.0).round() as u8;
-        assert!(
-            editing[at + 3] >= 220
-                && editing[at].abs_diff(expected_b) <= 28
-                && editing[at + 1].abs_diff(expected_g) <= 28
-                && editing[at + 2].abs_diff(expected_r) <= 28,
-            "focused title chrome should render the Fluent 2 bottom accent bar (dark={dark}): bgra={:?} expected=[{expected_b},{expected_g},{expected_r}]",
-            &editing[at..at + 4]
-        );
+        let bottom = (bounds.y + bounds.height - 1.0) as usize;
+        let palette = luciddesk_window::control_style::Palette::for_theme(dark);
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            let w = (420.0 * scale) as u32;
+            let h = (120.0 * scale) as u32;
+            let pixels = renderer.pixels(w, h, scale, &model).unwrap();
+            assert_field_outline(&pixels, w, bounds, scale, palette.accent);
+        }
 
         // Panel outer corner radius setting only affects the pane itself, not the input control.
         let mut square_pane = model.clone();
         square_pane.options.corner_radius = 0.0;
         let square_editing = renderer.pixels(420, 120, 1.0, &square_pane).unwrap();
-        let corner_left = (bar_y * 420 + bounds.x as usize) * 4;
+        let corner_left = (bottom * 420 + bounds.x as usize) * 4;
         let inner_fill = ((bounds.y as usize + 8) * 420 + mid_x) * 4;
         assert_ne!(
             &square_editing[corner_left..corner_left + 4],
@@ -2863,17 +2886,9 @@ fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
             "input chrome corners must remain rounded when panel corner radius is 0"
         );
 
-        // Invalid state flips the border to danger red (R > B).
-        model.title_editing = Some(super::super::model::TitleEditing {
-            target: None,
-            invalid: true,
-        });
+        model.title_editing.as_mut().unwrap().invalid = true;
         let invalid = renderer.pixels(420, 120, 1.0, &model).unwrap();
-        assert!(
-            invalid[at + 2] > invalid[at] + 40,
-            "invalid title chrome should draw a red danger border (dark={dark}): bgra={:?}",
-            &invalid[at..at + 4]
-        );
+        assert_field_outline(&invalid, 420, bounds, 1.0, palette.danger);
     }
 
     // List-row rename also renders the antialiased Fluent 2 input chrome with rounded corners.
@@ -2884,6 +2899,14 @@ fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
     list_model.renaming = Some(rename_id);
     let list_renaming = renderer.pixels(420, 160, 1.0, &list_model).unwrap();
     assert_ne!(list_idle, list_renaming);
+    let grid = list_model.grid(420.0, 160.0);
+    let (x, y) = list_model.cell(grid, 0);
+    let columns = list_model.list_columns(grid.cell_width);
+    let name = luciddesk_core::RectDip::from_bounds(
+        x + columns[0], y + 2.0, columns[1] - columns[0] - 8.0, super::super::layout::LIST_ROW - 4.0,
+    );
+    let palette = luciddesk_window::control_style::Palette::for_theme(list_model.dark);
+    assert_field_outline(&list_renaming, 420, name, 1.0, palette.accent);
 
     // Multi-tab editing draws input chrome strictly inside the targeted tab bounds.
     model.tabs = vec![
@@ -2899,6 +2922,9 @@ fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
     });
     let tabs_editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
     assert_ne!(tabs_idle, tabs_editing);
+    let bounds = model.title_edit_bounds(420.0, Some(luciddesk_core::PanelId::new(2)));
+    let palette = luciddesk_window::control_style::Palette::for_theme(model.dark);
+    assert_field_outline(&tabs_editing, 420, bounds, 1.0, palette.accent);
 }
 
 #[test]

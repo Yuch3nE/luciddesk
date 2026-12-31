@@ -405,10 +405,17 @@ pub(super) struct InterfaceMotion {
     controls: HashMap<ControlSlot, ControlTrack>,
     nav_indicator: NavTrack,
     segment_tracks: HashMap<usize, (usize, SlideTrack)>,
-    page_signature: Option<(Option<usize>, String)>,
+    page_signature: Option<(PageSlot, String)>,
     page_enter: Option<Instant>,
     grip: Option<(usize, PointerMotion)>,
     scrollbars: [PointerMotion; 2],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageSlot {
+    Navigation(Option<usize>),
+    Tab(usize),
+    RuleEditor,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -528,7 +535,9 @@ impl InterfaceMotion {
         self.frame.clear();
         let mut playing = self.animate_brand(scene, input.now, input.enabled);
         let mut nav_index = 0;
+        let mut rule_editor = false;
         for (index, control) in scene.controls.iter().enumerate() {
+            rule_editor |= matches!(control.action, Action::Classification(classification::Command::Input(_)));
             let navigation = matches!(
                 control.kind,
                 ControlKind::Tab(_) | ControlKind::Navigation(_)
@@ -704,8 +713,10 @@ impl InterfaceMotion {
             self.nav_indicator = NavTrack::default();
         }
 
-        // Subtle upward entrance when switching between settings pages or organizer tabs.
-        let page_signature = if scene.navigation_viewport.is_some() {
+        // The rules overview and editor share a navigation item and page title.
+        let page_signature = if rule_editor {
+            Some((PageSlot::RuleEditor, ""))
+        } else if scene.navigation_viewport.is_some() {
             let active_nav = scene
                 .controls
                 .iter()
@@ -715,33 +726,25 @@ impl InterfaceMotion {
                 .iter()
                 .find(|(_, _, style)| *style == 3)
                 .map_or("", |(_, text, _)| text.as_str());
-            Some(((active_nav, title), false))
+            Some((PageSlot::Navigation(active_nav), title))
         } else {
             scene
                 .controls
                 .iter()
                 .position(|c| matches!(c.kind, ControlKind::Tab(_)) && c.selected)
-                .map(|active_tab| {
-                    let has_native_inputs = scene.controls.iter().any(|c| {
-                        matches!(c.action, Action::Classification(classification::Command::Input(_)))
-                    });
-                    ((Some(active_tab), ""), has_native_inputs)
-                })
+                .map(|tab| (PageSlot::Tab(tab), ""))
         };
-        if let Some(((active_slot, title), has_native_inputs)) = page_signature {
+        if let Some((active_slot, title)) = page_signature {
             if let Some((prev_slot, prev_title)) = &mut self.page_signature {
                 if *prev_slot != active_slot || prev_title != title {
                     *prev_slot = active_slot;
                     prev_title.clear();
                     prev_title.push_str(title);
                     self.segment_tracks.clear();
-                    self.page_enter = (input.enabled && !has_native_inputs).then_some(input.now);
+                    self.page_enter = input.enabled.then_some(input.now);
                 }
             } else {
                 self.page_signature = Some((active_slot, title.to_owned()));
-            }
-            if has_native_inputs {
-                self.page_enter = None;
             }
             if let Some(started) = self.page_enter {
                 if !input.enabled {
@@ -1215,7 +1218,7 @@ mod tests {
     }
 
     #[test]
-    fn organizer_tab_switch_animates_page_enter_except_with_native_inputs() {
+    fn organizer_tabs_and_rule_editor_animate_on_entry() {
         let _sta = crate::pane::test_support::apartment();
         let mut scene = Scene::empty(Backdrop::Mica, 24.0, 108.0);
         scene.control(
@@ -1258,10 +1261,8 @@ mod tests {
         let (_, playing) = motion.frame(&scene, input(t_switch + SLIDE_DURATION));
         assert!(!playing);
 
-        // Switching when native EDIT inputs exist suppresses page_enter so Win32 child windows do not lag.
+        // Entering the editor on the same tab is also a page change.
         let t_edit = t_switch + Duration::from_secs(1);
-        scene.controls[0].selected = true;
-        scene.controls[1].selected = false;
         scene.control(
             ControlKind::Button,
             Rect::from_xywh(24.0, 140.0, 240.0, 32.0),
@@ -1270,6 +1271,6 @@ mod tests {
             false,
         );
         let (with_input, _) = motion.frame(&scene, input(t_edit));
-        assert!(with_input.page_enter.is_none());
+        assert!(with_input.page_enter.is_some());
     }
 }

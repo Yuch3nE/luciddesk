@@ -224,7 +224,7 @@ impl Frame<'_, '_> {
                     width: cell.width.max(24.0),
                     height: layout::LIST_ROW - 4.0,
                 };
-                self.input_chrome(edit, 4.0, false)?;
+                self.input_chrome(edit, false)?;
                 continue;
             }
             let rect = Rect::from_xywh(x + cell.left, y, cell.width, grid.cell_height);

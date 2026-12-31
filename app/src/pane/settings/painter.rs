@@ -55,6 +55,9 @@ struct WidgetCanvas<'a, 'b> {
 
 impl WidgetCanvas<'_, '_> {
     fn tone_color(tone: Tone, palette: &style::Palette, glass: bool) -> ColorF {
+        if tone == Tone::Surface {
+            return canvas::control_surface(palette, glass);
+        }
         let [r, g, b] = style::Palette::unpack_rgb(tone.rgb(palette));
         if !glass {
             return ColorF { r, g, b, a: 1.0 };
@@ -66,8 +69,6 @@ impl WidgetCanvas<'_, '_> {
             ColorF { r: 0.0, g: 0.0, b: 0.0, a: alpha }
         };
         match tone {
-            Tone::Surface if dark => neutral(0.065),
-            Tone::Surface => ColorF { r: 1.0, g: 1.0, b: 1.0, a: 0.74 },
             Tone::Hover if dark => neutral(0.095),
             // Keep light-mode hover brighter and higher opacity than rest so
             // dark wallpapers showing through Acrylic/LiquidGlass never muddy controls.
@@ -95,11 +96,8 @@ impl WidgetCanvas<'_, '_> {
         RoundedRect::uniform(canvas::snap_rect(rect, self.scale), radius)
     }
 
-    // The settings palette uses a single physical pixel for widget borders.
     fn outline(&self, bounds: widgets::Bounds, radius: f32, brush: &windows::canvas::Brush) {
-        let stroke = 1.0 / self.scale;
-        let edge = canvas::inside_edge(self.frame(bounds, radius).rect, radius, stroke);
-        self.pass.draw_rounded_rect(&edge, brush, stroke);
+        self.pass.draw_control_outline(self.frame(bounds, radius).rect, radius, brush, self.scale);
     }
 
     fn color([r, g, b, a]: [f32; 4]) -> ColorF {

@@ -166,7 +166,7 @@ impl Frame<'_, '_> {
         self.ink.restore(self.target);
         if let Some((bounds, invalid, cover)) = edit {
             self.behind_lift(bounds, cover, |frame, visible, _| {
-                frame.input_chrome_with_focus(visible, chrome.radius, invalid, Some(chrome.indicator(1.0)))
+                frame.input_chrome(visible, invalid)
             })?;
         }
         if let Some(end) = strip_end {

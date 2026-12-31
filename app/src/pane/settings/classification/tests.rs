@@ -210,6 +210,25 @@ fn settings_and_tray_share_one_preview_and_manage_rules_returns_to_settings() {
     }
 }
 
+fn assert_rule_input_drag(owner: HWND, input: HWND) {
+    use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
+    unsafe {
+        let mut bounds = RECT::default();
+        GetClientRect(input, &raw mut bounds);
+        let mut end = POINT { x: bounds.right - 2, y: bounds.bottom / 2 };
+        let pos = |p: POINT| ((p.x & 0xffff) | (p.y << 16)) as isize;
+        MapWindowPoints(input, owner, &raw mut end, 1);
+        SendMessageW(input, EM_SETSEL, 0, 0);
+        // Only the parent sees presses in the blank area after the text.
+        SendMessageW(owner, WM_LBUTTONDOWN, 1, pos(end));
+        assert_eq!(GetCapture(), input);
+        let start = pos(POINT { x: 0, y: bounds.bottom / 2 });
+        SendMessageW(input, WM_MOUSEMOVE, 1, start);
+        SendMessageW(input, WM_LBUTTONUP, 0, start);
+        assert_eq!(SendMessageW(input, EM_GETSEL, 0, 0), (GetWindowTextLengthW(input) as isize) << 16);
+    }
+}
+
 #[test]
 fn settings_rule_inputs_forward_tab_escape_and_enter() {
     let _sta = crate::pane::test_support::apartment();
@@ -247,6 +266,7 @@ fn settings_rule_inputs_forward_tab_escape_and_enter() {
             SendMessageW(hwnd, WM_PAINT, 0, 0);
         };
         let extensions = open();
+        assert_rule_input_drag(hwnd, extensions);
         SetWindowTextW(extensions, windows_sys::w!("txt"));
         press(extensions, VK_TAB);
         let keyword = GetDlgItem(hwnd, Field::Keyword.id());
@@ -1325,6 +1345,7 @@ fn classification_editing_survives_tab_switch_and_only_saves_valid_input() {
         assert_ne!(GetWindowLongW(extensions, GWL_STYLE) as u32 & WS_VISIBLE, 0);
         assert_ne!(IsWindowEnabled(hwnd), 0);
 
+        assert_rule_input_drag(hwnd, extensions);
         SetWindowTextW(extensions, windows_sys::w!("draft"));
         SendMessageW(hwnd, host::SELECT_TAB, Tab::Organize as usize, 0);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
@@ -1649,6 +1670,128 @@ fn rule_presence_shrinks_and_regrows_the_original_slot() {
 }
 
 #[test]
+fn rule_input_outline_follows_native_focus_even_after_mouse_press() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    show_rules(&state).unwrap();
+    let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
+    let mut page = PageController::default();
+    let appearance = (PanelTheme::Dark, Backdrop::Mica);
+    page.invoke(&state, hwnd, appearance, Command::Edit(0), &mut None, &mut None);
+    let mut body = scene(940.0, 740.0, 16, false, appearance, luciddesk_core::PaneOptions::default());
+    let config = load(&state.borrow()).unwrap();
+    page.draw(&mut body, 940.0, state.borrow().workspace.panels(), Ok(&config));
+    let index = |field| body.controls.iter().position(|c| Command::Input(field).is_control(&c.action)).unwrap();
+    let mut focused = || page.sync_inputs(16, &body, 1.0, true, None);
+    assert_eq!(focused(), Some(index(Field::Extensions)));
+    let keyword = index(Field::Keyword);
+    let bounds = body.controls[keyword].bounds;
+    let point = POINT { x: bounds.left as i32 + 16, y: bounds.top.midpoint(bounds.bottom) as i32 };
+    assert!(Field::Keyword.press(hwnd, point, 1));
+    unsafe { SendMessageW(GetDlgItem(hwnd, Field::Keyword.id()), WM_LBUTTONUP, 0, 0); }
+    assert_eq!(focused(), Some(keyword));
+    unsafe { SetFocus(hwnd); }
+    assert_eq!(focused(), None);
+    drop(page);
+    unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+}
+
+#[test]
+fn rule_page_enter_tracks_native_fields_and_only_restarts_on_navigation() {
+    use std::time::Duration;
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    let window = windows_window::Window::new("Rule page motion").create().unwrap();
+    let hwnd = window.hwnd().cast();
+    let mut editor = Editor::default();
+    let mut motion = motions::InterfaceMotion::default();
+    let start = Instant::now();
+    let mut frame = |editor: &mut Editor, ms, enabled| {
+        let mut body = scene(940.0, 740.0, 16, false, (PanelTheme::Dark, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+        let config = load(&state.borrow()).unwrap();
+        settings_entry(&mut body, 940.0, state.borrow().workspace.panels(), None, Ok(&config), editor);
+        let (frame, _) = motion.frame(&body, motions::MotionInput {
+            owner: hwnd, hover: None, pressed: None, scrollbar: None,
+            now: start + Duration::from_millis(ms), enabled,
+        });
+        editor.sync(&body, 1.5, true, frame.page_enter);
+        frame.page_enter
+    };
+    let read_input = |field: Field| unsafe {
+        let input = GetDlgItem(hwnd, field.id());
+        let mut rect = RECT::default();
+        assert_ne!(GetWindowRect(input, &raw mut rect), 0);
+        let (mut alpha, mut flags) = (0, 0);
+        assert_ne!(GetLayeredWindowAttributes(input, std::ptr::null_mut(), &raw mut alpha, &raw mut flags), 0);
+        assert_eq!(flags & (LWA_COLORKEY | LWA_ALPHA), LWA_COLORKEY | LWA_ALPHA);
+        (rect.top, alpha)
+    };
+
+    assert!(frame(&mut editor, 0, true).is_none());
+    editor.execute(&state, hwnd, Command::Edit(0));
+    let (dy, opacity) = frame(&mut editor, 100, true).unwrap();
+    let fields = [Field::Extensions, Field::Keyword];
+    let initial = fields.map(read_input);
+    editor.execute(&state, hwnd, Command::DraftRegex);
+    let (next_dy, next_opacity) = frame(&mut editor, 150, true).unwrap();
+    assert!(next_dy < dy && next_opacity > opacity);
+    assert!(frame(&mut editor, 350, true).is_none());
+    for ((top, alpha), (end, final_alpha)) in initial.into_iter().zip(fields.map(read_input)) {
+        assert_eq!(top - end, (dy * 1.5).round() as i32);
+        assert_eq!(alpha, (opacity * 255.0).round() as u8);
+        assert_eq!(final_alpha, 255);
+    }
+    editor.execute(&state, hwnd, Command::Cancel);
+    assert!(frame(&mut editor, 400, true).is_some());
+    editor.execute(&state, hwnd, Command::Add);
+    assert!(frame(&mut editor, 450, true).is_some());
+    assert!(frame(&mut editor, 460, false).is_none());
+    assert_eq!(read_input(Field::Extensions).1, 255);
+    editor.execute(&state, hwnd, Command::Cancel);
+    assert!(frame(&mut editor, 500, false).is_none());
+}
+
+#[test]
+fn rule_inputs_leave_the_field_background_to_direct2d_across_theme_changes() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = test_state();
+    show_rules(&state).unwrap();
+    let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
+    let rule = load(&state.borrow()).unwrap().rules[0].clone();
+    let mut inputs = Inputs::new(hwnd, &rule).unwrap();
+    let mut body = scene(800.0, 560.0, 16, false, (PanelTheme::Light, Backdrop::Mica), luciddesk_core::PaneOptions::default());
+    body.controls.clear();
+    body.viewport = None;
+    let fields = [Field::Extensions, Field::Keyword];
+    for (i, field) in fields.into_iter().enumerate() {
+        let rect = Rect::from_xywh(220.0, 80.0 + i as f32 * 64.0, 300.0, 32.0);
+        body.button(rect, "", Action::Classification(Command::Input(field)), false);
+    }
+    for dark in [false, true, false] {
+        inputs.sync(&body, 1.5, dark, None);
+        for field in fields {
+            unsafe {
+                let input = GetDlgItem(hwnd, field.id());
+                let (mut key, mut flags) = (0, 0);
+                assert_ne!(GetLayeredWindowAttributes(input, &raw mut key, std::ptr::null_mut(), &raw mut flags), 0);
+                assert_ne!(flags & LWA_COLORKEY, 0);
+                assert_eq!(key, crate::pane::native_editor::color_key(dark));
+                let dc = CreateCompatibleDC(std::ptr::null_mut());
+                assert!(!dc.is_null());
+                assert_ne!(SendMessageW(hwnd, WM_CTLCOLOREDIT, dc as usize, input as isize), 0);
+                assert_eq!(GetBkColor(dc), key);
+                assert_eq!(GetDCBrushColor(dc), key);
+                assert_eq!(SetTextColor(dc, 0), icon::colorref(components::Palette::for_theme(dark).ink));
+                DeleteDC(dc);
+            }
+        }
+    }
+    drop(inputs);
+    unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+}
+
+#[test]
 fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
@@ -1661,12 +1804,12 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     body.controls.clear();
     body.viewport = Some(Rect::from_xywh(200.0, 50.0, 400.0, 80.0));
     body.button(Rect::from_xywh(220.0, 25.0, 200.0, 40.0), "", Action::Classification(Command::Input(Field::Extensions)), false);
-    inputs.sync(&body, 1.0, false, false);
+    inputs.sync(&body, 1.0, false, None);
     unsafe {
         let input = GetDlgItem(hwnd, Field::Extensions.id());
         assert_ne!(IsWindowVisible(input), 0);
         crate::pane::test_support::assert_editor_stable(input, || {
-            inputs.sync(&body, 1.0, false, false);
+            inputs.sync(&body, 1.0, false, None);
         });
         let region = CreateRectRgn(0, 0, 0, 0);
         assert_ne!(GetWindowRgn(input, region), 0);
@@ -1674,7 +1817,7 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
         GetRgnBox(region, &raw mut bounds);
         assert!(bounds.top > 0 && bounds.bottom > bounds.top);
         body.controls[0].bounds = Rect::from_xywh(220.0, 60.0, 200.0, 40.0);
-        inputs.sync(&body, 1.0, false, false);
+        inputs.sync(&body, 1.0, false, None);
         GetWindowRgn(input, region);
         GetRgnBox(region, &raw mut bounds);
         assert_eq!(bounds.top, 0);

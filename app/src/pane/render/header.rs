@@ -122,11 +122,7 @@ impl Frame<'_, '_> {
     fn title(&mut self, header: &mut Header) -> Result<()> {
         let (model, scale, w) = (self.model, self.scale, self.width);
         if let Some(editing) = model.title_editing {
-            return self.input_chrome(
-                model.title_edit_bounds(w, editing.target),
-                5.0,
-                editing.invalid,
-            );
+            return self.input_chrome(model.title_edit_bounds(w, editing.target), editing.invalid);
         }
         let target = self.target;
         let (white, dim) = (self.colors.text, self.colors.dim);

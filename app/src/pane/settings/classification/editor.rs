@@ -3,7 +3,7 @@ use super::*;
 use crate::pane::native_editor::{self, EditFont};
 use windows_sys::wide;
 use windows_sys::Win32::UI::{
-    Controls::{EM_SETCUEBANNER, EM_SETSEL},
+    Controls::EM_SETSEL,
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
 };
 
@@ -23,6 +23,15 @@ impl Field {
 
     pub(super) fn id(self) -> i32 {
         INPUT_ID + self as i32
+    }
+
+    pub(in crate::pane::settings) fn press(self, owner: HWND, point: POINT, keys: usize) -> bool {
+        let edit = unsafe { GetDlgItem(owner, self.id()) };
+        if edit.is_null() || unsafe { IsWindowVisible(edit) } == 0 {
+            return false;
+        }
+        native_editor::forward_press(owner, edit, point, keys);
+        true
     }
 
     pub(super) fn label_key(self, regex: bool) -> &'static str {
@@ -79,10 +88,10 @@ pub(super) struct Inputs {
     handles: [HWND; 2],
     positions: [Option<[i32; 4]>; 2],
     clips: [Option<[i32; 4]>; 2],
+    alpha: [u8; 2],
     requested_focus: Option<Field>,
     font: Option<EditFont>,
     font_style: (String, i32),
-    cue_context: (&'static str, bool),
 }
 
 impl Inputs {
@@ -91,10 +100,10 @@ impl Inputs {
             handles: [std::ptr::null_mut(); 2],
             positions: [None; 2],
             clips: [None; 2],
+            alpha: [255; 2],
             requested_focus: None,
             font: None,
             font_style: (String::new(), 0),
-            cue_context: ("", false),
         };
         for (field, value) in Field::ALL.into_iter().zip([
             rule.extensions.join(", "),
@@ -124,10 +133,9 @@ impl Inputs {
                     return Err(std::io::Error::last_os_error().to_string());
                 }
                 inputs.handles[field as usize] = hwnd;
-                // The settings parent has no GDI redirection bitmap. Give each
-                // native child its own composited surface so its text remains
-                // visible above the DirectComposition backdrop.
-                if SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
+                // Direct2D paints the entire field. Only composite the native
+                // text, selection and caret over it, as in settings font search.
+                if !native_editor::set_key(hwnd, false, None) {
                     return Err(std::io::Error::last_os_error().to_string());
                 }
                 if SetWindowSubclass(hwnd, Some(input_proc), INPUT_SUBCLASS, 0) == 0 {
@@ -166,21 +174,10 @@ impl Inputs {
         }
     }
 
-    pub fn sync(&mut self, scene: &Scene, scale: f32, dark: bool, regex: bool) {
-        let context = (crate::i18n::language(), regex);
-        if self.cue_context != context {
-            for field in Field::ALL {
-                unsafe {
-                    SendMessageW(
-                        self.handles[field as usize],
-                        EM_SETCUEBANNER,
-                        0,
-                        crate::i18n::wide(field.label_key(regex)) as isize,
-                    );
-                }
-            }
-            self.cue_context = context;
-        }
+    pub fn sync(&mut self, scene: &Scene, scale: f32, dark: bool, enter: Option<(f32, f32)>) {
+        // Layered EDIT children sit outside the Direct2D transform and opacity layer.
+        let (dy, opacity) = enter.unwrap_or((0.0, 1.0));
+        let alpha = (opacity * 255.0).round() as u8;
         let style = (fonts::family(), (Style::TEXT_SIZE * scale).round() as i32);
         if self.font_style != style && let Some(font) = EditFont::new(&style.0, style.1) {
             for hwnd in self.handles { font.apply(hwnd, true); }
@@ -206,21 +203,28 @@ impl Inputs {
                 };
                 let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
                 let styled = (state & !DARK) | isize::from(dark);
-                if state != styled {
-                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, styled);
-                    InvalidateRect(hwnd, std::ptr::null(), 1);
+                if (state != styled || self.alpha[index] != alpha)
+                    && native_editor::set_key(hwnd, dark, Some(alpha))
+                {
+                    self.alpha[index] = alpha;
+                    if state != styled {
+                        SetWindowLongPtrW(hwnd, GWLP_USERDATA, styled);
+                        InvalidateRect(hwnd, std::ptr::null(), 1);
+                    }
                 }
                 let padding = Tokens::GAP;
                 let line_height = (Style::TEXT_SIZE * 1.4 * scale).ceil() as i32;
                 let position = [
                     ((bounds.left + padding) * scale).round() as i32,
-                    ((bounds.top + bounds.bottom) * scale / 2.0).round() as i32 - line_height / 2,
+                    ((bounds.top.midpoint(bounds.bottom) + dy) * scale).round() as i32 - line_height / 2,
                     ((bounds.right - bounds.left - 2.0 * padding) * scale)
                         .round()
                         .max(1.0) as i32,
                     line_height,
                 ];
-                let clip = input_clip(position, scene.viewport, scale);
+                // The viewport moves with the content, clipped at the fixed footer.
+                let viewport = scene.viewport.map(|v| Rect { top: v.top + dy, ..v });
+                let clip = input_clip(position, viewport, scale);
                 if clip[0] >= clip[2] || clip[1] >= clip[3] {
                     ShowWindow(hwnd, SW_HIDE);
                     self.positions[index] = None;
@@ -285,9 +289,9 @@ pub(in crate::pane::settings) fn input_colors(dc: HDC, hwnd: HWND) -> Option<isi
     unsafe {
         Field::from_id(GetDlgCtrlID(hwnd))?;
         let dark = GetWindowLongPtrW(hwnd, GWLP_USERDATA) & DARK != 0;
-        let palette = components::Palette::for_theme(dark);
-        let colorref = luciddesk_window::control_style::colorref;
-        Some(native_editor::colors(dc, colorref(palette.ink), colorref(palette.button)) as isize)
+        Some(native_editor::keyed_colors(hwnd, dc, dark, |dark| {
+            luciddesk_window::control_style::colorref(components::Palette::for_theme(dark).ink)
+        }) as isize)
     }
 }
 

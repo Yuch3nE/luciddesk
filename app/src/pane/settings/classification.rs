@@ -428,9 +428,9 @@ impl Editor {
         self.reveal[tab as usize].take()
     }
 
-    pub fn sync(&mut self, scene: &Scene, scale: f32, dark: bool) {
+    pub fn sync(&mut self, scene: &Scene, scale: f32, dark: bool, enter: Option<(f32, f32)>) {
         if let Some(draft) = &mut self.draft {
-            draft.inputs.sync(scene, scale, dark, draft.regex);
+            draft.inputs.sync(scene, scale, dark, enter);
         }
     }
 

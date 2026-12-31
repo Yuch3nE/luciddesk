@@ -113,12 +113,21 @@ impl PageController {
         scene.rule_grip_hover = self.grip_hover;
     }
 
-    pub(in crate::pane::settings) fn sync_inputs(&mut self, page: usize, scene: &Scene, scale: f32, dark: bool) {
-        if page == 16 {
-            self.editor.sync(scene, scale, dark);
-        } else {
+    /// Return the active EDIT's scene index so mouse focus also gets a field outline.
+    pub(in crate::pane::settings) fn sync_inputs(
+        &mut self,
+        page: usize,
+        scene: &Scene,
+        scale: f32,
+        dark: bool,
+        enter: Option<(f32, f32)>,
+    ) -> Option<usize> {
+        if page != 16 {
             self.editor.hide_inputs();
+            return None;
         }
+        self.editor.sync(scene, scale, dark, enter);
+        self.input_index(scene, unsafe { GetFocus() })
     }
 
     pub(in crate::pane::settings) fn on_leave_page(&mut self, hwnd: HWND) {
