@@ -14,6 +14,10 @@ on:
         description: 'Use the release tag for all documentation, without corrections from main'
         type: boolean
         default: false
+      sync_published_history:
+        description: 'Use tagged manuals and refresh all matching changelog sections from main'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +85,7 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
           TAGGED_DOCS_ONLY: ${{ inputs.tagged_docs_only }}
+          SYNC_PUBLISHED_HISTORY: ${{ inputs.sync_published_history }}
         run: node scripts/sync-release-docs.mjs
       - name: Install, test and build
         if: steps.gate.outputs.publish == 'true'

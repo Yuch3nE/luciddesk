@@ -48,7 +48,27 @@ function sectionForVersion(text, version) {
   return heading.index;
 }
 
-export async function syncReleaseDocs(source, targetRoot, tag, expectedCommit = '', correctionsRoot = '') {
+// Manual history refreshes must keep every tagged heading, including its date.
+export function publishedHistory(original, corrected, version) {
+  const sections = text => [...text.matchAll(/^## ([^\r\n]+)\r?$/gm)];
+  const tagged = sections(original);
+  const main = sections(corrected);
+  const start = main.findIndex(h => h[1] === tagged[0]?.[1]);
+  if (!tagged[0]?.[1].startsWith(`${version} · `) || start < 0 || main.length - start !== tagged.length) {
+    throw new Error('Published changelog history must match the release tag');
+  }
+  for (const [i, heading] of tagged.entries()) {
+    const match = main[start + i];
+    const body = corrected.slice(match.index + match[0].length, main[start + i + 1]?.index);
+    if (match[1] !== heading[1] || !/^- \S/m.test(body)) {
+      throw new Error(`Mismatched or empty published section: ${heading[1]}`);
+    }
+  }
+  return original.slice(0, tagged[0].index) + corrected.slice(main[start].index);
+}
+
+export async function syncReleaseDocs(source, targetRoot, tag, expectedCommit = '', correctionsRoot = '', syncHistory = false) {
+  if (syncHistory && !correctionsRoot) throw new Error('History sync cannot be combined with tagged_docs_only');
   if (!/^v?\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('Invalid release tag');
   const sha = execFileSync('git', ['-C', source, 'rev-parse', 'HEAD'], {encoding:'utf8'}).trim();
   if (expectedCommit && sha !== expectedCommit) throw new Error('Successful build does not match latest release; refusing stale deployment');
@@ -60,17 +80,19 @@ export async function syncReleaseDocs(source, targetRoot, tag, expectedCommit = 
   const correctionsCommit = correctionsRoot
     ? execFileSync('git', ['-C', correctionsRoot, 'rev-parse', 'HEAD'], {encoding:'utf8'}).trim() : undefined;
   const manualFiles = ['docs/usage.md', 'docs/usage.en.md'];
-  const manuals = correctionsRoot ? await Promise.all(manualFiles.map(file => readFile(resolve(correctionsRoot, file), 'utf8'))) : [];
-  const correctedManuals = correctionsRoot && validateManualPair(manuals, version);
+  const correctDocs = correctionsRoot && !syncHistory;
+  const manuals = correctDocs ? await Promise.all(manualFiles.map(file => readFile(resolve(correctionsRoot, file), 'utf8'))) : [];
+  const correctedManuals = correctDocs && validateManualPair(manuals, version);
   const correctedDocuments = [];
   const entries = await Promise.all(documents.map(async file => {
     let bytes = await readFile(resolve(source, file));
     if (file.startsWith('CHANGELOG') && !bytes.toString().includes(`## ${version} ·`)) throw new Error(`Missing release notes: ${file}`);
     if (correctionsRoot && file.startsWith('CHANGELOG')) {
-      bytes = Buffer.from(correctReleaseNotes(bytes.toString(), await readFile(resolve(correctionsRoot, file), 'utf8'), version));
+      const correct = syncHistory ? publishedHistory : correctReleaseNotes;
+      bytes = Buffer.from(correct(bytes.toString(), await readFile(resolve(correctionsRoot, file), 'utf8'), version));
     }
     if (correctedManuals && manualFiles.includes(file)) bytes = Buffer.from(manuals[manualFiles.indexOf(file)]);
-    if (correctionsRoot && !file.startsWith('CHANGELOG') && !manualFiles.includes(file)) {
+    if (correctDocs && !file.startsWith('CHANGELOG') && !manualFiles.includes(file)) {
       const text = await readFile(resolve(correctionsRoot, file), 'utf8');
       if (validateReleaseDoc(text, version, file)) {
         bytes = Buffer.from(text);
@@ -93,5 +115,5 @@ export async function syncReleaseDocs(source, targetRoot, tag, expectedCommit = 
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const correctionsRoot = process.env.TAGGED_DOCS_ONLY === 'true' ? '' : resolve('..');
-  await syncReleaseDocs(resolve('../release-source'), resolve('..'), process.env.RELEASE_TAG, process.env.SOURCE_SHA, correctionsRoot);
+  await syncReleaseDocs(resolve('../release-source'), resolve('..'), process.env.RELEASE_TAG, process.env.SOURCE_SHA, correctionsRoot, process.env.SYNC_PUBLISHED_HISTORY === 'true');
 }

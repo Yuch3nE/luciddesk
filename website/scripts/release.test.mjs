@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateRelease } from './update-repository.mjs';
 import { changeType, indexChangeText, matchesRelease, topicIcon, topicRole, summarizeChanges, changeTotalsLabel, releaseScale } from '../src/lib/change-types.ts';
-import { syncReleaseDocs, documents, correctReleaseNotes, validateManualPair, validateReleaseDoc } from './sync-release-docs.mjs';
+import { syncReleaseDocs, documents, correctReleaseNotes, publishedHistory, validateManualPair, validateReleaseDoc } from './sync-release-docs.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -147,6 +147,17 @@ test('correct only the requested release, preserving tagged history and excludin
   }
 });
 
+test('manual history refresh requires the entire tagged sequence and excludes future notes', () => {
+  const original = '# Released\n\n## 1.0.0 · date\n\n- Old\n\n## 0.9.0 · date\n\n- Older\n';
+  const corrected = original.replace('Old\n', 'New\n').replace('Older', 'Revised');
+  const main = corrected.replace('# Released', '# Main\n\n## 1.1.0 · date\n\n- Future');
+  assert.equal(publishedHistory(original, main, '1.0.0'), corrected);
+  for (const invalid of [main.replace('0.9.0', '0.8.0'), main.replace('0.9.0 · date', '0.9.0 · changed'),
+    main.replace('- Revised', ''), main.split('## 0.9.0')[0], main + '\n## 0.8.0 · date\n\n- Extra\n']) {
+    assert.throws(() => publishedHistory(original, invalid, '1.0.0'));
+  }
+});
+
 test('import exact release documents and reject mismatched version or commit', async () => {
   const root = await mkdtemp(join(tmpdir(), 'luciddesk-release-test-'));
   try {
@@ -236,5 +247,18 @@ test('import exact release documents and reject mismatched version or commit', a
     const before = await readFile(join(target, 'CHANGELOG.md'));
     await assert.rejects(syncReleaseDocs(source, target, 'v0.23.0', '', target), /one nonempty/);
     assert.deepEqual(await readFile(join(target, 'CHANGELOG.md')), before);
+
+    // A manual history refresh keeps non-changelog files on the tagged version.
+    await assert.rejects(syncReleaseDocs(source, target, 'v0.23.0', '', '', true), /tagged_docs_only/);
+    for (const file of ['CHANGELOG.md', 'CHANGELOG.en.md']) {
+      await writeFile(join(target, file), '## 0.24.0\n\n- Future\n\n## 0.23.0 · 2026-10-24\n\n- Revised\n');
+    }
+    await writeFile(join(target, 'docs/usage.md'), '<!-- manual-version: 0.24.0 -->\n# Future\n## New\n');
+    await syncReleaseDocs(source, target, 'v0.23.0', '', target, true);
+    for (const file of documents) {
+      if (file.startsWith('CHANGELOG')) {
+        assert.equal(await readFile(join(target, file), 'utf8'), '## 0.23.0 · 2026-10-24\n\n- Revised\n');
+      } else assert.deepEqual(await readFile(join(target, file)), await readFile(join(source, file)));
+    }
   } finally { await rm(root, {recursive:true, force:true}); }
 });
