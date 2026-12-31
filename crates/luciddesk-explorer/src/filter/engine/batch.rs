@@ -10,12 +10,12 @@ pub(super) enum Completion {
 }
 
 pub(super) struct Running {
-    batch: Box<items::Batch>,
+    pub(super) batch: items::Batch,
     finish: Completion,
 }
 
 impl State {
-    fn defer(&mut self, batch: Box<items::Batch>, finish: Completion) {
+    fn defer(&mut self, batch: items::Batch, finish: Completion) {
         // Only completed slices of this request may renew the client's
         // inactivity timeout. Neither a timer nor a paint is progress.
         if let Completion::Request(sequence)
@@ -30,7 +30,12 @@ impl State {
                 SetPropW(self.hwnd, BATCH_SEQUENCE, sequence as usize as _);
             }
         }
+        let waiting = batch.deadline().is_some();
         self.running = Some(Running { batch, finish });
+        if waiting {
+            self.arm_recovery();
+            return;
+        }
         // Posted messages outrank hardware input. If input is already waiting,
         // let the recovery timer resume us after the queue has drained.
         unsafe {
@@ -59,7 +64,7 @@ impl State {
     fn drive(
         &mut self,
         finish: Completion,
-        pending: Option<Box<items::Batch>>,
+        pending: Option<items::Batch>,
         validate: bool,
     ) -> bool {
         let mut gate = MembershipRedraw::new(
@@ -67,15 +72,15 @@ impl State {
             &mut self.redraw_paused,
             self.phase != Phase::Active,
         );
-        let repaint = if matches!(finish, Completion::Request(_))
-            && self.phase == Phase::Active
-            && pending.is_none()
-            && !*gate.paused
-        {
-            repaint::ReturnPaint::capture(self.hwnd, &self.folder, &self.membership)
-        } else {
-            None
-        };
+        if pending.is_none() && !matches!(finish, Completion::Background) {
+            self.return_paint = if matches!(finish, Completion::Request(_))
+                && self.phase == Phase::Active && !*gate.paused
+            {
+                repaint::ReturnPaint::capture(self.hwnd, &self.folder, &self.membership)
+            } else {
+                None
+            };
+        }
         let goal = if self.phase == Phase::Preview {
             items::Goal::Preview
         } else {
@@ -98,27 +103,22 @@ impl State {
                 || gate.before_write(),
             )
         })();
-        if result.is_err() || !matches!(finish, Completion::Background) {
+        if result.is_err() || (!*gate.paused && !matches!(finish, Completion::Background)) {
             self.return_paint = None;
         }
         if let Ok(Some(batch)) = result {
-            gate.before_write();
             gate.retain = true;
+            gate.before_write();
             drop(gate);
             self.defer(batch, finish);
             return false;
         }
         // Sorting can re-enumerate the folder and reintroduce hidden rows.
         // Keep the original damage plan across that background correction.
-        if result.is_ok() && *gate.paused {
-            if repaint.is_some() {
-                self.return_paint = repaint;
-            }
-            if self.return_paint.is_some() && repaint::fully_invalid(self.hwnd) {
-                // AddObject already scheduled a paint. Release the gate without
-                // invalidating all child windows a second time.
-                *gate.paused = false;
-            }
+        if *gate.paused && self.return_paint.is_some() && repaint::fully_invalid(self.hwnd) {
+            // Shell already scheduled a paint. Release the gate without
+            // invalidating all child windows a second time.
+            *gate.paused = false;
         }
         drop(gate);
         let error = self.apply_result(result.map(|_| ()));
@@ -174,7 +174,10 @@ impl State {
             || gate.before_write(),
         );
         if let Ok(Some(batch)) = result {
-            gate.before_write();
+            gate.retain = !batch.checking_position();
+            if gate.retain {
+                gate.before_write();
+            }
             drop(gate);
             self.defer(batch, Completion::Restore);
             return None;

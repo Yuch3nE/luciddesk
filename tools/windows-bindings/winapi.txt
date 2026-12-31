@@ -707,6 +707,7 @@ Windows.Win32.UI.Shell.IFileOperation
 Windows.Win32.UI.Shell.IFileOperationProgressSink
 Windows.Win32.UI.Shell.IFolderView
 Windows.Win32.UI.Shell.IFolderView2
+Windows.Win32.UI.Shell.ILClone
 Windows.Win32.UI.Shell.ILGetSize
 Windows.Win32.UI.Shell.ILIsEqual
 Windows.Win32.UI.Shell.INewMenuClient
@@ -721,6 +722,7 @@ Windows.Win32.UI.Shell.IShellItemArray
 Windows.Win32.UI.Shell.IShellItemImageFactory
 Windows.Win32.UI.Shell.IShellLinkW
 Windows.Win32.UI.Shell.IShellView
+Windows.Win32.UI.Shell.IShellView2
 Windows.Win32.UI.Shell.IShellWindows
 Windows.Win32.UI.Shell.IVirtualDesktopManager
 Windows.Win32.UI.Shell.KF_FLAG_DEFAULT
@@ -768,6 +770,7 @@ Windows.Win32.UI.Shell.SHCNE_UPDATEIMAGE
 Windows.Win32.UI.Shell.SHCNE_UPDATEITEM
 Windows.Win32.UI.Shell.SHCNF_DWORD
 Windows.Win32.UI.Shell.SHCNF_FLUSHNOWAIT
+Windows.Win32.UI.Shell.SHCNF_PATHW
 Windows.Win32.UI.Shell.SHCNRF_InterruptLevel
 Windows.Win32.UI.Shell.SHCNRF_ShellLevel
 Windows.Win32.UI.Shell.SHCONTF_FOLDERS
@@ -844,6 +847,7 @@ Windows.Win32.UI.Shell.SVGIO_FLAG_VIEWORDER
 Windows.Win32.UI.Shell.SVGIO_SELECTION
 Windows.Win32.UI.Shell.SVSI_DESELECTOTHERS
 Windows.Win32.UI.Shell.SVSI_FOCUSED
+Windows.Win32.UI.Shell.SVSI_NOTAKEFOCUS
 Windows.Win32.UI.Shell.SVSI_POSITIONITEM
 Windows.Win32.UI.Shell.SVSI_SELECT
 Windows.Win32.UI.Shell.SVUIA_ACTIVATE_FOCUS

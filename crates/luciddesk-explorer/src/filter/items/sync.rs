@@ -1,6 +1,7 @@
 //! One reconciliation pass for filtering, temporary preview and final recovery.
 //! Only verified visibility (or confirmed deletion) retires a recovery PIDL.
 use super::*;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::filter) enum Goal {
@@ -20,7 +21,7 @@ impl Layout {
         let mode = if needed {
             view.layout_mode()
         } else {
-            LayoutMode::Unknown
+            LayoutMode::Unmanaged
         };
         let sort = if mode == LayoutMode::Automatic {
             view.sort_columns()
@@ -49,7 +50,26 @@ struct Release {
 
 // The journal stays on Membership, never in a continuation. Dropping a batch
 // on owner exit loses only its plan, even if a Shell write already took effect.
-pub(in crate::filter) struct Batch {
+pub(in crate::filter) enum Batch {
+    Discover { names: Vec<String>, due: Instant, attempt: usize },
+    Check(Instant),
+    Apply(Box<Pass>),
+}
+
+impl Batch {
+    pub(in crate::filter) fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::Discover { due, .. } | Self::Check(due) => Some(*due),
+            Self::Apply(_) => None,
+        }
+    }
+
+    pub(in crate::filter) fn checking_position(&self) -> bool {
+        matches!(self, Self::Check(_))
+    }
+}
+
+pub(in crate::filter) struct Pass {
     goal: Goal,
     layout: Layout,
     current: Vec<Item>,
@@ -74,10 +94,10 @@ struct Additions {
     failure: Option<ApplyError>,
 }
 
-type Progress = std::result::Result<Option<Box<Batch>>, ApplyError>;
+type Progress = std::result::Result<Option<Box<Pass>>, ApplyError>;
 
 // A retry must never replay AddObject or a partially applied position batch.
-fn read_layout(mut read: impl FnMut() -> Result<Vec<Item>>) -> Result<Vec<Item>> {
+pub(super) fn read_layout(mut read: impl FnMut() -> Result<Vec<Item>>) -> Result<Vec<Item>> {
     for _ in 0..2 {
         match read() {
             Err(error) if error.code() == windows::Win32::Foundation::ERROR_RETRY.to_hresult() => {}
@@ -112,6 +132,8 @@ impl Membership {
     // Reuse identities for the immediate recovery scan, not for a paint.
     // Unissued rows still belong to Explorer and require no re-addition.
     pub(in crate::filter) fn cancel_batch(&mut self, batch: &Batch) {
+        self.placement = None;
+        let Batch::Apply(batch) = batch else { return; };
         let remaining = match &batch.step {
             Step::Hide { remaining, .. } => remaining.as_slice(),
             Step::Reveal(_) => &[],
@@ -126,15 +148,83 @@ impl Membership {
             .ok();
     }
 
+    fn returning(&self, goal: Goal) -> impl Iterator<Item = (&String, &Item)> {
+        self.recovery.hidden.iter()
+            .filter(move |(name, _)| goal != Goal::Filter || !self.target.desired.contains(*name))
+    }
+
+    // An AddObject-only row can outlive a coalesced directory deletion.
+    // Let Shell enumerate the source directory once. An item-level update
+    // can absorb a subsequent delete of that same file. Virtual items and
+    // confirmed missing files still use the normal PIDL transaction.
+    pub(super) fn discover(&self, goal: Goal, mut notify: impl FnMut(&str)) -> Option<Batch> {
+        use std::path::Path;
+        let files: Vec<_> = self.returning(goal)
+            .filter(|(_, row)| Path::new(&row.parsing_name).is_absolute())
+            .collect();
+        let bulk = files.len() > SMALL_RETURN_LIMIT;
+        let mut names = Vec::with_capacity(files.len());
+        let mut directories = HashSet::new();
+        for (name, row) in files {
+            let path = row.parsing_name.as_str();
+            // Don't stat the entire desktop on the Explorer thread for a
+            // large return. The transaction checks any rows still missing.
+            if !bulk && !exists(path).unwrap_or(false) { continue; }
+            let Some(parent) = Path::new(path).parent().and_then(Path::to_str) else { continue };
+            if directories.insert(parent) { notify(parent); }
+            names.push(name.clone());
+        }
+        (!names.is_empty()).then(|| Batch::Discover {
+            names, due: Instant::now() + Duration::from_millis(60), attempt: 0,
+        })
+    }
+
     pub(in crate::filter) fn run_slice(
         &mut self,
         hwnd: windows_sys::Win32::Foundation::HWND,
         folder: &IFolderView2,
         objects: &IShellFolderView,
         goal: Goal,
-        pending: Option<Box<Batch>>,
-        before_write: impl FnMut(),
-    ) -> Progress {
+        pending: Option<Batch>,
+        mut before_write: impl FnMut(),
+    ) -> std::result::Result<Option<Batch>, ApplyError> {
+        let pending = match pending {
+            None => {
+                let wait = self.discover(goal, |path| {
+                    before_write();
+                    let path = windows_sys::wide(path);
+                    unsafe {
+                        SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                            Some(path.as_ptr().cast()), None);
+                    }
+                });
+                if wait.is_some() { return Ok(wait); }
+                None
+            }
+            Some(Batch::Discover { names, due, attempt }) => {
+                if Instant::now() < due {
+                    return Ok(Some(Batch::Discover { names, due, attempt }));
+                }
+                // These reads only decide whether to wait. Always take a fresh
+                // transaction snapshot afterwards, even when the probe succeeds.
+                if let Some(&delay) = [100, 300].get(attempt)
+                    && names.iter().any(|name| self.recovery.hidden.get(name).is_some_and(|item| {
+                        unsafe { folder.GetItemPosition(item.pidl()) }.is_err()
+                    }))
+                {
+                    return Ok(Some(Batch::Discover {
+                        names, due: Instant::now() + Duration::from_millis(delay), attempt: attempt + 1,
+                    }));
+                }
+                None
+            }
+            Some(Batch::Check(_)) => {
+                self.verify_position(hwnd, folder, objects)
+                    .map_err(|error| ApplyError::at(error, Stage::VerifyPosition))?;
+                return Ok(self.position_deadline().map(Batch::Check));
+            }
+            Some(Batch::Apply(batch)) => Some(batch),
+        };
         let clean = self.clean_view.take();
         let mut view = ShellView {
             hwnd,
@@ -160,7 +250,17 @@ impl Membership {
         if goal == Goal::Restore && !matches!(result, Ok(None)) {
             self.clean_view = clean;
         }
-        result
+        // An active session checks positions independently of the membership
+        // ACK. Detach must keep its view alive until verification completes.
+        match result {
+            Ok(Some(batch)) => Ok(Some(Batch::Apply(batch))),
+            Ok(None) if goal == Goal::Restore => Ok(self.position_deadline().map(Batch::Check)),
+            Ok(None) => Ok(None),
+            Err(error) => {
+                self.cancel_position();
+                Err(error)
+            }
+        }
     }
 
     fn begin(&mut self, view: &mut impl View, goal: Goal) -> Progress {
@@ -244,7 +344,7 @@ impl Membership {
         }
 
         let adds = self.plan_additions(view, goal, &current)?;
-        Ok(Some(Box::new(Batch {
+        Ok(Some(Box::new(Pass {
             goal,
             layout,
             current,
@@ -258,13 +358,7 @@ impl Membership {
         goal: Goal,
         current: &[Item],
     ) -> std::result::Result<Additions, ApplyError> {
-        let names: Vec<_> = self
-            .recovery
-            .hidden
-            .keys()
-            .filter(|name| goal != Goal::Filter || !self.target.desired.contains(*name))
-            .cloned()
-            .collect();
+        let names: Vec<_> = self.returning(goal).map(|(name, _)| name.clone()).collect();
         if names.is_empty() {
             return Ok(Additions::default());
         }
@@ -291,7 +385,7 @@ impl Membership {
         &mut self,
         view: &mut impl View,
         goal: Goal,
-        pending: Option<Box<Batch>>,
+        pending: Option<Box<Pass>>,
         mut before_write: impl FnMut(),
         mut expired: impl FnMut() -> bool,
     ) -> Progress {
@@ -602,7 +696,7 @@ impl Membership {
         let filtering = goal == Goal::Filter;
         let added = !release.added.is_empty();
         match layout.mode {
-            LayoutMode::Unknown => return Ok(()),
+            LayoutMode::Unmanaged => return Ok(()),
             LayoutMode::Automatic
                 if filtering
                     || !layout.sort.is_empty()
@@ -668,6 +762,12 @@ impl Membership {
         if !points.is_empty() && layout.unchanged(view) {
             before_write();
             view.position(&points)?;
+            if let LayoutMode::Manual(size) = layout.mode
+                && goal != Goal::Preview
+                && self.target.desktop_drops.is_empty()
+            {
+                self.placement = placement::Check::new(size, layout.metrics, &self.layout.baseline, rows, &points)?;
+            }
         }
         Ok(())
     }

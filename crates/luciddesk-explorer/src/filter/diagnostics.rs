@@ -8,7 +8,7 @@ pub(super) enum Stage {
     ViewWindow, ViewIdentity, FolderView, ObjectView, ObjectCount, FolderCount,
     CountMatch, OwnerProcess, Library, OwnerWatch, ListSubclass, ParentSubclass, Timer,
     Snapshot, Existence, Add, Remove, Position, VerifyAdd, VerifyRemove, Membership,
-    Ready, LoadLibrary, Hook, PostAttach, Export,
+    Ready, LoadLibrary, Hook, PostAttach, Export, VerifyPosition,
 }
 const STAGE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Stage.v1");
 // Optional coordinate exchange failures must not become membership errors.
@@ -90,6 +90,7 @@ fn stage_name(id: usize) -> &'static str {
         20 => "Snapshot", 21 => "GetFileAttributesW", 22 => "AddObject", 23 => "RemoveObject",
         24 => "SelectAndPositionItems", 25 => "VerifyAdd", 26 => "VerifyRemove", 27 => "Membership",
         28 => "Ready", 29 => "LoadLibraryExW", 30 => "SetWindowsHookExW", 31 => "PostMessageW(Attach)", 32 => "GetProcAddress",
+        33 => "VerifyPosition",
         _ => "Unknown",
     }
 }

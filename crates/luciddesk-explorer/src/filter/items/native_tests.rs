@@ -158,6 +158,98 @@ fn open_view(
 // FOLDERFLAGS, not a ListView extended style. Verify the actual view below.
 const FWF_SNAPTOGRID: u32 = 0x4;
 
+// DefView can report the requested coordinates until its next grid pass.
+// Start from real cells so even a later snap preserves the intended slots.
+fn cell(view: &IFolderView2) -> impl Fn(usize) -> POINT {
+    let mut step = POINT::default();
+    unsafe { view.GetSpacing(&raw mut step).unwrap(); }
+    let origin = snapshot(view).unwrap().into_iter()
+        .filter_map(|item| item.saved_position())
+        .min_by_key(|point| (point.x, point.y)).unwrap();
+    assert!(step.x > 0 && step.y > 0);
+    move |index| POINT {
+        x: origin.x + (1 + i32::try_from(index % 7).unwrap()) * step.x,
+        y: origin.y + (1 + i32::try_from(index / 7).unwrap()) * step.y,
+    }
+}
+
+fn run_membership(shell: &ShellView<'_>, membership: &mut Membership, goal: Goal) -> usize {
+    let mut batch = None;
+    let mut turns = 0;
+    wait_for("sliced membership", || {
+        turns += 1;
+        batch = membership
+            .run_slice(shell.hwnd, shell.folder, shell.objects, goal, batch.take(), || {})
+            .unwrap();
+        batch.is_none()
+    });
+    turns
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_released_files_follow_bulk_deletions() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let arranged = FWF_AUTOARRANGE.0.cast_unsigned() | FWF_SNAPTOGRID;
+    for (goal, count, flags) in [
+        (Goal::Filter, 12, 0), (Goal::Restore, 12, 0),
+        (Goal::Filter, 32, 0), (Goal::Restore, 32, 0),
+        (Goal::Filter, 12, arranged), (Goal::Restore, 12, arranged),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let all = create_files(root.path(), count + 1 + usize::from(goal == Goal::Filter));
+        let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), flags);
+        assert_eq!(unsafe { view.GetCurrentFolderFlags().unwrap() } & arranged, flags);
+        if flags != 0 {
+            unsafe { view.SetSortColumns(&[name_sort(SORT_ASCENDING)]).unwrap(); }
+            check_layout(&view, &all, SORT_ASCENDING);
+        }
+        let shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+        let mut membership = Membership::default();
+        membership.set_desired(&all[1..], vec![]);
+        run_membership(&shell, &mut membership, Goal::Filter);
+        assert_eq!(snapshot(&view).unwrap().len(), 1);
+        // Keep a second file managed when testing a partial release. A
+        // directory update can reveal it along with the requested rows.
+        let targets = if goal == Goal::Filter {
+            membership.set_desired(&all[1..2], vec![]);
+            &all[2..]
+        } else {
+            &all[1..]
+        };
+        run_membership(&shell, &mut membership, goal);
+        if flags != 0 {
+            // SetSortColumns can temporarily leave DefView empty. Require every
+            // expected identity in its actual sorted cell before deleting.
+            let expected: Vec<_> = all[..1].iter().chain(targets).cloned().collect();
+            check_layout(&view, &expected, SORT_ASCENDING);
+            assert!(membership.position_deadline().is_none());
+        }
+        let rows = snapshot(&view).unwrap();
+        assert_eq!(rows.len(), targets.len() + 1);
+        assert!(rows.iter().any(|row| row.name == all[0]));
+        assert!(targets.iter().all(|name| rows.iter().any(|row| &row.name == name)));
+        for name in targets {
+            std::fs::remove_file(name).unwrap();
+        }
+        let label = format!("batch removal without refresh (count={count}, flags={flags}, partial={})",
+            goal == Goal::Filter);
+        wait_for(&label, || {
+            snapshot(&view).is_ok_and(|rows| rows.iter().any(|row| row.name == all[0])
+                && !rows.iter().any(|row| targets.contains(&row.name)))
+        });
+        if goal == Goal::Filter {
+            run_membership(&shell, &mut membership, Goal::Filter);
+            assert_eq!(snapshot(&view).unwrap().len(), 1);
+            run_membership(&shell, &mut membership, Goal::Restore);
+            if flags != 0 {
+                check_layout(&view, &all[..2], SORT_ASCENDING);
+            }
+            assert_eq!(snapshot(&view).unwrap().len(), 2);
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires an interactive Windows Shell session"]
 fn native_manual_exit_restores_placements_without_moving_bystanders() {
@@ -165,6 +257,189 @@ fn native_manual_exit_restores_placements_without_moving_bystanders() {
     for flags in [0, FWF_SNAPTOGRID] {
         check_manual_exit(flags);
     }
+}
+
+// Reproduce a later Shell layout pass in a private DefView. Neither the
+// placement nor the rollback is sent to the user's desktop.
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_manual_return_checks_the_final_slot() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    for (goal, restarted) in [(Goal::Filter, false), (Goal::Restore, false), (Goal::Filter, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let all = create_files(root.path(), 2);
+        let (_host, view, objects, hwnd) = open_view(root.path(), 2, FWF_SNAPTOGRID);
+        let cell = cell(&view);
+        let saved = cell(31);
+        let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+        let move_to = |shell: &mut ShellView<'_>, point| {
+            let rows = snapshot(&view).unwrap();
+            let row = rows.iter().find(|row| row.name == all[0]).unwrap();
+            shell.position(&[(row.pidl(), point)]).unwrap();
+        };
+        let positions = || snapshot(&view).unwrap().into_iter()
+            .map(|item| (item.name, item.position)).collect::<BTreeMap<_, _>>();
+        let original = positions();
+        assert!(!original.values().any(|&point| point == saved));
+        if restarted {
+            // The previous exit already restored the saved position. The
+            // older Shell slot is not visible at the start of this session.
+            move_to(&mut shell, saved);
+        }
+        let mut membership = Membership::default();
+        membership.set_desired(&all[..1], vec![]);
+        run_membership(&shell, &mut membership, Goal::Filter);
+        if restarted {
+            assert_eq!(membership.recovery.hidden[&all[0]].saved_position(), Some(saved));
+        } else {
+            membership.recovery.hidden.get_mut(&all[0]).unwrap().position = saved;
+        }
+        if goal == Goal::Filter {
+            membership.set_desired(&[], vec![]);
+        }
+
+        let mut pending = None;
+        let mut rolled_back = false;
+        wait_for("delayed return check", || {
+            if rolled_back && goal == Goal::Filter {
+                membership.verify_position(hwnd, &view, &objects).unwrap();
+            } else {
+                pending = membership.run_slice(hwnd, &view, &objects, goal, pending.take(), || {}).unwrap();
+            }
+            if !rolled_back && membership.position_deadline().is_some() {
+                // A normal release acknowledges visibility immediately. An
+                // exiting controller must wait for the final position check.
+                assert_eq!(pending.as_ref().is_some_and(Batch::checking_position), goal == Goal::Restore);
+                assert_eq!(positions()[&all[0]], saved);
+                if restarted {
+                    move_to(&mut shell, cell(20));
+                    assert_eq!(positions()[&all[0]], cell(20));
+                } else {
+                    // This non-persistent browser resets to its grid on refresh.
+                    unsafe { view.cast::<IShellView>().unwrap().Refresh().unwrap(); }
+                    wait_for("Shell rollback before verification", || {
+                        snapshot(&view).is_ok_and(|rows| rows.len() == 2 &&
+                            rows.iter().all(|row| original.get(&row.name) == Some(&row.position)))
+                    });
+                }
+                rolled_back = true;
+            }
+            pending.is_none() && membership.position_deadline().is_none()
+        });
+        assert!(rolled_back);
+        let mut expected = original;
+        expected.insert(all[0].clone(), saved);
+        assert_eq!(positions(), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_deleted_return_cancels_its_position_check() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    for after_correction in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let all = create_files(root.path(), 2);
+        let (_host, view, objects, hwnd) = open_view(root.path(), 2, FWF_SNAPTOGRID);
+        let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+        let saved = cell(&view)(31);
+        let mut membership = Membership::default();
+        membership.set_desired(&all[..1], vec![]);
+        run_membership(&shell, &mut membership, Goal::Filter);
+        let row = membership.recovery.hidden.get_mut(&all[0]).unwrap();
+        let original = row.position;
+        row.position = saved;
+        membership.set_desired(&[], vec![]);
+        run_membership(&shell, &mut membership, Goal::Filter);
+        assert!(membership.position_deadline().is_some());
+        if after_correction {
+            let rows = snapshot(&view).unwrap();
+            let id = rows.iter().find(|row| row.name == all[0]).unwrap().pidl();
+            shell.position(&[(id, original)]).unwrap();
+            wait_for("one correction before deletion", || {
+                membership.verify_position(hwnd, &view, &objects).unwrap();
+                unsafe { view.GetItemPosition(id).unwrap() == saved }
+            });
+            assert!(membership.position_deadline().is_some());
+        }
+        std::fs::remove_file(&all[0]).unwrap();
+        wait_for("external deletion", || {
+            snapshot(&view).is_ok_and(|rows| rows.len() == 1 && rows[0].name == all[1])
+        });
+        wait_for("cancel verification of a deleted PIDL", || {
+            membership.verify_position(hwnd, &view, &objects).unwrap();
+            membership.position_deadline().is_none()
+        });
+        assert_eq!(snapshot(&view).unwrap().len(), 1);
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows Shell session"]
+fn native_manual_correction_respects_later_moves_and_stops_after_one_write() {
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let all = create_files(root.path(), 4);
+    let (_host, view, objects, hwnd) = open_view(root.path(), 4, FWF_SNAPTOGRID);
+    let slot = cell(&view);
+    let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+    // A hidden DefView can leave never-painted rows at LONG_MAX indefinitely.
+    let initial = snapshot(&view).unwrap();
+    shell.position(&initial.iter().enumerate()
+        .map(|(i, row)| (row.pidl(), slot(14 + i))).collect::<Vec<_>>()).unwrap();
+    let positions = || snapshot(&view).unwrap().into_iter()
+        .map(|item| (item.name, item.position)).collect::<BTreeMap<_, _>>();
+    let original = positions();
+    let mut membership = Membership::default();
+    membership.set_desired(&all[..3], vec![]);
+    run_membership(&shell, &mut membership, Goal::Filter);
+    for (index, name) in all[..3].iter().enumerate() {
+        membership.recovery.hidden.get_mut(name).unwrap().position = slot(index);
+    }
+    let mut pending = None;
+    wait_for("first position write", || {
+        pending = membership.run_slice(hwnd, &view, &objects, Goal::Restore, pending.take(), || {}).unwrap();
+        pending.as_ref().is_some_and(Batch::checking_position)
+    });
+
+    // A rolls back, B's destination is taken by D, and C is moved to an
+    // unrelated third position. Only A may be corrected.
+    let edited = BTreeMap::from([
+        (all[0].clone(), original[&all[0]]),
+        (all[1].clone(), original[&all[1]]),
+        (all[2].clone(), slot(12)),
+        (all[3].clone(), slot(1)),
+    ]);
+    let rows = snapshot(&view).unwrap();
+    let edits: Vec<_> = rows.iter().map(|row| (row.pidl(), edited[&row.name])).collect();
+    shell.position(&edits).unwrap();
+    assert_eq!(positions(), edited);
+
+    let mut corrected = false;
+    wait_for("bounded position warning", || {
+        match membership.run_slice(hwnd, &view, &objects, Goal::Restore, pending.take(), || {}) {
+            Ok(Some(batch)) => pending = Some(batch),
+            Ok(None) => panic!("unresolved positions must be reported"),
+            Err(error) => {
+                assert_eq!(error.stage, Stage::VerifyPosition);
+                return true;
+            }
+        }
+        let now = positions();
+        if now[&all[0]] == slot(0) {
+            assert!(!corrected, "a second rollback must not restart correction");
+            let mut expected = edited.clone();
+            expected.insert(all[0].clone(), slot(0));
+            assert_eq!(now, expected);
+            corrected = true;
+            shell.position(&edits).unwrap();
+        }
+        false
+    });
+    assert!(corrected);
+    assert!(membership.position_deadline().is_none());
+    assert!(membership.recovery.hidden.is_empty());
+    assert_eq!(positions(), edited);
 }
 
 // Simulate an interrupted release after AddObject but before placement.
@@ -300,10 +575,6 @@ fn native_manual_folders_survive_fresh_shell_processes() {
     use crate::filter::client::test_windows::Window;
     const COUNT: usize = 47;
     const OWNER: &str = "LUCIDDESK_TEST_ORIGIN_OWNER";
-    let slot = |index: usize| POINT {
-        x: 60 + i32::try_from(index % 7).unwrap() * 145,
-        y: 40 + i32::try_from(index / 7).unwrap() * 105,
-    };
     let folder = |index| format!("文件夹-{index:02}");
     let Ok(owner) = std::env::var(OWNER) else {
         let root = tempfile::tempdir().unwrap();
@@ -325,11 +596,10 @@ fn native_manual_folders_survive_fresh_shell_processes() {
                     .env("LUCIDDESK_TEST_ORIGIN_SEQ", sequence.to_string())
                     .output().unwrap();
                 assert!(output.status.success(), "launch {sequence}: {}", String::from_utf8_lossy(&output.stderr));
-                saved = exchange.confirmed().unwrap();
-                for (index, position) in saved.iter().rev().enumerate() {
-                    let point = slot(index);
-                    assert_eq!(*position, Some([point.x, point.y]));
-                }
+                let reply = exchange.confirmed().unwrap();
+                assert_eq!(reply.iter().flatten().collect::<BTreeSet<_>>().len(), COUNT);
+                if sequence > 1 { assert_eq!(reply, saved); }
+                saved = reply;
             }
         }
         return;
@@ -343,6 +613,7 @@ fn native_manual_folders_survive_fresh_shell_processes() {
     let targets: Vec<_> = names[..COUNT].iter().rev().cloned().collect();
     let flags = std::env::var("LUCIDDESK_TEST_ORIGIN_FLAGS").unwrap().parse().unwrap();
     let (_host, view, objects, hwnd) = open_view(&root, names.len(), flags);
+    let slot = cell(&view);
     assert_eq!(unsafe { view.GetCurrentFolderFlags().unwrap() } & FWF_SNAPTOGRID, flags);
     let mut shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
     assert!(matches!(shell.layout_mode(), LayoutMode::Manual(32)));
@@ -369,9 +640,9 @@ fn native_manual_folders_survive_fresh_shell_processes() {
     let mut membership = Membership::default();
     membership.set_desired(&targets, vec![]);
     membership.exchange_origins(&targets, OriginExchange::open(hwnd, owner, sequence, COUNT).unwrap());
-    membership.apply_view(&mut shell, false, || {}).unwrap();
+    run_membership(&shell, &mut membership, Goal::Filter);
     assert_eq!(positions(), [(names[COUNT].clone(), shifted(COUNT))].into());
-    membership.restore_view(&mut shell).unwrap();
+    run_membership(&shell, &mut membership, Goal::Restore);
     wait_for("original folders without moving the bystander", || {
         let current = positions();
         current.len() == names.len()
@@ -388,26 +659,24 @@ fn native_manual_folders_survive_fresh_shell_processes() {
 #[ignore = "requires an interactive Windows Shell session"]
 fn native_sorted_batch_release_and_detach() {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+    for grid in [0, FWF_SNAPTOGRID] {
+        check_sorted_batch(FWF_AUTOARRANGE.0.cast_unsigned() | grid);
+    }
+}
+
+fn check_sorted_batch(flags: u32) {
     let root = tempfile::tempdir().unwrap();
     let all = create_files(root.path(), 1000);
     let targets: Vec<_> = all.iter().step_by(2).cloned().collect();
     let visible: Vec<_> = all.iter().skip(1).step_by(2).cloned().collect();
     let descending: Vec<_> = all.iter().rev().cloned().collect();
     let filtered: Vec<_> = visible.iter().rev().cloned().collect();
-    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), FWF_AUTOARRANGE.0 as u32);
+    let (_host, view, objects, hwnd) = open_view(root.path(), all.len(), flags);
     unsafe {
-        let run = |membership: &mut Membership, goal| {
-            let mut batch = None;
-            let mut turns = 0;
-            wait_for("sliced membership", || {
-                turns += 1;
-                batch = membership
-                    .run_slice(hwnd, &view, &objects, goal, batch.take(), || {})
-                    .unwrap();
-                batch.is_none()
-            });
-            turns
-        };
+        let mask = FWF_AUTOARRANGE.0.cast_unsigned() | FWF_SNAPTOGRID;
+        assert_eq!(view.GetCurrentFolderFlags().unwrap() & mask, flags);
+        let shell = ShellView { hwnd, folder: &view, objects: &objects, clean: &[] };
+        let run = |membership: &mut Membership, goal| run_membership(&shell, membership, goal);
         for detach in [false, true] {
             view.SetSortColumns(&[name_sort(SORT_ASCENDING)]).unwrap();
             check_layout(&view, &all, SORT_ASCENDING);
@@ -438,6 +707,8 @@ fn native_sorted_batch_release_and_detach() {
                 run(&mut membership, Goal::Filter);
             }
             check_layout(&view, &descending, SORT_DESCENDING);
+            assert!(membership.position_deadline().is_none());
+            assert_eq!(view.GetCurrentFolderFlags().unwrap() & mask, flags);
         }
     }
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), all.len());

@@ -27,7 +27,7 @@
 
 同一时刻只保留一个采集任务，结果通过 `Wake` 唤醒 UI。接口未就绪时按 250 ms、500 ms、1 秒、2 秒退避，前 30 秒静默重试。组件连接失败的退避上限为 10 秒。诊断级别为 INFO 时记录采集、组件准备、模块检查和握手耗时。单个 COM 调用没有硬超时保证。若工作线程卡住，不并行创建替代线程，主界面保持可响应。
 
-自动连接时检查目标视图的所有者、恢复状态和 LucidDesk 自身组件是否已释放。其他软件的进程名或扩展模块不参与准入判断。遇到占用、组件连接失败或同步中断时立即提示，并继续自动恢复。只有连接或同步失败后才查询当前 Explorer 中的 `DesktopDock64.dll`。若找到，提示中列出 Stardock Fences，日志标明 `attribution=unknown`，保留真实失败阶段、错误码及视图属性。
+自动连接时检查目标视图的所有者、恢复状态和 LucidDesk 自身组件是否已释放。其他软件的进程名或扩展模块不参与准入判断。遇到占用、组件连接失败或同步中断时立即提示，并继续自动恢复。连接或同步失败后，若当前 Explorer 加载了 `DesktopDock64.dll`，提示中列出 Stardock Fences，日志标明 `attribution=unknown`，保留真实失败阶段、错误码及视图属性。
 
 启动时最多用 4 个 STA 预热 64 个已托管文件图标。所有线程共用 150 毫秒预算，到期后不再开始下一项。UI 在清单确认时只取已送达且仍与当前文件和图标尺寸匹配的结果，取消后续预热，无需等待正在执行的 Shell 调用。
 
@@ -73,7 +73,12 @@
 - 文件存在性检查只把 `ERROR_FILE_NOT_FOUND`、`ERROR_PATH_NOT_FOUND` 视为确认不存在。权限、网络及其他错误保留恢复记录并中止本批写入。
 - `RemoveObject` 前保存恢复 PIDL，避免调用发生部分副作用后返回错误时丢失记录。刷新后再次隐藏时使用新快照中的 PIDL。
 - 批量移除时，Explorer 每处理一项就检查耗时。空闲时每批预算为 32 毫秒，有输入或跨线程同步消息等待处理时，预算缩短为 5 毫秒，让桌面窗口能及时响应面板创建等操作。
-- `AddObject` 返回成功后仍需在视图中观察到项目；整个释放集合验证通过才删除恢复记录。移除批次同样检查目标确实消失。无关项目的增删不作为这两个目标集合校验的失败条件；底层快照仍要求读取一致。
+- 只用 `AddObject` 补回文件时，批量删除可能留下失效图标。逐项发送 `SHCNE_UPDATEITEM` 时，紧接着删除单个文件也可能留下图标。归还文件时按来源目录各发一次 `SHCNE_UPDATEDIR`，让 Shell 自行枚举。等待期间让出消息循环，约在 60、160、460 毫秒处检查进度，再按最新视图过滤仍应收纳的项目。
+- 虚拟项目和通知后仍缺失的项目走原有 PIDL 路径。确认来源仍存在才调用 `AddObject`，随后验证可见性。整个释放集合验证通过才删除恢复记录。移除批次同样检查目标确实消失。
+- Windows 原生自动排列沿用 Explorer 排序。Fences 也能在 Windows 报告手动排列时自动补位。仅当当前进程已加载 `DesktopDock64.dll` 且 `HKCU\Software\Stardock\Fences\Settings` 的 `DesktopAutoArrange` 为 1 时，放弃手动定位和原位回写，继续同步成员。此项只读，读取失败时沿用 Windows 报告的模式。
+- 手动排列下，普通移出和退出归还在定位后约 350 毫秒按写入的 PIDL 复核。发现偏移时再等约 1.55 秒，核对身份、位置、布局参数和空位。两次读到同一个临时位置或会话初始位置才补位。若重启时初始位置已等于目标，也允许纠正两次读到的同一旧位置。最多补位一次，约 550 毫秒后复核。
+- 已删除或改名后身份不匹配的项目退出复核。新收纳请求、桌面输入或显示变化可取消复核。等待时允许绘制，普通移出先确认成员，退出时保留视图直到复核结束。
+- `desktop_sync_status=applied` 表示成员已同步。补位后仍有偏差时，`desktop_diagnostic` 会记录 `VerifyPosition`，只报告布局告警，无需重放收纳或刷新整个桌面。复核结束后没有常驻的位置监控，用户再次完整刷新或其他桌面软件改动布局时，坐标仍可能改变。
 - 写入或结果验证失败后停止新增隐藏，进入仅恢复状态。恢复失败时尝试 `IShellView::Refresh`，其成功不等于恢复完成；后续消息循环重新验证。恢复尝试按 250ms 起步指数退避，最高 60 秒一次，不在 STA 中 sleep 或等待刷新。
 - 正常退出、控制窗口销毁和进程退出均使用同一恢复路径。恢复尚未确认时保留 State、PIDL、Subclass 和 DLL 引用；新连接会得到恢复未完成的诊断。只有验证成功才释放会话。原生视图本身销毁则释放旧状态，由 Explorer 新视图重新枚举数据源。
 - `status --json` 的 `desktop_diagnostic` 包含阶段、HRESULT、OS Build、Explorer PID、视图句柄和恢复状态。初始错误与恢复／刷新错误分别保留；`recovery=verified` 表示恢复验证通过，历史错误码仅用于诊断。记录在下一次连接时重置。
@@ -85,19 +90,19 @@
 在交互式 Windows 会话中可以单独运行原生排序与只读快照检查。
 
 ```powershell
-cargo test --locked -p luciddesk-explorer --lib native_sorted_batch_release_and_detach -- --ignored --test-threads=1
+cargo test --locked -p luciddesk-explorer --lib filter::items::native_tests:: -- --ignored --test-threads=1
 cargo test --locked -p luciddesk-explorer --lib live_filter_snapshot_reads_without_mutating_desktop -- --ignored --test-threads=1
 ```
 
-排序测试在临时文件夹中创建 1,000 个空文件，通过隐藏的 `IExplorerBrowser` 检查隐藏、切换排序方向、解除过滤与退出后的图标顺序和坐标。快照检查读取当前桌面，核对项目身份和缓存复用，不写入桌面。
+原生回归测试使用临时文件夹和隐藏的 `IExplorerBrowser`，覆盖 1,000 个项目的升降序和批量换位、自动排列与网格同时开启、跨进程还原、刷新后回弹、旁观图标占位，以及归还后立即删除和批量删除。快照检查只读当前桌面，核对项目身份和缓存复用。
 
-`tools/validation/test-hook-membership.ps1` 在运行中的应用里创建唯一命名的测试文件与临时面板，验证反复收纳、刷新与恢复。它使用独立的 `desktop_snapshot` 工具检查可见性和坐标。以下命令把工具放到脚本默认读取的位置。
+`tools/validation/test-hook-membership.ps1` 在运行中的应用里创建唯一命名的测试文件与临时面板，验证反复收纳、刷新与恢复。最后一次移出后批量删除测试文件，在发送任何清理通知前核对磁盘、Explorer 和应用清单。它使用独立的 `desktop_snapshot` 工具检查可见性和坐标。以下命令把工具放到脚本默认读取的位置。
 
 ```powershell
 cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target
 ```
 
-验证控制进程退出后的恢复时，先关闭 LucidDesk，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性、源文件内容及坐标。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
+验证控制进程退出后的恢复时，先关闭 LucidDesk，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性和源文件内容。每次移出及退出后都会延迟两次复核图标身份和坐标，最后等待测试文件从 Explorer 消失。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
 
 ## 收纳与显示
 

@@ -1,6 +1,7 @@
 //! Restore-only recovery stays on Explorer's STA, even after the owner exits.
 use std::time::{Duration, Instant};
 use windows::core::{HRESULT, Result};
+use super::diagnostics::Stage;
 
 #[derive(Default)]
 pub(super) struct Recovery {
@@ -31,7 +32,7 @@ impl Recovery {
             }
             Err(error) => {
                 report.restore_error = Some(error.code());
-                if error.stage == super::diagnostics::Stage::Position {
+                if matches!(error.stage, Stage::Position | Stage::VerifyPosition) {
                     // Membership is already verified; layout is only a warning.
                     self.complete = true;
                     self.due = None;
@@ -61,13 +62,15 @@ mod tests {
     use windows::Win32::Foundation::E_FAIL;
     #[test]
     fn layout_warning_completes_without_refresh_or_retry() {
-        let mut recovery = Recovery::default();
-        let report = recovery.attempt(Instant::now(), || Err(super::super::items::ApplyError {
-            error: E_FAIL.into(), before_write: false, stage: super::super::diagnostics::Stage::Position,
-        }), || panic!("layout must not refresh the desktop"));
-        assert!(report.complete);
-        assert_eq!(report.restore_error, Some(E_FAIL));
-        assert!(recovery.deadline().is_none());
+        for stage in [Stage::Position, Stage::VerifyPosition] {
+            let mut recovery = Recovery::default();
+            let report = recovery.attempt(Instant::now(), || Err(super::super::items::ApplyError {
+                error: E_FAIL.into(), before_write: false, stage,
+            }), || panic!("layout must not refresh the desktop"));
+            assert!(report.complete);
+            assert_eq!(report.restore_error, Some(E_FAIL));
+            assert!(recovery.deadline().is_none());
+        }
     }
     #[test]
     fn refresh_success_requires_later_verified_restore() {

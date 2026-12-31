@@ -11,6 +11,7 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 windows.workspace = true
+windows-registry.workspace = true
 windows-sys.workspace = true
 windows-version.workspace = true
 

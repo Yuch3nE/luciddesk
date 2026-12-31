@@ -1,4 +1,4 @@
-//! Narrow only the full invalidations caused by a small AddObject transaction.
+//! Narrow only the full invalidations caused by a small item return.
 //! Explorer may sort asynchronously and invalidate again when it resumes redraw.
 use super::*;
 use std::{
@@ -210,7 +210,9 @@ impl State {
             return false;
         };
         if self.phase != Phase::Active
-            || self.redraw_paused
+            // A deferred return can spend several turns behind its own paint
+            // gate. Keep observing invalidating input during that interval.
+            || (self.redraw_paused && self.running.is_none())
             || paint.started.elapsed() > LIFETIME
             || matches!(
                 msg,

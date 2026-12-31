@@ -51327,6 +51327,11 @@ pub mod Windows {
                     unsafe { DefSubclassProc(hwnd, umsg, wparam, lparam) }
                 }
                 #[inline]
+                pub unsafe fn ILClone(pidl: *const Common::ITEMIDLIST) -> *mut Common::ITEMIDLIST {
+                    windows_core::link!("shell32.dll" "system" fn ILClone(pidl : *const Common::ITEMIDLIST) -> *mut Common::ITEMIDLIST);
+                    unsafe { ILClone(pidl) }
+                }
+                #[inline]
                 pub unsafe fn ILGetSize(pidl: Option<*const Common::ITEMIDLIST>) -> u32 {
                     windows_core::link!("shell32.dll" "system" fn ILGetSize(pidl : *const Common::ITEMIDLIST) -> u32);
                     unsafe { ILGetSize(pidl.unwrap_or(core::mem::zeroed()) as _) }
@@ -58550,6 +58555,113 @@ pub mod Windows {
                         -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
+                    IShellView2,
+                    IShellView2_Vtbl,
+                    0x88e39e80_3578_11cf_ae69_08002b2e1262
+                );
+                impl core::ops::Deref for IShellView2 {
+                    type Target = IShellView;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IShellView2,
+                    windows_core::IUnknown,
+                    super::super::System::Ole::IOleWindow,
+                    IShellView
+                );
+                impl IShellView2 {
+                    pub unsafe fn GetView(
+                        &self,
+                        pvid: *mut windows_core::GUID,
+                        uview: u32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetView)(
+                                windows_core::Interface::as_raw(self),
+                                pvid as _,
+                                uview,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn CreateViewWindow2(
+                        &self,
+                        lpparams: *const SV2CVW2_PARAMS,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).CreateViewWindow2)(
+                                windows_core::Interface::as_raw(self),
+                                lpparams,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn HandleRename(
+                        &self,
+                        pidlnew: *const Common::ITEMIDLIST,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).HandleRename)(
+                                windows_core::Interface::as_raw(self),
+                                pidlnew,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn SelectAndPositionItem(
+                        &self,
+                        pidlitem: *const Common::ITEMIDLIST,
+                        uflags: u32,
+                        ppt: *const super::super::Foundation::POINT,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SelectAndPositionItem)(
+                                windows_core::Interface::as_raw(self),
+                                pidlitem,
+                                uflags,
+                                ppt,
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IShellView2_Vtbl {
+                    pub base__: IShellView_Vtbl,
+                    pub GetView: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows_core::GUID,
+                        u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CreateViewWindow2: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const SV2CVW2_PARAMS,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateViewWindow2: usize,
+                    pub HandleRename: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const Common::ITEMIDLIST,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    HandleRename: usize,
+                    pub SelectAndPositionItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const Common::ITEMIDLIST,
+                        u32,
+                        *const super::super::Foundation::POINT,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    SelectAndPositionItem: usize,
+                }
+                windows_core::imp::define_interface!(
                     IShellWindows,
                     IShellWindows_Vtbl,
                     0x85cb6900_4d95_11cf_960c_0080c7f4ee85
@@ -59370,6 +59482,7 @@ pub mod Windows {
                     }
                 }
                 pub const SHCNF_FLUSHNOWAIT: SHCNF_FLAGS = SHCNF_FLAGS(12288);
+                pub const SHCNF_PATHW: SHCNF_FLAGS = SHCNF_FLAGS(5);
                 pub const SHCNRF_InterruptLevel: SHCNRF_SOURCE = SHCNRF_SOURCE(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -59898,11 +60011,28 @@ pub mod Windows {
                     )
                         -> super::super::Foundation::LRESULT,
                 >;
+                #[repr(C)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct SV2CVW2_PARAMS {
+                    pub cbSize: u32,
+                    pub psvPrev: core::mem::ManuallyDrop<Option<IShellView>>,
+                    pub pfs: *mut FOLDERSETTINGS,
+                    pub psbOwner: core::mem::ManuallyDrop<Option<IShellBrowser>>,
+                    pub prcView: *mut super::super::Foundation::RECT,
+                    pub pvid: *const windows_core::GUID,
+                    pub hwndView: super::super::Foundation::HWND,
+                }
+                impl Default for SV2CVW2_PARAMS {
+                    fn default() -> Self {
+                        unsafe { core::mem::zeroed() }
+                    }
+                }
                 pub const SVGIO_ALLVIEW: _SVGIO = _SVGIO(2);
                 pub const SVGIO_FLAG_VIEWORDER: _SVGIO = _SVGIO(-2147483648);
                 pub const SVGIO_SELECTION: _SVGIO = _SVGIO(1);
                 pub const SVSI_DESELECTOTHERS: _SVSIF = _SVSIF(4);
                 pub const SVSI_FOCUSED: _SVSIF = _SVSIF(16);
+                pub const SVSI_NOTAKEFOCUS: _SVSIF = _SVSIF(1073741824);
                 pub const SVSI_POSITIONITEM: _SVSIF = _SVSIF(128);
                 pub const SVSI_SELECT: _SVSIF = _SVSIF(1);
                 pub const SVUIA_ACTIVATE_FOCUS: SVUIA_STATUS = SVUIA_STATUS(2);

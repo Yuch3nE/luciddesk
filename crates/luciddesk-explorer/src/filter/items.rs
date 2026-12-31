@@ -1,3 +1,4 @@
+mod placement;
 mod sort;
 mod sync;
 pub(super) use sync::{Batch, Goal};
@@ -46,7 +47,8 @@ impl From<windows::core::Error> for ApplyError {
 enum LayoutMode {
     Automatic,
     Manual(u32),
-    Unknown,
+    // The native view cannot tell us how to restore positions safely.
+    Unmanaged,
 }
 
 // The same transaction runs against COM in production and a fault-injecting
@@ -237,14 +239,15 @@ impl View for ShellView<'_> {
                 S_OK => true,
                 _ => match self.folder.GetCurrentFolderFlags() {
                     Ok(flags) => flags & FWF_AUTOARRANGE.0 as u32 != 0,
-                    Err(_) => return LayoutMode::Unknown,
+                    Err(_) => return LayoutMode::Unmanaged,
                 },
             };
             if automatic { return LayoutMode::Automatic; }
+            if crate::discovery::fences_auto_arrange() { return LayoutMode::Unmanaged; }
             let mut size = 0;
             let mut mode = FOLDERVIEWMODE::default();
             if self.folder.GetViewModeAndIconSize(&raw mut mode, &raw mut size).is_err() || size <= 0 {
-                return LayoutMode::Unknown;
+                return LayoutMode::Unmanaged;
             }
             LayoutMode::Manual(size.cast_unsigned())
         }
@@ -767,6 +770,7 @@ fn read_rows(
 
 #[derive(Default)]
 pub struct Membership {
+    placement: Option<placement::Check>,
     target: FilterTarget,
     recovery: RecoveryJournal,
     layout: LayoutState,
@@ -814,12 +818,16 @@ struct LayoutState {
     stale_snapshot: bool,
 }
 
+// Larger returns skip per-file existence probes before notifying Shell
+// and use the view's normal full invalidation.
+const SMALL_RETURN_LIMIT: usize = 16;
+
 impl Membership {
     pub(super) fn return_ids(&self) -> Option<Vec<Vec<u8>>> {
         let hidden = &self.recovery.hidden;
         let desired = &self.target.desired;
         let count = hidden.len().checked_sub(desired.len())?;
-        if !(1..=16).contains(&count) { return None; }
+        if !(1..=SMALL_RETURN_LIMIT).contains(&count) { return None; }
         // A mixed hide/release produces more candidates than the net change.
         let ids = hidden.iter()
             .filter(|(name, _)| !desired.contains(*name))
@@ -834,6 +842,7 @@ impl Membership {
     }
 
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
+        self.cancel_position();
         self.clean_view = None;
         self.target.origins = None;
         self.target.desired = names.iter().map(|name| name.to_lowercase()).collect();
@@ -1053,6 +1062,7 @@ impl Membership {
     }
 
     pub fn display_changed(&mut self) {
+        self.cancel_position();
         // Old pixel coordinates may no longer be on a connected display.
         self.user_changed_layout();
         self.layout.visible_order.clear();
@@ -1126,6 +1136,7 @@ mod tests {
         changing_reads: usize,
         fail_layout: bool,
         manual_icon_size: Option<u32>,
+        external_arrangement: bool,
         manual_metrics: Option<(i32, i32, u32)>,
         sort: Vec<SORTCOLUMN>,
         sort_writes: Vec<Vec<SORTCOLUMN>>,
@@ -1215,6 +1226,7 @@ mod tests {
         }
         fn manual_metrics(&self) -> Option<(i32, i32, u32)> { self.manual_metrics }
         fn layout_mode(&mut self) -> LayoutMode {
+            if self.external_arrangement { return LayoutMode::Unmanaged; }
             self.manual_icon_size.map_or(LayoutMode::Automatic, LayoutMode::Manual)
         }
         fn drop_area(&mut self, drop: &DesktopDrop, _: u32) -> Option<DropArea> {
@@ -1385,6 +1397,50 @@ mod tests {
             }
             assert!(view.visible.contains(&id));
         }
+    }
+
+    #[test]
+    fn return_notifications_skip_kept_virtual_and_deleted_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let kept = file("kept.txt");
+        let released = file("returned.txt");
+        let deleted = file("missing.txt");
+        std::fs::write(&kept, []).unwrap();
+        std::fs::write(&released, []).unwrap();
+        let mut membership = Membership::default();
+        for name in [kept.as_str(), &released, &deleted, "::{virtual}"] {
+            let mut item = row(name);
+            item.name = name.to_lowercase();
+            membership.recovery.hidden.insert(item.name.clone(), item);
+        }
+        membership.set_desired(&[kept], vec![]);
+        let mut calls = Vec::new();
+        let pending = membership.discover(Goal::Filter, |path| calls.push(path.to_owned()));
+        assert_eq!(calls, [dir.path().to_string_lossy()]);
+        let Some(Batch::Discover { ref names, .. }) = pending else { panic!("missing return probe") };
+        assert_eq!(names, &[released.to_lowercase()]);
+        let batch = pending.unwrap();
+        assert!(batch.deadline().is_some());
+        membership.cancel_batch(&batch);
+        assert_eq!(membership.recovery.hidden.len(), 4, "a notification is not proof of visibility");
+    }
+
+    #[test]
+    fn bulk_returns_notify_each_desktop_source_once() {
+        let mut membership = Membership::default();
+        for folder in [r"C:\Desktop", r"C:\Public\Desktop"] {
+            for index in 0..SMALL_RETURN_LIMIT {
+                let name = format!(r"{folder}\file-{index}.txt");
+                membership.recovery.hidden.insert(name.clone(), row(&name));
+            }
+        }
+        let mut calls = Vec::new();
+        let pending = membership.discover(Goal::Restore, |path| calls.push(path.to_owned()));
+        calls.sort();
+        assert_eq!(calls, [r"C:\Desktop", r"C:\Public\Desktop"]);
+        let Some(Batch::Discover { names, .. }) = pending else { panic!("missing return probe") };
+        assert_eq!(names.len(), 2 * SMALL_RETURN_LIMIT);
     }
 
     #[test]
@@ -1785,6 +1841,32 @@ mod tests {
         view.positions.insert("a".into(), POINT { x: i32::MAX, y: i32::MAX });
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(membership.recovery.hidden["a"].saved_position(), Some(original));
+    }
+
+    #[test]
+    fn external_arrangement_owns_slots_on_partial_release_and_exit() {
+        let mut membership = Membership::default();
+        let names = ["first".to_owned(), "last".to_owned()];
+        let mut view = FaultView {
+            visible: names.clone().into(),
+            positions: [(names[1].clone(), POINT { x: 0, y: 100 })].into(),
+            manual_icon_size: Some(32),
+            ..Default::default()
+        };
+        membership.set_desired(&names, vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert!(view.visible.is_empty());
+        // Fences can compact the last row while Explorer still reports manual.
+        view.external_arrangement = true;
+        view.positions.clear();
+        membership.set_desired(&names[..1], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.visible, [names[1].clone()].into());
+        view.positions.insert(names[1].clone(), POINT { x: 0, y: 100 });
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.visible, names.into());
+        assert!(view.sort_writes.is_empty() && view.position_batches.is_empty());
+        assert!(membership.position_deadline().is_none());
     }
 
     #[test]

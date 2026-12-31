@@ -41,10 +41,24 @@ function Wait-Check([scriptblock]$Check, [string]$Failure) {
 }
 function Native-Snapshot {
     $response = & $invokeCli -Executable $probe -CliArgs @()
-    if ($response.ExitCode -ne 0) { throw 'Native snapshot failed' }
+    if ($response.ExitCode -ne 0) { throw "Native snapshot failed ($($response.ExitCode)) $($response.Stderr.Trim())" }
     $snapshot = $response.Stdout | ConvertFrom-Json
     if ($null -eq $snapshot.icons_hidden -or $snapshot.icons_hidden) { throw 'Native desktop must remain visible' }
     return $snapshot
+}
+function Assert-ReturnedLayout($Baseline, [string]$Scenario) {
+    # Membership can be acknowledged while the returned icon still has a
+    # temporary slot. Check twice after the bounded correction has settled.
+    foreach ($delay in @(2700, 550)) {
+        Start-Sleep -Milliseconds $delay
+        $after = Native-Snapshot
+        foreach ($before in $Baseline.items) {
+            $match = @($after.items | Where-Object key -eq $before.key)
+            if ($match.Count -ne 1 -or $match[0].x -ne $before.x -or $match[0].y -ne $before.y) {
+                throw "Native identity or position changed after $Scenario"
+            }
+        }
+    }
 }
 function Invoke-FilterCli([string[]]$Command) {
     $response = & $invokeCli -Executable $cli -CliArgs ($Command + @('--data-dir',$root,'--json'))
@@ -71,8 +85,12 @@ try {
     $stream = [IO.File]::Open($fixture,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
     try { $bytes = [Text.Encoding]::UTF8.GetBytes($content); $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
     Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 1 } 'Fixture absent from Explorer'
+    # Let Explorer finish placing the new file before using it as the baseline.
+    Start-Sleep -Milliseconds 2000
     $baseline = Native-Snapshot
+    if (@($baseline.items | Where-Object path -eq $fixture).Count -ne 1) { throw 'Unstable fixture' }
     foreach ($crash in @($false,$true)) {
+        Write-Output "Checking three returns and owner shutdown (forced=$crash)"
         $root = Join-Path $reportRoot "$crash"
         [IO.Directory]::CreateDirectory($root) | Out-Null
         $app = Start-Process -FilePath (Join-Path $build 'luciddesk.exe') -Environment @{LUCIDDESK_DATA_DIR=$root} -WindowStyle Hidden -PassThru
@@ -90,7 +108,8 @@ try {
             $null = Invoke-FilterPlan @(@{op='item.assign';item_ids=@($id);pane_id=$pane})
             Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 0 } 'RemoveObject did not hide fixture'
             $null = Invoke-FilterPlan @(@{op='item.release';item_ids=@($id)})
-            Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 1 } 'AddObject did not restore fixture'
+            Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 1 } 'Release did not restore fixture'
+            Assert-ReturnedLayout $baseline "release $round"
         }
         $null = Invoke-FilterPlan @(@{op='item.assign';item_ids=@($id);pane_id=$pane})
         Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 0 } 'Fixture not hidden before exit'
@@ -98,20 +117,18 @@ try {
         elseif (-not [NativeFilterShutdown]::Stop($app.Id)) { throw 'Controller thread not found' }
         if (-not $app.WaitForExit(10000)) { throw 'App did not exit' }
         Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 1 } 'Owner exit did not restore fixture'
-        $after = Native-Snapshot
-        foreach ($before in $baseline.items) {
-            $match = @($after.items | Where-Object key -eq $before.key)
-            if ($match.Count -ne 1 -or $match[0].x -ne $before.x -or $match[0].y -ne $before.y) { throw 'Native identity or position changed' }
-        }
+        Assert-ReturnedLayout $baseline "owner exit (forced=$crash)"
         if ([IO.File]::ReadAllText($fixture) -cne $content) { throw 'Fixture contents changed' }
         Wait-Check { $check = Start-Process -FilePath (Join-Path $build 'luciddesk.exe') -ArgumentList '--check-desktop-component' -WindowStyle Hidden -PassThru; $check.WaitForExit(); $check.ExitCode -eq 0 } 'Component did not unload'
         $results += @{forced_exit=$crash;round_trips=3;native_visible=$true;layout_preserved=$true;source_unchanged=$true}
     }
-    @{passed=$true;cases=$results} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $reportRoot 'result.json')
-    Write-Output "Passed: $reportRoot/result.json"
 } finally {
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit(10000) | Out-Null }
     if ([IO.Path]::GetDirectoryName($fixture) -eq $desktop -and [IO.Path]::GetFileName($fixture) -eq "$tag.txt" -and (Test-Path -LiteralPath $fixture)) {
         if ([IO.File]::ReadAllText($fixture) -ceq $content) { Remove-Item -LiteralPath $fixture }
     }
 }
+if (Test-Path -LiteralPath $fixture) { throw 'Fixture was not removed' }
+Wait-Check { @((Native-Snapshot).items | Where-Object path -eq $fixture).Count -eq 0 } 'Explorer retained the deleted fixture'
+@{passed=$true;cases=$results} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $reportRoot 'result.json')
+Write-Output "Passed: $reportRoot/result.json"

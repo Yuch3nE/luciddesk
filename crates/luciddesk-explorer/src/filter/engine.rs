@@ -229,10 +229,20 @@ impl State {
     fn arm_recovery(&self) {
         unsafe {
             KillTimer(self.hwnd, RECOVERY_TIMER);
+            let waiting = self.running.as_ref().and_then(|work| work.batch.deadline());
+            let retry = if self.phase.recovering() {
+                self.recovery.deadline()
+            } else if self.phase == Phase::Active && self.running.is_none() && !self.read_retry.pending() {
+                self.membership.position_deadline()
+            } else {
+                self.read_retry.deadline()
+            };
+            let busy = self.running.is_some() || self.pending.is_some()
+                || (self.queued && !self.phase.recovering());
             if let Some(delay) = schedule::recovery_delay(
-                if self.phase.recovering() { self.recovery.deadline() } else { self.read_retry.deadline() },
+                waiting.or(retry),
                 matches!(self.phase, Phase::Updating(_)),
-                self.running.is_some() || self.pending.is_some() || (self.queued && !self.phase.recovering()),
+                waiting.is_none() && busy,
                 std::time::Instant::now(),
             ) {
                 SetTimer(self.hwnd, RECOVERY_TIMER, delay, None);
@@ -354,6 +364,7 @@ impl State {
                 return Ok(());
             }
             wire::PAUSE => {
+                self.membership.cancel_position();
                 unsafe {
                     RemovePropW(self.hwnd, RENAME);
                 }
@@ -531,6 +542,12 @@ unsafe extern "system" fn subclass(
                 return None;
             };
             let state = slot.as_mut()?;
+            // Respect input on both the list and its parent during a delayed return.
+            if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN
+                | WM_CONTEXTMENU | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE)
+            {
+                state.membership.cancel_position();
+            }
             // Keyboard context menus may be delivered to the parent directly.
             if state.phase != Phase::Preview && msg == WM_CONTEXTMENU {
                 state.user_menu = true;
@@ -658,8 +675,17 @@ unsafe extern "system" fn subclass(
                     state.start_batch(Completion::Update { begin: sequence, ack: None }, false);
                     return Some(0);
                 }
-                // Lifecycle/release timers do not enumerate unchanged membership.
+                // Position verification is independent of request ACKs. A new
+                // request or a membership retry always takes priority.
                 if !urgent {
+                    if state.phase == Phase::Active
+                        && state.membership.position_deadline().is_some_and(|due| due <= std::time::Instant::now())
+                    {
+                        let _gate = MembershipRedraw::new(hwnd, &mut state.redraw_paused, false);
+                        if let Err(error) = state.membership.verify_position(hwnd, &state.folder, &state.object_view) {
+                            diagnostics::failure(hwnd, diagnostics::Stage::VerifyPosition, error.code());
+                        }
+                    }
                     return Some(0);
                 }
                 let request = state.pending.take();
