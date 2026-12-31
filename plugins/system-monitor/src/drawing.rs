@@ -634,14 +634,17 @@ impl Drawing {
         let idle = options.paused || options.metrics.is_empty();
         let footer = if self.snapshot.unavailable {
             crate::i18n::text("monitor-unavailable").to_string()
-        } else if idle {
+        } else if options.metrics.is_empty() {
+            crate::i18n::text("monitor-no-metrics").to_string()
+        } else if options.paused {
             crate::i18n::text("monitor-paused").to_string()
         } else {
-            format!(
-                "{} · {} s",
-                crate::i18n::text("monitor-live"),
-                options.interval
-            )
+            let interval = match options.interval {
+                1 => crate::i18n::text("monitor-one-second"),
+                2 => crate::i18n::text("monitor-two-seconds"),
+                _ => crate::i18n::text("monitor-five-seconds"),
+            };
+            format!("{} · {}", crate::i18n::text("monitor-live"), interval)
         };
         let status_color = status_color(idle || self.snapshot.unavailable, dark);
         let status = self.brush(target, status_color)?;

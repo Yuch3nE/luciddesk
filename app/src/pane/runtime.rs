@@ -703,7 +703,7 @@ mod tests {
         assert!(runtime.readiness.is_none());
         assert!(runtime.waiting_for_desktop);
         assert_eq!(runtime.reconnect_failures, 1);
-        assert_eq!(runtime.desktop_error(), Some("Shell not ready"));
+        assert_eq!(runtime.desktop_error(), Some(crate::i18n::text("desktop-connect-cause-generic")));
         assert!(runtime.connection_report().contains("notice=Silent"));
         assert!(s.session.is_none());
     }

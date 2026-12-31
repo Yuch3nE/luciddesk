@@ -17,7 +17,8 @@ pub fn system() -> &'static SystemInfo {
 }
 impl SystemInfo {
     pub fn summary(&self) -> String {
-        self.describe("Windows 未获取版本", " · 修订号未确认")
+        let revision_unknown = format!(" · {}", crate::i18n::text("system-revision-unconfirmed"));
+        self.describe(crate::i18n::text("system-version-unavailable"), &revision_unknown)
     }
     fn describe(&self, unknown: &str, revision_unknown: &str) -> String {
         if self.version.major == 0 {
@@ -83,8 +84,13 @@ mod tests {
             revision: 0,
             server: false,
         };
-        assert!(!info.summary().contains("26100.0"));
-        assert!(info.summary().contains("修订号未确认"));
+        crate::i18n::with_locale(0, || {
+            assert!(!info.summary().contains("26100.0"));
+            assert!(info.summary().contains("修订号未确认"));
+        });
+        crate::i18n::with_locale(2, || {
+            assert!(info.summary().contains("revision unavailable"));
+        });
         assert!(info.report().contains("revision unavailable"));
         assert!(info.report().is_ascii());
     }

@@ -928,18 +928,19 @@ impl Drawing {
                     let y = h - FOOTER;
                     let footer_area = [14.0, y + 1.0, (w - 28.0).max(1.0), FOOTER - 2.0];
                     target.fill_rect(&Rect::from_xywh(6.0, snap(y), (w - 12.0).max(0.0), px), line);
-                    let hint_width = if w >= 420.0 && !state.replacing && state.selection.len() == 1 {
-                        200.0
-                    } else {
-                        0.0
-                    };
-                    if hint_width > 0.0 {
+                    let hint = if w >= 420.0 && !state.replacing && state.selection.len() == 1 {
                         let preview = crate::pane::peek::settings();
-                        let hint = if preview.enabled {
-                            format!("Enter {} · {} {}", crate::i18n::text("ui-open"), crate::pane::peek::shortcut_label(&preview), crate::i18n::text("ui-preview"))
+                        if preview.enabled {
+                            crate::i18n::format("search-footer-open-preview", &[("open_key", "Enter".to_owned()), ("preview_key", crate::pane::peek::shortcut_label(&preview))])
                         } else {
-                            format!("Enter {}", crate::i18n::text("ui-open"))
-                        };
+                            crate::i18n::format("search-footer-open", &[("open_key", "Enter".to_owned())])
+                        }
+                    } else {
+                        String::new()
+                    };
+                    let estimated = hint.chars().map(|c| if u32::from(c) >= 0x2E80 { 16.0 } else { 8.5 }).sum::<f32>() + 16.0;
+                    let hint_width = if hint.is_empty() { 0.0 } else { estimated.clamp(200.0, (w * 0.5).min(360.0)) };
+                    if hint_width > 0.0 {
                         let area = [w - hint_width - 14., y + 1., hint_width, FOOTER - 2.];
                         let hint_brush = label_brush(select(area, subtle_alpha, true)?)?;
                         target.clipped_text(

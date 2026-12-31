@@ -11,7 +11,7 @@ pub(super) fn report_close_errors(errors: &[String], report: impl FnOnce(&str, &
     // diagnostic available even if Windows cannot schedule the dialog.
     let diagnostic = errors.iter().map(|error| crate::error_report::diagnostic(error)).collect::<Vec<_>>().join("\n");
     let details = crate::error_report::record("settings.close", &diagnostic);
-    let message = errors.join("\n");
+    let message = errors.iter().map(|error| crate::error_report::user_reason_and_detail(error).0).collect::<Vec<_>>().join("\n");
     window::defer_action(move || report(&message, &details));
 }
 

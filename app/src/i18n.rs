@@ -187,7 +187,8 @@ pub(crate) fn english(id: &str, values: &[(&str, String)]) -> String {
 // Only inspect already loaded catalogs. Match complete labels or the exact
 // wrapper of a known single-argument error, preserving its data verbatim.
 pub(crate) fn english_error(value: &str) -> Option<String> {
-    CATALOGS.iter().enumerate().filter(|(locale, _)| *locale != 2).find_map(|(_, slot)| {
+    // Include English so callers can distinguish an existing UI label from a raw OS error.
+    CATALOGS.iter().find_map(|slot| {
         let messages = slot.get()?;
         if let Some(index) = messages.iter().position(|entry| {
             matches!(entry, Message::Label(label) if label.text.as_ref() == value)

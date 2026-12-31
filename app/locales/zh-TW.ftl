@@ -80,6 +80,30 @@ desktop-manager-guidance = 偵測到 { $manager } 桌面元件，尚無法確定
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = 現有連線仍在管理桌面圖示，或圖示正在還原。
 desktop-sync-failed = 無法同步桌面圖示。
+# 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
+desktop-connect-component-failed = 桌面連線元件準備失敗，請稍後重試或複製診斷資訊排查。
+# 桌面组件缓存不匹配，正在重建
+desktop-connect-cache-mismatch = 桌面元件快取驗證未通過，正在重新準備。
+# 桌面组件部署正忙
+desktop-connect-component-busy = 桌面元件部署正在進行中，稍後自動重試。
+# Explorer 中旧版组件尚未释放
+desktop-connect-old-component = 檔案總管中的舊版桌面元件尚未釋放，正在等待釋放後重新連線。
+# 桌面连接响应超时
+desktop-connect-timeout = 桌面連線回應逾時，正在自動重新連線。
+# 桌面过滤连接握手失败
+desktop-connect-handshake-failed = 桌面篩選連線交握失敗，正在自動重新連線。
+# 桌面同步尚未完成
+desktop-connect-sync-busy = 桌面圖示同步尚未完成，請稍後重試。
+# 桌面过滤请求正忙
+desktop-connect-request-busy = 桌面圖示要求正在處理中，請稍後重試。
+# 桌面过滤/同步请求执行失败
+desktop-connect-request-failed = 桌面圖示同步要求失敗，正在嘗試復原。
+# Explorer 拒绝桌面过滤请求
+desktop-connect-rejected = 檔案總管拒絕了桌面圖示同步要求，正在嘗試復原。
+# 桌面过滤数据/请求无效
+desktop-connect-invalid = 桌面圖示資料驗證未通過，本次同步已略過。
+# 未识别的桌面连接失败原因兜底文案
+desktop-connect-cause-generic = 暫時無法連線到桌面圖示服務，正在自動重試。
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Explorer 檢視篩選連線已中斷" }
@@ -590,6 +614,10 @@ ui-could-not-create-search-box = { "無法建立搜尋框" }
 
 # 打开
 ui-open = { "開啟" }
+# 搜索底栏快捷键提示（仅打开）
+search-footer-open = 按 { $open_key } 開啟
+# 搜索底栏快捷键提示（打开与预览）
+search-footer-open-preview = 按 { $open_key } 開啟 · 按 { $preview_key } 預覽
 
 # 打开文件位置
 ui-open-file-location = { "開啟檔案位置" }
@@ -602,9 +630,6 @@ ui-cut = { "剪下" }
 
 # 删除
 ui-delete-8907 = { "刪除" }
-
-# 预览
-ui-preview = { "預覽" }
 
 # 关闭搜索面板
 ui-close-search-panel = { "關閉搜尋面板" }
@@ -638,6 +663,8 @@ ui-choose-a-color-and-opacity = { "自訂面板背景色彩與不透明度。" }
 
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = { "磨砂毛玻璃質感，呈現背景層次。" }
+# 液态玻璃材质预览描述
+ui-liquid-glass-preview-description = 折射並透出桌布的光影層次，邊緣呈現通透質感。
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "示意預覽 · 實際效果隨桌面背景變化" }
@@ -928,6 +955,8 @@ ui-keyboard-shortcut = { "快速鍵" }
 
 # 预览快捷键
 ui-preview-shortcut = { "預覽快速鍵" }
+# 空格键名称（快捷键按钮与底栏提示）
+key-space = 空白鍵
 
 # 预览快捷键仅在面板内选中文件后生效
 ui-works-only-within-panels = { "僅在面板內生效。" }
@@ -949,6 +978,10 @@ ui-status = { "執行狀態" }
 
 # 操作系统版本信息行标签
 ui-operating-system = { "系統環境" }
+# 系统版本号获取失败时的界面文本
+system-version-unavailable = 無法取得 Windows 版本
+# 系统修订号未确认时的界面文本（不带前导分隔符）
+system-revision-unconfirmed = 修訂號未確認
 
 # 桌面连接
 ui-desktop-connection = { "桌面連線" }
@@ -1128,7 +1161,7 @@ ui-report-an-issue = { "問題回報" }
 
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.md" }
 
-font-fallback = { "備用字型" }
+font-fallback = 備用字型：{ $font }
 font-preview = 桌面面板 · 檔案預覽  Aa 0123
 
 show-panels-enable = 啟用全域快速鍵
@@ -1170,9 +1203,11 @@ update-open-page = 前往下載
 update-retry-check = 重試檢查
 update-checking = 正在檢查新版本…
 update-current = 目前已是最新版本。
-update-available = 發現新版本 { $version }
-# 检查更新失败前缀（代码在后方拼接冒号与原因）
+update-available = 發現新版本 v{ $version }
+# 手动检查更新失败状态（原始错误写入日志）
 update-failed = 檢查失敗，請重試
+# 更新弹窗/取消等辅助动作失败原因
+update-operation-failed = 更新操作未完成，請稍後重試。
 # 更新下载来源标签（CNB / GitHub）
 update-route = 更新線路
 update-route-auto = 自動
@@ -1205,6 +1240,12 @@ startup-transfer-unavailable = 僅支援切換由 LucidDesk 建立的啟動項�
 startup-transfer-changed = 啟動項目已變更，請確認後再試。
 startup-manage = 管理 Windows 啟動應用程式
 startup-invalid-path = 程式路徑無效，或啟動命令超過 260 個字元。
+# 启动项状态在操作前被外部改变
+startup-state-changed = 啟動項目狀態已被其他程式變更，請重新整理後重試。
+# 启动项后台 worker 断开
+startup-worker-disconnected = 啟動項目狀態更新中斷，請重試。
+# 启动项系统接口访问失败的用户原因
+startup-os-failed = 無法存取 Windows 啟動設定，請檢查系統權限後重試。
 startup-user-disabled = 已在 Windows 啟動應用程式中停用，請前往系統設定重新啟用。
 startup-policy-disabled = 已由系統原則停用。
 startup-policy-enabled = 已由系統原則啟用。
@@ -1256,6 +1297,16 @@ plugins-description = 啟用或關閉外掛程式後立即生效，原有設定�
 plugins-empty = 尚未安裝任何外掛程式。將外掛 DLL 放入程式資料夾下的 plugins 資料夾，然後重新啟動 LucidDesk。
 
 plugins-manage = 外掛程式管理
+# 启用或调用不存在的插件
+plugin-error-not-installed = 外掛未安裝或已被移除，請檢查 plugins 資料夾後重新啟動 LucidDesk。
+# 插件配置目录或 TOML 配置读写失败
+plugin-error-config = 外掛設定讀寫失敗，請檢查 plugins 資料夾權限或設定檔格式。
+# 插件或插件设置页当前不可用
+plugin-error-unavailable = 外掛目前不可用，請確認外掛已啟用後重試。
+# 插件调用或设置动作失败
+plugin-error-action-failed = 外掛操作未完成，請稍後重試或重新啟動 LucidDesk；詳細錯誤可複製診斷資訊。
+# 监控子进程启动或跟踪失败
+plugin-error-monitor-start = 系統監控元件啟動失敗，請重試；若持續失敗請查看診斷記錄檔。
 
 # 共享错误展示
 error-open-action = 無法開啟「{ $action }」，請稍後再試。
@@ -1263,6 +1314,16 @@ copy-retry = 重試複製
 error-copy-clipboard = 無法複製到剪貼簿。請關閉占用剪貼簿的程式後重試。
 # 设置保存失败提示
 error-save-setting = 無法儲存這項設定。請確認資料目錄可寫入後再試。
+# 数据库读写失败的用户原因
+error-store-database = 資料庫讀寫失敗，請稍後重試；若持續失敗請檢查磁碟空間並複製診斷資訊。
+# 配置或工作区数据校验无效的用户原因
+error-store-invalid-data = 設定或工作區資料無效，未能完成此操作。可還原備份或複製診斷資訊排查。
+# config.toml 被外部修改导致拒绝保存
+error-config-modified = 設定檔已被其他程式修改，請先重新載入設定後再儲存。
+# 数据库版本或结构不兼容
+error-db-incompatible = 資料檔的版本或結構不受目前版本支援，請使用對應版本的 LucidDesk。
+# 备份数据库缺少工作区表
+error-backup-missing-tables = 備份資料庫缺少工作區資料表，無法從此備份還原。
 error-open-link = 無法開啟連結。請檢查預設瀏覽器設定後再試。
 input-check-title = 請檢查輸入內容
 error-operation-title = 操作未完成
@@ -1290,9 +1351,31 @@ update-current-notes = 更新內容
 # 查看当前版本更新说明按钮
 update-view-current-notes = 查看更新內容
 update-dialog-version = 目前版本 { $version }。
-update-dialog-restart = 安裝時會關閉 LucidDesk，完成後會自動重新開啟。
+update-dialog-version-restart = { "目前版本 " }{ $version }{ "。" }{ "" }{ "安裝時會關閉 LucidDesk，完成後會自動重新開啟。" }
 update-notes-loading = 正在載入更新說明…
 update-notes-unavailable = 目前無法載入更新說明。
+# 更新说明摘要主题与更新条数
+update-notes-summary = { $topics } 個主題 · { $updates } 項更新
+# 新增角标
+update-note-tone-feature = 新增
+# 改进角标
+update-note-tone-improvement = 優化
+# 修复角标
+update-note-tone-fix = 修復
+# 性能角标
+update-note-tone-performance = 效能
+# 文档角标
+update-note-tone-docs = 文件
+# 发布/包角标
+update-note-tone-packaging = 發佈
+# 移除角标
+update-note-tone-removed = 移除
+# 提示角标
+update-note-tone-warning = 提示
+# 中性更新角标
+update-note-tone-neutral = 更新
+# 更新说明无子标题时的兜底分组标题
+update-notes-default-section = 本次更新
 update-download-package = 下載更新
 update-retry-download = 重試下載
 update-ready = 更新已通過驗證，可以安裝。
@@ -1307,8 +1390,8 @@ update-extracting = 正在解壓縮更新…
 update-awaiting-confirmation = 等待確認安裝更新…
 update-applying = 正在安裝更新…
 update-canceling = 正在取消更新…
-# 更新包或校验信息获取失败（状态链短语，不加句号）
-update-manifest-unavailable = 應用程式內更新驗證失敗
+# 发现新版本但更新包验证失败的状态（完整原因写日志）
+update-available-unverified = 發現新版本 v{ $version }，應用程式內更新驗證未通過
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = 上次更新未能完成。請使用完整安裝檔覆寫程式檔案（使用者資料會保留），接著移出復原目錄 { $folder } 並重新啟動。
 update-restart = 新版本 { $version } 已驗證完成。是否立即重新啟動 LucidDesk 並完成安裝？

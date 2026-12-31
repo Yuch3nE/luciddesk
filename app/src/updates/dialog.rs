@@ -16,12 +16,12 @@ use std::{
 const CURRENT_ZH: &str = include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.md"));
 const CURRENT_EN: &str = include_str!(concat!(env!("OUT_DIR"), "/CHANGELOG.en.md"));
 
-fn current_notes(chinese: bool) -> (String, Vec<Note>) {
+fn current_notes(chinese_source: bool) -> (String, Vec<Note>) {
     let version = env!("CARGO_PKG_VERSION");
-    for markdown in [chinese.then_some(CURRENT_ZH), Some(CURRENT_EN)].into_iter().flatten() {
+    for markdown in [chinese_source.then_some(CURRENT_ZH), Some(CURRENT_EN)].into_iter().flatten() {
         let mut lines = markdown.lines();
         if let Some(heading) = lines.next().and_then(|line| line.strip_prefix("## "))
-            && let Some(notes) = parse_notes(lines, chinese, usize::MAX)
+            && let Some(notes) = parse_notes(lines, usize::MAX)
         {
             return (format!("LucidDesk v{heading}"), notes);
         }
@@ -30,7 +30,7 @@ fn current_notes(chinese: bool) -> (String, Vec<Note>) {
 }
 
 pub(crate) fn show_current_notes(owner: isize, backdrop: luciddesk_core::BackdropKind) -> bool {
-    let (subtitle, notes) = current_notes(i18n::language().starts_with("zh-"));
+    let (subtitle, notes) = current_notes(matches!(i18n::language(), "zh-CN" | "zh-TW"));
     crate::pane::with_interface_font(luciddesk_window::set_message_font);
     luciddesk_window::show_release_notes(
         owner, i18n::text("update-current-notes"), &subtitle, backdrop, notes.into(), i18n::text("ui-close"),
@@ -65,16 +65,19 @@ pub(crate) fn show(
     let Some(version) = version else {
         return Ok(());
     };
-    let title = i18n::format("update-available", &[("version", format!("v{version}"))]);
-    let mut subtitle = i18n::format(
-        "update-dialog-version",
-        &[("version", format!("v{}", env!("CARGO_PKG_VERSION")))],
-    );
-    if installable {
-        subtitle.push(' ');
-        subtitle.push_str(i18n::text("update-dialog-restart"));
-    }
-    let mut notes = Notes::start(controller.borrow().route(), &version, i18n::language().starts_with("zh-"));
+    let title = i18n::format("update-available", &[("version", version.clone())]);
+    let subtitle = if installable {
+        i18n::format(
+            "update-dialog-version-restart",
+            &[("version", env!("CARGO_PKG_VERSION").to_owned())],
+        )
+    } else {
+        i18n::format(
+            "update-dialog-version",
+            &[("version", env!("CARGO_PKG_VERSION").to_owned())],
+        )
+    };
+    let mut notes = Notes::start(controller.borrow().route(), &version, matches!(i18n::language(), "zh-CN" | "zh-TW"));
     let mut open_download = false;
     let mut action_failed = false;
     let view = |updates: &Controller, details: &Arc<[Note]>, action_failed| {
@@ -202,7 +205,7 @@ struct Notes {
 }
 
 impl Notes {
-    fn start(route: Route, version: &str, chinese: bool) -> Self {
+    fn start(route: Route, version: &str, chinese_source: bool) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let canceled = Arc::clone(&cancel);
         let version = version.to_owned();
@@ -211,7 +214,7 @@ impl Notes {
             .name("release-notes".into())
             .spawn(move || {
                 let _ = send.send(route.sources().find_map(|source| {
-                    fetch_notes(source, &version, chinese, || canceled.load(Ordering::Relaxed))
+                    fetch_notes(source, &version, chinese_source, || canceled.load(Ordering::Relaxed))
                 }));
             })
             .is_ok();
@@ -244,8 +247,8 @@ impl Drop for Notes {
     }
 }
 
-fn fetch_notes(source: Source, version: &str, chinese: bool, canceled: impl Fn() -> bool) -> Option<Vec<Note>> {
-    let files: &[_] = if chinese {
+fn fetch_notes(source: Source, version: &str, chinese_source: bool, canceled: impl Fn() -> bool) -> Option<Vec<Note>> {
+    let files: &[_] = if chinese_source {
         &["CHANGELOG.md", "CHANGELOG.en.md"]
     } else {
         &["CHANGELOG.en.md"]
@@ -265,7 +268,7 @@ fn fetch_notes(source: Source, version: &str, chinese: bool, canceled: impl Fn()
                 Err(_) => return None,
             };
             if let Ok(markdown) = std::str::from_utf8(&bytes)
-                && let Some(notes) = release_section(markdown, version, chinese)
+                && let Some(notes) = release_section(markdown, version)
             {
                 return Some(notes);
             }
@@ -274,8 +277,8 @@ fn fetch_notes(source: Source, version: &str, chinese: bool, canceled: impl Fn()
     None
 }
 
-fn release_section(markdown: &str, version: &str, chinese: bool) -> Option<Vec<Note>> {
-    parse_notes(super::changelog::version_lines(markdown, version).skip(1), chinese, 16_000)
+fn release_section(markdown: &str, version: &str) -> Option<Vec<Note>> {
+    parse_notes(super::changelog::version_lines(markdown, version).skip(1), 16_000)
 }
 
 struct ParsedSection {
@@ -284,7 +287,7 @@ struct ParsedSection {
     items: Vec<(ProgressNoteTone, String)>,
 }
 
-fn parse_notes<'a>(section: impl Iterator<Item = &'a str>, chinese: bool, mut remaining: usize) -> Option<Vec<Note>> {
+fn parse_notes<'a>(section: impl Iterator<Item = &'a str>, mut remaining: usize) -> Option<Vec<Note>> {
     let mut intro: Vec<String> = Vec::new();
     let mut sections: Vec<ParsedSection> = Vec::new();
 
@@ -298,7 +301,7 @@ fn parse_notes<'a>(section: impl Iterator<Item = &'a str>, chinese: bool, mut re
                 remaining = remaining.saturating_sub(text.chars().count() + 1);
                 if sections.is_empty() {
                     sections.push(ParsedSection {
-                        title: if chinese { "本次更新".into() } else { "What changed".into() },
+                        title: i18n::text("update-notes-default-section").into(),
                         is_callout: false,
                         items: Vec::new(),
                     });
@@ -338,10 +341,10 @@ fn parse_notes<'a>(section: impl Iterator<Item = &'a str>, chinese: bool, mut re
         }
     }
 
-    format_notes(&intro, &sections, chinese)
+    format_notes(&intro, &sections)
 }
 
-fn format_notes(intro: &[String], sections: &[ParsedSection], chinese: bool) -> Option<Vec<Note>> {
+fn format_notes(intro: &[String], sections: &[ParsedSection]) -> Option<Vec<Note>> {
     let mut notes = Vec::new();
     let regular_sections = sections.iter().filter(|s| !s.is_callout && !s.items.is_empty()).count();
     let buckets = [
@@ -363,18 +366,15 @@ fn format_notes(intro: &[String], sections: &[ParsedSection], chinese: bool) -> 
         }
     }
     if total_items > 0 {
-        let meta = if chinese {
-            format!("{regular_sections} 个主题 · {total_items} 项更新")
-        } else {
-            let topics = if regular_sections == 1 { "topic" } else { "topics" };
-            let updates = if total_items == 1 { "update" } else { "updates" };
-            format!("{regular_sections} {topics} · {total_items} {updates}")
-        };
+        let meta = i18n::format(
+            "update-notes-summary",
+            &[("topics", regular_sections.to_string()), ("updates", total_items.to_string())],
+        );
         let counts = buckets
             .into_iter()
             .zip(bucket_counts)
             .filter(|(_, count)| *count > 0)
-            .map(|(tone, count)| (format!("{} {count}", tone_label(tone, chinese)), tone))
+            .map(|(tone, count)| (format!("{} {count}", tone_label(tone)), tone))
             .collect();
         notes.push(Note::Summary { meta, counts });
     }
@@ -408,7 +408,7 @@ fn format_notes(intro: &[String], sections: &[ParsedSection], chinese: bool) -> 
         });
         for (tone, text) in &sec.items {
             notes.push(Note::TaggedBullet {
-                tag: tone_label(*tone, chinese).into(),
+                tag: tone_label(*tone).into(),
                 tone: *tone,
                 text: text.clone(),
             });
@@ -469,27 +469,18 @@ fn classify_item_tone(section: &str, entry: &str) -> ProgressNoteTone {
     ProgressNoteTone::Improvement
 }
 
-fn tone_label(tone: ProgressNoteTone, chinese: bool) -> &'static str {
-    match (tone, chinese) {
-        (ProgressNoteTone::Feature, true) => "新增",
-        (ProgressNoteTone::Feature, false) => "Added",
-        (ProgressNoteTone::Improvement, true) => "优化",
-        (ProgressNoteTone::Improvement, false) => "Improved",
-        (ProgressNoteTone::Fix, true) => "修复",
-        (ProgressNoteTone::Fix, false) => "Fixed",
-        (ProgressNoteTone::Performance, true) => "性能",
-        (ProgressNoteTone::Performance, false) => "Perf",
-        (ProgressNoteTone::Docs, true) => "文档",
-        (ProgressNoteTone::Docs, false) => "Docs",
-        (ProgressNoteTone::Packaging, true) => "发布",
-        (ProgressNoteTone::Packaging, false) => "Pkg",
-        (ProgressNoteTone::Removed, true) => "移除",
-        (ProgressNoteTone::Removed, false) => "Removed",
-        (ProgressNoteTone::Warning, true) => "提示",
-        (ProgressNoteTone::Warning, false) => "Note",
-        (ProgressNoteTone::Neutral, true) => "更新",
-        (ProgressNoteTone::Neutral, false) => "Update",
-    }
+fn tone_label(tone: ProgressNoteTone) -> &'static str {
+    i18n::text(match tone {
+        ProgressNoteTone::Feature => "update-note-tone-feature",
+        ProgressNoteTone::Improvement => "update-note-tone-improvement",
+        ProgressNoteTone::Fix => "update-note-tone-fix",
+        ProgressNoteTone::Performance => "update-note-tone-performance",
+        ProgressNoteTone::Docs => "update-note-tone-docs",
+        ProgressNoteTone::Packaging => "update-note-tone-packaging",
+        ProgressNoteTone::Removed => "update-note-tone-removed",
+        ProgressNoteTone::Warning => "update-note-tone-warning",
+        ProgressNoteTone::Neutral => "update-note-tone-neutral",
+    })
 }
 
 /// Strips Markdown links `[label](url)` while keeping `**bold**` and `` `code` `` for RichEdit styling.
@@ -521,36 +512,40 @@ mod tests {
     #[test]
     fn bundled_notes_contain_only_the_installed_release_in_both_languages() {
         let version = env!("CARGO_PKG_VERSION");
-        for (chinese, markdown) in [(true, CURRENT_ZH), (false, CURRENT_EN)] {
-            let mut headings = markdown.lines().filter_map(|line| line.strip_prefix("## "));
-            let heading = headings.next().expect("missing changelog for the installed version");
-            assert_eq!(heading.split_whitespace().next(), Some(version));
-            assert_eq!(headings.next(), None);
-            let (subtitle, notes) = current_notes(chinese);
-            assert_eq!(subtitle, format!("LucidDesk v{heading}"));
-            assert_eq!(notes, parse_notes(markdown.lines().skip(1), chinese, usize::MAX).unwrap());
+        for (chinese_source, markdown) in [(true, CURRENT_ZH), (false, CURRENT_EN)] {
+            crate::i18n::with_locale(0, || {
+                let mut headings = markdown.lines().filter_map(|line| line.strip_prefix("## "));
+                let heading = headings.next().expect("missing changelog for the installed version");
+                assert_eq!(heading.split_whitespace().next(), Some(version));
+                assert_eq!(headings.next(), None);
+                let (subtitle, notes) = current_notes(chinese_source);
+                assert_eq!(subtitle, format!("LucidDesk v{heading}"));
+                assert_eq!(notes, parse_notes(markdown.lines().skip(1), usize::MAX).unwrap());
+            });
         }
     }
 
     #[test]
     fn extracts_only_the_target_version_and_strips_links_and_html_comments() {
         let changelog = "# Changelog\n\n## 1.2.30 · Later\n- Future\n## 1.2.3 · Now\n\n### Changes\n<!-- comment -->\n- Add **Open** [the guide](docs/guide.md) with \u{0060}F2\u{0060}.\n\n## 1.1.0 · Earlier\n- Past";
-        assert_eq!(
-            release_section(changelog, "1.2.3", false).as_deref(),
-            Some([
-                Note::Summary {
-                    meta: "1 topic · 1 update".into(),
-                    counts: vec![("Added 1".into(), ProgressNoteTone::Feature)],
-                },
-                Note::Section { title: "Changes".into(), count: 1 },
-                Note::TaggedBullet {
-                    tag: "Added".into(),
-                    tone: ProgressNoteTone::Feature,
-                    text: "Add **Open** the guide with \u{0060}F2\u{0060}.".into(),
-                },
-            ].as_slice())
-        );
-        assert_eq!(release_section(changelog, "1.2", false), None);
+        crate::i18n::with_locale(2, || {
+            assert_eq!(
+                release_section(changelog, "1.2.3").as_deref(),
+                Some([
+                    Note::Summary {
+                        meta: "Topics: 1 · Updates: 1".into(),
+                        counts: vec![("Added 1".into(), ProgressNoteTone::Feature)],
+                    },
+                    Note::Section { title: "Changes".into(), count: 1 },
+                    Note::TaggedBullet {
+                        tag: "Added".into(),
+                        tone: ProgressNoteTone::Feature,
+                        text: "Add **Open** the guide with \u{0060}F2\u{0060}.".into(),
+                    },
+                ].as_slice())
+            );
+        });
+        assert_eq!(release_section(changelog, "1.2"), None);
     }
 
     #[test]
@@ -572,39 +567,65 @@ mod tests {
     #[test]
     fn surfaces_upgrade_callouts_and_categorizes_sections() {
         let changelog = "## 1.0.0 · 2026-12-29\n\n汇总说明。\n\n### 功能与修复\n\n- 新增 **液态玻璃**。\n- 修复启动闪烁。\n- 移除旧选项。\n\n### 升级提示\n\n- 请先退出程序。\n";
-        assert_eq!(
-            release_section(changelog, "1.0.0", true).as_deref(),
-            Some([
-                Note::Summary {
-                    meta: "1 个主题 · 3 项更新".into(),
-                    counts: vec![
-                        ("新增 1".into(), ProgressNoteTone::Feature),
-                        ("修复 1".into(), ProgressNoteTone::Fix),
-                        ("移除 1".into(), ProgressNoteTone::Removed),
-                    ],
-                },
-                Note::Paragraph("汇总说明。".into()),
-                Note::Callout {
-                    title: "升级提示".into(),
-                    text: "请先退出程序。".into(),
-                },
-                Note::Section { title: "功能与修复".into(), count: 3 },
-                Note::TaggedBullet {
-                    tag: "新增".into(),
-                    tone: ProgressNoteTone::Feature,
-                    text: "新增 **液态玻璃**。".into(),
-                },
-                Note::TaggedBullet {
-                    tag: "修复".into(),
-                    tone: ProgressNoteTone::Fix,
-                    text: "修复启动闪烁。".into(),
-                },
-                Note::TaggedBullet {
-                    tag: "移除".into(),
-                    tone: ProgressNoteTone::Removed,
-                    text: "移除旧选项。".into(),
-                },
-            ].as_slice())
-        );
+        crate::i18n::with_locale(0, || {
+            assert_eq!(
+                release_section(changelog, "1.0.0").as_deref(),
+                Some([
+                    Note::Summary {
+                        meta: "1 个主题 · 3 项更新".into(),
+                        counts: vec![
+                            ("新增 1".into(), ProgressNoteTone::Feature),
+                            ("修复 1".into(), ProgressNoteTone::Fix),
+                            ("移除 1".into(), ProgressNoteTone::Removed),
+                        ],
+                    },
+                    Note::Paragraph("汇总说明。".into()),
+                    Note::Callout {
+                        title: "升级提示".into(),
+                        text: "请先退出程序。".into(),
+                    },
+                    Note::Section { title: "功能与修复".into(), count: 3 },
+                    Note::TaggedBullet {
+                        tag: "新增".into(),
+                        tone: ProgressNoteTone::Feature,
+                        text: "新增 **液态玻璃**。".into(),
+                    },
+                    Note::TaggedBullet {
+                        tag: "修复".into(),
+                        tone: ProgressNoteTone::Fix,
+                        text: "修复启动闪烁。".into(),
+                    },
+                    Note::TaggedBullet {
+                        tag: "移除".into(),
+                        tone: ProgressNoteTone::Removed,
+                        text: "移除旧选项。".into(),
+                    },
+                ].as_slice())
+            );
+        });
+    }
+
+    #[test]
+    fn release_note_tags_and_summary_follow_ui_locale_not_body_language() {
+        let markdown = "## 1.0.0 · 2026-01-01\n\n### Improvements\n\n- Improve layout.\n- Fix crash.\n";
+        for (locale, improve_tag, fix_tag, meta_fragment) in [
+            (1usize, "優化", "修復", "個主題"),
+            (2, "Improved", "Fixed", "Topics: 1 · Updates: 2"),
+            (3, "改善", "修正", "トピック"),
+            (4, "개선", "수정", "주제"),
+            (5, "Optimiert", "Behoben", "Themen: 1 · Änderungen: 2"),
+            (6, "Улучшено", "Исправлено", "Тем:"),
+        ] {
+            crate::i18n::with_locale(locale, || {
+                let notes = release_section(markdown, "1.0.0").unwrap();
+                let Note::Summary { meta, .. } = &notes[0] else { panic!("expected summary") };
+                assert!(meta.contains(meta_fragment), "locale {locale}: {meta}");
+                let tags: Vec<&str> = notes.iter().filter_map(|n| match n {
+                    Note::TaggedBullet { tag, .. } => Some(tag.as_str()),
+                    _ => None,
+                }).collect();
+                assert_eq!(tags, vec![improve_tag, fix_tag], "locale {locale}");
+            });
+        }
     }
 }

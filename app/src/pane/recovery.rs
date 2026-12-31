@@ -75,6 +75,7 @@ impl BackupKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Message {
     Text(String),
+    StoreReason(&'static str, String),
     Localized(&'static str, Vec<(&'static str, Message)>),
 }
 
@@ -98,6 +99,9 @@ impl Message {
     fn render_with(&self, diagnostic: bool) -> String {
         match self {
             Self::Text(text) => text.clone(),
+            Self::StoreReason(key, detail) => {
+                if diagnostic { detail.clone() } else { crate::i18n::text(key).into() }
+            }
             Self::Localized(key, args) => {
                 let args: Vec<_> = args.iter().map(|(name, value)| {
                     // Reload and rollback can return a resolved error. File paths
@@ -127,7 +131,10 @@ impl From<luciddesk_storage::StoreError> for Message {
                     ("required", required.to_string().into()), ("available", available.to_string().into()),
                 ])
             }
-            other => other.to_string().into(),
+            other => {
+                let detail = crate::error_report::diagnostic(&other.to_string());
+                Self::StoreReason(crate::error_report::store_error_key(&other), detail)
+            },
         }
     }
 }
@@ -1653,6 +1660,20 @@ mod tests {
         let result = restore_and_reload(&state, &input, &root.path().join("missing.db"), |_| panic!("must not reload"));
         assert_eq!(result.unwrap_err().status, RestoreStatus::NotCommitted);
         assert_eq!(state.borrow().store.preference("sentinel").unwrap().as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn store_error_message_renders_localized_reason_and_english_detail() {
+        let message: Message = luciddesk_storage::StoreError::InvalidData(
+            "config.toml 已被外部修改，请先重新加载配置后再保存。".into(),
+        ).into();
+        crate::i18n::with_locale(0, || {
+            assert_eq!(message.render(), crate::i18n::text("error-config-modified"));
+        });
+        crate::i18n::with_locale(2, || {
+            assert_eq!(message.render(), crate::i18n::english("error-config-modified", &[]));
+        });
+        assert!(message.diagnostic().is_ascii() && message.diagnostic().contains("config.toml changed on disk"));
     }
 
     #[test]

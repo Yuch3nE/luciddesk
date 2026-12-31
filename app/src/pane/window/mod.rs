@@ -1943,8 +1943,9 @@ where
 pub(super) fn defer_error(owner: isize, component: &str, message: String) {
     // Do not fall back to an inline dialog on scheduling failure: the caller
     // may still own an event callback. Its diagnostic log retains the error.
-    let details = crate::error_report::record(component, &message);
+    let (reason, detail) = crate::error_report::user_reason_and_detail(&message);
+    let details = crate::error_report::record(component, &detail);
     defer_action(move || {
-        crate::error_report::show_recorded(owner, crate::i18n::text("error-operation-title"), &message, &details);
+        crate::error_report::show_recorded(owner, crate::i18n::text("error-operation-title"), &reason, &details);
     });
 }

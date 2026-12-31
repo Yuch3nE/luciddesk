@@ -196,7 +196,7 @@ pub(super) fn shortcut_label(s: &Settings) -> String {
         parts.push("Alt".to_owned());
     }
     parts.push(match s.key {
-        VK_SPACE => "Space".into(),
+        VK_SPACE => crate::i18n::text("key-space").into(),
         VK_F1..=VK_F24 => format!("F{}", s.key - VK_F1 + 1),
         key => char::from_u32(u32::from(key)).unwrap_or('?').to_string(),
     });

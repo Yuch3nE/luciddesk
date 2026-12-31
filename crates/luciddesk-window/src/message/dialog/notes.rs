@@ -230,7 +230,8 @@ fn document(
             ProgressDialogNote::TaggedBullet { tag, tone, text } => {
                 let cf = tone_cf(*tone);
                 // Align wrapped lines cleanly under the sentence using a tab stop after the tag.
-                let indent = if tag.is_ascii() { 920 } else { 540 };
+                let cjk = tag.chars().any(|c| u32::from(c) >= 0x2E80);
+                let indent = if cjk { 660 } else { 1360 };
                 let _ = write!(
                     rtf,
                     "\\li{indent}\\fi-{indent}\\tx{indent}\\sa66\\sl258\\slmult1 {{\\fs{meta_size}\\b\\cf{cf} "

@@ -22,6 +22,7 @@ monitor-total-cpu = Total utilization
 monitor-read = Read
 monitor-write = Write
 monitor-paused = Paused
+monitor-no-metrics = No metrics selected
 monitor-live = Live
 monitor-history = Last 60 seconds
 monitor-used = Used

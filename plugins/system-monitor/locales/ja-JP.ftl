@@ -22,6 +22,7 @@ monitor-total-cpu = 全体の使用率
 monitor-read = 読込
 monitor-write = 書込
 monitor-paused = 一時停止中
+monitor-no-metrics = 指標未選択
 monitor-live = リアルタイム
 monitor-history = 直近 60 秒
 monitor-used = 使用済み

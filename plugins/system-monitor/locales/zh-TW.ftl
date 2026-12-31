@@ -22,6 +22,7 @@ monitor-total-cpu = 總使用率
 monitor-read = 讀取
 monitor-write = 寫入
 monitor-paused = 已暫停
+monitor-no-metrics = 未選擇指標
 monitor-live = 即時
 monitor-history = 最近 60 秒
 monitor-used = 已用

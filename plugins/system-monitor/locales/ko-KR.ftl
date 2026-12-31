@@ -22,6 +22,7 @@ monitor-total-cpu = 전체 사용률
 monitor-read = 읽기
 monitor-write = 쓰기
 monitor-paused = 일시 중지됨
+monitor-no-metrics = 선택된 지표 없음
 monitor-live = 실시간
 monitor-history = 최근 60초
 monitor-used = 사용됨

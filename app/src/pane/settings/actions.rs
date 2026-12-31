@@ -97,7 +97,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
         }
         Action::PluginEnabled(id, enabled) => {
-            if let Err(error) = plugin_page::set_enabled(state, id, *enabled) { error_in(hwnd as isize, "settings.plugin.enable", &error); }
+            if let Err(error) = plugin_page::set_enabled(state, id, *enabled) { crate::error_report::plugin_error_in(hwnd as isize, "settings.plugin.enable", &error); }
             invalidate = true;
         }
         Action::PluginPage(id) => {
@@ -112,7 +112,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             invalidate = true;
         }
         Action::PluginAction(id, action) => {
-            if let Err(error) = plugin_content::execute(state, selected, id, action.clone()) { error_in(hwnd as isize, "settings.plugin.action", &error); }
+            if let Err(error) = plugin_content::execute(state, selected, id, action.clone()) { crate::error_report::plugin_error_in(hwnd as isize, "settings.plugin.action", &error); }
             invalidate = true;
         }
         Action::BackupStatus => {
@@ -358,7 +358,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 expected: context.startup.state().status,
             };
             if let Err(error) = start_login_operation(context.startup, hwnd, request) {
-                error_in(hwnd as isize, "startup.set", &error);
+                crate::error_report::startup_error_in(hwnd as isize, "startup.set", &error);
             }
             invalidate = true;
         }
@@ -370,7 +370,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     report_error: *report_error,
                 },
             ) {
-                error_in(hwnd as isize, "startup.refresh", &error);
+                crate::error_report::startup_error_in(hwnd as isize, "startup.refresh", &error);
             }
             invalidate = true;
         }
@@ -383,7 +383,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     Ok(transfer) => transfer,
                     Err(error) => {
                         controls::post_setting_action(hwnd, &sender, Action::RefreshStartup(false));
-                        error_in(hwnd as isize, "startup.transfer.preview", &error);
+                        crate::error_report::startup_error_in(hwnd as isize, "startup.transfer.preview", &error);
                         return;
                     }
                 };
@@ -408,7 +408,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     crate::i18n::text("startup-transfer-action"),
                 ) && let Err(error) = confirmation.submit(transfer, || watch_startup(hwnd)) {
                     if unsafe { IsWindow(hwnd) != 0 } {
-                        error_in(hwnd as isize, "startup.transfer", &error);
+                        crate::error_report::startup_error_in(hwnd as isize, "startup.transfer", &error);
                     } else {
                         crate::error_report::log("startup.transfer", &error);
                     }
@@ -433,7 +433,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 } else {
                     let result = context.updates.borrow_mut().check();
                     if let Err(error) = result {
-                        error_in(hwnd as isize, "update.check", &error);
+                        crate::error_report::reason_in(hwnd as isize, "update.check", crate::i18n::text("update-failed"), &error);
                     }
                     state.borrow().wake.notify();
                 }
@@ -463,7 +463,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 match result {
                     Err(ShowError::Create) => crate::error_report::with_detail(owner, "update.dialog", crate::i18n::text("error-operation-title"),
                         &open_failed(crate::i18n::text("update-title")), "Could not open the update dialog"),
-                    Err(ShowError::Action(error)) => error_in(owner, "update.dialog", &error),
+                    Err(ShowError::Action(error)) => crate::error_report::reason_in(owner, "update.dialog", crate::i18n::text("update-operation-failed"), &error),
                     Ok(()) => {}
                 }
                 if state.borrow().runtime.is_none() && updates.borrow().busy()
@@ -481,7 +481,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::CancelUpdate => {
             let result = context.updates.borrow_mut().cancel_install();
             if let Err(error) = result {
-                error_in(hwnd as isize, "update.cancel", &error);
+                crate::error_report::reason_in(hwnd as isize, "update.cancel", crate::i18n::text("update-operation-failed"), &error);
             }
             state.borrow().wake.notify();
             invalidate = true;
@@ -626,10 +626,10 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         }
         Action::Page(value) => {
             *context.selected_plugin = None;
-            if *value == 13 {
-                if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
-                    error_in(hwnd as isize, "startup.refresh", &error);
-                }
+            if *value == 13
+                && let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::AUTO_REFRESH)
+            {
+                crate::error_report::startup_error_in(hwnd as isize, "startup.refresh", &error);
             }
             if *value == 11 {
                 *context.font_choices = all_fonts.to_vec();

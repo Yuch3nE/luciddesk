@@ -9,6 +9,7 @@ const NATIVE_REASONS: &[(&str, &str)] = &[
     ("桌面连接准备失败 (Component)", "Failed to prepare the desktop connection (Component)"),
     ("无法获取应用程序目录", "Could not locate the application directory"),
     ("无法读取 MSIX 标记", "Could not read the MSIX marker"),
+    ("msix 必须是普通文件", "MSIX marker must be a regular file"),
     ("无法读取包内桌面组件", "Could not read the packaged desktop component"),
     ("无法查询 MSIX 包身份", "Could not query the MSIX package identity"),
     ("无法获取 MSIX LocalState", "Could not locate MSIX LocalState"),
@@ -94,6 +95,17 @@ pub(crate) fn diagnostic(message: &str) -> String {
     diagnostic_cause(message)
 }
 
+fn native_boundary(suffix: &str) -> bool {
+    suffix.is_empty() || suffix.starts_with(" (") || suffix.starts_with("; ") || suffix.starts_with(": ")
+}
+
+pub(crate) fn native_reason_match(message: &str) -> Option<(&'static str, &str)> {
+    NATIVE_REASONS.iter().find_map(|(display, reason)| {
+        let suffix = message.strip_prefix(display)?;
+        native_boundary(suffix).then_some((*reason, suffix))
+    })
+}
+
 fn diagnostic_cause(message: &str) -> String {
     if let Some(english) = i18n::english_error(message) {
         return workspace_error(&english).unwrap_or(english);
@@ -104,8 +116,7 @@ fn diagnostic_cause(message: &str) -> String {
     let mut translated = String::new();
     while let Some((reason, suffix)) = NATIVE_REASONS.iter().find_map(|(display, reason)| {
         let suffix = remaining.strip_prefix(display)?;
-        (suffix.is_empty() || suffix.starts_with(" (") || suffix.starts_with("; ") || suffix.starts_with(": "))
-            .then_some((reason, suffix))
+        native_boundary(suffix).then_some((reason, suffix))
     }) {
         translated.push_str(reason);
         if let Some(cause) = suffix.strip_prefix(": ") {

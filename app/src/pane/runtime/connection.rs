@@ -5,15 +5,107 @@ use std::{cell::{Cell, RefCell}, fmt::Write, rc::Rc, time::{Duration, Instant}};
 
 const GRACE: Duration = Duration::from_secs(30);
 
+const LOCALIZED_CONNECT_KEYS: &[&str] = &[
+    "ui-desktop-read-failed",
+    "ui-desktop-is-changing-group-refresh-deferred",
+    "ui-explorer-disconnected-waiting-to-reconnect",
+    "ui-explorer-view-filter-disconnected",
+];
+
+fn localized_connect_cause(message: &str) -> &'static str {
+    let head = message.split_once("; object_count=").map_or(message, |(reason, _)| reason);
+    if let Some(key) = native_connect_key(head) {
+        return crate::i18n::text(key);
+    }
+    // A pending incident can outlive a change of the interface language.
+    if let Some(english) = crate::i18n::english_error(head) {
+        for key in LOCALIZED_CONNECT_KEYS {
+            if english == crate::i18n::english(key, &[]) {
+                return crate::i18n::text(key);
+            }
+        }
+    }
+    crate::i18n::text("desktop-connect-cause-generic")
+}
+
+fn native_connect_key(message: &str) -> Option<&'static str> {
+    match message {
+        "Desktop window is no longer available" => return Some("ui-desktop-read-failed"),
+        "Desktop changed during readiness detection; retrying" => {
+            return Some("ui-desktop-is-changing-group-refresh-deferred");
+        }
+        "Desktop readiness worker disconnected" => {
+            return Some("ui-explorer-disconnected-waiting-to-reconnect");
+        }
+        _ => {}
+    }
+    let (english_reason, suffix) = crate::error_report::native_reason_match(message)?;
+    if let Some(inner) = suffix.strip_prefix(": ")
+        && let Some(inner_key) = native_connect_key(inner)
+    {
+        return Some(inner_key);
+    }
+    let key = match english_reason {
+        "Desktop component cache mismatch" => "desktop-connect-cache-mismatch",
+        "Desktop component deployment is in progress or the lock is unavailable" => "desktop-connect-component-busy",
+        "Could not verify that Explorer released the desktop component"
+        | "Explorer has not released the previous LucidDesk desktop component" => "desktop-connect-old-component",
+        "Explorer did not acknowledge the desktop filter connection within 3 seconds"
+        | "Desktop filter connection timed out, waiting to reconnect"
+        | "Desktop group synchronization acknowledgement timed out"
+        | "Desktop item update response timed out"
+        | "Desktop filter response timed out" => "desktop-connect-timeout",
+        "Desktop filter connection failed" => "desktop-connect-handshake-failed",
+        "Desktop group synchronization is pending"
+        | "Desktop group synchronization is pending, retry later" => "desktop-connect-sync-busy",
+        "Identity update already active"
+        | "Desktop filter request in progress, reentrant submission rejected"
+        | "Shutdown interrupted the desktop handshake"
+        | "Shutdown interrupted the desktop item update" => "desktop-connect-request-busy",
+        "Desktop filter request incomplete"
+        | "Failed to send the desktop filter request, outcome unknown"
+        | "Desktop visibility request failed"
+        | "Desktop item update failed"
+        | "Desktop filter failed, requested native item restoration" => "desktop-connect-request-failed",
+        "Explorer rejected the desktop filter request" => "desktop-connect-rejected",
+        "Invalid desktop filter request"
+        | "Invalid desktop item position"
+        | "Invalid desktop item identity"
+        | "Desktop item identity is too long"
+        | "Desktop filter request is too large" => "desktop-connect-invalid",
+        "Could not locate the application directory"
+        | "Could not read the MSIX marker"
+        | "MSIX marker must be a regular file"
+        | "Could not read the packaged desktop component"
+        | "Could not query the MSIX package identity"
+        | "Could not locate MSIX LocalState"
+        | "Desktop component is too large"
+        | "Desktop component SHA256 calculation failed"
+        | "Invalid desktop component cache path or reparse point"
+        | "Failed to deploy the MSIX desktop component"
+        | "Failed to resolve the desktop component path"
+        | "Could not identify the Explorer process"
+        | "Failed to prepare the desktop connection (Component)" => "desktop-connect-component-failed",
+        "The desktop window is no longer valid" | "Invalid desktop or controller window" => "ui-desktop-read-failed",
+        "Persistent desktop item count mismatch"
+        | "Desktop filter inventory changed while being read, write deferred"
+        | "Desktop or controller window lost during handshake"
+        | "Desktop view replaced during handshake"
+        | "Desktop window changed, retrying" => "ui-desktop-is-changing-group-refresh-deferred",
+        "Desktop filter disconnected" | "Desktop filter disconnected while waiting for acknowledgement" => {
+            "ui-explorer-disconnected-waiting-to-reconnect"
+        }
+        _ => return None,
+    };
+    Some(key)
+}
+
 impl ConnectError {
-    fn message(&self) -> &str {
+    fn message(&self) -> &'static str {
         match self {
             Self::Sync(_) => crate::i18n::text("desktop-sync-failed"),
             Self::Occupied(_) => crate::i18n::text("desktop-owner-busy"),
-            Self::Stale(message) | Self::Attach(_, message) => {
-                // Keep the full native property dump in the copied details.
-                message.split_once("; object_count=").map_or(message, |(reason, _)| reason)
-            }
+            Self::Stale(message) | Self::Attach(_, message) => localized_connect_cause(message),
         }
     }
 
@@ -168,7 +260,7 @@ impl State {
         }
     }
 
-    pub(in crate::pane) fn desktop_error(&self) -> Option<&str> {
+    pub(in crate::pane) fn desktop_error(&self) -> Option<&'static str> {
         self.notice.active.as_ref().map(|issue| issue.cause.message())
     }
 
@@ -438,7 +530,7 @@ mod tests {
             let issue = notice.failed(error, Some(report), name).unwrap();
             assert!(issue.needs_warning(false, Duration::ZERO));
             let warning = issue.warning();
-            assert!(warning.contains("0x80070005"));
+            assert!(warning.contains(crate::i18n::text("desktop-connect-cause-generic")));
             assert!(!warning.contains("object_count"));
             assert_eq!(warning.contains("Stardock Fences"), name.is_some());
             assert!(issue.report.details().contains("stage=Attach"));
@@ -466,8 +558,57 @@ mod tests {
         assert!(matches!(desktop_status(&app), DesktopStatus::Failure { .. }));
         let r = app.runtime.as_ref().unwrap();
         assert!(!r.connecting());
-        assert_eq!(r.desktop_error(), Some("New failure"));
+        assert_eq!(r.desktop_error(), Some(crate::i18n::text("desktop-connect-cause-generic")));
         assert!(r.connection_report().contains("notice=Pending"));
+    }
+
+    #[test]
+    fn connection_reason_follows_language_switch_from_english() {
+        for key in LOCALIZED_CONNECT_KEYS {
+            let previous = crate::i18n::with_locale(2, || crate::i18n::text(key));
+            crate::i18n::with_locale(0, || {
+                assert_eq!(localized_connect_cause(previous), crate::i18n::text(key));
+            });
+        }
+    }
+
+    #[test]
+    fn native_causes_localize_body_and_keep_english_diagnostic_details() {
+        let cases: &[(&str, &str)] = &[
+            ("桌面连接准备失败 (Component): 无法部署 MSIX 桌面组件: 桌面组件缓存内容不匹配", "desktop-connect-cache-mismatch"),
+            ("桌面连接准备失败 (Component): msix 必须是普通文件", "desktop-connect-component-failed"),
+            ("桌面过滤连接失败 (0x80070005); object_count=8; stage=4", "desktop-connect-handshake-failed"),
+            ("Explorer 在 3 秒内未确认桌面过滤连接; view=1", "desktop-connect-timeout"),
+            ("Explorer 拒绝桌面过滤请求", "desktop-connect-rejected"),
+            ("桌面过滤请求过大", "desktop-connect-invalid"),
+            ("Desktop window is no longer available", "ui-desktop-read-failed"),
+            ("Desktop readiness worker disconnected", "ui-explorer-disconnected-waiting-to-reconnect"),
+        ];
+        for (raw, expected_key) in cases {
+            for locale in 0..7 {
+                crate::i18n::with_locale(locale, || {
+                    let mut notice = ConnectionNotice::default();
+                    let cause = ConnectError::Attach(diagnostics::Operation::AttachHook, (*raw).to_owned());
+                    let report = cause.record(None);
+                    let issue = notice.failed(cause, Some(report), None).unwrap();
+                    let warning = issue.warning();
+                    assert!(warning.contains(crate::i18n::text(expected_key)), "{locale}/{expected_key}: {warning}");
+                    assert!(!warning.contains("object_count"));
+                    assert!(!warning.contains("MSIX 标记") && !warning.contains("必须是普通文件"));
+                    let details = issue.report.details();
+                    assert!(details.contains("Diagnostic ID:") && details.contains("event_id="));
+                    assert!(details.is_ascii(), "{details}");
+                });
+            }
+        }
+        crate::i18n::with_locale(0, || {
+            let mut notice = ConnectionNotice::default();
+            let cause = ConnectError::Stale("未知中文底层错误 0x80070005".into());
+            let report = cause.record(None);
+            let issue = notice.failed(cause, Some(report), None).unwrap();
+            assert!(issue.warning().contains(crate::i18n::text("desktop-connect-cause-generic")));
+            assert!(!issue.warning().contains("未知中文底层错误"));
+        });
     }
 
     #[test]

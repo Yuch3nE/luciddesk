@@ -24,12 +24,9 @@ pub(super) fn load(id: &str) -> Result<Value, String> {
 pub(super) fn draw(scene: &mut Scene, width: f32, id: &str, value: Result<Value, String>) {
     let page =
         value.and_then(|value| serde_json::from_value::<Page>(value).map_err(|e| e.to_string()));
-    let page = match page {
-        Ok(page) => page,
-        Err(error) => {
-            SettingsForm::new(scene, width, "").section(&error);
-            return;
-        }
+    let Ok(page) = page else {
+        SettingsForm::new(scene, width, "").section(crate::i18n::text("plugin-error-unavailable"));
+        return;
     };
     let action = |value| Action::PluginAction(id.to_owned(), value);
     let mut form = SettingsForm::new(scene, width, &page.description);

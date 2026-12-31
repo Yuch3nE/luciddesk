@@ -80,6 +80,30 @@ desktop-manager-guidance = The { $manager } desktop extension was detected. Its 
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = An existing connection is still managing or restoring desktop icons.
 desktop-sync-failed = Desktop icons could not be synced.
+# 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
+desktop-connect-component-failed = The desktop connection component could not be prepared. Try again or copy diagnostics.
+# 桌面组件缓存不匹配，正在重建
+desktop-connect-cache-mismatch = The desktop component cache did not pass verification and is being rebuilt.
+# 桌面组件部署正忙
+desktop-connect-component-busy = Desktop component deployment is in progress and will be retried.
+# Explorer 中旧版组件尚未释放
+desktop-connect-old-component = An older desktop component in Explorer has not been released yet. Reconnecting will retry.
+# 桌面连接响应超时
+desktop-connect-timeout = The desktop connection timed out and is reconnecting.
+# 桌面过滤连接握手失败
+desktop-connect-handshake-failed = The desktop filter handshake failed and is reconnecting.
+# 桌面同步尚未完成
+desktop-connect-sync-busy = Desktop icon synchronization is not complete yet. Try again shortly.
+# 桌面过滤请求正忙
+desktop-connect-request-busy = Another desktop icon request is in progress. Try again shortly.
+# 桌面过滤/同步请求执行失败
+desktop-connect-request-failed = A desktop icon sync request failed and recovery is in progress.
+# Explorer 拒绝桌面过滤请求
+desktop-connect-rejected = Explorer declined the desktop icon request. Recovery is being attempted.
+# 桌面过滤数据/请求无效
+desktop-connect-invalid = Desktop icon data failed validation and this sync was skipped.
+# 未识别的桌面连接失败原因兜底文案
+desktop-connect-cause-generic = The desktop icon service is temporarily unreachable and reconnecting.
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Explorer view filter disconnected" }
@@ -590,6 +614,10 @@ ui-could-not-create-search-box = { "Could not create search box" }
 
 # 打开
 ui-open = { "Open" }
+# 搜索底栏快捷键提示（仅打开）
+search-footer-open = { $open_key } to open
+# 搜索底栏快捷键提示（打开与预览）
+search-footer-open-preview = { $open_key } to open · { $preview_key } to preview
 
 # 打开文件位置
 ui-open-file-location = { "Open file location" }
@@ -602,9 +630,6 @@ ui-cut = { "Cut" }
 
 # 删除
 ui-delete-8907 = { "Delete" }
-
-# 预览
-ui-preview = { "Preview" }
 
 # 关闭搜索面板
 ui-close-search-panel = { "Close search panel" }
@@ -638,6 +663,8 @@ ui-choose-a-color-and-opacity = { "Choose a color and opacity." }
 
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = { "Frosted glass reveals depth in the background." }
+# 液态玻璃材质预览描述
+ui-liquid-glass-preview-description = Refracts and reveals wallpaper tones with luminous, layered edges.
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Illustration · Actual appearance depends on your wallpaper" }
@@ -928,6 +955,8 @@ ui-keyboard-shortcut = { "Keyboard shortcut" }
 
 # 预览快捷键
 ui-preview-shortcut = { "Preview shortcut" }
+# 空格键名称（快捷键按钮与底栏提示）
+key-space = Space
 
 # 预览快捷键仅在面板内选中文件后生效
 ui-works-only-within-panels = { "Works only within panels." }
@@ -949,6 +978,10 @@ ui-status = { "Status" }
 
 # 操作系统版本信息行标签
 ui-operating-system = { "System" }
+# 系统版本号获取失败时的界面文本
+system-version-unavailable = Windows version unavailable
+# 系统修订号未确认时的界面文本（不带前导分隔符）
+system-revision-unconfirmed = revision unavailable
 
 # 桌面连接
 ui-desktop-connection = { "Desktop connection" }
@@ -1128,7 +1161,7 @@ ui-report-an-issue = { "Report an issue" }
 
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
-font-fallback = { "Fallback font" }
+font-fallback = Fallback font: { $font }
 font-preview = Desktop panels · File preview  Aa 0123
 
 show-panels-enable = Enable global shortcut
@@ -1171,8 +1204,10 @@ update-retry-check = Retry check
 update-checking = Checking for updates…
 update-current = You are up to date.
 update-available = Version { $version } is available
-# 检查更新失败前缀（代码在后方拼接冒号与原因）
+# 手动检查更新失败状态（原始错误写入日志）
 update-failed = Update check failed. Try again.
+# 更新弹窗/取消等辅助动作失败原因
+update-operation-failed = The update action could not be completed. Try again shortly.
 # 更新下载来源标签（CNB / GitHub）
 update-route = Update source
 update-route-auto = Auto
@@ -1205,6 +1240,12 @@ startup-transfer-unavailable = Only startup entries created by LucidDesk can be 
 startup-transfer-changed = The startup entry changed. Check the status and try again.
 startup-manage = Manage Windows startup apps
 startup-invalid-path = The app path is invalid, or the startup command exceeds 260 characters.
+# 启动项状态在操作前被外部改变
+startup-state-changed = The startup entry changed. Refresh and try again.
+# 启动项后台 worker 断开
+startup-worker-disconnected = The startup status update was interrupted. Try again.
+# 启动项系统接口访问失败的用户原因
+startup-os-failed = Cannot access Windows startup settings. Check permissions and try again.
 startup-user-disabled = Disabled in Windows Startup apps. Re-enable it in Windows Settings.
 startup-policy-disabled = Disabled by system policy.
 startup-policy-enabled = Enabled by system policy.
@@ -1256,6 +1297,16 @@ plugins-description = Enable or disable plugins immediately while keeping their 
 plugins-empty = No plugins installed. Place plugin DLLs in the plugins folder beside the app and restart LucidDesk.
 
 plugins-manage = Manage plugins
+# 启用或调用不存在的插件
+plugin-error-not-installed = The plugin is not installed or has been removed. Check the plugins folder and restart LucidDesk.
+# 插件配置目录或 TOML 配置读写失败
+plugin-error-config = Plugin configuration could not be read or written. Check plugins folder permissions and configuration format.
+# 插件或插件设置页当前不可用
+plugin-error-unavailable = The plugin is currently unavailable. Make sure it is enabled and try again.
+# 插件调用或设置动作失败
+plugin-error-action-failed = The plugin operation did not finish. Try again or restart LucidDesk; copy diagnostics for the underlying error.
+# 监控子进程启动或跟踪失败
+plugin-error-monitor-start = The system monitor component failed to start. Try again or check the diagnostic log.
 
 # 共享错误展示
 error-open-action = Could not open “{ $action }”. Try again in a moment.
@@ -1263,6 +1314,16 @@ copy-retry = Retry copy
 error-copy-clipboard = Could not copy to the clipboard. Close any app using the clipboard and try again.
 # 设置保存失败提示
 error-save-setting = Could not save this setting. Check that the data folder is writable and try again.
+# 数据库读写失败的用户原因
+error-store-database = The database could not be read or written. Try again; if it keeps failing, check disk space and copy diagnostics.
+# 配置或工作区数据校验无效的用户原因
+error-store-invalid-data = Settings or workspace data is invalid, so this operation could not complete. Restore a backup or copy diagnostics for details.
+# config.toml 被外部修改导致拒绝保存
+error-config-modified = The configuration file was changed by another program. Reload configuration before saving.
+# 数据库版本或结构不兼容
+error-db-incompatible = This data file version or structure is not supported by the current app version. Use the matching version of LucidDesk.
+# 备份数据库缺少工作区表
+error-backup-missing-tables = The backup database is missing workspace tables and cannot be restored.
 error-open-link = Could not open the link. Check your default browser settings and try again.
 input-check-title = Check your input
 error-operation-title = Operation could not be completed
@@ -1290,9 +1351,31 @@ update-current-notes = What’s new
 # 查看当前版本更新说明按钮
 update-view-current-notes = View release notes
 update-dialog-version = Current version: { $version }.
-update-dialog-restart = LucidDesk will close during installation and reopen when it finishes.
+update-dialog-version-restart = { "Current version: " }{ $version }{ "." }{ " " }{ "LucidDesk will close during installation and reopen when it finishes." }
 update-notes-loading = Loading release notes…
 update-notes-unavailable = Release notes are currently unavailable.
+# 更新说明摘要主题与更新条数
+update-notes-summary = Topics: { $topics } · Updates: { $updates }
+# 新增角标
+update-note-tone-feature = Added
+# 改进角标
+update-note-tone-improvement = Improved
+# 修复角标
+update-note-tone-fix = Fixed
+# 性能角标
+update-note-tone-performance = Perf
+# 文档角标
+update-note-tone-docs = Docs
+# 发布/包角标
+update-note-tone-packaging = Pkg
+# 移除角标
+update-note-tone-removed = Removed
+# 提示角标
+update-note-tone-warning = Note
+# 中性更新角标
+update-note-tone-neutral = Update
+# 更新说明无子标题时的兜底分组标题
+update-notes-default-section = What changed
 update-download-package = Download update
 update-retry-download = Retry download
 update-ready = The update is verified and ready to install.
@@ -1307,8 +1390,8 @@ update-extracting = Extracting update…
 update-awaiting-confirmation = Waiting for update confirmation…
 update-applying = Installing update…
 update-canceling = Canceling update…
-# 更新包或校验信息获取失败（状态链短语，不加句号）
-update-manifest-unavailable = In-app update verification failed
+# 发现新版本但更新包验证失败的状态（完整原因写日志）
+update-available-unverified = Version { $version } is available, but verification failed
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = The previous update did not finish. Reinstall the program files from a full package (your user data will be kept), move the recovery folder { $folder } out of the app directory, and restart.
 update-restart = Version { $version } is verified and ready. Restart LucidDesk now to install the update?

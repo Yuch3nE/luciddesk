@@ -22,6 +22,7 @@ monitor-total-cpu = Общая загрузка
 monitor-read = Чтение
 monitor-write = Запись
 monitor-paused = Приостановлено
+monitor-no-metrics = Нет метрик
 monitor-live = В реальном времени
 monitor-history = Последние 60 секунд
 monitor-used = Занято

@@ -4186,9 +4186,9 @@ fn about_offers_retry_and_current_notes_when_manifest_verification_fails() {
                 (PanelTheme::Dark, Backdrop::Mica), Default::default());
             let updates = crate::updates::Controller::with_failed_manifest("99.1.2", "invalid signature");
             layout::about_updates(&mut body, 800.0, runtime::DesktopStatus::Connected, false, &updates, true);
+            let expected = crate::i18n::format("update-available-unverified", &[("version", "99.1.2".into())]);
             assert!(body.text.iter().any(|(_, text, style)|
-                text.contains("99.1.2") && text.contains(crate::i18n::text("update-manifest-unavailable"))
-                    && *style != Tokens::STATUS_GOOD));
+                text.contains(&expected) && *style != Tokens::STATUS_GOOD));
             let retry = body.controls.iter().find(|c| matches!(c.action, Action::Update)).unwrap();
             assert_eq!(retry.label, crate::i18n::text("update-retry-check"));
             assert!(retry.enabled && matches!(retry.kind, ControlKind::PrimaryButton));

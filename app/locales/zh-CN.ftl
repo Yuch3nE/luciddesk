@@ -80,6 +80,30 @@ desktop-manager-guidance = 检测到 { $manager } 桌面组件，但尚不能确
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = 桌面图标正被其他连接占用（例如另一个 LucidDesk 实例），或仍在恢复中，请稍后重试。
 desktop-sync-failed = 桌面图标未能同步。
+# 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
+desktop-connect-component-failed = 桌面连接组件准备失败，请稍后重试或复制诊断信息排查。
+# 桌面组件缓存不匹配，正在重建
+desktop-connect-cache-mismatch = 桌面组件缓存校验未通过，正在重新准备。
+# 桌面组件部署正忙
+desktop-connect-component-busy = 桌面组件部署正在进行中，稍后自动重试。
+# Explorer 中旧版组件尚未释放
+desktop-connect-old-component = 资源管理器中的旧版桌面组件尚未释放，正在等待释放后重连。
+# 桌面连接响应超时
+desktop-connect-timeout = 桌面连接响应超时，正在自动重连。
+# 桌面过滤连接握手失败
+desktop-connect-handshake-failed = 桌面过滤连接握手失败，正在自动重连。
+# 桌面同步尚未完成
+desktop-connect-sync-busy = 桌面图标同步尚未完成，请稍后重试。
+# 桌面过滤请求正忙
+desktop-connect-request-busy = 桌面图标请求正在处理中，请稍后重试。
+# 桌面过滤/同步请求执行失败
+desktop-connect-request-failed = 桌面图标同步请求失败，正在尝试恢复。
+# Explorer 拒绝桌面过滤请求
+desktop-connect-rejected = 资源管理器拒绝了桌面图标同步请求，正在尝试恢复。
+# 桌面过滤数据/请求无效
+desktop-connect-invalid = 桌面图标数据校验未通过，本次同步已跳过。
+# 未识别的桌面连接失败原因兜底文案
+desktop-connect-cause-generic = 暂时无法连接桌面图标服务，正在自动重试。
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "与 Windows 资源管理器的桌面连接已断开。" }
@@ -590,6 +614,10 @@ ui-could-not-create-search-box = 无法创建搜索输入框，请重新打开�
 
 # 打开
 ui-open = { "打开" }
+# 搜索底栏快捷键提示（仅打开）
+search-footer-open = 按 { $open_key } 打开
+# 搜索底栏快捷键提示（打开与预览）
+search-footer-open-preview = 按 { $open_key } 打开 · 按 { $preview_key } 预览
 
 # 打开文件位置
 ui-open-file-location = { "打开文件位置" }
@@ -602,9 +630,6 @@ ui-cut = { "剪切" }
 
 # 删除
 ui-delete-8907 = { "删除" }
-
-# 预览
-ui-preview = { "预览" }
 
 # 关闭搜索面板
 ui-close-search-panel = { "关闭搜索面板" }
@@ -638,6 +663,8 @@ ui-choose-a-color-and-opacity = 纯色背景填充，可调整颜色与不透明
 
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = 半透明玻璃质感，透出壁纸的层次与色彩。
+# 液态玻璃材质预览描述
+ui-liquid-glass-preview-description = 折射并透出壁纸的光影层次，边缘呈现通透质感。
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = 示意预览 · 实际效果随壁纸变化
@@ -928,6 +955,8 @@ ui-keyboard-shortcut = { "快捷键" }
 
 # 预览快捷键
 ui-preview-shortcut = { "预览快捷键" }
+# 空格键名称（快捷键按钮与底栏提示）
+key-space = 空格
 
 # 预览快捷键仅在面板内选中文件后生效
 ui-works-only-within-panels = { "仅在面板内选中文件后生效。" }
@@ -949,6 +978,10 @@ ui-status = { "运行状态" }
 
 # 操作系统版本信息行标签
 ui-operating-system = 操作系统
+# 系统版本号获取失败时的界面文本
+system-version-unavailable = Windows 版本未获取
+# 系统修订号未确认时的界面文本（不带前导分隔符）
+system-revision-unconfirmed = 修订号未确认
 
 # 桌面连接
 ui-desktop-connection = { "桌面连接" }
@@ -1128,7 +1161,7 @@ ui-report-an-issue = { "问题反馈" }
 
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.md" }
 
-font-fallback = { "备用字体" }
+font-fallback = 备用字体：{ $font }
 font-preview = 桌面面板 · 文件预览  Aa 0123
 
 show-panels-enable = 启用全局快捷键
@@ -1170,9 +1203,11 @@ update-open-page = 前往下载
 update-retry-check = 重新检查
 update-checking = 正在检查新版本…
 update-current = 当前已是最新版本。
-update-available = 发现新版本 { $version }
-# 检查更新失败前缀（代码在后方拼接冒号与原因）
+update-available = 发现新版本 v{ $version }
+# 手动检查更新失败状态（原始错误写入日志）
 update-failed = 检查更新失败
+# 更新弹窗/取消等辅助动作失败原因
+update-operation-failed = 更新操作未完成，请稍后重试。
 # 更新下载来源标签（CNB / GitHub）
 update-route = 更新来源
 update-route-auto = 自动
@@ -1205,6 +1240,12 @@ startup-transfer-unavailable = 仅支持切换由 LucidDesk 创建的启动项�
 startup-transfer-changed = 启动项已变更，请确认后重试。
 startup-manage = 管理 Windows 启动应用
 startup-invalid-path = 程序路径无效，或启动命令超过 260 个字符。
+# 启动项状态在操作前被外部改变
+startup-state-changed = 启动项状态已被其他程序更改，请刷新后重试。
+# 启动项后台 worker 断开
+startup-worker-disconnected = 启动项状态更新中断，请重试。
+# 启动项系统接口访问失败的用户原因
+startup-os-failed = 无法访问 Windows 启动设置，请检查系统权限后重试。
 startup-user-disabled = 已在 Windows 启动应用中禁用，请前往系统设置重新启用。
 startup-policy-disabled = 已由系统策略禁用。
 startup-policy-enabled = 已由系统策略启用。
@@ -1256,6 +1297,16 @@ plugins-description = 启用或停用插件后立即生效，已有配置保留�
 plugins-empty = 暂无已安装的插件。将插件 DLL 放入程序文件夹中的 plugins 子文件夹，然后重启 LucidDesk。
 
 plugins-manage = 插件管理
+# 启用或调用不存在的插件
+plugin-error-not-installed = 插件未安装或已被移除，请检查 plugins 文件夹后重启 LucidDesk。
+# 插件配置目录或 TOML 配置读写失败
+plugin-error-config = 插件配置读写失败，请检查 plugins 文件夹权限或配置文件格式。
+# 插件或插件设置页当前不可用
+plugin-error-unavailable = 插件当前不可用，请确认插件已启用后重试。
+# 插件调用或设置动作失败
+plugin-error-action-failed = 插件操作未完成，请稍后重试或重启 LucidDesk；详细错误可复制诊断信息。
+# 监控子进程启动或跟踪失败
+plugin-error-monitor-start = 系统监控组件启动失败，请重试；若持续失败请查看诊断日志。
 
 # 共享错误展示
 error-open-action = 无法打开“{ $action }”。请稍后重试。
@@ -1263,6 +1314,16 @@ copy-retry = 重试复制
 error-copy-clipboard = 无法复制到剪贴板。请关闭占用剪贴板的程序后重试。
 # 设置保存失败提示
 error-save-setting = 无法保存此设置。请检查配置文件夹是否可写后重试。
+# 数据库读写失败的用户原因
+error-store-database = 数据库读写失败，请稍后重试；若持续失败请检查磁盘空间并复制诊断信息。
+# 配置或工作区数据校验无效的用户原因
+error-store-invalid-data = 配置或工作区数据无效，未能完成此操作。可恢复备份或复制诊断信息排查。
+# config.toml 被外部修改导致拒绝保存
+error-config-modified = 配置文件已被其他程序修改，请先重新加载配置后再保存。
+# 数据库版本或结构不兼容
+error-db-incompatible = 数据文件的版本或结构不受当前版本支持，请使用对应版本的 LucidDesk。
+# 备份数据库缺少工作区表
+error-backup-missing-tables = 备份数据库缺少工作区表，无法从此备份恢复。
 error-open-link = 无法打开链接。请检查默认浏览器设置后重试。
 input-check-title = 请检查输入
 error-operation-title = 操作未完成
@@ -1290,9 +1351,31 @@ update-current-notes = 更新说明
 # 查看当前版本更新说明按钮
 update-view-current-notes = 查看更新说明
 update-dialog-version = 当前版本 { $version }。
-update-dialog-restart = 安装时会退出 LucidDesk，完成后自动重新打开。
+update-dialog-version-restart = { "当前版本 " }{ $version }{ "。" }{ "" }{ "安装时会退出 LucidDesk，完成后自动重新打开。" }
 update-notes-loading = 正在加载更新说明…
 update-notes-unavailable = 暂时无法加载更新说明。
+# 更新说明摘要主题与更新条数
+update-notes-summary = { $topics } 个主题 · { $updates } 项更新
+# 新增角标
+update-note-tone-feature = 新增
+# 改进角标
+update-note-tone-improvement = 优化
+# 修复角标
+update-note-tone-fix = 修复
+# 性能角标
+update-note-tone-performance = 性能
+# 文档角标
+update-note-tone-docs = 文档
+# 发布/包角标
+update-note-tone-packaging = 发布
+# 移除角标
+update-note-tone-removed = 移除
+# 提示角标
+update-note-tone-warning = 提示
+# 中性更新角标
+update-note-tone-neutral = 更新
+# 更新说明无子标题时的兜底分组标题
+update-notes-default-section = 本次更新
 update-download-package = 下载更新
 update-retry-download = 重试下载
 update-ready = 更新已通过校验，可以安装。
@@ -1307,8 +1390,8 @@ update-extracting = 正在解压更新…
 update-awaiting-confirmation = 等待确认安装更新…
 update-applying = 正在安装更新…
 update-canceling = 正在取消更新…
-# 更新包或校验信息获取失败（状态链短语，不加句号）
-update-manifest-unavailable = 更新包信息获取失败
+# 发现新版本但更新包验证失败的状态（完整原因写日志）
+update-available-unverified = 发现新版本 v{ $version }，应用内更新验证未通过
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = { "上次更新未能完成。请使用相同类型的完整 ZIP 包（普通 ZIP 或便携 ZIP）覆盖程序文件（用户数据会保留，便携版请保留 data 文件夹），再将恢复目录 " }{ $folder }{ " 移出程序目录并重启。" }
 update-restart = 新版本 { $version } 已校验完成。是否立即重启 LucidDesk 并完成安装？

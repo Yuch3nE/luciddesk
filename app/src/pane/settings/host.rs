@@ -346,12 +346,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if msg == REFRESH_STARTUP {
                 if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
-                    error_in(hwnd as isize, "startup.refresh", &error);
+                    crate::error_report::startup_error_in(hwnd as isize, "startup.refresh", &error);
                 }
                 return Some(0);
             }
             if msg == WM_TIMER && wp == STARTUP_TIMER {
-                if let Some(error) = startup.poll() { error_in(hwnd as isize, "startup.apply", &error); }
+                if let Some(error) = startup.poll() { crate::error_report::startup_error_in(hwnd as isize, "startup.apply", &error); }
                 if !startup.needs_poll() { unsafe { KillTimer(hwnd, STARTUP_TIMER); } }
                 scene_key = None;
                 common::invalidate(hwnd);
@@ -539,7 +539,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     if msg == SELECT_PANEL && page == GENERAL_PAGE
                         && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH)
                     {
-                        error_in(hwnd as isize, "startup.refresh", &error);
+                        crate::error_report::startup_error_in(hwnd as isize, "startup.refresh", &error);
                     }
                 }
                 common::invalidate(hwnd);
@@ -930,7 +930,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     // the application. Only an external application switch needs
                     // to recheck changes made in Windows startup settings.
                     if wp != 0 && page == GENERAL_PAGE {
-                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) { error_in(hwnd as isize, "startup.refresh", &error); }
+                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) { crate::error_report::startup_error_in(hwnd as isize, "startup.refresh", &error); }
                         scene_key = None;
                     }
                 }

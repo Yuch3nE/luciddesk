@@ -80,6 +80,30 @@ desktop-manager-guidance = Die Desktoperweiterung { $manager } wurde erkannt. Ob
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = Eine bestehende Verbindung verwaltet die Desktopsymbole noch oder stellt sie wieder her.
 desktop-sync-failed = Die Desktopsymbole konnten nicht synchronisiert werden.
+# 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
+desktop-connect-component-failed = Die Desktop-Verbindungskomponente konnte nicht vorbereitet werden. Erneut versuchen oder Diagnose kopieren.
+# 桌面组件缓存不匹配，正在重建
+desktop-connect-cache-mismatch = Der Cache der Desktop-Komponente ist ungültig und wird neu vorbereitet.
+# 桌面组件部署正忙
+desktop-connect-component-busy = Die Desktop-Komponente wird derzeit bereitgestellt. Automatischer erneuter Versuch folgt.
+# Explorer 中旧版组件尚未释放
+desktop-connect-old-component = Eine ältere Desktop-Komponente im Explorer wurde noch nicht freigegeben. Verbindung wird erneut versucht.
+# 桌面连接响应超时
+desktop-connect-timeout = Zeitüberschreitung bei der Desktop-Verbindung. Automatische Neuverbindung läuft.
+# 桌面过滤连接握手失败
+desktop-connect-handshake-failed = Der Handshake der Desktop-Filterverbindung ist fehlgeschlagen. Neuverbindung läuft.
+# 桌面同步尚未完成
+desktop-connect-sync-busy = Die Desktop-Symbol-Synchronisierung ist noch nicht abgeschlossen. Bitte kurz warten und erneut versuchen.
+# 桌面过滤请求正忙
+desktop-connect-request-busy = Eine andere Desktop-Anfrage wird gerade verarbeitet. Bitte kurz warten und erneut versuchen.
+# 桌面过滤/同步请求执行失败
+desktop-connect-request-failed = Eine Synchronisierungsanfrage für Desktop-Symbole ist fehlgeschlagen. Wiederherstellung läuft.
+# Explorer 拒绝桌面过滤请求
+desktop-connect-rejected = Der Explorer hat die Desktop-Symbol-Anfrage abgelehnt. Wiederherstellung wird versucht.
+# 桌面过滤数据/请求无效
+desktop-connect-invalid = Die Desktop-Symboldaten haben die Prüfung nicht bestanden. Diese Synchronisierung wurde übersprungen.
+# 未识别的桌面连接失败原因兜底文案
+desktop-connect-cause-generic = Der Desktop-Symbol-Dienst ist vorübergehend nicht erreichbar und verbindet sich erneut.
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Explorer-Ansichtsfilter getrennt" }
@@ -590,6 +614,10 @@ ui-could-not-create-search-box = { "Suchfeld konnte nicht erstellt werden" }
 
 # 打开
 ui-open = { "Öffnen" }
+# 搜索底栏快捷键提示（仅打开）
+search-footer-open = { $open_key }: Öffnen
+# 搜索底栏快捷键提示（打开与预览）
+search-footer-open-preview = { $open_key }: Öffnen · { $preview_key }: Vorschau
 
 # 打开文件位置
 ui-open-file-location = { "Dateispeicherort öffnen" }
@@ -602,9 +630,6 @@ ui-cut = { "Ausschneiden" }
 
 # 删除
 ui-delete-8907 = { "Löschen" }
-
-# 预览
-ui-preview = { "Vorschau" }
 
 # 关闭搜索面板
 ui-close-search-panel = { "Suchpanel schließen" }
@@ -638,6 +663,8 @@ ui-choose-a-color-and-opacity = { "Eigene Hintergrundfarbe und Deckkraft wählen
 
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = { "Milchglaseffekt mit sanft durchscheinendem Hintergrund." }
+# 液态玻璃材质预览描述
+ui-liquid-glass-preview-description = Bricht das Hintergrundbild und lässt die Ränder tief und lichtdurchlässig wirken.
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Vorschau · Tatsächliche Optik hängt vom Hintergrundbild ab" }
@@ -928,6 +955,8 @@ ui-keyboard-shortcut = { "Tastenkürzel" }
 
 # 预览快捷键
 ui-preview-shortcut = { "Vorschau-Tastenkürzel" }
+# 空格键名称（快捷键按钮与底栏提示）
+key-space = Leertaste
 
 # 预览快捷键仅在面板内选中文件后生效
 ui-works-only-within-panels = { "Gilt nur für ausgewählte Dateien innerhalb von Panels." }
@@ -949,6 +978,10 @@ ui-status = { "Status" }
 
 # 操作系统版本信息行标签
 ui-operating-system = { "System" }
+# 系统版本号获取失败时的界面文本
+system-version-unavailable = Windows-Version nicht verfügbar
+# 系统修订号未确认时的界面文本（不带前导分隔符）
+system-revision-unconfirmed = Revision nicht bestätigt
 
 # 桌面连接
 ui-desktop-connection = { "Desktopverbindung" }
@@ -1128,7 +1161,7 @@ ui-report-an-issue = { "Problem melden" }
 
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
-font-fallback = { "Ersatzschriftart" }
+font-fallback = Ersatzschriftart: { $font }
 font-preview = Desktoppanels · Dateivorschau  ÄÖÜ 0123
 
 show-panels-enable = Globales Tastenkürzel aktivieren
@@ -1171,8 +1204,10 @@ update-retry-check = Erneut prüfen
 update-checking = Suche nach Updates…
 update-current = LucidDesk ist auf dem neuesten Stand.
 update-available = Version { $version } ist verfügbar
-# 检查更新失败前缀（代码在后方拼接冒号与原因）
+# 手动检查更新失败状态（原始错误写入日志）
 update-failed = Suche fehlgeschlagen. Bitte erneut versuchen.
+# 更新弹窗/取消等辅助动作失败原因
+update-operation-failed = Die Update-Aktion konnte nicht abgeschlossen werden. Bitte später erneut versuchen.
 # 更新下载来源标签（CNB / GitHub）
 update-route = Updatequelle
 update-route-auto = Auto
@@ -1205,6 +1240,12 @@ startup-transfer-unavailable = Nur von LucidDesk erstellte Autostarteinträge k�
 startup-transfer-changed = Der Autostarteintrag wurde geändert. Prüfen Sie den Status und versuchen Sie es erneut.
 startup-manage = Windows-Autostart verwalten
 startup-invalid-path = Ungültiger App-Pfad oder Startbefehl mit mehr als 260 Zeichen.
+# 启动项状态在操作前被外部改变
+startup-state-changed = Der Autostart-Eintrag wurde geändert. Aktualisieren und erneut versuchen.
+# 启动项后台 worker 断开
+startup-worker-disconnected = Die Aktualisierung des Autostart-Status wurde unterbrochen. Erneut versuchen.
+# 启动项系统接口访问失败的用户原因
+startup-os-failed = Zugriff auf Windows-Autostart-Einstellungen nicht möglich. Berechtigungen prüfen und erneut versuchen.
 startup-user-disabled = In den Windows-Autostart-Apps deaktiviert. Aktivieren Sie es dort erneut.
 startup-policy-disabled = Durch Systemrichtlinie deaktiviert.
 startup-policy-enabled = Durch Systemrichtlinie aktiviert.
@@ -1256,6 +1297,16 @@ plugins-description = Installierte Plugins verwalten. Änderungen gelten sofort;
 plugins-empty = Keine Plugins installiert. Plugin-DLLs im Ordner „plugins“ neben der App ablegen und neu starten.
 
 plugins-manage = Plugins verwalten
+# 启用或调用不存在的插件
+plugin-error-not-installed = Das Plugin ist nicht installiert oder wurde entfernt. Prüfen Sie den plugins-Ordner und starten Sie LucidDesk neu.
+# 插件配置目录或 TOML 配置读写失败
+plugin-error-config = Plugin-Konfiguration konnte nicht gelesen oder geschrieben werden. Berechtigungen des plugins-Ordners und Dateiformat prüfen.
+# 插件或插件设置页当前不可用
+plugin-error-unavailable = Das Plugin ist derzeit nicht verfügbar. Aktivierung prüfen und erneut versuchen.
+# 插件调用或设置动作失败
+plugin-error-action-failed = Die Plugin-Aktion konnte nicht abgeschlossen werden. Erneut versuchen oder LucidDesk neu starten; Details über Diagnose kopieren.
+# 监控子进程启动或跟踪失败
+plugin-error-monitor-start = Die Systemmonitor-Komponente konnte nicht gestartet werden. Erneut versuchen oder Diagnoseprotokoll prüfen.
 
 # 共享错误展示
 error-open-action = „{ $action }“ konnte nicht geöffnet werden. Versuchen Sie es später erneut.
@@ -1263,6 +1314,16 @@ copy-retry = Erneut kopieren
 error-copy-clipboard = Kopieren in die Zwischenablage fehlgeschlagen. Schließen Sie andere Programme, die darauf zugreifen, und versuchen Sie es erneut.
 # 设置保存失败提示
 error-save-setting = Die Einstellung konnte nicht gespeichert werden. Prüfen Sie die Schreibrechte für den Datenordner und versuchen Sie es erneut.
+# 数据库读写失败的用户原因
+error-store-database = Die Datenbank konnte nicht gelesen oder geschrieben werden. Erneut versuchen oder bei anhaltendem Fehler Speicherplatz prüfen und Diagnose kopieren.
+# 配置或工作区数据校验无效的用户原因
+error-store-invalid-data = Einstellungen oder Arbeitsbereichsdaten sind ungültig. Sicherung wiederherstellen oder Diagnose für Details kopieren.
+# config.toml 被外部修改导致拒绝保存
+error-config-modified = Die Konfigurationsdatei wurde von einem anderen Programm geändert. Bitte vor dem Speichern neu laden.
+# 数据库版本或结构不兼容
+error-db-incompatible = Version oder Struktur der Datendatei wird nicht unterstützt. Bitte die passende Version von LucidDesk verwenden.
+# 备份数据库缺少工作区表
+error-backup-missing-tables = Der Sicherungsdatenbank fehlen Arbeitsbereichstabellen. Wiederherstellung nicht möglich.
 error-open-link = Der Link konnte nicht geöffnet werden. Prüfen Sie die Einstellungen des Standardbrowsers und versuchen Sie es erneut.
 input-check-title = Eingabe überprüfen
 error-operation-title = Vorgang konnte nicht abgeschlossen werden
@@ -1290,9 +1351,31 @@ update-current-notes = Neuerungen
 # 查看当前版本更新说明按钮
 update-view-current-notes = Neuerungen anzeigen
 update-dialog-version = Aktuelle Version: { $version }.
-update-dialog-restart = LucidDesk wird für die Installation geschlossen und danach automatisch wieder geöffnet.
+update-dialog-version-restart = { "Aktuelle Version: " }{ $version }{ "." }{ " " }{ "LucidDesk wird für die Installation geschlossen und danach automatisch wieder geöffnet." }
 update-notes-loading = Versionshinweise werden geladen…
 update-notes-unavailable = Die Versionshinweise sind derzeit nicht verfügbar.
+# 更新说明摘要主题与更新条数
+update-notes-summary = Themen: { $topics } · Änderungen: { $updates }
+# 新增角标
+update-note-tone-feature = Neu
+# 改进角标
+update-note-tone-improvement = Optimiert
+# 修复角标
+update-note-tone-fix = Behoben
+# 性能角标
+update-note-tone-performance = Leistung
+# 文档角标
+update-note-tone-docs = Doku
+# 发布/包角标
+update-note-tone-packaging = Paket
+# 移除角标
+update-note-tone-removed = Entfernt
+# 提示角标
+update-note-tone-warning = Hinweis
+# 中性更新角标
+update-note-tone-neutral = Update
+# 更新说明无子标题时的兜底分组标题
+update-notes-default-section = Änderungen
 update-download-package = Update herunterladen
 update-retry-download = Download wiederholen
 update-ready = Das Update wurde geprüft und ist zur Installation bereit.
@@ -1307,8 +1390,8 @@ update-extracting = Update wird entpackt…
 update-awaiting-confirmation = Warten auf die Update-Bestätigung…
 update-applying = Update wird installiert…
 update-canceling = Update wird abgebrochen…
-# 更新包或校验信息获取失败（状态链短语，不加句号）
-update-manifest-unavailable = Prüfung des integrierten Updates fehlgeschlagen
+# 发现新版本但更新包验证失败的状态（完整原因写日志）
+update-available-unverified = Version { $version } verfügbar, aber die Paketprüfung ist fehlgeschlagen
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = Das letzte Update wurde nicht abgeschlossen. Programmdateien mit dem vollständigen Installationspaket überschreiben (Benutzerdaten bleiben erhalten), anschließend den Wiederherstellungsordner { $folder } entfernen und LucidDesk neu starten.
 update-restart = Version { $version } wurde überprüft. LucidDesk jetzt neu starten und das Update installieren?

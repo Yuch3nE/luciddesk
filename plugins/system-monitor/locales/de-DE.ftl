@@ -22,6 +22,7 @@ monitor-total-cpu = Gesamtauslastung
 monitor-read = Lesen
 monitor-write = Schreiben
 monitor-paused = Pausiert
+monitor-no-metrics = Keine Messwerte
 monitor-live = Live
 monitor-history = Letzte 60 Sekunden
 monitor-used = Belegt

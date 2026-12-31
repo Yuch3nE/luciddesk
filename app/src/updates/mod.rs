@@ -511,19 +511,17 @@ impl Controller {
         if self.install_failed {
             return i18n::text("update-install-failed").into();
         }
-        if let Some(error) = &self.error {
-            return format!("{}: {error}", i18n::text("update-failed"));
+        if self.error.is_some() {
+            return i18n::text("update-failed").into();
         }
         if let Some(release) = &self.available {
-            let available =
-                i18n::format("update-available", &[("version", release.version.clone())]);
-            if let InstallAvailability::Failed(error) = &release.install {
-                return format!(
-                    "{available} · {} ({error})",
-                    i18n::text("update-manifest-unavailable")
+            if matches!(release.install, InstallAvailability::Failed(_)) {
+                return i18n::format(
+                    "update-available-unverified",
+                    &[("version", release.version.clone())],
                 );
             }
-            return available;
+            return i18n::format("update-available", &[("version", release.version.clone())]);
         }
         if self.last_checked.is_some() {
             i18n::text("update-current").into()
@@ -920,7 +918,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_asset_check_keeps_manual_download_and_reports_the_error() {
+    fn failed_asset_check_keeps_manual_download_and_localized_status() {
         let mut controller = Controller::default();
         completed(
             &mut controller,
@@ -935,7 +933,11 @@ mod tests {
         controller.poll();
         assert_eq!(controller.available_version(), Some("99.1.2"));
         assert!(!controller.can_install());
-        assert!(controller.status().contains("invalid checksum"));
+        assert_eq!(
+            controller.status(),
+            i18n::format("update-available-unverified", &[("version", "99.1.2".into())])
+        );
+        assert!(!controller.status().contains("invalid checksum"));
         assert!(controller.check_needs_retry());
         assert!(matches!(
             InstallAvailability::from_asset_check(Ok(None)),

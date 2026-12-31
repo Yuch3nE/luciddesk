@@ -10,9 +10,9 @@ pub(super) fn draw(scene: &mut Scene, width: f32) {
     for plugin in plugins {
         let enabled = crate::plugins::enabled(&plugin.manifest.id);
         let mut description = format!("{} · {}", plugin.manifest.version, plugin.manifest.id);
-        if let Some(error) = plugin.error {
+        if plugin.error.is_some() {
             description.push('\n');
-            description.push_str(&error);
+            description.push_str(crate::i18n::text("plugin-error-unavailable"));
         }
         form.group(|form| {
             form.toggle(

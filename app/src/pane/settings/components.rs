@@ -1656,7 +1656,7 @@ impl<'a> SettingsForm<'a> {
         let box_pad_y = 9.0;
         let text_w = (inner - 2.0 * box_pad_x).max(1.0);
         let sample = crate::i18n::text("font-preview");
-        let fallback = format!("{}: {}", crate::i18n::text("font-fallback"), crate::i18n::default_font());
+        let fallback = crate::i18n::format("font-fallback", &[("font", crate::i18n::default_font().to_owned())]);
         let sample_w = text_width(sample, 18.0).ceil();
         let fallback_w = text_width(&fallback, 12.0).ceil();
         let inline = sample_w + 16.0 + fallback_w <= text_w;
@@ -2038,6 +2038,7 @@ impl<'a> SettingsForm<'a> {
                 crate::i18n::text("ui-stronger-wallpaper-tones-with-a-deeper-base")
             }
             Backdrop::Solid { .. } => crate::i18n::text("ui-choose-a-color-and-opacity"),
+            Backdrop::LiquidGlass => crate::i18n::text("ui-liquid-glass-preview-description"),
             _ => crate::i18n::text("ui-frosted-glass-reveals-depth-in-the-background"),
         };
         let note = crate::i18n::text("ui-illustration-actual-appearance-depends-on-your-wallpaper");

@@ -80,6 +80,30 @@ desktop-manager-guidance = { $manager } 데스크톱 확장 프로그램이 감�
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = 기존 연결이 데스크톱 아이콘을 관리하거나 복원하고 있습니다.
 desktop-sync-failed = 데스크톱 아이콘을 동기화할 수 없습니다.
+# 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
+desktop-connect-component-failed = 데스크톱 연결 구성 요소를 준비하지 못했습니다. 다시 시도하거나 진단 정보를 복사하세요.
+# 桌面组件缓存不匹配，正在重建
+desktop-connect-cache-mismatch = 데스크톱 구성 요소 캐시 검증에 실패해 다시 준비하고 있습니다.
+# 桌面组件部署正忙
+desktop-connect-component-busy = 데스크톱 구성 요소를 배포하는 중입니다. 잠시 후 자동으로 다시 시도합니다.
+# Explorer 中旧版组件尚未释放
+desktop-connect-old-component = 탐색기의 이전 데스크톱 구성 요소가 아직 해제되지 않았습니다. 해제 후 다시 연결합니다.
+# 桌面连接响应超时
+desktop-connect-timeout = 데스크톱 연결 시간이 초과되어 자동으로 다시 연결하고 있습니다.
+# 桌面过滤连接握手失败
+desktop-connect-handshake-failed = 데스크톱 필터 핸드셰이크에 실패해 다시 연결하고 있습니다.
+# 桌面同步尚未完成
+desktop-connect-sync-busy = 데스크톱 아이콘 동기화가 아직 완료되지 않았습니다. 잠시 후 다시 시도하세요.
+# 桌面过滤请求正忙
+desktop-connect-request-busy = 다른 데스크톱 아이콘 요청을 처리 중입니다. 잠시 후 다시 시도하세요.
+# 桌面过滤/同步请求执行失败
+desktop-connect-request-failed = 데스크톱 아이콘 동기화 요청에 실패해 복구를 시도하고 있습니다.
+# Explorer 拒绝桌面过滤请求
+desktop-connect-rejected = 탐색기에서 데스크톱 아이콘 요청을 거부했습니다. 복구를 시도하고 있습니다.
+# 桌面过滤数据/请求无效
+desktop-connect-invalid = 데스크톱 아이콘 데이터 검증에 실패해 이번 동기화를 건너뛰었습니다.
+# 未识别的桌面连接失败原因兜底文案
+desktop-connect-cause-generic = 데스크톱 아이콘 서비스에 일시적으로 연결할 수 없어 자동으로 다시 시도하고 있습니다.
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "파일 탐색기 보기 필터와의 연결이 끊어졌습니다." }
@@ -590,6 +614,10 @@ ui-could-not-create-search-box = { "검색 상자를 만들 수 없습니다." }
 
 # 打开
 ui-open = { "열기" }
+# 搜索底栏快捷键提示（仅打开）
+search-footer-open = { $open_key } 열기
+# 搜索底栏快捷键提示（打开与预览）
+search-footer-open-preview = { $open_key } 열기 · { $preview_key } 미리 보기
 
 # 打开文件位置
 ui-open-file-location = { "파일 위치 열기" }
@@ -602,9 +630,6 @@ ui-cut = { "잘라내기" }
 
 # 删除
 ui-delete-8907 = { "삭제" }
-
-# 预览
-ui-preview = { "미리 보기" }
 
 # 关闭搜索面板
 ui-close-search-panel = { "검색 패널 닫기" }
@@ -638,6 +663,8 @@ ui-choose-a-color-and-opacity = { "색상과 불투명도를 선택합니다." }
 
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = { "반투명 유리 효과로 배경의 깊이감을 표현합니다." }
+# 液态玻璃材质预览描述
+ui-liquid-glass-preview-description = 배경화면의 빛과 깊이를 굴절해 가장자리에 맑은 질감을 만듭니다.
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "예시 · 실제 효과는 배경 화면에 따라 달라집니다" }
@@ -928,6 +955,8 @@ ui-keyboard-shortcut = { "단축키" }
 
 # 预览快捷键
 ui-preview-shortcut = { "미리 보기 단축키" }
+# 空格键名称（快捷键按钮与底栏提示）
+key-space = Space
 
 # 预览快捷键仅在面板内选中文件后生效
 ui-works-only-within-panels = { "패널에서 파일을 선택한 경우에만 작동합니다." }
@@ -949,6 +978,10 @@ ui-status = { "상태" }
 
 # 操作系统版本信息行标签
 ui-operating-system = { "시스템 환경" }
+# 系统版本号获取失败时的界面文本
+system-version-unavailable = Windows 버전을 가져올 수 없음
+# 系统修订号未确认时的界面文本（不带前导分隔符）
+system-revision-unconfirmed = 빌드 수정 번호 미확인
 
 # 桌面连接
 ui-desktop-connection = { "바탕 화면 연결" }
@@ -1128,7 +1161,7 @@ ui-report-an-issue = { "문제 신고" }
 
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
-font-fallback = { "대체 글꼴" }
+font-fallback = 대체 글꼴: { $font }
 font-preview = 바탕 화면 · 파일 미리 보기  Aa 0123
 
 show-panels-enable = 전역 단축키 사용
@@ -1171,8 +1204,10 @@ update-retry-check = 다시 확인
 update-checking = 새 버전 확인 중…
 update-current = 최신 버전입니다.
 update-available = 버전 { $version } 사용 가능
-# 检查更新失败前缀（代码在后方拼接冒号与原因）
+# 手动检查更新失败状态（原始错误写入日志）
 update-failed = 확인에 실패했습니다. 다시 시도하세요.
+# 更新弹窗/取消等辅助动作失败原因
+update-operation-failed = 업데이트 작업을 완료하지 못했습니다. 잠시 후 다시 시도하세요.
 # 更新下载来源标签（CNB / GitHub）
 update-route = 업데이트 경로
 update-route-auto = 자동
@@ -1205,6 +1240,12 @@ startup-transfer-unavailable = LucidDesk에서 만든 시작 항목만 전환할
 startup-transfer-changed = 시작 항목이 변경되었습니다. 상태를 확인한 후 다시 시도하세요.
 startup-manage = Windows 시작 앱 관리
 startup-invalid-path = 앱 경로가 잘못되었거나 시작 명령이 260자를 초과합니다.
+# 启动项状态在操作前被外部改变
+startup-state-changed = 시작 항목 상태가 변경되었습니다. 새로 고친 후 다시 시도하세요.
+# 启动项后台 worker 断开
+startup-worker-disconnected = 시작 항목 상태 업데이트가 중단되었습니다. 다시 시도하세요.
+# 启动项系统接口访问失败的用户原因
+startup-os-failed = Windows 시작 설정에 접근할 수 없습니다. 권한을 확인한 후 다시 시도하세요.
 startup-user-disabled = Windows 시작 앱에서 비활성화되었습니다. Windows 설정에서 다시 활성화하세요.
 startup-policy-disabled = 시스템 정책에 의해 비활성화되었습니다.
 startup-policy-enabled = 시스템 정책에 의해 활성화되었습니다.
@@ -1256,6 +1297,16 @@ plugins-description = 설치된 플러그인을 관리합니다. 변경 사항�
 plugins-empty = 설치된 플러그인이 없습니다. 앱 옆의 plugins 폴더에 DLL을 넣고 다시 시작하세요.
 
 plugins-manage = 플러그인 관리
+# 启用或调用不存在的插件
+plugin-error-not-installed = 플러그인이 설치되어 있지 않거나 제거되었습니다. plugins 폴더를 확인한 후 다시 시작하세요.
+# 插件配置目录或 TOML 配置读写失败
+plugin-error-config = 플러그인 설정을 읽거나 쓸 수 없습니다. plugins 폴더 권한과 설정 파일 형식을 확인하세요.
+# 插件或插件设置页当前不可用
+plugin-error-unavailable = 플러그인을 현재 사용할 수 없습니다. 활성화되어 있는지 확인한 후 다시 시도하세요.
+# 插件调用或设置动作失败
+plugin-error-action-failed = 플러그인 작업을 완료하지 못했습니다. 다시 시도하거나 다시 시작하고, 자세한 내용은 진단 정보를 복사하세요.
+# 监控子进程启动或跟踪失败
+plugin-error-monitor-start = 시스템 모니터 구성 요소를 시작하지 못했습니다. 다시 시도하거나 진단 로그를 확인하세요.
 
 # 共享错误展示
 error-open-action = ‘{ $action }’을(를) 열 수 없습니다. 잠시 후 다시 시도하세요.
@@ -1263,6 +1314,16 @@ copy-retry = 다시 복사
 error-copy-clipboard = 클립보드에 복사할 수 없습니다. 클립보드를 사용 중인 앱을 닫고 다시 시도하세요.
 # 设置保存失败提示
 error-save-setting = 설정을 저장할 수 없습니다. 데이터 폴더에 쓰기 권한이 있는지 확인하고 다시 시도하세요.
+# 数据库读写失败的用户原因
+error-store-database = 데이터베이스를 읽거나 쓸 수 없습니다. 다시 시도하고, 문제가 계속되면 디스크 공간을 확인한 후 진단 정보를 복사하세요.
+# 配置或工作区数据校验无效的用户原因
+error-store-invalid-data = 설정 또는 작업 공간 데이터가 유효하지 않아 작업을 완료할 수 없습니다. 백업을 복원하거나 진단 정보를 복사하세요.
+# config.toml 被外部修改导致拒绝保存
+error-config-modified = 다른 프로그램에서 설정 파일을 변경했습니다. 저장하기 전에 설정을 다시 불러오세요.
+# 数据库版本或结构不兼容
+error-db-incompatible = 현재 버전에서 지원하지 않는 데이터 파일 버전 또는 구조입니다. 호환되는 버전의 LucidDesk를 사용하세요.
+# 备份数据库缺少工作区表
+error-backup-missing-tables = 백업 데이터베이스에 작업 공간 테이블이 없어 복원할 수 없습니다.
 error-open-link = 링크를 열 수 없습니다. 기본 브라우저 설정을 확인하고 다시 시도하세요.
 input-check-title = 입력 내용 확인
 error-operation-title = 작업을 완료하지 못했습니다
@@ -1290,9 +1351,31 @@ update-current-notes = 업데이트 내역
 # 查看当前版本更新说明按钮
 update-view-current-notes = 업데이트 내역 보기
 update-dialog-version = 현재 버전은 { $version }입니다.
-update-dialog-restart = 설치하는 동안 LucidDesk가 종료되며 설치가 끝나면 자동으로 다시 열립니다.
+update-dialog-version-restart = { "현재 버전은 " }{ $version }{ "입니다." }{ " " }{ "설치하는 동안 LucidDesk가 종료되며 설치가 끝나면 자동으로 다시 열립니다." }
 update-notes-loading = 릴리스 정보를 불러오는 중…
 update-notes-unavailable = 현재 릴리스 정보를 불러올 수 없습니다.
+# 更新说明摘要主题与更新条数
+update-notes-summary = { $topics }개 주제 · { $updates }개 변경 사항
+# 新增角标
+update-note-tone-feature = 추가
+# 改进角标
+update-note-tone-improvement = 개선
+# 修复角标
+update-note-tone-fix = 수정
+# 性能角标
+update-note-tone-performance = 성능
+# 文档角标
+update-note-tone-docs = 문서
+# 发布/包角标
+update-note-tone-packaging = 배포
+# 移除角标
+update-note-tone-removed = 제거
+# 提示角标
+update-note-tone-warning = 참고
+# 中性更新角标
+update-note-tone-neutral = 변경
+# 更新说明无子标题时的兜底分组标题
+update-notes-default-section = 변경 사항
 update-download-package = 업데이트 다운로드
 update-retry-download = 다운로드 다시 시도
 update-ready = 업데이트가 검증되어 설치할 수 있습니다.
@@ -1307,8 +1390,8 @@ update-extracting = 업데이트 압축 해제 중…
 update-awaiting-confirmation = 업데이트 설치 확인 대기 중…
 update-applying = 업데이트 설치 중…
 update-canceling = 업데이트 취소 중…
-# 更新包或校验信息获取失败（状态链短语，不加句号）
-update-manifest-unavailable = 앱 내 업데이트 검증에 실패했습니다.
+# 发现新版本但更新包验证失败的状态（完整原因写日志）
+update-available-unverified = 새 버전 { $version }을 사용할 수 있지만 앱 내 검증에 실패했습니다
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = 이전 업데이트가 완료되지 않았습니다. 전체 설치 패키지로 프로그램 파일을 덮어써 복원한 뒤(사용자 데이터는 유지됩니다), 복구 폴더 { $folder }를 앱 폴더 밖으로 옮기고 다시 시작하세요.
 update-restart = 새 버전 { $version } 검증이 완료되었습니다. 지금 LucidDesk를 다시 시작해 업데이트를 설치하시겠습니까?

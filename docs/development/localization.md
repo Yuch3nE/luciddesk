@@ -64,6 +64,8 @@ let message = crate::i18n::format(
 
 使用完整句子的模板，避免拼接多个翻译片段。变量当前以字符串传入，不能据此假定数字、日期或复数会自动按地区格式化。文件路径中的花括号只是变量内容，不会再次作为 Fluent 语法解析。
 
+错误弹窗通过 `show_message_with_details` 传入的 `details` **只用于“复制”按钮写入剪贴板，不在弹窗屏幕上显示**；屏幕上可见的是 `title` 和 `message`。因此面向用户的原因必须写在 `message`（`reason_in` / `user_reason_and_detail` 按当前界面语言生成），英文或原始技术原因放进 `detail` 供复制与日志使用。`error_in` 与 `defer_error` 会通过 `user_reason_and_detail` 正向识别 `StoreError` 字符串、已知启动项英文错误和插件协议英文串并映射为本地化原因；已本地化的 FTL 文本和未识别的文本保持原样。更新说明窗口的正文来自 `CHANGELOG.md`（zh-CN/zh-TW）或 `CHANGELOG.en.md`（其余语言），窗口内的摘要、角标和兜底标题全部走当前界面语言的 FTL，不能用 `chinese` 布尔值混管正文与标签语言。
+
 | API | 用途 | 注意事项 |
 | --- | --- | --- |
 | `i18n::text(id)` | 无变量的静态文字 | 当前语言缺键时尝试英文，再返回键名 |
