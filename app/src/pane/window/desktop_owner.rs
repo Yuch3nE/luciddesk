@@ -17,12 +17,21 @@ const REVEAL_ACTIVE: HWND = 1usize as HWND;
 const SHELL_OWNED: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.ShellOwnedPane");
 const SHORTCUT_OWNER: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.ShortcutOwner");
 
+const SHORTCUT_WINDOW: Duration = Duration::from_millis(1_250);
+
+// Shared by both Shell paths. Keep events from this press separate from
+// candidates for return, even when two presses precede the first posted sync.
+struct ShortcutCapture {
+    until: Instant,
+    previous: HashSet<usize>,
+}
+
+// Only Windows 10 needs temporary owners and deferred EDIT layout.
 #[derive(Clone, Copy)]
 struct DesktopHandoff {
     foreground: usize,
     deadline: Instant,
     settling: bool,
-    first_sync: bool,
 }
 
 impl DesktopHandoff {
@@ -46,7 +55,8 @@ struct Watch {
     pending: Option<(usize, usize)>,
     hooks: Vec<HWINEVENTHOOK>,
     retries: u8,
-    shortcut: Option<DesktopHandoff>,
+    capture: Option<ShortcutCapture>,
+    handoff: Option<DesktopHandoff>,
     deferred_search: Option<usize>,
     desktop: [usize; 4],
     restored: HashSet<usize>,
@@ -54,6 +64,10 @@ struct Watch {
 }
 
 impl Watch {
+    fn capturing(&self, now: Instant) -> bool {
+        self.capture.as_ref().is_some_and(|capture| now < capture.until)
+    }
+
     fn has_pending_return(&self) -> bool {
         self.panes.iter().any(|&pane| awaiting_desktop_return(pane as HWND))
     }
@@ -148,15 +162,17 @@ unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
         // The app can minimize between the last posted sync and a second
         // Win+D. Record only a candidate, never reorder from this callback.
         WATCH.with_borrow_mut(|watch| {
-            if !hwnd.is_null() && watch.shortcut.is_some_and(|s| !s.first_sync && !s.settling)
-                && watch.has_pending_return()
-            {
+            if !hwnd.is_null() && watch.capturing(Instant::now()) {
                 watch.minimized.insert(hwnd as usize);
             }
         });
     } else if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
         let pending = WATCH.with_borrow_mut(|watch| {
-            if !watch.has_pending_return() { return false; }
+            // From a regular app, the restore can precede both the desktop
+            // foreground event and the first per-pane return marker.
+            if hwnd.is_null() || (!watch.capturing(Instant::now()) && !watch.has_pending_return()) {
+                return false;
+            }
             watch.restored.insert(hwnd as usize);
             true
         });
@@ -236,7 +252,10 @@ fn schedule(delay: u32) {
         watch.timer == 0
     });
     if failed {
-        WATCH.with_borrow_mut(|watch| watch.shortcut = None);
+        WATCH.with_borrow_mut(|watch| {
+            watch.handoff = None;
+            watch.capture = None;
+        });
         update_shortcut_owners(std::ptr::null_mut(), false);
         resume_search_layout();
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
@@ -255,23 +274,41 @@ fn focused_pane(foreground: HWND) -> Option<HWND> {
     })
 }
 
-// Windows 10 can raise WorkerW on a later Win+D without delivering another
-// foreground/reorder event. Observe only this handoff, using the existing
-// coalesced timer. Do not scan the Z order on each tick or poll while idle.
-fn follow_shortcut(foreground: HWND) {
-    WATCH.with_borrow_mut(|watch| {
-        watch.shortcut = Some(DesktopHandoff {
-            foreground: foreground as usize,
-            deadline: Instant::now() + Duration::from_millis(1_250),
-            settling: false,
-            first_sync: true,
+fn begin_shortcut(handoff: Option<DesktopHandoff>) -> bool {
+    let now = Instant::now();
+    let rapid = WATCH.with_borrow_mut(|watch| {
+        let rapid = watch.capturing(now);
+        // Rotate at keydown, not in the posted task. MINIMIZESTART can
+        // arrive before that task runs. Leave the set merge to the task.
+        watch.capture = Some(ShortcutCapture {
+            until: now + SHORTCUT_WINDOW,
+            previous: std::mem::take(&mut watch.minimized),
         });
+        watch.handoff = handoff;
+        rapid
     });
     request_sync();
+    rapid
+}
+
+// Windows 10 can raise WorkerW without delivering a foreground event.
+// Only this path polls focus on the coalesced timer.
+fn follow_shortcut(foreground: HWND) {
+    begin_shortcut(Some(DesktopHandoff {
+        foreground: foreground as usize,
+        deadline: Instant::now() + SHORTCUT_WINDOW,
+        settling: false,
+    }));
 }
 
 fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
-    let Some(mut handoff) = WATCH.with_borrow(|watch| watch.shortcut) else { return; };
+    let handoff = WATCH.with_borrow_mut(|watch| {
+        if let Some(capture) = &mut watch.capture {
+            watch.restored.extend(std::mem::take(&mut capture.previous));
+        }
+        watch.handoff
+    });
+    let Some(mut handoff) = handoff else { return; };
     let previous = handoff.foreground as HWND;
     let pane = focused_pane(previous);
     // WorkerW can take focus between two passive moves of the search EDIT
@@ -286,25 +323,10 @@ fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
     }
     let waiting = handoff.waiting(foreground, now)
         && (!handoff.settling || handoff.foreground == owner as usize);
-    WATCH.with_borrow_mut(|watch| {
-        // An Explorer event can trigger several syncs for one keypress.
-        // Only the next keypress may consume the minimized window snapshot.
-        if handoff.first_sync {
-            handoff.first_sync = false;
-            watch.restored.extend(watch.minimized.drain());
-        }
-        watch.shortcut = waiting.then_some(handoff);
-    });
+    WATCH.with_borrow_mut(|watch| watch.handoff = waiting.then_some(handoff));
     let entering = waiting && (handoff.settling || previous != owner);
     update_shortcut_owners(if entering { owner } else { std::ptr::null_mut() }, pane.is_some());
     if !entering { resume_search_layout(); }
-    // Win10 can leave focus on a pane or its EDIT. WorkerW then receives
-    // focus on the *return* shortcut, after MINIMIZEEND.
-    if !waiting && !handoff.settling && foreground == previous && pane.is_some()
-        && let Some(order) = window_order()
-    {
-        remember_minimized_apps(&order);
-    }
 }
 
 // Resizing the search surface while Explorer is moving the focused EDIT
@@ -312,7 +334,7 @@ fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
 // apply the latest layout once, after the temporary owner is released.
 pub(in crate::pane) fn defer_search_layout(hwnd: HWND, editor: HWND) -> bool {
     WATCH.with_borrow_mut(|watch| {
-        let Some(handoff) = watch.shortcut else { return false; };
+        let Some(handoff) = watch.handoff else { return false; };
         if editor.is_null() || (!handoff.settling && handoff.foreground != editor as usize)
             || !watch.panes.contains(&(hwnd as usize)) || is_pinned(hwnd) { return false; }
         watch.deferred_search = Some(hwnd as usize);
@@ -328,6 +350,10 @@ fn resume_search_layout() {
 
 fn remember_minimized_apps(order: &WindowOrder) {
     WATCH.with_borrow_mut(|watch| {
+        let Some(capture) = &watch.capture else { return; };
+        // Use the existing posted Z order for a final sample at timeout.
+        // In particular, the EDIT may already have handed focus to WorkerW.
+        if Instant::now() >= capture.until { watch.capture = None; }
         for &hwnd in &order.windows {
             if unsafe { IsIconic(hwnd) != 0 && IsWindowVisible(hwnd) != 0 } {
                 watch.minimized.insert(hwnd as usize);
@@ -394,7 +420,7 @@ unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
     unsafe { KillTimer(std::ptr::null_mut(), timer); }
     let foreground = unsafe { GetForegroundWindow() };
     let now = Instant::now();
-    if let Some(handoff) = WATCH.with_borrow(|watch| watch.shortcut)
+    if let Some(handoff) = WATCH.with_borrow(|watch| watch.handoff)
         && handoff.waiting(foreground, now)
     {
         schedule(handoff.delay(now));
@@ -438,7 +464,7 @@ fn run_sync() {
     ensure_hooks();
     let next = WATCH.with_borrow_mut(|watch| {
         if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return None; }
-        if let Some(handoff) = watch.shortcut { return Some(handoff.delay(Instant::now())); }
+        if let Some(handoff) = watch.handoff { return Some(handoff.delay(Instant::now())); }
         if watch.hooks.is_empty() { return Some(5_000); }
         if watch.retries == 0 { return None; }
         watch.retries -= 1;
@@ -454,7 +480,10 @@ fn run_sync() {
         let owner = host(view, std::ptr::null_mut());
         let Some(restored) = WATCH.with_borrow_mut(|watch| {
             (watch.pending.is_none() && watch.timer == 0 && watch.retries == 0)
-                .then(|| std::mem::take(&mut watch.restored))
+                .then(|| {
+                    watch.capture = None;
+                    std::mem::take(&mut watch.restored)
+                })
         }) else { return; };
         if !owner.is_null() && DesktopState::from_foreground(owner, foreground)
             .with_restored(&restored) == DesktopState::Returning {
@@ -560,13 +589,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         order = updated;
     }
     if owner.is_null() { return; }
-    // A second Win+D can arrive before the timeout, with no MINIMIZEEND.
-    // Reuse the posted sync's Z order while the pane or EDIT retains focus.
-    if WATCH.with_borrow(|w| w.shortcut.is_some_and(|s| !s.settling && s.foreground == foreground as usize))
-        && focused_pane(foreground).is_some()
-    {
-        remember_minimized_apps(&order);
-    }
+    remember_minimized_apps(&order);
     let state = WATCH.with_borrow(|watch| focus.with_restored(&watch.restored));
     let desktop_is_exposed = state == DesktopState::Exposed;
     // A normal (non-topmost) window can still be above applications. Check
@@ -664,10 +687,16 @@ pub(in crate::pane) fn start(hwnd: HWND) {
 }
 
 fn prepare_shell_shortcut(foreground: HWND, shell: HWND) -> bool {
-    let Some(pane) = focused_pane(foreground) else { return false; };
-    if shell.is_null() || !shell_owned(pane) || unsafe { GetWindow(pane, GW_OWNER) != shell } {
-        return false;
-    }
+    // Track Win+D even from an ordinary app. Only hand off focus when
+    // the foreground actually belongs to our Shell-owned group.
+    let rapid = begin_shortcut(None);
+    if shell.is_null() { return false; }
+    let handoff = focused_pane(foreground).is_some_and(|pane| {
+        shell_owned(pane) && unsafe { GetWindow(pane, GW_OWNER) == shell }
+    });
+    // A rapid second press can precede the first desktop sync. Mark even
+    // previously revealed peers, but never take focus from an application.
+    if !handoff && !rapid { return false; }
     // MINIMIZEEND can precede the first desktop foreground sync. Arm the
     // Shell-owned group before handing focus to Explorer, without changing
     // owners or starting the Win10 timer and search layout deferral.
@@ -679,7 +708,7 @@ fn prepare_shell_shortcut(foreground: HWND, shell: HWND) -> bool {
             }
         }
     });
-    true
+    handoff
 }
 
 unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
@@ -1386,6 +1415,11 @@ mod tests {
             unsafe { changed(hook, EVENT_SYSTEM_MINIMIZEEND, self.app.hwnd().cast(), OBJID_WINDOW, 0, 0, 0); }
         }
 
+        fn notify_minimize(&self) {
+            let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
+            unsafe { changed(hook, EVENT_SYSTEM_MINIMIZESTART, self.app.hwnd().cast(), OBJID_WINDOW, 0, 0, 0); }
+        }
+
         fn check_return_order(&self) {
             let (host, app, hwnd) = self.handles();
             unsafe {
@@ -1406,15 +1440,13 @@ mod tests {
         let windows = ReturnWindows::new();
         let (host, app, hwnd) = windows.handles();
         windows.reset_order();
-        let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
-        let minimize = || unsafe { changed(hook, EVENT_SYSTEM_MINIMIZESTART, app, OBJID_WINDOW, 0, 0, 0) };
-        minimize();
+        windows.notify_minimize();
         assert!(WATCH.with_borrow(|w| w.minimized.is_empty()));
         follow_shortcut(hwnd);
         sync_shortcut(host, hwnd, Instant::now());
         synchronize_with_foreground(host, hwnd);
-        minimize();
-        minimize();
+        windows.notify_minimize();
+        windows.notify_minimize();
         unsafe { ShowWindow(app, SW_SHOWMINNOACTIVE); }
         assert_ne!(unsafe { IsIconic(app) }, 0);
         // No intervening desktop sync, so only MINIMIZESTART saw the app.
@@ -1426,6 +1458,118 @@ mod tests {
         });
         unsafe { ShowWindow(app, SW_SHOWNOACTIVATE); }
         windows.check_return_order();
+    }
+
+    #[test]
+    fn editor_return_survives_minimize_after_shell_took_focus() {
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        let editor = windows.editor();
+        let edit = editor.hwnd().cast();
+        windows.reset_order();
+        follow_shortcut(edit);
+        sync_shortcut(host, edit, Instant::now());
+        sync_shortcut(host, host, Instant::now());
+        synchronize_with_foreground(host, host);
+        assert!(WATCH.with_borrow(|w| w.handoff.unwrap().settling));
+        windows.notify_minimize();
+        unsafe { ShowWindow(app, SW_SHOWMINNOACTIVE); }
+        // Only the event saw the minimize during the EDIT settle interval.
+        follow_shortcut(host);
+        unsafe { ShowWindow(app, SW_SHOWNOACTIVATE); }
+        sync_shortcut(host, host, Instant::now());
+        windows.check_return_order();
+        unsafe {
+            assert!(GetWindow(hwnd, GW_OWNER).is_null());
+            assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
+        }
+    }
+
+    #[test]
+    fn shell_return_without_restore_event_uses_editor_and_desktop_snapshots() {
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        let editor = windows.editor();
+        let edit = editor.hwnd().cast();
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+            SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+            for focus in [edit, host] {
+                windows.reset_order();
+                assert!(prepare_shell_shortcut(edit, host));
+                ShowWindow(app, SW_SHOWMINNOACTIVE);
+                // Neither minimize nor restore notification is delivered.
+                sync_shortcut(host, focus, Instant::now());
+                synchronize_with_foreground(host, focus);
+                sync_shortcut(host, focus, Instant::now());
+                assert!(!WATCH.with_borrow(|w| w.restored.contains(&(app as usize))));
+                assert!(!defer_search_layout(hwnd, edit));
+                assert_eq!(prepare_shell_shortcut(focus, host), focus == edit);
+                ShowWindow(app, SW_SHOWNOACTIVATE);
+                sync_shortcut(host, host, Instant::now());
+                windows.check_return_order();
+                assert_eq!(GetWindow(hwnd, GW_OWNER), host);
+                assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
+                assert!(GetPropW(hwnd, SHORTCUT_OWNER).is_null());
+                WATCH.with_borrow_mut(|w| w.restored.clear());
+            }
+        }
+    }
+
+    #[test]
+    fn shell_shortcuts_from_app_capture_restore_before_first_posted_sync() {
+        check_coalesced_shell_return(false);
+    }
+
+    #[test]
+    fn shell_shortcuts_from_app_capture_minimize_before_first_posted_sync() {
+        check_coalesced_shell_return(true);
+    }
+
+    fn check_coalesced_shell_return(minimize_only: bool) {
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+            SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+            windows.reset_order();
+            if minimize_only { mark_revealed(hwnd); }
+            // No focus handoff from an ordinary application or the desktop.
+            assert!(!prepare_shell_shortcut(app, host));
+            if minimize_only { windows.notify_minimize(); }
+            ShowWindow(app, SW_SHOWMINNOACTIVE);
+            assert!(!prepare_shell_shortcut(host, host));
+            ShowWindow(app, SW_SHOWNOACTIVATE);
+            if !minimize_only { windows.notify_restore(); }
+            sync_shortcut(host, host, Instant::now());
+            windows.check_return_order();
+            assert!(!is_revealed(hwnd));
+            assert_eq!(GetWindow(hwnd, GW_OWNER), host);
+        }
+    }
+
+    #[test]
+    fn expired_shortcut_does_not_collect_events_or_cancel_a_new_reveal() {
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+            SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+        }
+        windows.reset_order();
+        assert!(prepare_shell_shortcut(hwnd, host));
+        assert!(awaiting_desktop_return(hwnd));
+        mark_revealed(hwnd);
+        WATCH.with_borrow_mut(|w| w.capture.as_mut().unwrap().until = Instant::now());
+        windows.notify_minimize();
+        windows.notify_restore();
+        WATCH.with_borrow(|w| {
+            assert!(!w.minimized.contains(&(app as usize)));
+            assert!(w.restored.is_empty() && w.handoff.is_none());
+        });
+        synchronize_with_foreground(host, hwnd);
+        assert!(WATCH.with_borrow(|w| w.capture.is_none()));
+        assert!(!awaiting_desktop_return(hwnd) && is_revealed(hwnd));
     }
 
     #[test]
@@ -1457,7 +1601,7 @@ mod tests {
                 sync_shortcut(host, focused, Instant::now());
                 assert!(WATCH.with_borrow(|w| !w.restored.contains(&(app as usize))));
                 if timeout {
-                    let deadline = WATCH.with_borrow(|w| w.shortcut.unwrap().deadline);
+                    let deadline = WATCH.with_borrow(|w| w.handoff.unwrap().deadline);
                     sync_shortcut(host, focused, deadline);
                     synchronize_with_foreground(host, focused);
                     assert!(GetWindow(hwnd, GW_OWNER).is_null());
@@ -1470,7 +1614,7 @@ mod tests {
                 if notify { windows.notify_restore(); }
                 sync_shortcut(host, host, Instant::now());
                 if with_editor {
-                    let handoff = WATCH.with_borrow(|w| w.shortcut.unwrap());
+                    let handoff = WATCH.with_borrow(|w| w.handoff.unwrap());
                     assert!(handoff.settling);
                     sync_shortcut(host, host, handoff.deadline);
                     assert_eq!(GetWindow(focused, GW_OWNER), hwnd);
@@ -1791,18 +1935,18 @@ mod tests {
         assert!(WATCH.with_borrow(|watch| watch.pending.is_some()));
         for foreground in [previous, std::ptr::null_mut()] {
             sync_shortcut(previous, foreground, now);
-            assert!(WATCH.with_borrow(|watch| watch.shortcut.is_some()));
+            assert!(WATCH.with_borrow(|watch| watch.handoff.is_some()));
         }
         sync_shortcut(previous, next, now);
-        assert!(WATCH.with_borrow(|watch| watch.shortcut.is_none()));
+        assert!(WATCH.with_borrow(|watch| watch.handoff.is_none()));
         follow_shortcut(previous);
-        let deadline = WATCH.with_borrow(|watch| watch.shortcut.unwrap().deadline);
+        let deadline = WATCH.with_borrow(|watch| watch.handoff.unwrap().deadline);
         sync_shortcut(previous, previous, deadline);
-        assert!(WATCH.with_borrow(|watch| watch.shortcut.is_none()));
+        assert!(WATCH.with_borrow(|watch| watch.handoff.is_none()));
         follow_shortcut(previous);
         drop(pane);
         WATCH.with_borrow(|watch| {
-            assert!(watch.shortcut.is_none() && watch.pending.is_none());
+            assert!(watch.handoff.is_none() && watch.pending.is_none());
             assert_eq!(watch.timer, 0);
         });
         assert!(SHORTCUT.with(|hook| hook.get().is_null()));
@@ -1976,7 +2120,7 @@ mod tests {
                 SetWindowTextW(editor, windows_sys::w!("latest"));
                 SendMessageW(hwnd, crate::pane::search::INPUT, 0, 0);
                 assert_eq!(height(), compact);
-                let until = WATCH.with_borrow(|watch| watch.shortcut.unwrap().deadline);
+                let until = WATCH.with_borrow(|watch| watch.handoff.unwrap().deadline);
                 sync_shortcut(desktop, desktop, until - Duration::from_millis(1));
                 assert!(following_desktop(hwnd, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
                 assert_ne!(SetWindowPos(desktop, HWND_TOP, 0, 0, 0, 0,
