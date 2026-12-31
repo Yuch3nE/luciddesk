@@ -253,11 +253,11 @@ impl Frame<'_, '_> {
             }
             // Keep the probe fixed while the pressed glyph moves.
             let glyph_char = match button {
-                0 if model.reveal < 0.5 => "\u{e76c}",
-                0 => "\u{e70d}",
-                1 => "\u{e712}",
-                2 => "\u{e72b}",
-                _ => "\u{e80f}",
+                0 if model.reveal < 0.5 => control_style::CHEVRON_RIGHT,
+                0 => control_style::CHEVRON_DOWN,
+                1 => control_style::MORE_ICON,
+                2 => control_style::BACK_ARROW,
+                _ => control_style::HOME_ICON,
             };
             let rect = Rect::from_xywh(x, top, layout::HEADER_BUTTON_SIZE, button_height);
             let disabled_alpha = if self.material.base() == luciddesk_core::Backdrop::LiquidGlass {

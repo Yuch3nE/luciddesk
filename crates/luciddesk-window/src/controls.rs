@@ -1,6 +1,5 @@
 //! Common control layout and painting, with event handling owned by the host.
 use crate::control_style::{self as style, Palette};
-pub(crate) mod gdi;
 pub mod motion;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

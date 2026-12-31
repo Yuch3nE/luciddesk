@@ -132,7 +132,7 @@ pub const ACTION_BAR_DIVIDER: f32 = 8.0;
 pub const ACTION_BUTTON_WIDTH: f32 = 65.0;
 const ACTION_BAR_INSET: f32 = 2.5;
 pub const ACTION_BUTTON_HEIGHT: f32 = 50.0;
-pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
+pub(super) use luciddesk_window::control_style::CLOSE_ICON;
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 pub(super) const WIN11_BORDER_WIDTH: f32 = 1.0;
 const SUBMENU_GAP: f32 = 4.0;

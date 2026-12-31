@@ -2,7 +2,6 @@
 use windows::{
     Win32::{
         Foundation::{COLORREF, E_INVALIDARG, POINT, SIZE},
-        Graphics::Gdi::HBITMAP,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject},
         UI::Shell::{
             CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT, IDragSourceHelper2, SHDRAGIMAGE,
@@ -22,7 +21,6 @@ pub struct FileDragImage {
 
 impl FileDragImage {
     pub(super) fn initialize(&self, data: &IDataObject) -> Result<IDragSourceHelper2> {
-        use windows_sys::Win32::Graphics::Gdi::*;
         let invalid = || windows::core::Error::from_hresult(E_INVALIDARG);
         let width = i32::try_from(self.width).map_err(|_| invalid())?;
         let height = i32::try_from(self.height).map_err(|_| invalid())?;
@@ -37,21 +35,8 @@ impl FileDragImage {
             let helper: IDragSourceHelper2 =
                 CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
             helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
-            let info = BITMAPINFO::top_down_rgb32(width, height);
-            let mut bits = std::ptr::null_mut();
-            let bitmap = CreateDIBSection(
-                std::ptr::null_mut(),
-                &raw const info,
-                DIB_RGB_COLORS,
-                &raw mut bits,
-                std::ptr::null_mut(),
-                0,
-            );
-            if bitmap.is_null() {
-                return Err(windows::core::Error::from_thread());
-            }
-            let bitmap = windows::core::Owned::new(HBITMAP(bitmap));
-            let destination = std::slice::from_raw_parts_mut(bits.cast::<u8>(), length);
+            let mut bitmap = windows::checked::DibSection::new(width, height)?;
+            let destination = bitmap.bytes();
             destination.copy_from_slice(&self.pixels);
             // InitializeFromBitmap multiplies RGB by alpha itself.
             unpremultiply(destination);
@@ -61,12 +46,12 @@ impl FileDragImage {
                     cy: height,
                 },
                 ptOffset: self.hotspot,
-                hbmpDragImage: *bitmap,
+                hbmpDragImage: bitmap.handle(),
                 crColorKey: COLORREF(u32::MAX),
             };
             helper.InitializeFromBitmap(&raw const image, data)?;
             // The drag-image manager owns the bitmap after successful initialization.
-            let _ = windows::core::Owned::into_raw(bitmap);
+            let _ = windows::core::Owned::into_raw(bitmap.into_bitmap());
             set_boolean(data, windows::core::w!("IsShowingText"), true)?;
             set_boolean(data, windows::core::w!("UsingDefaultDragImage"), false)?;
             Ok(helper)

@@ -2,6 +2,8 @@
 pub mod composition;
 pub mod control_style;
 pub mod controls;
+pub mod icon_font;
+pub mod interop;
 mod monitors;
 mod message;
 pub use monitors::{MonitorDescriptor, PixelRect, PlacementScreen, enumerate_monitors};

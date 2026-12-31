@@ -740,15 +740,10 @@ impl Editor {
         native_editor::set_key(self.hwnd, dark, Some(self.alpha));
         self.dark = dark;
         self.dpi = dpi;
-        unsafe {
-            let dc = GetDC(self.hwnd);
-            let old = SelectObject(dc, self.font.as_ref().map_or(std::ptr::null_mut(), EditFont::handle));
-            let mut metrics = TEXTMETRICW::default();
-            if GetTextMetricsW(dc, &raw mut metrics) != 0 {
-                self.line_height = metrics.tmHeight.max(1);
-            }
-            SelectObject(dc, old);
-            ReleaseDC(self.hwnd, dc);
+        if let Some(font) = &self.font
+            && let Some(height) = luciddesk_window::interop::native_edit::line_height(self.hwnd, font.handle())
+        {
+            self.line_height = height;
         }
         self.position(owner);
         invalidate(self.hwnd);

@@ -114,7 +114,7 @@ fn show_background(
             return;
         }
         let entries = vec![
-            menu::entry(SETTINGS, crate::i18n::text("ui-settings"), "\u{e713}", ""),
+            menu::entry(SETTINGS, crate::i18n::text("ui-settings"), crate::pane::control_style::SETTINGS_ICON, ""),
             menu::entry(0, "", "", ""),
             menu::entry(
                 CLOSE,

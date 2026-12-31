@@ -409,10 +409,7 @@ impl Drawing {
     }
 
     pub(super) fn create(hwnd: HWND, gpu: &mut crate::pane::gpu_lifecycle::PaneGpu) -> Result<Self, String> {
-        let icon = |size| {
-            canvas::glyph_format(fonts::icon_family(), size, windows::canvas::TextAlignment::Center)
-                .map_err(|e| e.to_string())
-        };
+        let icon = |size| fonts::icon_format(size).map_err(|e| e.to_string());
         Ok(Self {
             rows: Highlights::default(),
             buttons: Highlights::default(),
@@ -870,7 +867,7 @@ impl Drawing {
                             let feedback = self.row_buttons[index].sample(&entry.path, hot, pressed, false, now, animate_rows);
                             playing |= feedback.playing;
                             let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
-                            let icon = if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER };
+                            let icon = if button == RowAction::More { crate::pane::control_style::MORE_ICON } else { crate::pane::control_style::FOLDER };
                             select([r.x, r.y, r.width, r.height], alpha, false)?;
                             paint_action(r, pressed, feedback.hover, alpha, icon, &self.action_icon)?;
                         }

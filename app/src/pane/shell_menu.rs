@@ -1,5 +1,6 @@
 //! Common right-click routing for panes and search results. Non-default Shell
 //! handlers live in the menu host. The pane owns the Windows 11 flyout.
+use luciddesk_window::control_style as icon;
 use super::interface_flags::COMPACT_MENU;
 use super::menu::{ActionBar, ActionButton, Anchor, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};
@@ -97,45 +98,45 @@ fn dispatch(action: impl FnOnce() + 'static) {
 fn verb_icons(mut verb: String) -> (&'static str, Option<&'static str>) {
     verb.make_ascii_lowercase();
     match verb.as_str() {
-        "open" | "explore" => ("\u{e8e5}", None),
-        "edit" => ("\u{e70f}", None),
+        "open" | "explore" => (icon::OPEN_ICON, None),
+        "edit" => (icon::EDIT_ICON, None),
         "windows.sendtomyphone" | "sendtomyphone" => {
-            ("\u{e8ea}", Some("windows.sendtomyphone.svg"))
+            (icon::SEND_TO_PHONE_ICON, Some("windows.sendtomyphone.svg"))
         }
-        "windows.share" | "share" => ("\u{e72d}", Some("Windows.ModernShare.svg")),
-        "runas" => ("\u{ea18}", Some("RunAsAdmin.svg")),
-        "openas" => ("\u{e7ac}", Some("windows.openwith.svg")),
+        "windows.share" | "share" => (icon::SHARE_ICON, Some("Windows.ModernShare.svg")),
+        "runas" => (icon::SHIELD_ICON, Some("RunAsAdmin.svg")),
+        "openas" => (icon::OPEN_WITH_ICON, Some("windows.openwith.svg")),
         "opencontaining" | "openlocation" | "findtarget" | "openfilelocation" => {
-            ("\u{ed25}", Some("windows.shortcut.opencontaining.svg"))
+            (icon::OPEN_LOCATION_ICON, Some("windows.shortcut.opencontaining.svg"))
         }
-        "opennewwindow" => ("\u{e8a7}", Some("windows.opennewwindow.svg")),
-        "pintostartscreen" => ("\u{e718}", Some("PinToStartScreen.svg")),
+        "opennewwindow" => (icon::EXTERNAL_LINK, Some("windows.opennewwindow.svg")),
+        "pintostartscreen" => (icon::PIN_ICON, Some("PinToStartScreen.svg")),
         "unpinfromstartscreen" => ("", Some("windows.unpinfromstartscreen.svg")),
-        "pintohome" => ("\u{e718}", Some("windows.pintohome.svg")),
+        "pintohome" => (icon::PIN_ICON, Some("windows.pintohome.svg")),
         "unpinfromhome" => ("", Some("windows.unpinfromhome.svg")),
         "windows.pintohomefile"
         | "pintohomefile"
         | "unpinfromhomefile"
         | "windows.addtofavorites"
-        | "addtofavorites" => ("\u{e734}", Some("windows.pintohomefile.svg")),
+        | "addtofavorites" => (icon::FAVORITE_ICON, Some("windows.pintohomefile.svg")),
         "windows.compressto" | "compress" | "windows.compressedfolder.compressto" => {
-            ("\u{f012}", Some("Windows.Zip.Action.svg"))
+            (icon::ZIP_ICON, Some("Windows.Zip.Action.svg"))
         }
         "extract" | "windows.compressedfolder.extractall" => {
-            ("\u{f012}", Some("windows.compressedfile.extract.svg"))
+            (icon::ZIP_ICON, Some("windows.compressedfile.extract.svg"))
         }
-        "copyaspath" | "windows.copyaspath" => ("\u{e756}", Some("windows.copyaspath.svg")),
-        "properties" => ("\u{e90f}", Some("windows.properties.svg")),
-        "print" => ("\u{e749}", Some("print.svg")),
+        "copyaspath" | "windows.copyaspath" => (icon::COPY_PATH_ICON, Some("windows.copyaspath.svg")),
+        "properties" => (icon::PROPERTIES_ICON, Some("windows.properties.svg")),
+        "print" => (icon::PRINT_ICON, Some("print.svg")),
         "mount" => ("", Some("windows.mount.svg")),
         "eject" => ("", Some("windows.eject.svg")),
-        "empty" => ("\u{e74d}", Some("windows.recyclebin.empty.svg")),
+        "empty" => (icon::DELETE, Some("windows.recyclebin.empty.svg")),
         "showmoreoptions" => MORE_ICONS,
         _ => ("", None),
     }
 }
 
-const MORE_ICONS: (&str, Option<&str>) = ("\u{e8a7}", Some("expandtoclassic.svg"));
+const MORE_ICONS: (&str, Option<&str>) = (icon::EXTERNAL_LINK, Some("expandtoclassic.svg"));
 
 fn convert_item(item: ModernMenuItem) -> Entry {
     match item {
@@ -158,7 +159,7 @@ fn convert_item(item: ModernMenuItem) -> Entry {
             let glyph = if bitmap.is_some() {
                 ""
             } else if checked {
-                "\u{e73e}"
+                icon::CHECK_MARK
             } else {
                 fallback
             };
@@ -180,11 +181,11 @@ fn build_action_bar(
         .into_iter()
         .map(|action| {
             let (icon, svg) = match action.kind {
-                QuickActionKind::Cut => ("\u{e8c6}", "windows.cut.svg"),
-                QuickActionKind::Copy => ("\u{e8c8}", "windows.copy.svg"),
-                QuickActionKind::Rename => ("\u{e8ac}", "windows.rename.svg"),
-                QuickActionKind::Share => ("\u{e72d}", "Windows.ModernShare.svg"),
-                QuickActionKind::Delete => ("\u{e74d}", "windows.recycle.svg"),
+                QuickActionKind::Cut => (icon::CUT_ICON, "windows.cut.svg"),
+                QuickActionKind::Copy => (icon::COPY_ICON, "windows.copy.svg"),
+                QuickActionKind::Rename => (icon::RENAME_ICON, "windows.rename.svg"),
+                QuickActionKind::Share => (icon::SHARE_ICON, "Windows.ModernShare.svg"),
+                QuickActionKind::Delete => (icon::DELETE, "windows.recycle.svg"),
             };
             ActionButton {
                 id: action.id.cast_signed(),

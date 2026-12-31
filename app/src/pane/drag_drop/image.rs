@@ -9,7 +9,6 @@
 use crate::pane::assets::Pixels;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, SIZE},
-    Graphics::Gdi::*,
     UI::WindowsAndMessaging::*,
 };
 
@@ -289,63 +288,11 @@ impl DragImage {
                 return None;
             }
             let overlay = Self { hwnd, hotspot };
-            let dc = CreateCompatibleDC(std::ptr::null_mut());
-            if dc.is_null() {
-                return None;
-            }
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: size.cx,
-                    biHeight: -size.cy,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits = std::ptr::null_mut();
-            let bitmap = CreateDIBSection(
-                dc,
-                &raw const info,
-                DIB_RGB_COLORS,
-                &raw mut bits,
-                std::ptr::null_mut(),
-                0,
-            );
-            if bitmap.is_null() {
-                DeleteDC(dc);
-                return None;
-            }
-            std::ptr::copy_nonoverlapping(data.as_ptr(), bits.cast(), data.len());
-            let old = SelectObject(dc, bitmap);
             let destination = POINT {
                 x: point.x - hotspot.x,
                 y: point.y - hotspot.y,
             };
-            let origin = POINT::default();
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 210,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let ok = UpdateLayeredWindow(
-                hwnd,
-                std::ptr::null_mut(),
-                &raw const destination,
-                &raw const size,
-                dc,
-                &raw const origin,
-                0,
-                &raw const blend,
-                ULW_ALPHA,
-            );
-            SelectObject(dc, old);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-            if ok == 0 {
+            if !luciddesk_window::interop::bitmap::present_bgra(hwnd, destination, size, 210, data) {
                 return None;
             }
             // Present alpha pixels before making the window visible to avoid a black flash.
@@ -378,6 +325,29 @@ impl Drop for DragImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layered_preview_moves_with_its_hotspot_and_releases_the_window() {
+        use windows_sys::Win32::Foundation::RECT;
+
+        let pixels = Pixels { width: 16, height: 12, data: [40, 60, 80, 128].repeat(16 * 12) };
+        let start = POINT { x: -9000, y: -9000 };
+        let hotspot = POINT { x: 4, y: 3 };
+        let image = DragImage::new(std::ptr::null_mut(), &pixels, start, hotspot).unwrap();
+        let hwnd = image.hwnd;
+        let check = |point: POINT| {
+            let mut rect = RECT::default();
+            assert_ne!(unsafe { GetWindowRect(hwnd, &raw mut rect) }, 0);
+            assert_eq!((rect.left, rect.top), (point.x - hotspot.x, point.y - hotspot.y));
+            assert_eq!((rect.right - rect.left, rect.bottom - rect.top), (16, 12));
+        };
+        check(start);
+        let next = POINT { x: -8800, y: -8900 };
+        image.move_to(next);
+        check(next);
+        drop(image);
+        assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+    }
 
     #[test]
     fn shortcut_arrows_keep_transparent_edges_in_drag_previews() {

@@ -102,13 +102,8 @@ impl FlyoutFrame<'_> {
         }
         match row.icon.chars().next() {
             Some('\u{e000}'..='\u{f8ff}') => {
-                // The close glyph uses the full em square.
-                let format = if row.icon == menu::CLOSE_ICON {
-                    &fonts.sort_icons
-                } else {
-                    &fonts.menu_icons
-                };
-                target.clipped_icon(row.icon, format, &slot, brush);
+                // Fluent's dismiss symbol already has an optical inset.
+                target.clipped_icon(row.icon, &fonts.menu_icons, &slot, brush);
             }
             Some(_) => target.clipped_icon(row.icon, &fonts.regular_label, &slot, brush),
             None => {}
@@ -135,7 +130,7 @@ impl FlyoutFrame<'_> {
                 24.0
             };
             let glyph = if submenu {
-                "\u{e76c}"
+                crate::pane::control_style::CHEVRON_RIGHT
             } else {
                 row.trailing.as_ref()
             };

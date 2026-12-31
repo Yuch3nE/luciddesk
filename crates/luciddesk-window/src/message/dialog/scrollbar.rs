@@ -1,15 +1,29 @@
-use super::Dialog;
+use super::{Dialog, POINTER_TIMER};
 use crate::control_style::{self as style, Palette};
-use crate::controls::{Bounds, Canvas as _, Scrollbar, gdi, motion::PointerMotion};
+use crate::controls::{Bounds, Canvas as _, Scrollbar, motion::{PointerMotion, animations_enabled}};
 use std::{
     cell::{Cell, RefCell},
     ptr::null,
+    time::Instant,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::*,
     UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
+
+fn pointer_feedback(hwnd: HWND, motion: &mut PointerMotion, hovered: bool, pressed: bool) -> f32 {
+    let now = Instant::now();
+    let (amount, playing) = motion.frame(hovered, pressed, now, animations_enabled());
+    unsafe {
+        if !playing {
+            KillTimer(hwnd, POINTER_TIMER);
+        } else if SetTimer(hwnd, POINTER_TIMER, USER_TIMER_MINIMUM, None) == 0 {
+            return motion.frame(hovered, pressed, now, false).0;
+        }
+    }
+    amount
+}
 
 const EM_LINESCROLL: u32 = 0x00b6;
 pub(super) const SB_PAGEUP: i32 = 2;
@@ -140,7 +154,7 @@ impl BodyScrollbar {
             match msg {
                 WM_NCHITTEST => return Some(HTCLIENT as isize),
                 WM_ERASEBKGND => return Some(1),
-                WM_TIMER if wp == gdi::POINTER_TIMER => {}
+                WM_TIMER if wp == POINTER_TIMER => {}
                 WM_PAINT => {
                     let mut paint = PAINTSTRUCT::default();
                     let dc = BeginPaint(bar, &raw mut paint);
@@ -182,7 +196,7 @@ impl BodyScrollbar {
                 WM_CAPTURECHANGED => self.grab.set(None),
                 WM_MOUSELEAVE => self.hovered.set(false),
                 WM_NCDESTROY => {
-                    KillTimer(bar, gdi::POINTER_TIMER);
+                    KillTimer(bar, POINTER_TIMER);
                     return None;
                 }
                 _ => return None,
@@ -213,16 +227,11 @@ impl BodyScrollbar {
             let mut rect = RECT::default();
             GetClientRect(bar, &raw mut rect);
             let geometry = self.geometry(bar, edit, scale);
-            dialog.paint_body_control(dc, rect, |dc| {
+            dialog.paint(dc, rect, &palette, dialog.details_card_surface(), |canvas, _| {
                 if let Some(geometry) = geometry {
-                    let mut canvas = gdi::GdiCanvas {
-                        dc,
-                        scale,
-                        palette: &palette,
-                    };
                     let mut thumb = geometry.thumb;
                     let dragging = self.grab.get().is_some();
-                    let hover = gdi::pointer_feedback(
+                    let hover = pointer_feedback(
                         bar,
                         &mut self.motion.borrow_mut(),
                         self.hovered.get() || dragging,

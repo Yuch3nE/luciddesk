@@ -1,3 +1,4 @@
+use luciddesk_window::control_style as icon;
 use super::*;
 
 pub(super) struct GeneralSettings<'a> {
@@ -515,19 +516,19 @@ pub(super) fn folder_defaults(
 // Page IDs stay stable; display order is independent of routing.
 pub(super) fn pages() -> Vec<(usize, &'static str, &'static str)> {
     let mut pages = vec![
-        (GENERAL_PAGE, crate::i18n::text("startup-general"), "\u{e713}"),
-        (11, crate::i18n::text("ui-fonts"), "\u{e8d2}"),
-        (0, crate::i18n::text("ui-theme-materials"), "\u{e790}"),
-        (PANEL_LAYOUT_PAGE, crate::i18n::text("ui-panel-layout"), "\u{f0e2}"),
-        (FOLDER_PANELS_PAGE, crate::i18n::text("ui-folder-panels"), "\u{e8b7}"),
-        (EVERYTHING_SEARCH_PAGE, crate::i18n::text("ui-everything-search"), "\u{e721}"),
-        (16, crate::i18n::text("classification-title"), "\u{e8fd}"),
-        (3, crate::i18n::text("ui-file-preview"), "\u{e890}"),
-        (6, crate::i18n::text("ui-backup-restore"), "\u{e81c}"),
-        (5, crate::i18n::text("ui-about"), "\u{e946}"),
+        (GENERAL_PAGE, crate::i18n::text("startup-general"), icon::SETTINGS_ICON),
+        (11, crate::i18n::text("ui-fonts"), icon::FONT_ICON),
+        (0, crate::i18n::text("ui-theme-materials"), icon::THEME_ICON),
+        (PANEL_LAYOUT_PAGE, crate::i18n::text("ui-panel-layout"), icon::LAYOUT_ICON),
+        (FOLDER_PANELS_PAGE, crate::i18n::text("ui-folder-panels"), icon::FOLDER),
+        (EVERYTHING_SEARCH_PAGE, crate::i18n::text("ui-everything-search"), icon::SEARCH_ICON),
+        (16, crate::i18n::text("classification-title"), icon::RULES_ICON),
+        (3, crate::i18n::text("ui-file-preview"), icon::PREVIEW_ICON),
+        (6, crate::i18n::text("ui-backup-restore"), icon::HISTORY_ICON),
+        (5, crate::i18n::text("ui-about"), icon::INFO),
     ];
     if !crate::plugins::installed().is_empty() {
-        pages.push((15, crate::i18n::text("plugins-manage"), "\u{e8cb}"));
+        pages.push((15, crate::i18n::text("plugins-manage"), icon::PLUGINS_ICON));
     }
     pages
 }
@@ -559,7 +560,7 @@ pub(super) fn navigation() -> Vec<Navigation> {
     entries.extend(plugin_content::pages().into_iter().map(|p| Navigation {
         action: Action::PluginPage(p.id),
         label: p.name,
-        icon: "\u{e9d9}",
+        icon: icon::PLUGIN_PAGE_ICON,
         section: None,
     }));
     entries

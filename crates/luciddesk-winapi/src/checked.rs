@@ -1,5 +1,7 @@
 //! Checked Win32 resources with explicit ownership transfers.
+mod bitmap;
 mod task_mem;
+pub use bitmap::DibSection;
 pub use task_mem::{Pidl, TaskMemWide};
 
 use crate::{

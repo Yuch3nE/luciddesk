@@ -10,6 +10,7 @@ luciddesk-core.workspace = true
 luciddesk-diagnostics.workspace = true
 windows.workspace = true
 windows-core = "=0.101.0"
+windows-text = "=0.102.0"
 windows-numerics.workspace = true
 windows-registry.workspace = true
 windows-sys.workspace = true

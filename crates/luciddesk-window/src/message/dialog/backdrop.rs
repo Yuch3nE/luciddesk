@@ -323,8 +323,12 @@ mod tests {
             ReleaseDC(white, dc_w);
             // Paint left half transparent [0,0,0,0], right half opaque bright green [0,255,0,255].
             let dc = GetDC(dlg);
-            assert!(material::fill_surface(dc, RECT { left: 0, top: 0, right: 60, bottom: 80 }, [0.0; 4]));
-            assert!(material::fill_surface(dc, RECT { left: 60, top: 0, right: 120, bottom: 80 }, [0.0, 1.0, 0.0, 1.0]));
+            let renderer = super::super::render::Renderer::new(super::super::wide("Segoe UI")).unwrap();
+            let palette = crate::control_style::Palette::for_theme(true);
+            let rect = RECT { left: 0, top: 0, right: 120, bottom: 80 };
+            renderer.draw(dc, rect, 1.0, &palette, [0.0; 4], &|canvas, local| {
+                canvas.background(RECT { left: 60, ..local }, [0.0, 1.0, 0.0, 1.0]);
+            }).unwrap();
             ReleaseDC(dlg, dc);
             backdrop.sync(dlg, 8.0).unwrap();
             assert_eq!(backdrop.position, Some([160, 120, 120, 80]));

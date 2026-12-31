@@ -249,7 +249,7 @@ pub(super) fn draw_settings_rules(
             true,
         );
         scene.control(
-            ControlKind::IconButton("\u{e70f}"),
+            ControlKind::IconButton(crate::pane::control_style::EDIT_ICON),
             Rect::from_xywh(edit_x, btn_y, CONTROL, CONTROL),
             t("classification-edit"),
             Action::Classification(Command::Edit(index)),
@@ -894,7 +894,7 @@ fn saved_row(
     let [edit, delete] = action_buttons(actions);
     scene.icon_button(
         edit,
-        "\u{e70f}",
+        crate::pane::control_style::EDIT_ICON,
         t("classification-edit"),
         Action::Classification(Command::Edit(index)),
         false,

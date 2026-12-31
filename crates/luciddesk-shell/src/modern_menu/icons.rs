@@ -7,15 +7,14 @@ use std::{
 
     path::{Path, PathBuf},
 };
-use windows_sys::Win32::Graphics::Gdi::{BITMAPINFO, DIB_RGB_COLORS, GetDIBits};
 use windows::{
     Win32::{
         Graphics::{
-            Gdi::{BITMAP, CreateCompatibleDC, DeleteDC, GetObjectW, HBITMAP, HGDIOBJ},
+            Gdi::{BITMAP, GetObjectW, HBITMAP, HGDIOBJ, HPALETTE},
             Imaging::{
                 CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource,
                 IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
-                WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
+                WICBitmapPaletteTypeCustom, WICBitmapUsePremultipliedAlpha, WICDecodeMetadataCacheOnLoad,
             },
         },
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
@@ -116,38 +115,16 @@ pub(super) fn extract_hbitmap_bgra(hbmp: HBITMAP) -> Option<MenuBitmap> {
     if got == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 || bm.bmWidth > 256 || bm.bmHeight > 256 {
         return None;
     }
-    let width = bm.bmWidth as u32;
-    let height = bm.bmHeight as u32;
-    let hdc = unsafe { CreateCompatibleDC(None) };
-    if hdc.0.is_null() {
-        return None;
-    }
-    let mut bmi = BITMAPINFO::top_down_rgb32(bm.bmWidth, bm.bmHeight);
-    let mut bgra = vec![0u8; (width * height * 4) as usize];
-    let lines = unsafe {
-        GetDIBits(
-            hdc.0,
-            hbmp.0,
-            0,
-            height,
-            bgra.as_mut_ptr().cast(),
-            &raw mut bmi,
-            DIB_RGB_COLORS,
-        )
-    };
+    // Validate dimensions before asking WIC to copy an extension's borrowed bitmap.
+    // Keep the original samples until we can distinguish straight and associated alpha.
     unsafe {
-        let _ = DeleteDC(hdc);
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let source = factory.CreateBitmapFromHBITMAP(hbmp, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok()?;
+        let mut image = wic_pixels(&factory, &source.cast().ok()?, 256)?;
+        normalize_bgra_alpha(&mut image.bgra, bm.bmBitsPixel < 32);
+        Some(image)
     }
-    if lines == 0 {
-        return None;
-    }
-
-    normalize_bgra_alpha(&mut bgra, bm.bmBitsPixel < 32);
-    Some(MenuBitmap {
-        width,
-        height,
-        bgra,
-    })
 }
 
 fn normalize_bgra_alpha(bgra: &mut [u8], force_opaque: bool) {
@@ -323,6 +300,10 @@ fn wic_source_to_bgra(
     factory: &IWICImagingFactory,
     source: &IWICBitmapSource,
 ) -> Option<MenuBitmap> {
+    wic_pixels(factory, source, 32)
+}
+
+fn wic_pixels(factory: &IWICImagingFactory, source: &IWICBitmapSource, max_dim: u32) -> Option<MenuBitmap> {
     unsafe {
         let converter = factory.CreateFormatConverter().ok()?;
         converter
@@ -340,7 +321,6 @@ fn wic_source_to_bgra(
         if width == 0 || height == 0 {
             return None;
         }
-        let max_dim = 32u32;
         let final_source: IWICBitmapSource = if width > max_dim || height > max_dim {
             let edge = width.max(height);
             width = ((u64::from(width) * u64::from(max_dim) + u64::from(edge) / 2)
@@ -369,4 +349,20 @@ fn wic_source_to_bgra(
             bgra,
         })
     }
+}
+
+#[test]
+fn menu_bitmap_preserves_native_size_orientation_and_alpha() {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let mut dib = windows::checked::DibSection::new(1, 40).unwrap();
+    for (first, expected) in [(0x8080_0000, 0x8080_0000u32), (0x80ff_0000, 0x8080_0000), (0x00ff_0000, 0xffff_0000)] {
+        dib.pixels()[0] = first;
+        dib.pixels()[39] = if first >> 24 == 0 { 0x0000_00ff } else { 0xff00_00ff };
+        let icon = extract_hbitmap_bgra(dib.handle()).unwrap();
+        assert_eq!((icon.width, icon.height), (1, 40));
+        assert_eq!(icon.bgra[..4], expected.to_le_bytes());
+        assert_eq!(icon.bgra[156..], [255, 0, 0, 255]);
+    }
+    if initialized.is_ok() { unsafe { CoUninitialize(); } }
 }

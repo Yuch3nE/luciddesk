@@ -1,4 +1,5 @@
 //! Execute settings controls; local UI changes stay separate from app borrows.
+use luciddesk_window::control_style as icon;
 use super::*;
 use crate::error_report::{error_in, open_failed, with_cause};
 use crate::updates::dialog::{self, ShowError};
@@ -175,9 +176,9 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     return;
                 }
                 let rows = vec![
-                    crate::pane::menu::entry(2, crate::i18n::text("ui-export"), "\u{ede1}", ""),
+                    crate::pane::menu::entry(2, crate::i18n::text("ui-export"), icon::EXPORT_ICON, ""),
                     crate::pane::menu::entry(0, "", "", ""),
-                    crate::pane::menu::entry(3, crate::i18n::text("ui-delete"), "\u{e74d}", ""),
+                    crate::pane::menu::entry(3, crate::i18n::text("ui-delete"), icon::DELETE, ""),
                 ];
                 let result = crate::pane::menu::show_entries(
                     hwnd,

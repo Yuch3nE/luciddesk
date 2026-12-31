@@ -1,4 +1,5 @@
 //! In-place rule management, drag reordering, and inline rule editing for Settings → Auto-classification.
+use luciddesk_window::control_style as icon;
 use super::*;
 use crate::pane::window::common::{self, invalidate as redraw};
 use host::{RuleDeleteRequest, RuleDrag, RuleReorderMotion, RULE_DELETE_RESULT, RULE_DRAG_TIMER};
@@ -547,8 +548,8 @@ pub(super) fn draw_settings_page(
         t("classification-rules"),
         count_badge.as_deref(),
         vec![
-            ("\u{e8fd}", t("organizer-rule-templates"), Action::Dropdown(template_choices), has_targets),
-            ("\u{e710}", t("classification-add"), Action::Classification(Command::Add), has_targets),
+            (icon::RULES_ICON, t("organizer-rule-templates"), Action::Dropdown(template_choices), has_targets),
+            (icon::ADD_ICON, t("classification-add"), Action::Classification(Command::Add), has_targets),
         ],
     );
 

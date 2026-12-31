@@ -1,4 +1,5 @@
 //! Visible item feedback, rows, grid labels, empty-state and scrollbars.
+use luciddesk_window::control_style as icon;
 use super::{
     Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, list::List,
     viewport::Viewport,
@@ -285,9 +286,9 @@ impl Frame<'_, '_> {
             target.fill_rounded_rect(&RoundedRect::uniform(badge, 20.0), &*badge_fill);
             target.clipped_icon(
                 if model.folder.is_some() {
-                    "\u{e8b7}"
+                    icon::FOLDER
                 } else {
-                    "\u{e8f1}"
+                    icon::LIBRARY_ICON
                 },
                 &self.formats.empty_icon,
                 &badge,

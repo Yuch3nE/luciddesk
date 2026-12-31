@@ -58,8 +58,6 @@ impl Formats {
             .metrics()
             .width_including_trailing_whitespace;
         }
-        let icon_family = fonts::icon_family();
-        let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
             key,
             labels: canvas::label_format(
@@ -79,10 +77,10 @@ impl Formats {
             family,
             size,
             column_label_widths,
-            sort_icons: glyph_format(10.0)?,
-            icons: glyph_format(14.0)?,
+            sort_icons: fonts::icon_format(10.0)?,
+            icons: fonts::icon_format(14.0)?,
             folder_title_emoji: OnceCell::new(),
-            empty_icon: glyph_format(18.0)?,
+            empty_icon: fonts::icon_format(18.0)?,
         })
     }
 }

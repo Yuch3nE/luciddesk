@@ -1,5 +1,6 @@
 //! Paint the same tab geometry used by hit testing, without looking up
 //! each visible title in the model again.
+use luciddesk_window::control_style as icon;
 use super::{
     ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, header::Header,
     tabview,
@@ -423,10 +424,10 @@ impl Frame<'_, '_> {
             );
         };
         if left {
-            draw(0.0, "\u{e76b}");
+            draw(0.0, icon::CHEVRON_LEFT);
         }
         if right {
-            draw((right_edge - 2.0).min(self.width - 10.0), "\u{e76c}");
+            draw((right_edge - 2.0).min(self.width - 10.0), icon::CHEVRON_RIGHT);
         }
         Ok(())
     }

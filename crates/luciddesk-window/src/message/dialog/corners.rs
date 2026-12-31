@@ -1,11 +1,11 @@
 //! Blend the partially covered dialog corner pixels with the desktop.
 //! The owner still handles native child controls and all input.
 use super::material;
+use crate::interop::bitmap;
 use crate::control_style::ElevationGradient;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT, RECT, SIZE},
-    Graphics::Gdi::*,
+    Foundation::{HWND, POINT, RECT},
     UI::WindowsAndMessaging::*,
 };
 
@@ -118,12 +118,6 @@ impl Corners {
                 right: width,
                 bottom: height,
             };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: opacity,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
             for (index, hwnd) in windows.into_iter().enumerate() {
                 let bottom = index >= 2;
                 let right = index % 2 != 0;
@@ -136,27 +130,12 @@ impl Corners {
                 if !surface_dirty {
                     // During reveal/dismiss slide and fade, reuse the uploaded corner
                     // bitmaps and update only window position and constant alpha.
-                    if unsafe {
-                        UpdateLayeredWindow(
-                            hwnd,
-                            null_mut(),
-                            &point,
-                            null(),
-                            null_mut(),
-                            null(),
-                            0,
-                            &blend,
-                            ULW_ALPHA,
-                        )
-                    } == 0
-                    {
+                    if !bitmap::present(hwnd, point, opacity, None) {
                         return false;
                     }
                     continue;
                 }
                 let fill = if index == 1 { close_fill } else { [0.0; 4] };
-                let size = SIZE { cx: cap, cy: cap };
-                let origin = POINT::default();
                 if !material::with_dib(null_mut(), cap, cap, |dib| {
                     for (row, pixels) in dib.pixels().chunks_exact_mut(cap as usize).enumerate() {
                         let py = (y + row as i32) as f32 + 0.5;
@@ -168,19 +147,7 @@ impl Corners {
                                 fringe_pixel(distance, surface[usize::from(bottom)], fill, rim);
                         }
                     }
-                    unsafe {
-                        UpdateLayeredWindow(
-                            hwnd,
-                            null_mut(),
-                            &point,
-                            &size,
-                            dib.dc,
-                            &origin,
-                            0,
-                            &blend,
-                            ULW_ALPHA,
-                        ) != 0
-                    }
+                    bitmap::present(hwnd, point, opacity, Some(dib))
                 }) {
                     return false;
                 }

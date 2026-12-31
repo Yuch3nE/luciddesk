@@ -1,4 +1,5 @@
 //! Modeless per-panel settings using the main settings window frame and controls.
+use luciddesk_window::control_style as icon;
 use super::*;
 use crate::pane::window::common;
 use luciddesk_core::PaneOptions;
@@ -11,10 +12,10 @@ const LAYOUT_TAB: usize = 1;
 const THEME_TAB: usize = 2;
 const TEXT_TAB: usize = 3;
 const TABS: [(&str, &str); 4] = [
-    ("panel-general", "\u{e713}"),
-    ("ui-panel-layout", "\u{f0e2}"),
-    ("ui-theme-materials", "\u{e790}"),
-    ("panel-title-text", "\u{e8d2}"),
+    ("panel-general", icon::SETTINGS_ICON),
+    ("ui-panel-layout", icon::LAYOUT_ICON),
+    ("ui-theme-materials", icon::THEME_ICON),
+    ("panel-title-text", icon::FONT_ICON),
 ];
 const COLORS: usize = TABS.len();
 
@@ -679,7 +680,7 @@ fn build_scene(
         nav_width - 2.0 * Tokens::GAP, 1.0,
     ));
     s.control(
-        ControlKind::Navigation("\u{e777}"),
+        ControlKind::Navigation(icon::RESET_ICON),
         Rect::from_xywh(Tokens::NAV_LEFT, reset_y, nav_width, NavigationItem::HEIGHT),
         reset,
         Action::Change(Event::PanelResetSettings(target)),
@@ -1941,7 +1942,7 @@ mod tests {
                     let button = scene.controls.iter().find(|c| {
                         matches!(c.action, Action::Change(Event::PanelResetSettings(id)) if id == target)
                     }).unwrap();
-                    assert!(matches!(button.kind, ControlKind::Navigation("\u{e777}")));
+                    assert!(matches!(button.kind, ControlKind::Navigation(icon::RESET_ICON)));
                     assert_eq!(height - button.bounds.bottom, 2.0 * Tokens::GAP);
                     assert_eq!(button.bounds.left, Tokens::NAV_LEFT);
                     assert_eq!(button.bounds.top - divider.top, Tokens::GAP);

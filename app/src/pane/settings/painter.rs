@@ -294,7 +294,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
                 }
             }
             widgets::Alignment::ActionIcon => {
-                let label = if label == fonts::DRAG_HANDLE_ICON {
+                let label = if label == style::DRAG_HANDLE_ICON {
                     let layout = self
                         .painter
                         .drag_handle
@@ -306,7 +306,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
                     }) {
                         return;
                     }
-                    fonts::DRAG_HANDLE_FALLBACK
+                    style::DRAG_HANDLE_FALLBACK
                 } else {
                     label
                 };
@@ -405,9 +405,7 @@ impl Painter {
         let label = |size, weight, alignment, wrapping| {
             canvas::label_format(&family, size, weight, alignment, wrapping, None)
         };
-        let icon = |size| {
-            canvas::label_format(super::super::fonts::icon_family(), size, 400, Center, NoWrap, None)
-        };
+        let icon = fonts::icon_format;
         // Scene labels index this table by Tokens. Roles that differ only in
         // color can share the same immutable DirectWrite format.
         let inline = label(12.0, 400, Leading, NoWrap)?;
@@ -428,7 +426,7 @@ impl Painter {
             status.clone(), // STATUS_ERROR
             label(widgets::NeutralPill::TEXT_SIZE, widgets::NeutralPill::TEXT_WEIGHT, Center, NoWrap)?,
             label(13.0, 400, Leading, NoWrap)?,
-            icon(12.0)?,
+            canvas::glyph_format(fonts::icon_family(), 12.0, Center)?, // Native caption buttons
             label(Tokens::SECTION_TITLE_SIZE, 600, Leading, Wrap)?,
             label(12.0, 400, Trailing, NoWrap)?,
             label(SectionHeader::TITLE_SIZE, SectionHeader::TITLE_WEIGHT.0, Leading, Wrap)?,
@@ -1223,7 +1221,7 @@ impl Painter {
                                 SC_MINIMIZE => "\u{e921}",
                                 SC_MAXIMIZE => "\u{e922}",
                                 SC_RESTORE => "\u{e923}",
-                                SC_CLOSE => "\u{e8bb}",
+                                SC_CLOSE => style::CLOSE_ICON,
                                 _ => "",
                             };
                             t.clipped_icon(glyph, &self.formats[Tokens::CAPTION_ICON], &c.bounds, brush);
@@ -1286,7 +1284,7 @@ impl Painter {
                         || grip_canvas.motion.hover.is_some_and(|value| value > 0.0));
                     grip_canvas.brushes[Tone::Ink as usize] = if active { ink } else { muted };
                     InlineControl::Icon {
-                        glyph: fonts::DRAG_HANDLE_ICON,
+                        glyph: style::DRAG_HANDLE_ICON,
                         selected: index.is_some() && (s.rule_grip_pressed == index || s.floating_rule == index),
                     }
                     .paint(
@@ -1544,8 +1542,8 @@ impl Painter {
                             &local(12.0, 0.0, preview::PANEL_WIDTH - 64.0, 30.0),
                             preview_ink.as_ref(),
                         );
-                        for (glyph, offset) in [(style::CHEVRON_DOWN, 48.0), ("\u{e712}", 26.0)] {
-                            t.clipped_icon(glyph, &self.formats[Tokens::CAPTION_ICON],
+                        for (glyph, offset) in [(style::CHEVRON_DOWN, 48.0), (style::MORE_ICON, 26.0)] {
+                            t.clipped_icon(glyph, &self.formats[4],
                                 &local(preview::PANEL_WIDTH - offset, 0.0, 20.0, 30.0), preview_ink.as_ref());
                         }
 

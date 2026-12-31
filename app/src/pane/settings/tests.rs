@@ -3809,10 +3809,8 @@ fn grouped_navigation_keeps_routes_selection_and_scrolling_in_all_languages() {
         crate::i18n::with_locale(locale, || {
             let entries = layout::navigation();
             for entry in &entries {
-                for glyph in entry.icon.chars() {
-                    assert!(super::super::fonts::ICON_GLYPHS.contains(&(glyph as u32)),
-                        "Navigation icon missing from font coverage check: {}", entry.label);
-                }
+                assert!(luciddesk_window::control_style::ICON_GLYPHS.contains(&entry.icon),
+                    "Navigation icon missing from font coverage check: {}", entry.label);
             }
             let builtin: Vec<_> = entries.iter().filter_map(|entry| match entry.action {
                 Action::Page(id) if id != 15 => Some(id), _ => None,

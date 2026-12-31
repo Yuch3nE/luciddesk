@@ -27214,6 +27214,8 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_BITMAP_INTERPOLATION_MODE(pub i32);
+                pub const D2D1_BITMAP_INTERPOLATION_MODE_LINEAR: D2D1_BITMAP_INTERPOLATION_MODE =
+                    D2D1_BITMAP_INTERPOLATION_MODE(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_BITMAP_OPTIONS(pub i32);
@@ -37616,6 +37618,12 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct DWRITE_FONT_FACE_TYPE(pub i32);
+                pub const DWRITE_FONT_FACE_TYPE_CFF: DWRITE_FONT_FACE_TYPE =
+                    DWRITE_FONT_FACE_TYPE(0);
+                pub const DWRITE_FONT_FACE_TYPE_OPENTYPE_COLLECTION: DWRITE_FONT_FACE_TYPE =
+                    DWRITE_FONT_FACE_TYPE(2);
+                pub const DWRITE_FONT_FACE_TYPE_TRUETYPE: DWRITE_FONT_FACE_TYPE =
+                    DWRITE_FONT_FACE_TYPE(1);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct DWRITE_FONT_FEATURE {
@@ -39693,16 +39701,127 @@ pub mod Windows {
                     IDWriteLocalizedStrings,
                     windows_core::IUnknown
                 );
+                impl IDWriteLocalizedStrings {
+                    pub unsafe fn GetCount(&self) -> u32 {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetCount)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                    pub unsafe fn FindLocaleName<P0>(
+                        &self,
+                        localename: P0,
+                        index: *mut u32,
+                        exists: *mut windows_core::BOOL,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).FindLocaleName)(
+                                windows_core::Interface::as_raw(self),
+                                localename.param().abi(),
+                                index as _,
+                                exists as _,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetLocaleNameLength(
+                        &self,
+                        index: u32,
+                    ) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetLocaleNameLength)(
+                                windows_core::Interface::as_raw(self),
+                                index,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetLocaleName(
+                        &self,
+                        index: u32,
+                        localename: &mut [u16],
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetLocaleName)(
+                                windows_core::Interface::as_raw(self),
+                                index,
+                                core::mem::transmute(localename.as_mut_ptr()),
+                                localename.len().try_into().unwrap(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetStringLength(&self, index: u32) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetStringLength)(
+                                windows_core::Interface::as_raw(self),
+                                index,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetString(
+                        &self,
+                        index: u32,
+                        stringbuffer: &mut [u16],
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetString)(
+                                windows_core::Interface::as_raw(self),
+                                index,
+                                core::mem::transmute(stringbuffer.as_mut_ptr()),
+                                stringbuffer.len().try_into().unwrap(),
+                            )
+                            .ok()
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct IDWriteLocalizedStrings_Vtbl {
                     pub base__: windows_core::IUnknown_Vtbl,
-                    GetCount: usize,
-                    FindLocaleName: usize,
-                    GetLocaleNameLength: usize,
-                    GetLocaleName: usize,
-                    GetStringLength: usize,
-                    GetString: usize,
+                    pub GetCount: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+                    pub FindLocaleName: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::PCWSTR,
+                        *mut u32,
+                        *mut windows_core::BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetLocaleNameLength: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetLocaleName: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        windows_core::PWSTR,
+                        u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetStringLength: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetString: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        windows_core::PWSTR,
+                        u32,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 unsafe impl Send for IDWriteLocalizedStrings {}
                 unsafe impl Sync for IDWriteLocalizedStrings {}
@@ -43172,55 +43291,6 @@ pub mod Windows {
                     unsafe { CreateFontIndirectW(lplf) }
                 }
                 #[inline]
-                pub unsafe fn CreateFontW<P13>(
-                    cheight: i32,
-                    cwidth: i32,
-                    cescapement: i32,
-                    corientation: i32,
-                    cweight: i32,
-                    bitalic: u32,
-                    bunderline: u32,
-                    bstrikeout: u32,
-                    icharset: FONT_CHARSET,
-                    ioutprecision: FONT_OUTPUT_PRECISION,
-                    iclipprecision: FONT_CLIP_PRECISION,
-                    iquality: FONT_QUALITY,
-                    ipitchandfamily: u32,
-                    pszfacename: P13,
-                ) -> HFONT
-                where
-                    P13: windows_core::Param<windows_core::PCWSTR>,
-                {
-                    windows_core::link!("gdi32.dll" "system" fn CreateFontW(cheight : i32, cwidth : i32, cescapement : i32, corientation : i32, cweight : i32, bitalic : u32, bunderline : u32, bstrikeout : u32, icharset : u32, ioutprecision : u32, iclipprecision : u32, iquality : u32, ipitchandfamily : u32, pszfacename : windows_core::PCWSTR) -> HFONT);
-                    unsafe {
-                        CreateFontW(
-                            cheight,
-                            cwidth,
-                            cescapement,
-                            corientation,
-                            cweight,
-                            bitalic,
-                            bunderline,
-                            bstrikeout,
-                            icharset.0 as _,
-                            ioutprecision.0 as _,
-                            iclipprecision.0 as _,
-                            iquality.0 as _,
-                            ipitchandfamily,
-                            pszfacename.param().abi(),
-                        )
-                    }
-                }
-                #[inline]
-                pub unsafe fn CreatePen(
-                    istyle: PEN_STYLE,
-                    cwidth: i32,
-                    color: super::super::Foundation::COLORREF,
-                ) -> HPEN {
-                    windows_core::link!("gdi32.dll" "system" fn CreatePen(istyle : PEN_STYLE, cwidth : i32, color : super::super::Foundation::COLORREF) -> HPEN);
-                    unsafe { CreatePen(istyle, cwidth, color) }
-                }
-                #[inline]
                 pub unsafe fn CreateRectRgn(x1: i32, y1: i32, x2: i32, y2: i32) -> HRGN {
                     windows_core::link!("gdi32.dll" "system" fn CreateRectRgn(x1 : i32, y1 : i32, x2 : i32, y2 : i32) -> HRGN);
                     unsafe { CreateRectRgn(x1, y1, x2, y2) }
@@ -43309,17 +43379,6 @@ pub mod Windows {
                     }
                 }
                 #[inline]
-                pub unsafe fn EnumFontFamiliesExW(
-                    hdc: HDC,
-                    lplogfont: *const LOGFONTW,
-                    lpproc: FONTENUMPROCW,
-                    lparam: super::super::Foundation::LPARAM,
-                    dwflags: u32,
-                ) -> i32 {
-                    windows_core::link!("gdi32.dll" "system" fn EnumFontFamiliesExW(hdc : HDC, lplogfont : *const LOGFONTW, lpproc : FONTENUMPROCW, lparam : super::super::Foundation::LPARAM, dwflags : u32) -> i32);
-                    unsafe { EnumFontFamiliesExW(hdc, lplogfont, lpproc, lparam, dwflags) }
-                }
-                #[inline]
                 pub unsafe fn EnumObjects(
                     hdc: HDC,
                     ntype: OBJ_TYPE,
@@ -43328,34 +43387,6 @@ pub mod Windows {
                 ) -> i32 {
                     windows_core::link!("gdi32.dll" "system" fn EnumObjects(hdc : HDC, ntype : OBJ_TYPE, lpfunc : GOBJENUMPROC, lparam : super::super::Foundation::LPARAM) -> i32);
                     unsafe { EnumObjects(hdc, ntype, lpfunc, lparam) }
-                }
-                #[inline]
-                pub unsafe fn ExtTextOutW<P5>(
-                    hdc: HDC,
-                    x: i32,
-                    y: i32,
-                    options: ETO_OPTIONS,
-                    lprect: Option<*const super::super::Foundation::RECT>,
-                    lpstring: P5,
-                    c: u32,
-                    lpdx: Option<*const i32>,
-                ) -> windows_core::BOOL
-                where
-                    P5: windows_core::Param<windows_core::PCWSTR>,
-                {
-                    windows_core::link!("gdi32.dll" "system" fn ExtTextOutW(hdc : HDC, x : i32, y : i32, options : ETO_OPTIONS, lprect : *const super::super::Foundation::RECT, lpstring : windows_core::PCWSTR, c : u32, lpdx : *const i32) -> windows_core::BOOL);
-                    unsafe {
-                        ExtTextOutW(
-                            hdc,
-                            x,
-                            y,
-                            options,
-                            lprect.unwrap_or(core::mem::zeroed()) as _,
-                            lpstring.param().abi(),
-                            c,
-                            lpdx.unwrap_or(core::mem::zeroed()) as _,
-                        )
-                    }
                 }
                 #[inline]
                 pub unsafe fn FillRect(
@@ -43385,43 +43416,6 @@ pub mod Windows {
                 pub unsafe fn GetDCBrushColor(hdc: HDC) -> super::super::Foundation::COLORREF {
                     windows_core::link!("gdi32.dll" "system" fn GetDCBrushColor(hdc : HDC) -> super::super::Foundation::COLORREF);
                     unsafe { GetDCBrushColor(hdc) }
-                }
-                #[inline]
-                pub unsafe fn GetGlyphIndicesW<P1>(
-                    hdc: HDC,
-                    lpstr: P1,
-                    c: i32,
-                    pgi: *mut u16,
-                    fl: u32,
-                ) -> u32
-                where
-                    P1: windows_core::Param<windows_core::PCWSTR>,
-                {
-                    windows_core::link!("gdi32.dll" "system" fn GetGlyphIndicesW(hdc : HDC, lpstr : windows_core::PCWSTR, c : i32, pgi : *mut u16, fl : u32) -> u32);
-                    unsafe { GetGlyphIndicesW(hdc, lpstr.param().abi(), c, pgi as _, fl) }
-                }
-                #[inline]
-                pub unsafe fn GetGlyphOutlineW(
-                    hdc: HDC,
-                    uchar: u32,
-                    fuformat: GET_GLYPH_OUTLINE_FORMAT,
-                    lpgm: *mut GLYPHMETRICS,
-                    cjbuffer: u32,
-                    pvbuffer: Option<*mut core::ffi::c_void>,
-                    lpmat2: *const MAT2,
-                ) -> u32 {
-                    windows_core::link!("gdi32.dll" "system" fn GetGlyphOutlineW(hdc : HDC, uchar : u32, fuformat : GET_GLYPH_OUTLINE_FORMAT, lpgm : *mut GLYPHMETRICS, cjbuffer : u32, pvbuffer : *mut core::ffi::c_void, lpmat2 : *const MAT2) -> u32);
-                    unsafe {
-                        GetGlyphOutlineW(
-                            hdc,
-                            uchar,
-                            fuformat,
-                            lpgm as _,
-                            cjbuffer,
-                            pvbuffer.unwrap_or(core::mem::zeroed()) as _,
-                            lpmat2,
-                        )
-                    }
                 }
                 #[inline]
                 pub unsafe fn GetMonitorInfoW(
@@ -43592,19 +43586,6 @@ pub mod Windows {
                     unsafe { ReleaseDC(hwnd.unwrap_or(core::mem::zeroed()) as _, hdc) }
                 }
                 #[inline]
-                pub unsafe fn RoundRect(
-                    hdc: HDC,
-                    left: i32,
-                    top: i32,
-                    right: i32,
-                    bottom: i32,
-                    width: i32,
-                    height: i32,
-                ) -> windows_core::BOOL {
-                    windows_core::link!("gdi32.dll" "system" fn RoundRect(hdc : HDC, left : i32, top : i32, right : i32, bottom : i32, width : i32, height : i32) -> windows_core::BOOL);
-                    unsafe { RoundRect(hdc, left, top, right, bottom, width, height) }
-                }
-                #[inline]
                 pub unsafe fn ScreenToClient(
                     hwnd: super::super::Foundation::HWND,
                     lppoint: *mut super::super::Foundation::POINT,
@@ -43626,11 +43607,6 @@ pub mod Windows {
                     unsafe { SetBkColor(hdc, color) }
                 }
                 #[inline]
-                pub unsafe fn SetBkMode(hdc: HDC, mode: BACKGROUND_MODE) -> i32 {
-                    windows_core::link!("gdi32.dll" "system" fn SetBkMode(hdc : HDC, mode : i32) -> i32);
-                    unsafe { SetBkMode(hdc, mode.0 as _) }
-                }
-                #[inline]
                 pub unsafe fn SetDCBrushColor(
                     hdc: HDC,
                     color: super::super::Foundation::COLORREF,
@@ -43648,11 +43624,6 @@ pub mod Windows {
                 ) -> windows_core::BOOL {
                     windows_core::link!("gdi32.dll" "system" fn SetRectRgn(hrgn : HRGN, left : i32, top : i32, right : i32, bottom : i32) -> windows_core::BOOL);
                     unsafe { SetRectRgn(hrgn, left, top, right, bottom) }
-                }
-                #[inline]
-                pub unsafe fn SetTextAlign(hdc: HDC, align: TEXT_ALIGN_OPTIONS) -> u32 {
-                    windows_core::link!("gdi32.dll" "system" fn SetTextAlign(hdc : HDC, align : TEXT_ALIGN_OPTIONS) -> u32);
-                    unsafe { SetTextAlign(hdc, align) }
                 }
                 #[inline]
                 pub unsafe fn SetTextColor(
@@ -43707,9 +43678,6 @@ pub mod Windows {
                 pub const AC_SRC_ALPHA: u32 = 1;
                 pub const AC_SRC_OVER: u32 = 0;
                 pub const ANTIALIASED_QUALITY: FONT_QUALITY = FONT_QUALITY(4);
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct BACKGROUND_MODE(pub u32);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
                 pub struct BITMAP {
@@ -43812,73 +43780,10 @@ pub mod Windows {
                     }
                 }
                 pub const DT_CALCRECT: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(1024);
-                pub const DT_CENTER: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(1);
                 pub const DT_EDITCONTROL: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(8192);
-                pub const DT_END_ELLIPSIS: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(32768);
-                pub const DT_LEFT: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(0);
                 pub const DT_NOPREFIX: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(2048);
-                pub const DT_SINGLELINE: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(32);
-                pub const DT_VCENTER: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(4);
                 pub const DT_WORDBREAK: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(16);
                 pub const ERROR: i32 = 0;
-                pub const ETO_CLIPPED: ETO_OPTIONS = ETO_OPTIONS(4);
-                pub const ETO_GLYPH_INDEX: ETO_OPTIONS = ETO_OPTIONS(16);
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct ETO_OPTIONS(pub u32);
-                impl ETO_OPTIONS {
-                    pub const fn contains(&self, other: Self) -> bool {
-                        self.0 & other.0 == other.0
-                    }
-                }
-                impl core::ops::BitOr for ETO_OPTIONS {
-                    type Output = Self;
-                    fn bitor(self, other: Self) -> Self {
-                        Self(self.0 | other.0)
-                    }
-                }
-                impl core::ops::BitAnd for ETO_OPTIONS {
-                    type Output = Self;
-                    fn bitand(self, other: Self) -> Self {
-                        Self(self.0 & other.0)
-                    }
-                }
-                impl core::ops::BitOrAssign for ETO_OPTIONS {
-                    fn bitor_assign(&mut self, other: Self) {
-                        self.0.bitor_assign(other.0);
-                    }
-                }
-                impl core::ops::BitAndAssign for ETO_OPTIONS {
-                    fn bitand_assign(&mut self, other: Self) {
-                        self.0.bitand_assign(other.0);
-                    }
-                }
-                impl core::ops::Not for ETO_OPTIONS {
-                    type Output = Self;
-                    fn not(self) -> Self {
-                        Self(self.0.not())
-                    }
-                }
-                pub const FF_DECORATIVE: FONT_FAMILY = FONT_FAMILY(80);
-                pub const FF_DONTCARE: FONT_FAMILY = FONT_FAMILY(0);
-                pub const FF_MODERN: FONT_FAMILY = FONT_FAMILY(48);
-                pub const FF_ROMAN: FONT_FAMILY = FONT_FAMILY(16);
-                pub const FF_SCRIPT: FONT_FAMILY = FONT_FAMILY(64);
-                pub const FF_SWISS: FONT_FAMILY = FONT_FAMILY(32);
-                #[repr(C)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct FIXED {
-                    pub fract: u16,
-                    pub value: i16,
-                }
-                pub type FONTENUMPROCW = Option<
-                    unsafe extern "system" fn(
-                        param0: *const LOGFONTW,
-                        param1: *const TEXTMETRICW,
-                        param2: u32,
-                        param3: super::super::Foundation::LPARAM,
-                    ) -> i32,
-                >;
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct FONT_CHARSET(pub u8);
@@ -43920,9 +43825,6 @@ pub mod Windows {
                 }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct FONT_FAMILY(pub u8);
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct FONT_OUTPUT_PRECISION(pub u8);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -43931,29 +43833,12 @@ pub mod Windows {
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct FONT_WEIGHT(pub u32);
                 pub const FW_NORMAL: FONT_WEIGHT = FONT_WEIGHT(400);
-                pub const FW_SEMIBOLD: FONT_WEIGHT = FONT_WEIGHT(600);
-                pub const GDI_ERROR: i32 = -1;
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct GDI_REGION_TYPE(pub i32);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct GET_GLYPH_OUTLINE_FORMAT(pub u32);
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct GET_STOCK_OBJECT_FLAGS(pub i32);
-                pub const GGI_MARK_NONEXISTING_GLYPHS: u32 = 1;
-                pub const GGO_GLYPH_INDEX: GET_GLYPH_OUTLINE_FORMAT = GET_GLYPH_OUTLINE_FORMAT(128);
-                pub const GGO_METRICS: GET_GLYPH_OUTLINE_FORMAT = GET_GLYPH_OUTLINE_FORMAT(0);
-                #[repr(C)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct GLYPHMETRICS {
-                    pub gmBlackBoxX: u32,
-                    pub gmBlackBoxY: u32,
-                    pub gmptGlyphOrigin: super::super::Foundation::POINT,
-                    pub gmCellIncX: i16,
-                    pub gmCellIncY: i16,
-                }
                 pub type GOBJENUMPROC = Option<
                     unsafe extern "system" fn(
                         param0: *mut core::ffi::c_void,
@@ -44124,7 +44009,6 @@ pub mod Windows {
                         self.0 == -1 as _ || self.0 == 0 as _
                     }
                 }
-                pub const HOLLOW_BRUSH: GET_STOCK_OBJECT_FLAGS = GET_STOCK_OBJECT_FLAGS(5);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
                 pub struct HPALETTE(pub *mut core::ffi::c_void);
@@ -44152,36 +44036,6 @@ pub mod Windows {
                 impl windows_core::imp::CanInto<HGDIOBJ> for HPALETTE {}
                 impl From<HPALETTE> for HGDIOBJ {
                     fn from(value: HPALETTE) -> Self {
-                        Self(value.0)
-                    }
-                }
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-                pub struct HPEN(pub *mut core::ffi::c_void);
-                impl Default for HPEN {
-                    fn default() -> Self {
-                        Self(core::ptr::null_mut())
-                    }
-                }
-                impl HPEN {
-                    pub fn is_invalid(&self) -> bool {
-                        self.0 == -1 as _ || self.0 == 0 as _
-                    }
-                }
-                impl windows_core::Free for HPEN {
-                    #[inline]
-                    unsafe fn free(&mut self) {
-                        if !self.is_invalid() {
-                            windows_core::link!("gdi32.dll" "system" fn DeleteObject(ho : *mut core::ffi::c_void) -> i32);
-                            unsafe {
-                                DeleteObject(self.0);
-                            }
-                        }
-                    }
-                }
-                impl windows_core::imp::CanInto<HGDIOBJ> for HPEN {}
-                impl From<HPEN> for HGDIOBJ {
-                    fn from(value: HPEN) -> Self {
                         Self(value.0)
                     }
                 }
@@ -44238,14 +44092,6 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
-                #[repr(C)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct MAT2 {
-                    pub eM11: FIXED,
-                    pub eM12: FIXED,
-                    pub eM21: FIXED,
-                    pub eM22: FIXED,
-                }
                 pub type MONITORENUMPROC = Option<
                     unsafe extern "system" fn(
                         param0: HMONITOR,
@@ -44279,7 +44125,6 @@ pub mod Windows {
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct MONITOR_FROM_FLAGS(pub u32);
                 pub const NULLREGION: GDI_REGION_TYPE = GDI_REGION_TYPE(1);
-                pub const NULL_PEN: GET_STOCK_OBJECT_FLAGS = GET_STOCK_OBJECT_FLAGS(8);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct OBJ_TYPE(pub i32);
@@ -44298,43 +44143,6 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct PEN_STYLE(pub i32);
-                impl PEN_STYLE {
-                    pub const fn contains(&self, other: Self) -> bool {
-                        self.0 & other.0 == other.0
-                    }
-                }
-                impl core::ops::BitOr for PEN_STYLE {
-                    type Output = Self;
-                    fn bitor(self, other: Self) -> Self {
-                        Self(self.0 | other.0)
-                    }
-                }
-                impl core::ops::BitAnd for PEN_STYLE {
-                    type Output = Self;
-                    fn bitand(self, other: Self) -> Self {
-                        Self(self.0 & other.0)
-                    }
-                }
-                impl core::ops::BitOrAssign for PEN_STYLE {
-                    fn bitor_assign(&mut self, other: Self) {
-                        self.0.bitor_assign(other.0);
-                    }
-                }
-                impl core::ops::BitAndAssign for PEN_STYLE {
-                    fn bitand_assign(&mut self, other: Self) {
-                        self.0.bitand_assign(other.0);
-                    }
-                }
-                impl core::ops::Not for PEN_STYLE {
-                    type Output = Self;
-                    fn not(self) -> Self {
-                        Self(self.0.not())
-                    }
-                }
-                pub const PS_INSIDEFRAME: PEN_STYLE = PEN_STYLE(6);
                 pub const RDW_ALLCHILDREN: REDRAW_WINDOW_FLAGS = REDRAW_WINDOW_FLAGS(128);
                 pub const RDW_INVALIDATE: REDRAW_WINDOW_FLAGS = REDRAW_WINDOW_FLAGS(1);
                 pub const RDW_UPDATENOW: REDRAW_WINDOW_FLAGS = REDRAW_WINDOW_FLAGS(256);
@@ -44423,12 +44231,9 @@ pub mod Windows {
                     }
                 }
                 pub const SRCCOPY: ROP_CODE = ROP_CODE(13369376);
-                pub const SYMBOL_CHARSET: FONT_CHARSET = FONT_CHARSET(2);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct SYS_COLOR_INDEX(pub i32);
-                pub const TA_BASELINE: TEXT_ALIGN_OPTIONS = TEXT_ALIGN_OPTIONS(24);
-                pub const TA_LEFT: TEXT_ALIGN_OPTIONS = TEXT_ALIGN_OPTIONS(0);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct TEXTMETRICW {
@@ -44452,42 +44257,6 @@ pub mod Windows {
                     pub tmStruckOut: u8,
                     pub tmPitchAndFamily: TMPF_FLAGS,
                     pub tmCharSet: u8,
-                }
-                #[repr(transparent)]
-                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-                pub struct TEXT_ALIGN_OPTIONS(pub u32);
-                impl TEXT_ALIGN_OPTIONS {
-                    pub const fn contains(&self, other: Self) -> bool {
-                        self.0 & other.0 == other.0
-                    }
-                }
-                impl core::ops::BitOr for TEXT_ALIGN_OPTIONS {
-                    type Output = Self;
-                    fn bitor(self, other: Self) -> Self {
-                        Self(self.0 | other.0)
-                    }
-                }
-                impl core::ops::BitAnd for TEXT_ALIGN_OPTIONS {
-                    type Output = Self;
-                    fn bitand(self, other: Self) -> Self {
-                        Self(self.0 & other.0)
-                    }
-                }
-                impl core::ops::BitOrAssign for TEXT_ALIGN_OPTIONS {
-                    fn bitor_assign(&mut self, other: Self) {
-                        self.0.bitor_assign(other.0);
-                    }
-                }
-                impl core::ops::BitAndAssign for TEXT_ALIGN_OPTIONS {
-                    fn bitand_assign(&mut self, other: Self) {
-                        self.0.bitand_assign(other.0);
-                    }
-                }
-                impl core::ops::Not for TEXT_ALIGN_OPTIONS {
-                    type Output = Self;
-                    fn not(self) -> Self {
-                        Self(self.0.not())
-                    }
                 }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -44525,8 +44294,6 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
-                pub const TRANSPARENT: BACKGROUND_MODE = BACKGROUND_MODE(1);
-                pub const TRUETYPE_FONTTYPE: u32 = 4;
             }
             pub mod Imaging {
                 pub const CLSID_WICImagingFactory: windows_core::GUID =

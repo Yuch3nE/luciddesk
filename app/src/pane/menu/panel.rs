@@ -1,5 +1,6 @@
 //! Pane, tab, list-column and monitor commands. The rows and their actions
 //! share IDs and the same view, size and column tables.
+use luciddesk_window::control_style as icon;
 use super::{Entry, check_entry, entry};
 use crate::i18n::text;
 use crate::pane::{Event, GroupModel, ViewMode, columns, tabs};
@@ -156,8 +157,8 @@ pub(in crate::pane) fn pane_entries(
     rows.extend(window_controls(model, topmost));
     rows.push(Entry {
         children: vec![
-            entry(NEW_PANE, text("ui-new-group-panel"), "\u{e710}", ""),
-            entry(NEW_FOLDER, text("ui-new-folder-panel"), "\u{e8f4}", ""),
+            entry(NEW_PANE, text("ui-new-group-panel"), icon::ADD_ICON, ""),
+            entry(NEW_FOLDER, text("ui-new-folder-panel"), icon::NEW_FOLDER_ICON, ""),
         ],
         ..command(50, "ui-new-group")
     });
@@ -261,7 +262,7 @@ pub(super) fn sort_entries(order: Option<(u8, bool)>) -> Vec<Entry> {
             let mut row = check_entry(sort_id(index), columns::label(column), direction.is_some());
             row.trailing_icon_slot = true;
             if let Some((_, descending)) = direction {
-                row.trailing = if descending { "\u{e70d}" } else { "\u{e70e}" }.into();
+                row.trailing = if descending { icon::CHEVRON_DOWN } else { icon::CHEVRON_UP }.into();
             }
             row
         })

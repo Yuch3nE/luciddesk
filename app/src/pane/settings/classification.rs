@@ -1,4 +1,5 @@
 //! In-place editing and persistence for the ordered classification rules.
+use luciddesk_window::control_style as icon;
 use super::*;
 use super::super::animation::{Motion, SETTINGS_DURATION};
 use crate::i18n::text as t;
@@ -103,15 +104,14 @@ impl Template {
     }
 
     fn icon(self) -> &'static str {
-        use luciddesk_window::control_style as style;
         match self {
-            Self::Documents => style::DOCUMENT,
-            Self::Images => style::PHOTO,
-            Self::Videos => "\u{e714}",
-            Self::Audio => "\u{e8d6}",
-            Self::Installers => style::DOWNLOAD_ICON,
-            Self::Archives => style::FOLDER,
-            Self::Shortcuts => style::EXTERNAL_LINK,
+            Self::Documents => icon::DOCUMENT,
+            Self::Images => icon::PHOTO,
+            Self::Videos => icon::VIDEO_ICON,
+            Self::Audio => icon::AUDIO_ICON,
+            Self::Installers => icon::DOWNLOAD_ICON,
+            Self::Archives => icon::FOLDER,
+            Self::Shortcuts => icon::EXTERNAL_LINK,
         }
     }
 
@@ -880,8 +880,8 @@ fn organizer_scene(
     let mut scene = Scene::empty(backdrop, SIDE_MARGIN, TITLE_HEIGHT + body_top - Tokens::GAP);
     if !standalone_organize {
         let labels = [
-            (Tab::Rules, t("organizer-rules"), "\u{e8fd}"),
-            (Tab::Organize, t("classification-run"), "\u{e8b7}"),
+            (Tab::Rules, t("organizer-rules"), icon::RULES_ICON),
+            (Tab::Organize, t("classification-run"), icon::FOLDER),
         ];
         let widths = labels.map(|(_, label, _)| {
             let text = components::text_width(label, Style::TEXT_SIZE).ceil();
@@ -1013,9 +1013,9 @@ fn draw_footer(scene: &mut Scene, width: f32, height: f32, actions: &[(&str, Com
         let kind = if primary {
             ControlKind::PrimaryButton
         } else if action == Command::Run {
-            ControlKind::QuietButton("\u{e72c}")
+            ControlKind::QuietButton(icon::REFRESH_ICON)
         } else if action == Command::OpenRulesSettings {
-            ControlKind::QuietButton("\u{e8fd}")
+            ControlKind::QuietButton(icon::RULES_ICON)
         } else {
             ControlKind::Button
         };

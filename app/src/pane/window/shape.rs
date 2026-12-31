@@ -1,8 +1,5 @@
 //! HWND clipping for custom corners and the legacy host-backdrop accent.
-use windows::{
-    Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
-    core::Owned,
-};
+use luciddesk_window::interop::region;
 use windows_sys::Win32::Foundation::HWND;
 
 #[derive(Default)]
@@ -56,15 +53,12 @@ impl WindowShape {
     }
 
     fn apply(hwnd: HWND, bounds: Option<(i32, i32, i32)>, hidden: bool) -> bool {
-        unsafe {
-            let region = if hidden {
-                gdi::CreateRectRgn(0, 0, 0, 0)
-            } else if let Some((width, height, diameter)) = bounds {
-                gdi::CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
-            } else {
-                return gdi::SetWindowRgn(Window(hwnd), None, true) != 0;
-            };
-            windows::checked::set_window_region(Window(hwnd), Owned::new(region))
+        if hidden {
+            region::clip(hwnd, [0; 4])
+        } else if let Some((width, height, diameter)) = bounds {
+            region::round_rect(hwnd, width, height, diameter)
+        } else {
+            region::clear(hwnd)
         }
     }
 }
@@ -72,6 +66,7 @@ impl WindowShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::{Win32::Foundation::HWND as Window, core::Owned};
     use windows_sys::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
     #[test]

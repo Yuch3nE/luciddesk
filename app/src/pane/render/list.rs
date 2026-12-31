@@ -1,4 +1,5 @@
 //! Column geometry is computed once per frame for headers and rows.
+use luciddesk_window::control_style as icon;
 use super::{Caption, Frame, Glyphs, Rect, Result, RoundedRect, Run};
 use crate::pane::{GroupModel, Item, columns, folder, layout};
 use hashlink::LinkedHashMap;
@@ -189,9 +190,9 @@ impl Frame<'_, '_> {
                 alpha: header_alpha,
                 glyphs: Glyphs::Button {
                     glyph: if model.folder_sort.1 {
-                        "\u{e70d}"
+                        icon::CHEVRON_DOWN
                     } else {
-                        "\u{e70e}"
+                        icon::CHEVRON_UP
                     },
                     format: self.formats.sort_icons.clone(),
                     hover: 0.0,

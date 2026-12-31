@@ -1,5 +1,6 @@
 //! Drawing a menu does not require the desktop pane's icon, text-layer or
 //! scrolling state. Cascades reuse text formats and keep their own GPU cache.
+use luciddesk_window::control_style as icon;
 use super::FlyoutShadow;
 use crate::pane::{assets, canvas, fonts, menu, win11_svg};
 use luciddesk_window::control_style::{Palette, panel_border_gradient};
@@ -40,18 +41,16 @@ impl Formats {
             canvas::label_format(family, size, weight, alignment, WordWrapping::NoWrap, None)
         };
         let win11 = fonts::win11_menu_family();
-        let icon_family = fonts::icon_family();
-        let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
             regular_label: label(&family, size + 1.0, 400, TextAlignment::Leading)?,
             menu_bold: label(&family, size + 1.0, 600, TextAlignment::Leading)?,
             menu_shortcut: label(&family, 12.0, 400, TextAlignment::Trailing)?,
-            menu_icons: glyph_format(12.0)?,
-            action_bar_icons: glyph_format(16.0)?,
+            menu_icons: fonts::icon_format(12.0)?,
+            action_bar_icons: fonts::icon_format(16.0)?,
             win11_menu_label: label(win11, 14.0, 400, TextAlignment::Leading)?,
             win11_menu_shortcut: label(win11, 12.0, 400, TextAlignment::Leading)?,
             win11_action_label: label(win11, 12.0, 400, TextAlignment::Center)?,
-            sort_icons: glyph_format(10.0)?,
+            sort_icons: fonts::icon_format(10.0)?,
         })
     }
 }
@@ -444,7 +443,7 @@ impl FlyoutFrame<'_> {
         let hover_height = if is_win11 { 28.0 } else { row_h - 3.0 };
         let hover_pad = (row_h - hover_height) * 0.5;
         if let Some(buttons) = metrics.scroll_buttons(rows.len()) {
-            for ((y, enabled), glyph) in buttons.into_iter().zip(["\u{e70e}", "\u{e70d}"]) {
+            for ((y, enabled), glyph) in buttons.into_iter().zip([icon::CHEVRON_UP, icon::CHEVRON_DOWN]) {
                 target.clipped_icon(
                     glyph,
                     &fonts.menu_icons,

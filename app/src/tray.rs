@@ -1,4 +1,5 @@
 //! Notification-area entry, owned by the same UI thread as the panes.
+use luciddesk_window::control_style as icon;
 use crate::app_icon::Icon;
 use crate::window_visibility::HiddenWindow;
 use std::{ptr::null_mut, rc::Rc};
@@ -248,26 +249,26 @@ fn menu_entries(state: &MenuState) -> Vec<crate::pane::menu::Entry> {
         rows.push(entry(
             10,
             crate::i18n::text("tray-desktop-disconnected"),
-            "\u{e7ba}",
+            icon::WARNING,
             "",
         ));
         rows.push(entry(0, "", "", ""));
     }
     let (show_label, show_icon) = if state.panels_hidden {
-        (crate::i18n::text("tray-show-hidden-panels"), "\u{e890}")
+        (crate::i18n::text("tray-show-hidden-panels"), icon::PREVIEW_ICON)
     } else {
-        (crate::i18n::text("ui-show-panels"), "\u{e737}")
+        (crate::i18n::text("ui-show-panels"), icon::SHOW_PANELS_ICON)
     };
     rows.push(entry(1, show_label, show_icon, shortcut));
     if state.search_enabled {
-        rows.push(entry(6, crate::i18n::text("tray-search"), "\u{e721}", ""));
+        rows.push(entry(6, crate::i18n::text("tray-search"), icon::SEARCH_ICON, ""));
     }
     rows.extend([
-        entry(9, crate::i18n::text("classification-run"), "\u{e8fd}", ""),
-        entry(7, crate::i18n::text("tray-refresh-all"), "\u{e72c}", ""),
+        entry(9, crate::i18n::text("classification-run"), icon::RULES_ICON, ""),
+        entry(7, crate::i18n::text("tray-refresh-all"), icon::REFRESH_ICON, ""),
         entry(0, "", "", ""),
-        entry(2, crate::i18n::text("ui-new-group-panel"), "\u{e710}", ""),
-        entry(5, crate::i18n::text("ui-new-folder-panel"), "\u{e8f4}", ""),
+        entry(2, crate::i18n::text("ui-new-group-panel"), icon::ADD_ICON, ""),
+        entry(5, crate::i18n::text("ui-new-folder-panel"), icon::NEW_FOLDER_ICON, ""),
         entry(0, "", "", ""),
     ]);
     if let Some(version) = state
@@ -279,14 +280,14 @@ fn menu_entries(state: &MenuState) -> Vec<crate::pane::menu::Entry> {
         rows.push(entry(
             11,
             crate::i18n::format("tray-update-available", &[("version", version.to_owned())]),
-            "\u{e896}",
+            icon::DOWNLOAD_ICON,
             "",
         ));
     }
     rows.extend([
-        entry(4, crate::i18n::text("ui-settings"), "\u{e713}", ""),
+        entry(4, crate::i18n::text("ui-settings"), icon::SETTINGS_ICON, ""),
         entry(0, "", "", ""),
-        entry(3, crate::i18n::text("ui-exit-luciddesk"), "\u{e7e8}", ""),
+        entry(3, crate::i18n::text("ui-exit-luciddesk"), icon::EXIT_ICON, ""),
     ]);
     rows
 }

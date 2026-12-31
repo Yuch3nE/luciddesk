@@ -2,10 +2,6 @@
 use super::*;
 use crate::pane::native_editor::{self, EditFont};
 use windows_sys::wide;
-use windows::{
-    Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
-    core::Owned,
-};
 use windows_sys::Win32::UI::{
     Controls::{EM_SETCUEBANNER, EM_SETSEL},
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -230,11 +226,8 @@ impl Inputs {
                     self.positions[index] = None;
                     continue;
                 }
-                if self.clips[index] != Some(clip) {
-                    let region = Owned::new(gdi::CreateRectRgn(clip[0], clip[1], clip[2], clip[3]));
-                    if windows::checked::set_window_region(Window(hwnd), region) {
-                        self.clips[index] = Some(clip);
-                    }
+                if self.clips[index] != Some(clip) && luciddesk_window::interop::region::clip(hwnd, clip) {
+                    self.clips[index] = Some(clip);
                 }
                 if self.positions[index] != Some(position) {
                     let [x, y, width, height] = position;

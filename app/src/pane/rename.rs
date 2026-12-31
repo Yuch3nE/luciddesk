@@ -9,6 +9,7 @@ use super::{GroupModel, native_editor};
 use luciddesk_core::ShellIdentity;
 use std::{cell::RefCell, rc::Rc};
 use windows::{Win32::Graphics::Gdi as gdi, core::Owned};
+use luciddesk_window::interop::native_edit::{self, EditFont};
 use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -110,7 +111,7 @@ struct Editor {
     identity: ShellIdentity,
     model: Rc<RefCell<GroupModel>>,
     name: Name,
-    font: Owned<gdi::HFONT>,
+    font: EditFont,
     composing: bool,
     finishing: bool,
     title_target: Option<luciddesk_core::PanelId>,
@@ -224,11 +225,8 @@ fn show_editor(
             logical_font.lfHeight = (logical_font.lfHeight as f32
                 * if model.borrow().icon_display.icon_only { 1.0 } else { model.borrow().options.grid_scale / 100.0 }).round() as i32;
         }
-        let font = CreateFontIndirectW(&raw const logical_font);
-        if font.is_null() {
-            return Err(crate::i18n::text("ui-could-not-create-rename-font").into());
-        }
-        let owned_font = Owned::new(gdi::HFONT(font));
+        let owned_font = EditFont::from_logfont(&logical_font)
+            .ok_or_else(|| crate::i18n::text("ui-could-not-create-rename-font").to_string())?;
         let name = Name::new(identity, label);
         let text = wide(&name.text);
         let edit = CreateWindowExW(
@@ -313,7 +311,7 @@ fn show_editor(
         } else {
             model.borrow_mut().renaming = Some(identity.clone());
         }
-        SendMessageW(edit, WM_SETFONT, font as usize, 0);
+        (*pointer).font.apply(edit, false);
         SendMessageW(edit, EM_LIMITTEXT, 255, 0);
         resize(edit, pointer);
         ShowWindow(edit, SW_SHOW);
@@ -361,7 +359,7 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
     let scale = super::window::common::scale(editor.owner);
     let title = editor.title_commit.is_some();
     let list = model.is_list();
-    let (owner, font) = (editor.owner, editor.font.0);
+    let (owner, font) = (editor.owner, editor.font.handle());
     let (origin, width, height) = if title {
         let bounds = model.title_edit_bounds(client.right as f32 / scale, editor.title_target);
         drop(model);
@@ -392,7 +390,7 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
         let (width, height) = if list {
             (maximum.max(24), ((super::layout::LIST_ROW - 4.0) * scale).round() as i32)
         } else {
-            unsafe { icon_editor_size(edit, font, maximum) }
+            icon_editor_size(edit, font, maximum)
         };
         let origin = POINT {
             x: ((center - width as f32 / 2.0).round() as i32).clamp(0, (client.right - width).max(0)),
@@ -406,15 +404,10 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
         return;
     }
     unsafe {
-        let dc = GetDC(edit);
-        let old = SelectObject(dc, font);
-        let mut metrics = TEXTMETRICW::default();
-        GetTextMetricsW(dc, &raw mut metrics);
-        SelectObject(dc, old);
-        ReleaseDC(edit, dc);
+        let line_height = native_edit::line_height(edit, font).unwrap_or(1);
         let padding = if title { (8.0 * scale).min(width as f32 * 0.15) } else { 6.0 * scale };
         let padding = padding.round() as i32;
-        let top = ((height - metrics.tmHeight) / 2).max(1);
+        let top = ((height - line_height) / 2).max(1);
         let format = RECT {
             left: padding,
             top,
@@ -427,34 +420,11 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
 }
 
 // Only icon labels wrap and grow with the text entered by the user.
-unsafe fn icon_editor_size(edit: HWND, font: HFONT, maximum: i32) -> (i32, i32) {
-    unsafe {
-        let dc = GetDC(edit);
-        let old = SelectObject(dc, font);
-        let mut metrics = TEXTMETRICW::default();
-        GetTextMetricsW(dc, &raw mut metrics);
-        let mut value = wide(text(edit));
-        let mut bounds = RECT {
-            right: (maximum - 8).max(12),
-            bottom: 4096,
-            ..Default::default()
-        };
-        DrawTextW(
-            dc,
-            value.as_mut_ptr(),
-            -1,
-            &raw mut bounds,
-            DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX,
-        );
-        SelectObject(dc, old);
-        ReleaseDC(edit, dc);
-        let width = (bounds.right - bounds.left + 8).clamp(24, maximum.max(24));
-        let height = (bounds.bottom - bounds.top)
-            .max(metrics.tmHeight)
-            .min(metrics.tmHeight.max(1) * 6)
-            + 4;
-        (width, height)
-    }
+fn icon_editor_size(edit: HWND, font: HFONT, maximum: i32) -> (i32, i32) {
+    let value: Vec<_> = text(edit).encode_utf16().collect();
+    let (width, height, line) = native_edit::wrapped_extent(edit, font, &value, (maximum - 8).max(12))
+        .unwrap_or((maximum - 8, 16, 16));
+    ((width + 8).clamp(24, maximum.max(24)), height.clamp(line, line * 6) + 4)
 }
 
 unsafe fn set_title_invalid(edit: HWND, pointer: *mut Editor, invalid: bool) {
@@ -708,10 +678,7 @@ unsafe extern "system" fn owner_proc(
         appearance.filter(|_| msg == WM_CTLCOLOREDIT && lp == edit as isize)
     {
         let (fg, bg) = title_colors(light_text);
-        unsafe {
-            SetTextColor(wp as HDC, fg);
-            SetBkColor(wp as HDC, bg);
-        }
+        native_edit::set_colors(wp as HDC, fg, bg);
         return background as isize;
     }
     if appearance.is_some() && !edit.is_null() {

@@ -14,8 +14,7 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Gdi::{
-        COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, GetSysColor, GetTextMetricsW, HDC, LOGFONTW,
-        SelectObject, TEXTMETRICW,
+        COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, GetSysColor, HDC, LOGFONTW,
     },
     UI::{Controls::*, WindowsAndMessaging::*},
 };
@@ -242,13 +241,8 @@ fn point(packed: isize) -> (i32, i32) {
 }
 
 unsafe fn line_height(edit: HWND, dc: HDC) -> f32 {
-    unsafe {
-        let previous_font = SelectObject(dc, SendMessageW(edit, WM_GETFONT, 0, 0) as _);
-        let mut metrics = TEXTMETRICW::default();
-        GetTextMetricsW(dc, &raw mut metrics);
-        SelectObject(dc, previous_font);
-        metrics.tmHeight.max(1) as f32
-    }
+    let font = unsafe { SendMessageW(edit, WM_GETFONT, 0, 0) as _ };
+    luciddesk_window::interop::native_edit::line_height_on(dc, font).unwrap_or(1) as f32
 }
 
 fn color(rgb: u32) -> D2D1_COLOR_F {

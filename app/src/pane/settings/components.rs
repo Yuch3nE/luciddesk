@@ -1078,21 +1078,21 @@ impl<'a> SettingsForm<'a> {
             (
                 BadgeTone::Success,
                 Tokens::STATUS_PILL_GOOD,
-                "\u{e8fd}",
+                style::RULES_ICON,
                 crate::i18n::text("classification-status-enabled").to_owned(),
             )
         } else if auto_organize {
             (
                 BadgeTone::Accent,
                 Tokens::STATUS_PILL_ACCENT,
-                "\u{e8fd}",
+                style::RULES_ICON,
                 crate::i18n::text("classification-status-enabled").to_owned(),
             )
         } else {
             (
                 BadgeTone::Neutral,
                 Tokens::STATUS_PILL_NEUTRAL,
-                "\u{e8fd}",
+                style::RULES_ICON,
                 crate::i18n::text("classification-status-manual").to_owned(),
             )
         };

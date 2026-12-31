@@ -189,8 +189,6 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn CreateCompatibleDC(hdc : HDC) -> HDC);
                 windows_link::link!("gdi32.dll" "system" fn CreateDIBSection(hdc : HDC, pbmi : *const BITMAPINFO, usage : DIB_USAGE, ppvbits : *mut *mut core::ffi::c_void, hsection : super::super::Foundation::HANDLE, offset : u32) -> HBITMAP);
                 windows_link::link!("gdi32.dll" "system" fn CreateFontIndirectW(lplf : *const LOGFONTW) -> HFONT);
-                windows_link::link!("gdi32.dll" "system" fn CreateFontW(cheight : i32, cwidth : i32, cescapement : i32, corientation : i32, cweight : i32, bitalic : u32, bunderline : u32, bstrikeout : u32, icharset : u32, ioutprecision : u32, iclipprecision : u32, iquality : u32, ipitchandfamily : u32, pszfacename : crate::core::PCWSTR) -> HFONT);
-                windows_link::link!("gdi32.dll" "system" fn CreatePen(istyle : PEN_STYLE, cwidth : i32, color : super::super::Foundation::COLORREF) -> HPEN);
                 windows_link::link!("gdi32.dll" "system" fn CreateRectRgn(x1 : i32, y1 : i32, x2 : i32, y2 : i32) -> HRGN);
                 windows_link::link!("gdi32.dll" "system" fn CreateSolidBrush(color : super::super::Foundation::COLORREF) -> HBRUSH);
                 windows_link::link!("gdi32.dll" "system" fn DeleteDC(hdc : HDC) -> crate::core::BOOL);
@@ -199,17 +197,12 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn Ellipse(hdc : HDC, left : i32, top : i32, right : i32, bottom : i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EndPaint(hwnd : super::super::Foundation::HWND, lppaint : *const PAINTSTRUCT) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumDisplayMonitors(hdc : HDC, lprcclip : *const super::super::Foundation::RECT, lpfnenum : MONITORENUMPROC, dwdata : super::super::Foundation::LPARAM) -> crate::core::BOOL);
-                windows_link::link!("gdi32.dll" "system" fn EnumFontFamiliesExW(hdc : HDC, lplogfont : *const LOGFONTW, lpproc : FONTENUMPROCW, lparam : super::super::Foundation::LPARAM, dwflags : u32) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn EnumObjects(hdc : HDC, ntype : OBJ_TYPE, lpfunc : GOBJENUMPROC, lparam : super::super::Foundation::LPARAM) -> i32);
-                windows_link::link!("gdi32.dll" "system" fn ExtTextOutW(hdc : HDC, x : i32, y : i32, options : ETO_OPTIONS, lprect : *const super::super::Foundation::RECT, lpstring : crate::core::PCWSTR, c : u32, lpdx : *const i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn FillRect(hdc : HDC, lprc : *const super::super::Foundation::RECT, hbr : HBRUSH) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn GdiFlush() -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn GetBkColor(hdc : HDC) -> super::super::Foundation::COLORREF);
                 windows_link::link!("user32.dll" "system" fn GetDC(hwnd : super::super::Foundation::HWND) -> HDC);
                 windows_link::link!("gdi32.dll" "system" fn GetDCBrushColor(hdc : HDC) -> super::super::Foundation::COLORREF);
-                windows_link::link!("gdi32.dll" "system" fn GetDIBits(hdc : HDC, hbm : HBITMAP, start : u32, clines : u32, lpvbits : *mut core::ffi::c_void, lpbmi : *mut BITMAPINFO, usage : DIB_USAGE) -> i32);
-                windows_link::link!("gdi32.dll" "system" fn GetGlyphIndicesW(hdc : HDC, lpstr : crate::core::PCWSTR, c : i32, pgi : *mut u16, fl : u32) -> u32);
-                windows_link::link!("gdi32.dll" "system" fn GetGlyphOutlineW(hdc : HDC, uchar : u32, fuformat : GET_GLYPH_OUTLINE_FORMAT, lpgm : *mut GLYPHMETRICS, cjbuffer : u32, pvbuffer : *mut core::ffi::c_void, lpmat2 : *const MAT2) -> u32);
                 windows_link::link!("user32.dll" "system" fn GetMonitorInfoW(hmonitor : HMONITOR, lpmi : *mut MONITORINFO) -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn GetObjectW(h : HGDIOBJ, c : i32, pv : *mut core::ffi::c_void) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn GetPixel(hdc : HDC, x : i32, y : i32) -> super::super::Foundation::COLORREF);
@@ -228,13 +221,10 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn PtInRegion(hrgn : HRGN, x : i32, y : i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn RedrawWindow(hwnd : super::super::Foundation::HWND, lprcupdate : *const super::super::Foundation::RECT, hrgnupdate : HRGN, flags : REDRAW_WINDOW_FLAGS) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn ReleaseDC(hwnd : super::super::Foundation::HWND, hdc : HDC) -> i32);
-                windows_link::link!("gdi32.dll" "system" fn RoundRect(hdc : HDC, left : i32, top : i32, right : i32, bottom : i32, width : i32, height : i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn ScreenToClient(hwnd : super::super::Foundation::HWND, lppoint : *mut super::super::Foundation::POINT) -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn SelectObject(hdc : HDC, h : HGDIOBJ) -> HGDIOBJ);
                 windows_link::link!("gdi32.dll" "system" fn SetBkColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
-                windows_link::link!("gdi32.dll" "system" fn SetBkMode(hdc : HDC, mode : i32) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn SetDCBrushColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
-                windows_link::link!("gdi32.dll" "system" fn SetTextAlign(hdc : HDC, align : TEXT_ALIGN_OPTIONS) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn SetTextColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
                 windows_link::link!("user32.dll" "system" fn SetWindowRgn(hwnd : super::super::Foundation::HWND, hrgn : HRGN, bredraw : crate::core::BOOL) -> i32);
                 windows_link::link!("user32.dll" "system" fn UpdateWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
@@ -249,7 +239,6 @@ pub mod Windows {
                 pub const AC_SRC_ALPHA: u32 = 1;
                 pub const AC_SRC_OVER: u32 = 0;
                 pub const ANTIALIASED_QUALITY: FONT_QUALITY = 4;
-                pub type BACKGROUND_MODE = u32;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub struct BITMAP {
@@ -313,63 +302,18 @@ pub mod Windows {
                 pub type DIB_USAGE = u32;
                 pub type DRAW_TEXT_FORMAT = u32;
                 pub const DT_CALCRECT: DRAW_TEXT_FORMAT = 1024;
-                pub const DT_CENTER: DRAW_TEXT_FORMAT = 1;
                 pub const DT_EDITCONTROL: DRAW_TEXT_FORMAT = 8192;
-                pub const DT_END_ELLIPSIS: DRAW_TEXT_FORMAT = 32768;
-                pub const DT_LEFT: DRAW_TEXT_FORMAT = 0;
                 pub const DT_NOPREFIX: DRAW_TEXT_FORMAT = 2048;
-                pub const DT_SINGLELINE: DRAW_TEXT_FORMAT = 32;
-                pub const DT_VCENTER: DRAW_TEXT_FORMAT = 4;
                 pub const DT_WORDBREAK: DRAW_TEXT_FORMAT = 16;
                 pub const ERROR: i32 = 0;
-                pub const ETO_CLIPPED: ETO_OPTIONS = 4;
-                pub const ETO_GLYPH_INDEX: ETO_OPTIONS = 16;
-                pub type ETO_OPTIONS = u32;
-                pub const FF_DECORATIVE: FONT_FAMILY = 80;
-                pub const FF_DONTCARE: FONT_FAMILY = 0;
-                pub const FF_MODERN: FONT_FAMILY = 48;
-                pub const FF_ROMAN: FONT_FAMILY = 16;
-                pub const FF_SCRIPT: FONT_FAMILY = 64;
-                pub const FF_SWISS: FONT_FAMILY = 32;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct FIXED {
-                    pub fract: u16,
-                    pub value: i16,
-                }
-                pub type FONTENUMPROCW = Option<
-                    unsafe extern "system" fn(
-                        param0: *const LOGFONTW,
-                        param1: *const TEXTMETRICW,
-                        param2: u32,
-                        param3: super::super::Foundation::LPARAM,
-                    ) -> i32,
-                >;
                 pub type FONT_CHARSET = u8;
                 pub type FONT_CLIP_PRECISION = u8;
-                pub type FONT_FAMILY = u8;
                 pub type FONT_OUTPUT_PRECISION = u8;
                 pub type FONT_QUALITY = u8;
                 pub type FONT_WEIGHT = u32;
                 pub const FW_NORMAL: FONT_WEIGHT = 400;
-                pub const FW_SEMIBOLD: FONT_WEIGHT = 600;
-                pub const GDI_ERROR: i32 = -1;
                 pub type GDI_REGION_TYPE = i32;
-                pub type GET_GLYPH_OUTLINE_FORMAT = u32;
                 pub type GET_STOCK_OBJECT_FLAGS = i32;
-                pub const GGI_MARK_NONEXISTING_GLYPHS: u32 = 1;
-                pub const GGO_GLYPH_INDEX: GET_GLYPH_OUTLINE_FORMAT = 128;
-                pub const GGO_GRAY8_BITMAP: GET_GLYPH_OUTLINE_FORMAT = 6;
-                pub const GGO_METRICS: GET_GLYPH_OUTLINE_FORMAT = 0;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GLYPHMETRICS {
-                    pub gmBlackBoxX: u32,
-                    pub gmBlackBoxY: u32,
-                    pub gmptGlyphOrigin: super::super::Foundation::POINT,
-                    pub gmCellIncX: i16,
-                    pub gmCellIncY: i16,
-                }
                 pub type GOBJENUMPROC = Option<
                     unsafe extern "system" fn(
                         param0: *mut core::ffi::c_void,
@@ -383,9 +327,7 @@ pub mod Windows {
                 pub type HFONT = *mut core::ffi::c_void;
                 pub type HGDIOBJ = *mut core::ffi::c_void;
                 pub type HMONITOR = *mut core::ffi::c_void;
-                pub const HOLLOW_BRUSH: GET_STOCK_OBJECT_FLAGS = 5;
                 pub type HPALETTE = *mut core::ffi::c_void;
-                pub type HPEN = *mut core::ffi::c_void;
                 pub type HRGN = *mut core::ffi::c_void;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
@@ -409,14 +351,6 @@ pub mod Windows {
                     fn default() -> Self {
                         unsafe { core::mem::zeroed() }
                     }
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct MAT2 {
-                    pub eM11: FIXED,
-                    pub eM12: FIXED,
-                    pub eM21: FIXED,
-                    pub eM22: FIXED,
                 }
                 pub type MONITORENUMPROC = Option<
                     unsafe extern "system" fn(
@@ -449,7 +383,6 @@ pub mod Windows {
                 pub const MONITOR_DEFAULTTONULL: MONITOR_FROM_FLAGS = 0;
                 pub type MONITOR_FROM_FLAGS = u32;
                 pub const NULLREGION: GDI_REGION_TYPE = 1;
-                pub const NULL_PEN: GET_STOCK_OBJECT_FLAGS = 8;
                 pub type OBJ_TYPE = i32;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
@@ -466,8 +399,6 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
-                pub type PEN_STYLE = i32;
-                pub const PS_INSIDEFRAME: PEN_STYLE = 6;
                 pub const RDW_ALLCHILDREN: REDRAW_WINDOW_FLAGS = 128;
                 pub const RDW_INVALIDATE: REDRAW_WINDOW_FLAGS = 1;
                 pub const RDW_UPDATENOW: REDRAW_WINDOW_FLAGS = 256;
@@ -482,10 +413,7 @@ pub mod Windows {
                 }
                 pub type ROP_CODE = u32;
                 pub const SRCCOPY: ROP_CODE = 13369376;
-                pub const SYMBOL_CHARSET: FONT_CHARSET = 2;
                 pub type SYS_COLOR_INDEX = i32;
-                pub const TA_BASELINE: TEXT_ALIGN_OPTIONS = 24;
-                pub const TA_LEFT: TEXT_ALIGN_OPTIONS = 0;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
                 pub struct TEXTMETRICW {
@@ -510,311 +438,7 @@ pub mod Windows {
                     pub tmPitchAndFamily: TMPF_FLAGS,
                     pub tmCharSet: u8,
                 }
-                pub type TEXT_ALIGN_OPTIONS = u32;
                 pub type TMPF_FLAGS = u8;
-                pub const TRANSPARENT: BACKGROUND_MODE = 1;
-                pub const TRUETYPE_FONTTYPE: u32 = 4;
-            }
-            pub mod GdiPlus {
-                windows_link::link!("gdiplus.dll" "system" fn GdipAddPathArc(path : *mut GpPath, x : f32, y : f32, width : f32, height : f32, startangle : f32, sweepangle : f32) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipAddPathRectangle(path : *mut GpPath, x : f32, y : f32, width : f32, height : f32) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipClosePathFigure(path : *mut GpPath) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreateFromHDC(hdc : super::Gdi::HDC, graphics : *mut *mut GpGraphics) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreateLineBrush(point1 : *const PointF, point2 : *const PointF, color1 : u32, color2 : u32, wrapmode : WrapMode, linegradient : *mut *mut GpLineGradient) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreatePath(brushmode : FillMode, path : *mut *mut GpPath) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreatePen1(color : u32, width : f32, unit : Unit, pen : *mut *mut GpPen) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreatePen2(brush : *mut GpBrush, width : f32, unit : Unit, pen : *mut *mut GpPen) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipCreateSolidFill(color : u32, brush : *mut *mut GpSolidFill) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDeleteBrush(brush : *mut GpBrush) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDeleteGraphics(graphics : *mut GpGraphics) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDeletePath(path : *mut GpPath) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDeletePen(pen : *mut GpPen) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDrawEllipse(graphics : *mut GpGraphics, pen : *mut GpPen, x : f32, y : f32, width : f32, height : f32) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipDrawPath(graphics : *mut GpGraphics, pen : *mut GpPen, path : *mut GpPath) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipFillEllipse(graphics : *mut GpGraphics, brush : *mut GpBrush, x : f32, y : f32, width : f32, height : f32) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipFillPath(graphics : *mut GpGraphics, brush : *mut GpBrush, path : *mut GpPath) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipSetLinePresetBlend(brush : *mut GpLineGradient, blend : *const u32, positions : *const f32, count : i32) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipSetPageUnit(graphics : *mut GpGraphics, unit : Unit) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipSetPixelOffsetMode(graphics : *mut GpGraphics, pixeloffsetmode : PixelOffsetMode) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdipSetSmoothingMode(graphics : *mut GpGraphics, smoothingmode : SmoothingMode) -> Status);
-                windows_link::link!("gdiplus.dll" "system" fn GdiplusShutdown(token : usize));
-                windows_link::link!("gdiplus.dll" "system" fn GdiplusStartup(token : *mut usize, input : *const GdiplusStartupInput, output : *mut GdiplusStartupOutput) -> Status);
-                pub const Aborted: Status = 9;
-                pub const AccessDenied: Status = 12;
-                pub type Bitmap = isize;
-                pub type CGpEffect = isize;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct Color {
-                    pub Argb: u32,
-                }
-                impl Color {
-                    pub const AliceBlue: i32 = -984833;
-                    pub const AntiqueWhite: i32 = -332841;
-                    pub const Aqua: i32 = -16711681;
-                    pub const Aquamarine: i32 = -8388652;
-                    pub const Azure: i32 = -983041;
-                    pub const Beige: i32 = -657956;
-                    pub const Bisque: i32 = -6972;
-                    pub const Black: i32 = -16777216;
-                    pub const BlanchedAlmond: i32 = -5171;
-                    pub const Blue: i32 = -16776961;
-                    pub const BlueViolet: i32 = -7722014;
-                    pub const Brown: i32 = -5952982;
-                    pub const BurlyWood: i32 = -2180985;
-                    pub const CadetBlue: i32 = -10510688;
-                    pub const Chartreuse: i32 = -8388864;
-                    pub const Chocolate: i32 = -2987746;
-                    pub const Coral: i32 = -32944;
-                    pub const CornflowerBlue: i32 = -10185235;
-                    pub const Cornsilk: i32 = -1828;
-                    pub const Crimson: i32 = -2354116;
-                    pub const Cyan: i32 = -16711681;
-                    pub const DarkBlue: i32 = -16777077;
-                    pub const DarkCyan: i32 = -16741493;
-                    pub const DarkGoldenrod: i32 = -4684277;
-                    pub const DarkGray: i32 = -5658199;
-                    pub const DarkGreen: i32 = -16751616;
-                    pub const DarkKhaki: i32 = -4343957;
-                    pub const DarkMagenta: i32 = -7667573;
-                    pub const DarkOliveGreen: i32 = -11179217;
-                    pub const DarkOrange: i32 = -29696;
-                    pub const DarkOrchid: i32 = -6737204;
-                    pub const DarkRed: i32 = -7667712;
-                    pub const DarkSalmon: i32 = -1468806;
-                    pub const DarkSeaGreen: i32 = -7357301;
-                    pub const DarkSlateBlue: i32 = -12042869;
-                    pub const DarkSlateGray: i32 = -13676721;
-                    pub const DarkTurquoise: i32 = -16724271;
-                    pub const DarkViolet: i32 = -7077677;
-                    pub const DeepPink: i32 = -60269;
-                    pub const DeepSkyBlue: i32 = -16728065;
-                    pub const DimGray: i32 = -9868951;
-                    pub const DodgerBlue: i32 = -14774017;
-                    pub const Firebrick: i32 = -5103070;
-                    pub const FloralWhite: i32 = -1296;
-                    pub const ForestGreen: i32 = -14513374;
-                    pub const Fuchsia: i32 = -65281;
-                    pub const Gainsboro: i32 = -2302756;
-                    pub const GhostWhite: i32 = -460545;
-                    pub const Gold: i32 = -10496;
-                    pub const Goldenrod: i32 = -2448096;
-                    pub const Gray: i32 = -8355712;
-                    pub const Green: i32 = -16744448;
-                    pub const GreenYellow: i32 = -5374161;
-                    pub const Honeydew: i32 = -983056;
-                    pub const HotPink: i32 = -38476;
-                    pub const IndianRed: i32 = -3318692;
-                    pub const Indigo: i32 = -11861886;
-                    pub const Ivory: i32 = -16;
-                    pub const Khaki: i32 = -989556;
-                    pub const Lavender: i32 = -1644806;
-                    pub const LavenderBlush: i32 = -3851;
-                    pub const LawnGreen: i32 = -8586240;
-                    pub const LemonChiffon: i32 = -1331;
-                    pub const LightBlue: i32 = -5383962;
-                    pub const LightCoral: i32 = -1015680;
-                    pub const LightCyan: i32 = -2031617;
-                    pub const LightGoldenrodYellow: i32 = -329006;
-                    pub const LightGray: i32 = -2894893;
-                    pub const LightGreen: i32 = -7278960;
-                    pub const LightPink: i32 = -18751;
-                    pub const LightSalmon: i32 = -24454;
-                    pub const LightSeaGreen: i32 = -14634326;
-                    pub const LightSkyBlue: i32 = -7876870;
-                    pub const LightSlateGray: i32 = -8943463;
-                    pub const LightSteelBlue: i32 = -5192482;
-                    pub const LightYellow: i32 = -32;
-                    pub const Lime: i32 = -16711936;
-                    pub const LimeGreen: i32 = -13447886;
-                    pub const Linen: i32 = -331546;
-                    pub const Magenta: i32 = -65281;
-                    pub const Maroon: i32 = -8388608;
-                    pub const MediumAquamarine: i32 = -10039894;
-                    pub const MediumBlue: i32 = -16777011;
-                    pub const MediumOrchid: i32 = -4565549;
-                    pub const MediumPurple: i32 = -7114533;
-                    pub const MediumSeaGreen: i32 = -12799119;
-                    pub const MediumSlateBlue: i32 = -8689426;
-                    pub const MediumSpringGreen: i32 = -16713062;
-                    pub const MediumTurquoise: i32 = -12004916;
-                    pub const MediumVioletRed: i32 = -3730043;
-                    pub const MidnightBlue: i32 = -15132304;
-                    pub const MintCream: i32 = -655366;
-                    pub const MistyRose: i32 = -6943;
-                    pub const Moccasin: i32 = -6987;
-                    pub const NavajoWhite: i32 = -8531;
-                    pub const Navy: i32 = -16777088;
-                    pub const OldLace: i32 = -133658;
-                    pub const Olive: i32 = -8355840;
-                    pub const OliveDrab: i32 = -9728477;
-                    pub const Orange: i32 = -23296;
-                    pub const OrangeRed: i32 = -47872;
-                    pub const Orchid: i32 = -2461482;
-                    pub const PaleGoldenrod: i32 = -1120086;
-                    pub const PaleGreen: i32 = -6751336;
-                    pub const PaleTurquoise: i32 = -5247250;
-                    pub const PaleVioletRed: i32 = -2396013;
-                    pub const PapayaWhip: i32 = -4139;
-                    pub const PeachPuff: i32 = -9543;
-                    pub const Peru: i32 = -3308225;
-                    pub const Pink: i32 = -16181;
-                    pub const Plum: i32 = -2252579;
-                    pub const PowderBlue: i32 = -5185306;
-                    pub const Purple: i32 = -8388480;
-                    pub const Red: i32 = -65536;
-                    pub const RosyBrown: i32 = -4419697;
-                    pub const RoyalBlue: i32 = -12490271;
-                    pub const SaddleBrown: i32 = -7650029;
-                    pub const Salmon: i32 = -360334;
-                    pub const SandyBrown: i32 = -744352;
-                    pub const SeaGreen: i32 = -13726889;
-                    pub const SeaShell: i32 = -2578;
-                    pub const Sienna: i32 = -6270419;
-                    pub const Silver: i32 = -4144960;
-                    pub const SkyBlue: i32 = -7876885;
-                    pub const SlateBlue: i32 = -9807155;
-                    pub const SlateGray: i32 = -9404272;
-                    pub const Snow: i32 = -1286;
-                    pub const SpringGreen: i32 = -16711809;
-                    pub const SteelBlue: i32 = -12156236;
-                    pub const Tan: i32 = -2968436;
-                    pub const Teal: i32 = -16744320;
-                    pub const Thistle: i32 = -2572328;
-                    pub const Tomato: i32 = -40121;
-                    pub const Transparent: i32 = 16777215;
-                    pub const Turquoise: i32 = -12525360;
-                    pub const Violet: i32 = -1146130;
-                    pub const Wheat: i32 = -663885;
-                    pub const White: i32 = -1;
-                    pub const WhiteSmoke: i32 = -657931;
-                    pub const Yellow: i32 = -256;
-                    pub const YellowGreen: i32 = -6632142;
-                    pub const AlphaShift: i32 = 24;
-                    pub const RedShift: i32 = 16;
-                    pub const GreenShift: i32 = 8;
-                    pub const BlueShift: i32 = 0;
-                    pub const AlphaMask: i32 = -16777216;
-                    pub const RedMask: i32 = 16711680;
-                    pub const GreenMask: i32 = 65280;
-                    pub const BlueMask: i32 = 255;
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct Effect {
-                    pub lpVtbl: *mut *mut core::ffi::c_void,
-                    pub nativeEffect: *mut CGpEffect,
-                    pub auxDataSize: i32,
-                    pub auxData: *mut core::ffi::c_void,
-                    pub useAuxData: crate::core::BOOL,
-                }
-                impl Default for Effect {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
-                pub const FileNotFound: Status = 10;
-                pub type FillMode = i32;
-                pub const FillModeWinding: FillMode = 1;
-                pub type Font = isize;
-                pub const FontFamilyNotFound: Status = 14;
-                pub const FontStyleNotFound: Status = 15;
-                pub const GdiplusNotInitialized: Status = 18;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GdiplusStartupInput {
-                    pub GdiplusVersion: u32,
-                    pub DebugEventCallback: isize,
-                    pub SuppressBackgroundThread: crate::core::BOOL,
-                    pub SuppressExternalCodecs: crate::core::BOOL,
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GdiplusStartupOutput {
-                    pub NotificationHook: isize,
-                    pub NotificationUnhook: isize,
-                }
-                pub const GenericError: Status = 1;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpBrush(pub u8);
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpGraphics(pub u8);
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpLineGradient(pub u8);
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpPath(pub u8);
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpPen(pub u8);
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct GpSolidFill(pub u8);
-                pub type Image = isize;
-                pub const InsufficientBuffer: Status = 5;
-                pub const InvalidParameter: Status = 2;
-                pub const NotImplemented: Status = 6;
-                pub const NotTrueTypeFont: Status = 16;
-                pub const ObjectBusy: Status = 4;
-                pub const Ok: Status = 0;
-                pub const OutOfMemory: Status = 3;
-                pub type PixelOffsetMode = i32;
-                pub const PixelOffsetModeHalf: PixelOffsetMode = 4;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct Point {
-                    pub X: i32,
-                    pub Y: i32,
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct PointF {
-                    pub X: f32,
-                    pub Y: f32,
-                }
-                pub const ProfileNotFound: Status = 21;
-                pub const PropertyNotFound: Status = 19;
-                pub const PropertyNotSupported: Status = 20;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct Rect {
-                    pub X: i32,
-                    pub Y: i32,
-                    pub Width: i32,
-                    pub Height: i32,
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct Size {
-                    pub Width: i32,
-                    pub Height: i32,
-                }
-                pub type SmoothingMode = i32;
-                pub const SmoothingModeAntiAlias: SmoothingMode = 4;
-                pub type Status = i32;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct Tint {
-                    pub Base: Effect,
-                }
-                pub type Unit = i32;
-                pub const UnitDisplay: Unit = 1;
-                pub const UnitDocument: Unit = 5;
-                pub const UnitInch: Unit = 4;
-                pub const UnitMillimeter: Unit = 6;
-                pub const UnitPixel: Unit = 2;
-                pub const UnitPoint: Unit = 3;
-                pub const UnitWorld: Unit = 0;
-                pub const UnknownImageFormat: Status = 13;
-                pub const UnsupportedGdiplusVersion: Status = 17;
-                pub const ValueOverflow: Status = 11;
-                pub const Win32Error: Status = 7;
-                pub type WrapMode = i32;
-                pub const WrapModeTileFlipXY: WrapMode = 3;
-                pub const WrongState: Status = 8;
             }
         }
         pub mod Networking {
@@ -2740,7 +2364,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn DestroyWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn DialogBoxIndirectParamW(hinstance : super::super::Foundation::HINSTANCE, hdialogtemplate : *const DLGTEMPLATE, hwndparent : super::super::Foundation::HWND, lpdialogfunc : DLGPROC, dwinitparam : super::super::Foundation::LPARAM) -> isize);
                 windows_link::link!("user32.dll" "system" fn DispatchMessageW(lpmsg : *const MSG) -> super::super::Foundation::LRESULT);
-                windows_link::link!("user32.dll" "system" fn DrawIconEx(hdc : super::super::Graphics::Gdi::HDC, xleft : i32, ytop : i32, hicon : HICON, cxwidth : i32, cywidth : i32, istepifanicur : u32, hbrflickerfreedraw : super::super::Graphics::Gdi::HBRUSH, diflags : DI_FLAGS) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EndDialog(hdlg : super::super::Foundation::HWND, nresult : isize) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumChildWindows(hwndparent : super::super::Foundation::HWND, lpenumfunc : WNDENUMPROC, lparam : super::super::Foundation::LPARAM) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumThreadWindows(dwthreadid : u32, lpfn : WNDENUMPROC, lparam : super::super::Foundation::LPARAM) -> crate::core::BOOL);
@@ -2855,8 +2478,6 @@ pub mod Windows {
                 }
                 pub const CS_DBLCLKS: WNDCLASS_STYLES = 8;
                 pub const DEVICE_NOTIFY_WINDOW_HANDLE: REGISTER_NOTIFICATION_FLAGS = 0;
-                pub type DI_FLAGS = u32;
-                pub const DI_NORMAL: DI_FLAGS = 3;
                 pub const DLGC_WANTALLKEYS: u32 = 4;
                 pub const DLGC_WANTCHARS: u32 = 128;
                 pub type DLGPROC = Option<
@@ -2980,6 +2601,7 @@ pub mod Windows {
                 }
                 pub type KBDLLHOOKSTRUCT_FLAGS = u32;
                 pub type LAYERED_WINDOW_ATTRIBUTES_FLAGS = u32;
+                pub const LR_LOADFROMFILE: IMAGE_FLAGS = 16;
                 pub const LWA_ALPHA: LAYERED_WINDOW_ATTRIBUTES_FLAGS = 2;
                 pub const LWA_COLORKEY: LAYERED_WINDOW_ATTRIBUTES_FLAGS = 1;
                 pub const MA_ACTIVATE: u32 = 1;
