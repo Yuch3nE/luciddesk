@@ -283,7 +283,7 @@ fn nonfinite_desktop_coordinates_are_rejected_on_save_and_load() {
 }
 
 #[test]
-fn desktop_origins_survive_reopen_but_not_release_deletion_or_display_replacement() {
+fn desktop_origins_survive_reopen_and_display_changes_but_not_release_or_deletion() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("workspace.db");
     let pane_id = PanelId::new(1);
@@ -316,9 +316,14 @@ fn desktop_origins_survive_reopen_but_not_release_deletion_or_display_replacemen
         store.save_desktop_origins("original", &[first.clone(), second.clone()]).unwrap();
         assert_eq!(store.change_count(), count);
     }
-    let mut store = WorkspaceStore::open(&path).unwrap();
+    let store = WorkspaceStore::open(&path).unwrap();
     assert_eq!(store.desktop_origins("original").unwrap(), [first.clone(), second.clone()].into());
     assert!(store.desktop_origins("different").unwrap().is_empty());
+    let other = (first.0.clone(), [-960, 99]);
+    store.save_desktop_origins("different", std::slice::from_ref(&other)).unwrap();
+    drop(store);
+    let mut store = WorkspaceStore::open(&path).unwrap();
+    assert_eq!(store.desktop_origins("different").unwrap(), [other].into());
     let renamed = member("Renamed", 1);
     workspace.reconcile_desktop_items([renamed.clone(), b.clone()]);
     store.save_workspace(&workspace).unwrap();
@@ -330,14 +335,44 @@ fn desktop_origins_survive_reopen_but_not_release_deletion_or_display_replacemen
     store.save_desktop_origins("original", std::slice::from_ref(&first)).unwrap();
     store.save_desktop_origins("different", std::slice::from_ref(&first)).unwrap();
     assert_eq!(store.desktop_origins("original").unwrap(), [second.clone()].into());
+    assert!(store.desktop_origins("different").unwrap().is_empty());
     store.save_desktop_items(&[a]).unwrap();
     assert!(!store.desktop_origins("original").unwrap().contains_key(&first.0));
     store.save_desktop_origins("different", std::slice::from_ref(&first)).unwrap();
     assert_eq!(store.desktop_origins("different").unwrap(), [first].into());
-    assert!(store.desktop_origins("original").unwrap().is_empty());
+    assert_eq!(store.desktop_origins("original").unwrap(), [second].into());
     let empty = Workspace::from_panels(workspace.panels().to_vec()).unwrap();
     store.save_workspace(&empty).unwrap();
     assert!(store.desktop_origins("different").unwrap().is_empty());
+    assert!(store.desktop_origins("original").unwrap().is_empty());
+}
+
+#[test]
+fn desktop_origins_keep_legacy_slots_and_bound_history_by_last_changed_write() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let id = PanelId::new(1);
+    let mut workspace = Workspace::from_panels(vec![Panel::new(id, "Group", RectDip::default())]).unwrap();
+    let mut item = DesktopItem::new(ShellIdentity::Namespace { parsing_name: "test:图标[*]".into() }, "A");
+    item.set_placement(DesktopPlacement::Pane { pane_id: id, position: GridPosition::new(0, 0) });
+    let key = item.identity().persistent_key();
+    workspace.reconcile_desktop_items([item]);
+    store.save_workspace(&workspace).unwrap();
+    store.save_metadata_preferences(&[
+        ("desktop_origin_layout_v1", "legacy"),
+        (&format!("desktop_origin:{key}"), "-80,15"),
+    ]).unwrap();
+    let save = |layout: &str, x| store.save_desktop_origins(layout, &[(key.clone(), [x, 15])]).unwrap();
+    for i in 1..8 { save(&format!("display[*]:{i}"), i); }
+    assert_eq!(store.desktop_origins("legacy").unwrap()[&key], [-80, 15]);
+    store.save_desktop_origins("late", &[("gone".into(), [1, 1])]).unwrap();
+    save("invalid", i32::MAX);
+    assert_eq!(store.desktop_origins("legacy").unwrap()[&key], [-80, 15]);
+    save("legacy", -81);
+    save("next", 100);
+    assert_eq!(store.desktop_origins("legacy").unwrap()[&key], [-81, 15]);
+    assert!(store.desktop_origins("display[*]:1").unwrap().is_empty());
+    assert_eq!(store.desktop_origins("display[*]:2").unwrap()[&key], [2, 15]);
+    assert_eq!(store.desktop_origins("next").unwrap()[&key], [100, 15]);
 }
 
 #[test]

@@ -11,6 +11,30 @@ pub(super) enum Stage {
     Ready, LoadLibrary, Hook, PostAttach, Export,
 }
 const STAGE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Stage.v1");
+// Optional coordinate exchange failures must not become membership errors.
+const ORIGIN_ERROR: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.OriginError.v1");
+const ORIGIN_SEQUENCE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.OriginSequence.v1");
+
+pub(super) fn origin_failure(hwnd: HWND, sequence: u32, code: u32) {
+    unsafe {
+        SetPropW(hwnd, ORIGIN_ERROR, code as usize as _);
+        SetPropW(hwnd, ORIGIN_SEQUENCE, sequence as usize as _);
+    }
+}
+
+pub(super) fn origin_error(hwnd: HWND, sequence: u32) -> Option<u32> {
+    unsafe {
+        let code = u32::try_from(GetPropW(hwnd, ORIGIN_ERROR) as usize).ok()?;
+        (code != 0 && GetPropW(hwnd, ORIGIN_SEQUENCE) as usize == sequence as usize).then_some(code)
+    }
+}
+
+pub(super) fn clear_origin_error(hwnd: HWND) {
+    unsafe {
+        RemovePropW(hwnd, ORIGIN_SEQUENCE);
+        RemovePropW(hwnd, ORIGIN_ERROR);
+    }
+}
 const CODE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.StageError.v1");
 const RECOVERY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Recovery.v1");
 const RESTORE_CODE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.RestoreError.v1");
@@ -50,6 +74,7 @@ pub(super) fn restore_failure(hwnd: HWND, value: Stage, code: windows::core::HRE
     }
 }
 pub(super) fn reset(hwnd: HWND) {
+    clear_origin_error(hwnd);
     unsafe { for name in [STAGE, CODE, RECOVERY, RESTORE_CODE, RESTORE_STAGE, REFRESH_CODE, OBJECT_COUNT, FOLDER_COUNT] { RemovePropW(hwnd, name); } }
 }
 fn stage_name(id: usize) -> &'static str {

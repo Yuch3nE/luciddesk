@@ -8,8 +8,36 @@ use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
 // Keep native pixels separate from the panel's own x/y and grid cells. The
 // optional metadata also works with pre-existing v1 databases and backups.
-const LAYOUT: &str = "desktop_origin_layout_v1";
-const ORIGIN: &str = "desktop_origin:";
+// Slot zero keeps the original keys, so existing workspaces need no migration.
+// Only these internal prefixes enter GLOBs, never a monitor or identity string.
+const LEGACY_LAYOUT: &str = "desktop_origin_layout_v1";
+const ORIGIN_SLOTS: usize = 8;
+
+fn layout_header(slot: usize) -> String {
+    if slot == 0 { LEGACY_LAYOUT.to_owned() } else { format!("desktop_origin_layout_v2:{slot}") }
+}
+
+fn origin_prefix(slot: usize) -> String {
+    if slot == 0 { "desktop_origin:".into() } else { format!("desktop_origin_v2:{slot}:") }
+}
+
+fn origin_layouts(db: &Connection) -> Result<Vec<(usize, String)>, StoreError> {
+    // Replacing a header on a changed write moves it to the end. Reading a
+    // layout and acknowledging unchanged positions both remain write-free.
+    let mut query = db.prepare_cached(
+        "SELECT key,value FROM metadata
+         WHERE key=?1 OR key GLOB 'desktop_origin_layout_v2:*' ORDER BY rowid",
+    )?;
+    let mut rows = query.query([LEGACY_LAYOUT])?;
+    let mut layouts = Vec::new();
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
+        if let Some(slot) = (0..ORIGIN_SLOTS).find(|&slot| layout_header(slot) == key) {
+            layouts.push((slot, row.get(1)?));
+        }
+    }
+    Ok(layouts)
+}
 
 fn desktop_point(x: f32, y: f32) -> Result<PointDip, StoreError> {
     if !x.is_finite() || !y.is_finite() {
@@ -24,13 +52,15 @@ impl WorkspaceStore {
     /// Reports database errors. Malformed individual slots are ignored.
     pub fn desktop_origins(&self, layout: &str) -> Result<HashMap<String, [i32; 2]>, StoreError> {
         let mut result = HashMap::new();
-        if self.preference(LAYOUT)?.as_deref() != Some(layout) {
-            return Ok(result);
-        }
+        let Some((slot, _)) = origin_layouts(&self.connection)?.into_iter()
+            .find(|(_, key)| key == layout) else { return Ok(result); };
+        let prefix = origin_prefix(slot);
+        // A different connection could recycle the slot after the header read.
         let mut query = self.connection.prepare_cached(
-            "SELECT key,value FROM metadata WHERE key GLOB 'desktop_origin:*'",
+            "SELECT key,value FROM metadata WHERE key GLOB ?1
+             AND (SELECT value FROM metadata WHERE key=?2)=?3",
         )?;
-        let mut rows = query.query([])?;
+        let mut rows = query.query(params![format!("{prefix}*"), layout_header(slot), layout])?;
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             let value: String = row.get(1)?;
@@ -38,7 +68,7 @@ impl WorkspaceStore {
                 && let (Ok(x), Ok(y)) = (x.parse(), y.parse())
                 && x != i32::MAX && y != i32::MAX
             {
-                result.insert(key[ORIGIN.len()..].to_owned(), [x, y]);
+                result.insert(key[prefix.len()..].to_owned(), [x, y]);
             }
         }
         Ok(result)
@@ -57,9 +87,14 @@ impl WorkspaceStore {
         }
         let previous = self.raw_change_count();
         let tx = self.connection.unchecked_transaction()?;
-        let replacing = self.preference(LAYOUT)?.as_deref() != Some(layout);
-        if replacing {
-            tx.execute("DELETE FROM metadata WHERE key GLOB 'desktop_origin:*'", [])?;
+        let layouts = origin_layouts(&tx)?;
+        let existing = layouts.iter().find(|(_, key)| key == layout);
+        let slot = existing.map(|&(slot, _)| slot)
+            .or_else(|| (0..ORIGIN_SLOTS).find(|s| !layouts.iter().any(|(used, _)| used == s)))
+            .unwrap_or_else(|| layouts[0].0);
+        let prefix = origin_prefix(slot);
+        if existing.is_none() {
+            tx.execute("DELETE FROM metadata WHERE key GLOB ?1", [format!("{prefix}*")])?;
         }
         // A release or deletion may have committed while the ACK was in flight.
         let mut write = tx.prepare_cached(
@@ -71,17 +106,15 @@ impl WorkspaceStore {
         let mut changed = 0;
         for (key, [x, y]) in points {
             if *x != i32::MAX && *y != i32::MAX {
-                changed += write.execute(params![ORIGIN, format!("{x},{y}"), key])?;
+                changed += write.execute(params![prefix, format!("{x},{y}"), key])?;
             }
         }
         drop(write);
-        if replacing {
-            if changed == 0 {
-                // All the submitted members have gone. Keep the previous layout.
-                return Ok(());
-            }
-            Self::write_metadata_preferences(&tx, &[(LAYOUT, layout)])?;
+        if changed == 0 {
+            // A late ACK must not evict a layout if all members have gone.
+            return Ok(());
         }
+        tx.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES (?1,?2)", params![layout_header(slot), layout])?;
         tx.commit()?;
         self.notify_change(previous);
         Ok(())
@@ -248,11 +281,15 @@ pub(super) fn write_desktop_items(
         write_pane_layer(transaction, key, 0)?;
     }
     if prune_origins {
-        transaction.prepare_cached(
-            "DELETE FROM metadata WHERE key GLOB 'desktop_origin:*'
+        let mut prune = transaction.prepare_cached(
+            "DELETE FROM metadata WHERE key GLOB ?1
              AND NOT EXISTS (SELECT 1 FROM desktop_items
-                WHERE identity_key=substr(metadata.key,?1) AND placement_kind='pane')",
-        )?.execute([ORIGIN.len() + 1])?;
+                 WHERE identity_key=substr(metadata.key,?2) AND placement_kind='pane')",
+        )?;
+        for (slot, _) in origin_layouts(transaction)? {
+            let prefix = origin_prefix(slot);
+            prune.execute(params![format!("{prefix}*"), prefix.len() + 1])?;
+        }
     }
     Ok(())
 }

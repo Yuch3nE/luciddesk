@@ -972,15 +972,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             Ok(false) => return Ok(()),
             Ok(true) => {
                 h.membership_pending = None;
-                if let Some((request, exchange)) = h.pending_origins.take() {
-                    if origins::layout(s.runtime.as_ref(), &h.snapshot) == h.published_layout {
-                        request.confirm(&s.store, exchange);
-                    } else {
-                        // The acknowledgement crossed a display change. Its reply
-                        // belongs to the old geometry, even if names still match.
-                        h.published_layout = None;
-                    }
-                }
+                origins::confirm(h, &s.store, s.runtime.as_ref());
                 h.audit.invalidate();
                 crate::pane::render_trace(format_args!(
                     "membership confirmed elapsed={}ms",

@@ -1,7 +1,25 @@
 //! The request uses Shell parsing names, but only stable workspace identities
 //! are persisted. Keep the correspondence until the matching membership ACK.
 use super::{DesktopPlacement, HashMap, Inventory, Workspace, WorkspaceStore, runtime};
-use luciddesk_explorer::filter::OriginExchange;
+
+/// Called only for a matching membership ACK. A mapping error must not
+/// invalidate the successful visibility update or trigger a retry loop.
+pub(super) fn confirm(session: &mut super::Session, store: &WorkspaceStore, runtime: Option<&runtime::State>) {
+    if let Some(reason) = session.hook.origin_warning() {
+        luciddesk_diagnostics::emit!(
+            luciddesk_diagnostics::Level::Warn,
+            "pane.hybrid",
+            "Desktop membership confirmed without persistent positions: {reason}"
+        );
+    }
+    let Some((request, exchange)) = session.pending_origins.take() else { return; };
+    if layout(runtime, &session.snapshot).as_ref() != Some(&request.layout) {
+        // The reply crossed a display change. Request the stable layout again.
+        session.published_layout = None;
+    } else if let Some(points) = exchange.confirmed() {
+        request.save(store, points);
+    }
+}
 
 pub(super) struct Request {
     layout: String,
@@ -51,12 +69,6 @@ impl Request {
             keys,
             points,
         })
-    }
-
-    pub(super) fn confirm(self, store: &WorkspaceStore, exchange: OriginExchange) {
-        if let Some(points) = exchange.confirmed() {
-            self.save(store, points);
-        }
     }
 
     fn save(self, store: &WorkspaceStore, points: Vec<Option<[i32; 2]>>) {
@@ -154,7 +166,7 @@ mod tests {
         app.store = WorkspaceStore::open(&path).unwrap();
         app.workspace = app.store.load_workspace().unwrap();
         app.runtime = Some(runtime::State::new(path));
-        display_layout::initialize(&mut app, screens).unwrap();
+        display_layout::initialize(&mut app, screens.clone()).unwrap();
         let coordinates = |app: &PaneApp, snapshot: &Inventory| {
             read(app, snapshot, &["test:A", "test:C"]).unwrap().points
         };
@@ -164,11 +176,20 @@ mod tests {
         );
         snapshot.spacing.0 += 1;
         assert_eq!(coordinates(&app, &snapshot), [None, None]);
+        read(&app, &snapshot, &["test:A"]).unwrap().save(&app.store, vec![Some([300, 80])]);
         snapshot.spacing.0 -= 1;
         display_layout::initialize(&mut app, vec![monitor(0, 96), monitor(-1920, 120)]).unwrap();
         assert_eq!(coordinates(&app, &snapshot), [None, None]);
         display_layout::initialize(&mut app, vec![monitor(0, 96)]).unwrap();
         assert_eq!(coordinates(&app, &snapshot), [None, None]);
+        read(&app, &snapshot, &["test:C"]).unwrap().save(&app.store, vec![Some([450, 90])]);
+        display_layout::initialize(&mut app, screens).unwrap();
+        assert_eq!(coordinates(&app, &snapshot), [Some([190, 75]), Some([23, 75])]);
+        snapshot.spacing.0 += 1;
+        assert_eq!(coordinates(&app, &snapshot), [Some([300, 80]), None]);
+        display_layout::initialize(&mut app, vec![monitor(0, 96)]).unwrap();
+        snapshot.spacing.0 -= 1;
+        assert_eq!(coordinates(&app, &snapshot), [None, Some([450, 90])]);
         app.runtime.as_mut().unwrap().layouts.invalidate();
         assert!(read(&app, &snapshot, &["test:A"]).is_none());
     }

@@ -11,6 +11,7 @@ pub(in crate::filter) enum Goal {
 
 struct Layout {
     mode: LayoutMode,
+    metrics: Option<(i32, i32, u32)>,
     sort: Vec<SORTCOLUMN>,
 }
 
@@ -26,11 +27,13 @@ impl Layout {
         } else {
             Vec::new()
         };
-        Self { mode, sort }
+        let metrics = if matches!(mode, LayoutMode::Manual(_)) { view.manual_metrics() } else { None };
+        Self { mode, metrics, sort }
     }
 
     fn unchanged(&self, view: &mut impl View) -> bool {
         self.mode == view.layout_mode()
+            && self.metrics.is_none_or(|metrics| view.manual_metrics() == Some(metrics))
             && (self.mode != LayoutMode::Automatic || self.sort == view.sort_columns())
     }
 }
@@ -185,10 +188,10 @@ impl Membership {
             view,
             !restoring || managed_layout || self.layout.pending_sort.is_some(),
         );
-        if let Some(size) = self.layout.manual_icon_size
-            && layout.mode != LayoutMode::Manual(size)
-        {
-            // Explorer can resize desktop icons without a display-change message.
+        let metrics_changed = self.layout.manual_metrics.zip(layout.metrics)
+            .is_some_and(|(old, new)| old != new);
+        if metrics_changed || self.layout.manual_icon_size.is_some_and(|size| layout.mode != LayoutMode::Manual(size)) {
+            // Explorer can resize or re-space icons without a display-change message.
             let exchange = self.target.origins.take();
             self.display_changed();
             // A new SET can be the first notice of the new icon size.
@@ -197,6 +200,7 @@ impl Membership {
         self.layout.stale_snapshot = false;
         if filtering && let LayoutMode::Manual(size) = layout.mode {
             self.layout.manual_icon_size = Some(size);
+            self.layout.manual_metrics = layout.metrics.or(self.layout.manual_metrics);
         }
         // Recovery must work even if unrelated names or positions are unreadable.
         let current = if restoring {
@@ -224,7 +228,16 @@ impl Membership {
                 .iter()
                 .filter_map(|row| Some((row.name.clone(), row.saved_position()?)))
                 .collect();
-            self.layout.automatic_order_changed = false;
+            self.layout.automatic_order = AutomaticOrder::Original;
+        }
+        if !restoring && layout.mode == LayoutMode::Automatic && layout.sort.is_empty() {
+            self.check_visible_order(&current);
+            if filtering && self.layout.automatic_order != AutomaticOrder::Changed {
+                self.layout.visible_order = current.iter().enumerate()
+                    .filter(|(_, row)| !self.target.desired.contains(&row.name))
+                    .map(|(index, row)| (row.name.clone(), (index, row.saved_position())))
+                    .collect();
+            }
         }
         if !filtering && matches!(layout.mode, LayoutMode::Manual(_)) {
             self.remember_manual_slots();
@@ -497,10 +510,12 @@ impl Membership {
 
     fn clear_layout(&mut self) {
         self.layout.manual_icon_size = None;
+        self.layout.manual_metrics = None;
         self.layout.baseline.clear();
         self.layout.synced_origins.clear();
         self.layout.baseline_order.clear();
-        self.layout.automatic_order_changed = false;
+        self.layout.visible_order.clear();
+        self.layout.automatic_order = AutomaticOrder::Original;
         self.recovery.manual_restore_slots = None;
         self.recovery.revealed.clear();
     }
@@ -593,7 +608,7 @@ impl Membership {
                     || !layout.sort.is_empty()
                     || self.layout.baseline.is_empty()
                     || self.recovery.manual_restore_slots.is_some()
-                    || self.layout.automatic_order_changed =>
+                    || self.layout.automatic_order == AutomaticOrder::Changed =>
             {
                 return Ok(());
             }
@@ -642,6 +657,10 @@ impl Membership {
                 .as_ref()
                 .map_or_else(Vec::new, |slots| restore_free_slots(rows, slots, &release.names, size)),
             LayoutMode::Automatic if self.needs_position_restore(rows, added) => {
+                // Exit deliberately skips the pre-add snapshot. Hidden rows are
+                // still journalled here, so we can ignore their insertion order.
+                self.check_visible_order(rows);
+                if self.layout.automatic_order == AutomaticOrder::Changed { return Ok(()); }
                 self.automatic_positions(rows)
             }
             _ => Vec::new(),

@@ -407,6 +407,20 @@ impl FilterSession {
         }
         Ok(true)
     }
+    /// Optional mapping failure for the acknowledged SET. Read before issuing
+    /// another request. No reply is normal in automatic layout mode.
+    #[must_use]
+    pub fn origin_warning(&self) -> Option<String> {
+        let sequence = u32::try_from(unsafe { GetPropW(self.view, ACK) } as usize).ok()?;
+        let (side, code) = if let Some(code) = diagnostics::origin_error(self.owner, sequence) {
+            ("controller", code)
+        } else {
+            ("Explorer", diagnostics::origin_error(self.view, sequence)?)
+        };
+        let reason = std::io::Error::from_raw_os_error(code.cast_signed());
+        Some(format!("origin mapping unavailable on {side}, sequence={sequence}, Win32={code} ({reason})"))
+    }
+
     /// Request fallback repair after the app's shared desktop audit.
     pub fn repair(&self) -> Result<(), String> {
         if !self.is_alive() { return Err("桌面过滤连接已断开".into()); }
@@ -985,6 +999,21 @@ mod update_tests {
     }
 
     #[test]
+    fn origin_access_failure_is_a_warning_for_the_matching_ack_only() {
+        let desktop = Window::new();
+        let controller = Window::new();
+        let session = std::mem::ManuallyDrop::new(test_session(desktop.hwnd, controller.hwnd, 0));
+        diagnostics::origin_failure(desktop.hwnd, 42, 5);
+        assert!(session.origin_warning().is_none());
+        unsafe { SetPropW(desktop.hwnd, ACK, 42_usize as _); }
+        let message = session.origin_warning().unwrap();
+        assert!(message.contains("Explorer") && message.contains("Win32=5"));
+        assert!(unsafe { GetPropW(desktop.hwnd, REQUEST_ERROR) }.is_null());
+        diagnostics::reset(desktop.hwnd);
+        assert!(session.origin_warning().is_none());
+    }
+
+    #[test]
     fn asynchronous_membership_waits_without_blocking_or_overwriting_ack() {
         unsafe extern "system" fn accept(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
             if msg != WM_COPYDATA {
@@ -1025,7 +1054,7 @@ mod update_tests {
             assert!(session.update.get().is_none(), "busy rejection must not create a freeze token");
             assert_eq!(session.sequence.get(), next_sequence);
             assert!(GetPropW(hwnd, UPDATE_RELEASE).is_null());
-            let peer = OriginExchange::open(hwnd, sequence, names.len()).unwrap();
+            let peer = OriginExchange::open(hwnd, hwnd, sequence, names.len()).unwrap();
             assert_eq!(peer.points().collect::<Vec<_>>(), slots);
             peer.reply(slots.iter().copied().rev());
             SetPropW(hwnd, ACK, sequence as usize as _);

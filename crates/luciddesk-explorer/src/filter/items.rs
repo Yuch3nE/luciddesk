@@ -60,6 +60,7 @@ trait View {
     fn remove(&mut self, row: &Item) -> Result<()>;
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()>;
     fn layout_mode(&mut self) -> LayoutMode;
+    fn manual_metrics(&self) -> Option<(i32, i32, u32)>;
     fn contains_icon(&self, point: POINT, size: u32) -> bool;
     fn sort_columns(&self) -> Vec<SORTCOLUMN>;
     fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()>;
@@ -219,6 +220,14 @@ impl View for ShellView<'_> {
     }
     fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()> {
         unsafe { self.folder.SetSortColumns(columns) }
+    }
+    fn manual_metrics(&self) -> Option<(i32, i32, u32)> {
+        let mut spacing = POINT::default();
+        unsafe {
+            self.folder.GetSpacing(&raw mut spacing).ok()?;
+            let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd).max(96);
+            Some((spacing.x, spacing.y, dpi))
+        }
     }
     fn layout_mode(&mut self) -> LayoutMode {
         unsafe {
@@ -782,14 +791,26 @@ struct RecoveryJournal {
     manual_restore_slots: Option<BTreeMap<String, POINT>>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum AutomaticOrder {
+    #[default]
+    Original,
+    CheckVisible,
+    Changed,
+}
+
 #[derive(Default)]
 struct LayoutState {
     synced_origins: HashSet<String>,
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
-    automatic_order_changed: bool,
+    automatic_order: AutomaticOrder,
+    // Last verified peers before filtering. Partial releases can append rows
+    // in a different order from the original, even without any user action.
+    visible_order: HashMap<String, (usize, Option<POINT>)>,
     pending_sort: Option<Vec<SORTCOLUMN>>,
     manual_icon_size: Option<u32>,
+    manual_metrics: Option<(i32, i32, u32)>,
     stale_snapshot: bool,
 }
 
@@ -994,19 +1015,52 @@ impl Membership {
         }
         Ok(())
     }
+    pub fn layout_gesture(&mut self) {
+        // The same messages also end a marquee, a drag into a pane or Refresh.
+        // Defer the decision until we have a validated view, outside the window
+        // callback. Never downgrade an explicit external sort.
+        if self.layout.automatic_order == AutomaticOrder::Original && !self.layout.baseline.is_empty() {
+            self.layout.automatic_order = AutomaticOrder::CheckVisible;
+        }
+    }
+
+    fn check_visible_order(&mut self, rows: &[Item]) {
+        if self.layout.automatic_order != AutomaticOrder::CheckVisible { return; }
+        // Compare only surviving desktop rows. New icons, rows entering a pane
+        // and AddObject's temporary insertion order say nothing about a sort.
+        let peers = rows.iter()
+            .filter(|row| !self.target.desired.contains(&row.name)
+                && !self.recovery.hidden.contains_key(&row.name))
+            .filter_map(|row| Some((row, self.layout.visible_order.get(&row.name)?)));
+        let reordered = !peers.clone().map(|(_, (index, _))| *index).is_sorted();
+        // The desktop fills down each column. DefView can move icons without
+        // renumbering their indices, so also compare the visible slot order.
+        let mut slots: Vec<_> = peers.filter_map(|(row, (_, old))| {
+            let now = row.saved_position()?;
+            let old = old.as_ref()?;
+            Some(((now.x, now.y), (old.x, old.y)))
+        }).collect();
+        slots.sort_unstable();
+        self.layout.automatic_order = if reordered || !slots.iter().map(|(_, old)| old).is_sorted() {
+            AutomaticOrder::Changed
+        } else {
+            AutomaticOrder::Original
+        };
+    }
+
     pub fn user_changed_layout(&mut self) {
-        // A drag, marquee or menu command can affect automatic ordering. Manual
-        // slots are per item, and checked against live bystanders before use.
-        self.layout.automatic_order_changed = true;
+        self.layout.automatic_order = AutomaticOrder::Changed;
     }
 
     pub fn display_changed(&mut self) {
         // Old pixel coordinates may no longer be on a connected display.
         self.user_changed_layout();
+        self.layout.visible_order.clear();
         self.target.origins = None;
         self.layout.stale_snapshot = true;
         self.layout.synced_origins.clear();
         self.layout.manual_icon_size = None;
+        self.layout.manual_metrics = None;
         self.layout.baseline.clear();
         self.recovery.manual_restore_slots = None;
         self.recovery.revealed.clear();
@@ -1053,6 +1107,7 @@ mod tests {
     #[derive(Default)]
     struct FaultView {
         visible: BTreeSet<String>,
+        reverse_order: bool,
         missing: BTreeSet<String>,
         unknown: bool,
         unknown_names: BTreeSet<String>,
@@ -1071,6 +1126,7 @@ mod tests {
         changing_reads: usize,
         fail_layout: bool,
         manual_icon_size: Option<u32>,
+        manual_metrics: Option<(i32, i32, u32)>,
         sort: Vec<SORTCOLUMN>,
         sort_writes: Vec<Vec<SORTCOLUMN>>,
         fail_sort: BTreeSet<usize>,
@@ -1109,10 +1165,12 @@ mod tests {
         fn snapshot(&mut self, positions: bool) -> Result<Vec<Item>> {
             self.reads += 1;
             if self.fail_read == Some(self.reads) { return Err(windows::Win32::Foundation::E_FAIL.into()); }
-            Ok(self.rows().map(|mut row| {
+            let mut rows: Vec<_> = self.rows().map(|mut row| {
                 row.position_known = positions;
                 row
-            }).collect())
+            }).collect();
+            if self.reverse_order { rows.reverse(); }
+            Ok(rows)
         }
         fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
             self.layout_reads += 1;
@@ -1155,6 +1213,7 @@ mod tests {
             self.sort = columns.to_vec();
             Ok(())
         }
+        fn manual_metrics(&self) -> Option<(i32, i32, u32)> { self.manual_metrics }
         fn layout_mode(&mut self) -> LayoutMode {
             self.manual_icon_size.map_or(LayoutMode::Automatic, LayoutMode::Manual)
         }
@@ -1551,7 +1610,7 @@ mod tests {
             let attach = |members: &mut Membership, seq, points: &[Option<[i32; 2]>]| {
                 let client = OriginExchange::publish(controller.hwnd, seq, 32, points).unwrap();
                 members.set_desired(&names, vec![]);
-                members.exchange_origins(&names, OriginExchange::open(controller.hwnd, seq, 2).unwrap());
+                members.exchange_origins(&names, OriginExchange::open(controller.hwnd, controller.hwnd, seq, 2).unwrap());
                 client
             };
             let client = attach(&mut membership, 1, &saved);
@@ -1588,7 +1647,7 @@ mod tests {
         };
         let exchange = OriginExchange::publish(owner.hwnd, 1, 32, &[Some([125, 50]), Some([225, 50])]).unwrap();
         members.set_desired(&names, vec![]);
-        members.exchange_origins(&names, OriginExchange::open(owner.hwnd, 1, 2).unwrap());
+        members.exchange_origins(&names, OriginExchange::open(owner.hwnd, owner.hwnd, 1, 2).unwrap());
         let batch = members.advance(&mut view, Goal::Filter, None, || {}, || true).unwrap();
         assert!(batch.is_some());
         assert_eq!(members.recovery.hidden.len(), 1);
@@ -1741,11 +1800,19 @@ mod tests {
         };
         membership.set_desired(&names, vec![]);
         membership.apply_view(&mut view, false, || {}).unwrap();
-        for (seq, size, hint, expected) in [(1, 32, 100, 100), (2, 32, 200, 100), (3, 48, 300, 300)] {
+        for (seq, size, spacing, dpi, hint, expected) in [
+            (1, 32, 75, 96, 100, 100),
+            (2, 32, 75, 96, 200, 100),
+            (3, 48, 75, 96, 300, 300),
+            (4, 48, 90, 96, 400, 400),
+            (5, 48, 90, 144, 500, 500),
+            (6, 32, 75, 96, 100, 100),
+        ] {
             view.manual_icon_size = Some(size);
+            view.manual_metrics = Some((spacing, 82, dpi));
             let client = OriginExchange::publish(controller.hwnd, seq, size.cast_signed(), &[Some([hint, 10])]).unwrap();
             membership.set_desired(&names, vec![]);
-            membership.exchange_origins(&names, OriginExchange::open(controller.hwnd, seq, 1).unwrap());
+            membership.exchange_origins(&names, OriginExchange::open(controller.hwnd, controller.hwnd, seq, 1).unwrap());
             membership.apply_view(&mut view, false, || {}).unwrap();
             assert!(view.visible.is_empty());
             assert_eq!(client.confirmed().unwrap(), [Some([expected, 10])]);
@@ -1976,6 +2043,89 @@ mod tests {
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert!(view.sort_writes.is_empty());
         assert!(view.visible.contains("a"));
+    }
+
+    #[test]
+    fn automatic_gestures_only_cancel_restore_when_visible_peers_reorder() {
+        for preview in [false, true] {
+            for reorder in [false, true] {
+                let mut membership = Membership::default();
+                let mut view = FaultView {
+                    visible: ["a".into(), "b".into(), "c".into(), "d".into()].into(),
+                    ..Default::default()
+                };
+                membership.set_desired(&["c".into()], vec![]);
+                membership.apply_view(&mut view, false, || {}).unwrap();
+                membership.layout_gesture();
+                view.reverse_order = reorder;
+                view.visible.remove("b");
+                view.visible.insert("new".into());
+                // Compaction can change absolute positions without a reorder.
+                view.positions.insert("d".into(), POINT { x: 0, y: 120 });
+                if preview { membership.apply_view(&mut view, true, || {}).unwrap(); }
+                else { membership.restore_view(&mut view).unwrap(); }
+                assert_eq!(view.position_batches.len(), usize::from(!reorder));
+            }
+        }
+    }
+
+    #[test]
+    fn refresh_after_partial_release_ignores_the_shells_temporary_insertion_slot() {
+        let mut membership = Membership::default();
+        let slot = |y| POINT { x: 100, y };
+        let mut view = FaultView {
+            visible: ["a".into(), "b".into(), "c".into(), "d".into()].into(),
+            positions: [("b".into(), slot(100)), ("c".into(), slot(200)), ("d".into(), slot(300))].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&["a".into(), "b".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        membership.set_desired(&["a".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        view.positions.insert("b".into(), slot(400));
+        membership.layout_gesture();
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.position_batches.len(), 1);
+        assert_eq!(view.position_batches[0][1], (100, 100));
+    }
+
+    #[test]
+    fn automatic_gesture_preserves_visual_reorder_even_with_unchanged_indices() {
+        let mut membership = Membership::default();
+        let first = POINT { x: 100, y: 100 };
+        let second = POINT { x: 100, y: 200 };
+        let mut view = FaultView {
+            visible: ["a".into(), "b".into(), "c".into()].into(),
+            positions: [("b".into(), first), ("c".into(), second)].into(),
+            ..Default::default()
+        };
+        membership.set_desired(&["a".into()], vec![]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        membership.layout_gesture();
+        view.positions.insert("b".into(), second);
+        view.positions.insert("c".into(), first);
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.position_batches.len(), 0);
+    }
+
+    #[test]
+    fn dragging_into_a_pane_preserves_order_but_explicit_sort_always_wins() {
+        for explicit in [false, true] {
+            let mut membership = Membership::default();
+            let mut view = FaultView {
+                visible: ["a".into(), "b".into(), "c".into()].into(),
+                ..Default::default()
+            };
+            membership.set_desired(&["a".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            if explicit { membership.user_changed_layout(); }
+            membership.layout_gesture();
+            view.reverse_order = true;
+            membership.set_desired(&["a".into(), "b".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.position_batches.len(), usize::from(!explicit));
+        }
     }
 
     #[test]

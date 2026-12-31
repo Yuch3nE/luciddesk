@@ -332,7 +332,7 @@ impl State {
             wire::SET | wire::SET_WITH_DROPS => {
                 self.membership.set_desired(&request.names, request.drops.clone());
                 if self.phase == Phase::Active
-                    && let Some(exchange) = OriginExchange::open(self.owner, request.sequence, request.names.len())
+                    && let Some(exchange) = OriginExchange::open(self.hwnd, self.owner, request.sequence, request.names.len())
                 {
                     self.membership.exchange_origins(&request.names, exchange);
                 }
@@ -549,7 +549,7 @@ unsafe extern "system" fn subclass(
                     }
                 }
                 if msg == WM_COMMAND && state.phase != Phase::Preview && state.user_menu {
-                    state.membership.user_changed_layout();
+                    state.membership.layout_gesture();
                     state.user_menu = false;
                 }
                 if msg == WM_NOTIFY && lp != 0 && state.phase == Phase::Preview {
@@ -771,7 +771,7 @@ unsafe extern "system" fn subclass(
                         GetCursorPos(&raw mut end);
                     }
                     if start.x.abs_diff(end.x) > 4 || start.y.abs_diff(end.y) > 4 {
-                        state.membership.user_changed_layout();
+                        state.membership.layout_gesture();
                     }
                 }
             }

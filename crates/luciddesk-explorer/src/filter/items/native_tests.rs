@@ -368,7 +368,7 @@ fn native_manual_folders_survive_fresh_shell_processes() {
     assert!(names.iter().enumerate().all(|(i, name)| before[name] == shifted(i)));
     let mut membership = Membership::default();
     membership.set_desired(&targets, vec![]);
-    membership.exchange_origins(&targets, OriginExchange::open(owner, sequence, COUNT).unwrap());
+    membership.exchange_origins(&targets, OriginExchange::open(hwnd, owner, sequence, COUNT).unwrap());
     membership.apply_view(&mut shell, false, || {}).unwrap();
     assert_eq!(positions(), [(names[COUNT].clone(), shifted(COUNT))].into());
     membership.restore_view(&mut shell).unwrap();
