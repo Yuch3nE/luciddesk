@@ -350,8 +350,8 @@ fn format_notes(intro: &[String], sections: &[ParsedSection]) -> Option<Vec<Note
     let buckets = [
         ProgressNoteTone::Feature,
         ProgressNoteTone::Improvement,
-        ProgressNoteTone::Fix,
         ProgressNoteTone::Performance,
+        ProgressNoteTone::Fix,
         ProgressNoteTone::Docs,
         ProgressNoteTone::Packaging,
         ProgressNoteTone::Removed,
@@ -433,20 +433,30 @@ fn is_upgrade_heading(title: &str) -> bool {
 }
 
 fn classify_item_tone(section: &str, entry: &str) -> ProgressNoteTone {
+    // The bilingual changelog's fixed sections override verbs and keywords in the item.
     let lower_sec = section.to_ascii_lowercase();
+    match lower_sec.as_str() {
+        "新功能" | "new features" => return ProgressNoteTone::Feature,
+        "改进" | "improvements" => return ProgressNoteTone::Improvement,
+        "性能" | "performance" => return ProgressNoteTone::Performance,
+        "修复" | "fixes" => return ProgressNoteTone::Fix,
+        _ => {}
+    }
+
+    // Older topic-based releases still rely on the item's wording.
     let plain = entry.replace("**", "").replace('`', "");
     let lower = plain.to_ascii_lowercase();
     let verb = lower.split_ascii_whitespace().next().unwrap_or_default();
     if plain.starts_with("移除") || plain.starts_with("删除") || matches!(verb, "remove" | "removed") {
         return ProgressNoteTone::Removed;
     }
-    if matches!(section, "新增功能" | "新功能") || lower_sec == "new features" {
+    if section == "新增功能" {
         return ProgressNoteTone::Feature;
     }
-    if matches!(section, "问题修复" | "修复") || lower_sec == "fixes" {
+    if section == "问题修复" {
         return ProgressNoteTone::Fix;
     }
-    if matches!(section, "性能优化" | "性能") || lower_sec == "performance" {
+    if section == "性能优化" {
         return ProgressNoteTone::Performance;
     }
     if section == "使用说明" || lower_sec == "documentation" {
@@ -520,7 +530,7 @@ mod tests {
                 assert_eq!(headings.next(), None);
                 let (subtitle, notes) = current_notes(chinese_source);
                 assert_eq!(subtitle, format!("LucidDesk v{heading}"));
-                assert_eq!(notes, parse_notes(markdown.lines().skip(1), usize::MAX).unwrap());
+                assert_eq!(notes, release_section(markdown, version).unwrap());
             });
         }
     }
@@ -546,6 +556,39 @@ mod tests {
             );
         });
         assert_eq!(release_section(changelog, "1.2"), None);
+    }
+
+    #[test]
+    fn fixed_bilingual_sections_control_badges_and_summary_in_changelog_order() {
+        use ProgressNoteTone::{Feature, Fix, Improvement, Performance};
+        for [upgrade, feature, improvement, performance, fix] in [
+            ["升级提示", "新功能", "改进", "性能", "修复"],
+            ["Upgrading", "New features", "Improvements", "Performance", "Fixes"],
+        ] {
+            let markdown = format!(
+                "## 1.0.0 · 2027-01-01\n### {upgrade}\n- Added a migration step\n- 升级前请退出\n\
+                 ### {feature}\n- Removed an old limit\n### {improvement}\n- 移除旧选项\n- Fixed GPU acceleration\n\
+                 ### {performance}\n- 删除多余的分配\n### {fix}\n- Removed duplicate entries\n"
+            );
+            crate::i18n::with_locale(0, || {
+                let notes = release_section(&markdown, "1.0.0").unwrap();
+                assert_eq!(notes[0], Note::Summary {
+                    meta: "4 个主题 · 5 项更新".into(),
+                    counts: vec![
+                        ("新增 1".into(), Feature),
+                        ("优化 2".into(), Improvement),
+                        ("性能 1".into(), Performance),
+                        ("修复 1".into(), Fix),
+                    ],
+                });
+                assert!(matches!(&notes[1..3], [Note::Callout { .. }, Note::Callout { .. }]));
+                let tones: Vec<_> = notes.iter().filter_map(|note| match note {
+                    Note::TaggedBullet { tone, .. } => Some(*tone),
+                    _ => None,
+                }).collect();
+                assert_eq!(tones, [Feature, Improvement, Improvement, Performance, Fix]);
+            });
+        }
     }
 
     #[test]
@@ -607,7 +650,7 @@ mod tests {
 
     #[test]
     fn release_note_tags_and_summary_follow_ui_locale_not_body_language() {
-        let markdown = "## 1.0.0 · 2026-01-01\n\n### Improvements\n\n- Improve layout.\n- Fix crash.\n";
+        let markdown = "## 1.0.0 · 2026-01-01\n\n### Panels\n\n- Improve layout.\n- Fix crash.\n";
         for locale in 0..7 {
             crate::i18n::with_locale(locale, || {
                 let notes = release_section(markdown, "1.0.0").unwrap();
