@@ -390,8 +390,8 @@ impl GroupModel {
     pub(super) fn resize_rows(&self, grid: layout::Grid, height: f32) -> Vec<f32> {
         let count = self.content_rows(grid);
         let start = self.scroll.min(count.saturating_sub(1));
-        let needed = ((height - layout::HEADER - layout::PADDING * 2.0) / grid.cell_height).max(0.0).floor() as usize + 2;
-        (start..count.min(start.saturating_add(needed.max(1))))
+        let needed = ((height - layout::HEADER - layout::PADDING * 2.0) / grid.cell_height) as usize;
+        (start..count.min(start.saturating_add(needed.saturating_add(2))))
             .map(|row| self.row_content(grid, row)).collect()
     }
 
@@ -454,7 +454,7 @@ impl GroupModel {
         if self.fixed_grid && !self.is_list() {
             if let Some(p) = self.items[index].details.grid_position {
                 return (layout::PADDING + p.column as f32 * grid.cell_width - self.scroll_x.clamp(0.0, grid.horizontal_limit),
-                    grid.content_top + (p.row as f32 - self.scroll as f32) * grid.cell_height);
+                    grid.content_top + (f64::from(p.row) - self.scroll as f64) as f32 * grid.cell_height);
             }
         }
         grid.cell(index, self.scroll, self.items.len())
@@ -481,10 +481,12 @@ impl GroupModel {
         let range = if free { 0..self.items.len() }
         else if !self.fixed_grid || self.is_list() { grid.visible_indices(self.scroll, top, bottom, self.items.len()) }
         else {
-            let first = ((top - grid.content_top) / grid.cell_height + self.scroll as f32).floor().max(0.0) as u32;
-            let end = ((bottom - grid.content_top) / grid.cell_height + self.scroll as f32).ceil().max(0.0) as u32;
-            self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| p.row < first))..
-                self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| p.row < end))
+            // Keep the scroll offset integral. The exclusive end of the last
+            // row is one past u32::MAX, and f32 loses single rows above 2^24.
+            let first = self.scroll.saturating_add_signed(((top - grid.content_top) / grid.cell_height).floor() as isize);
+            let end = self.scroll.saturating_add_signed(((bottom - grid.content_top) / grid.cell_height).ceil() as isize);
+            self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| (p.row as usize) < first))..
+                self.items.partition_point(|i| i.details.grid_position.is_some_and(|p| (p.row as usize) < end))
         };
         let geometry = free.then(|| self.geometry());
         range.filter_map(move |slot| {
@@ -494,6 +496,11 @@ impl GroupModel {
             (y < bottom && y + geometry.heights[index] > top).then_some(index)
         })
     }
+    fn fixed_row_at(&self, grid: layout::Grid, y: f32) -> u32 {
+        let scroll = self.scrollbar.presented.map_or(self.scroll as f64, f64::from);
+        (scroll + f64::from((y - grid.content_top).max(0.0) / grid.cell_height)) as u32
+    }
+
     /// Client DIPs to a drop destination. Free scroll is in DIPs; grid scroll is in rows.
     pub(super) fn drop_destination(&self, grid: layout::Grid, x: f32, y: f32,
         offset: luciddesk_core::PointDip) -> (usize, Option<luciddesk_core::PointDip>) {
@@ -505,7 +512,7 @@ impl GroupModel {
         }
         let at = if self.fixed_grid && !self.is_list() {
             let column = ((x - layout::PADDING + self.scroll_x.clamp(0.0, grid.horizontal_limit)) / grid.cell_width).floor().max(0.0) as usize;
-            let row = (((y - grid.content_top).max(0.0) / grid.cell_height) + self.visual_scroll()).floor() as usize;
+            let row = self.fixed_row_at(grid, y) as usize;
             row * grid.columns + column.min(grid.columns - 1)
         } else {
             grid.hit(x, y, self.visual_scroll(), self.items.len()).unwrap_or(self.items.len())
@@ -518,7 +525,7 @@ impl GroupModel {
         if !self.fixed_grid || self.is_list() || self.selected.is_none() || matches!(key, VK_HOME | VK_END) {
             return keyboard::next_selection(key, self.selected, self.items.len(), grid.columns, grid.visible_rows);
         }
-        let at = self.selected?;
+        let at = self.selected.filter(|&i| i < self.items.len())?;
         if self.free_layout {
             let (x, y) = self.cell(grid, at);
             let page = grid.visible_rows as f32;
@@ -551,6 +558,7 @@ impl GroupModel {
         }).min().map(|(_, index)| index).or(Some(at))
     }
     pub(super) fn ensure_visible(&mut self, grid: layout::Grid, index: usize, scale: f32) {
+        if index >= self.items.len() { return; }
         if self.fixed_grid && !self.is_list() {
             let (x, _) = self.cell(grid, index);
             let offset = self.scroll_x.clamp(0.0, grid.horizontal_limit);
@@ -569,7 +577,7 @@ impl GroupModel {
         } else {
             let row = self.item_row(grid,index); let rows = grid.visible_rows.max(1);
             if row < self.scroll { self.scroll = row; }
-            else if row >= self.scroll + rows { self.scroll = row-rows+1; }
+            else if row >= self.scroll.saturating_add(rows) { self.scroll = row-rows+1; }
         }
         self.scroll = self.scroll.min(grid.max_scroll(self.items.len()));
     }
@@ -629,7 +637,7 @@ impl GroupModel {
         if self.fixed_grid && !self.is_list() {
             if x < layout::PADDING || y < grid.content_top { return None; }
             let column = ((x - layout::PADDING + self.scroll_x.clamp(0.0, grid.horizontal_limit)) / grid.cell_width).floor() as u32;
-            let row = ((y - grid.content_top) / grid.cell_height + visual).floor() as u32;
+            let row = self.fixed_row_at(grid, y);
             return self.items.binary_search_by_key(&(row, column), |i| {
                 let p = i.details.grid_position.unwrap_or_default(); (p.row, p.column)
             }).ok().filter(|&index| contains(index));

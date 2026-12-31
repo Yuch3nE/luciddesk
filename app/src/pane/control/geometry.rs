@@ -16,10 +16,9 @@ pub(super) fn monitors(monitors: &[MonitorDescriptor]) -> serde_json::Value {
 }
 pub(super) fn convert(m: &MonitorDescriptor, r: RectDip) -> Result<(RectDip, RectDip), String> {
     let scale = m.dpi as f32 / 96.0;
-    if ![r.x, r.y, r.width, r.height, scale]
+    if !m.is_usable() || ![r.x, r.y, r.width, r.height]
         .into_iter()
         .all(f32::is_finite)
-        || scale <= 0.0
         || r.x < 0.0
         || r.y < 0.0
         || r.width <= 0.0
@@ -35,6 +34,9 @@ pub(super) fn convert(m: &MonitorDescriptor, r: RectDip) -> Result<(RectDip, Rec
         width: (r.width * scale).round(),
         height: (r.height * scale).round(),
     };
+    if px.width < 1.0 || px.height < 1.0 {
+        return Err("rounded geometry must cover at least one physical pixel".into());
+    }
     if px.x + px.width > (m.work_area.x + m.work_area.width) as f32
         || px.y + px.height > (m.work_area.y + m.work_area.height) as f32
     {
@@ -76,8 +78,8 @@ pub(super) fn observe_layout(state: &PaneApp) -> LayoutObservation {
     let mut observed = LayoutObservation::default();
     for view in &state.views {
         let hwnd = view.window.hwnd().cast();
-        let mut r = RECT::default();
-        if unsafe { IsWindowVisible(hwnd) == 0 || GetWindowRect(hwnd, &raw mut r) == 0 } { continue; }
+        if unsafe { IsWindowVisible(hwnd) == 0 } { continue; }
+        let Some(r) = crate::pane::window::common::layout_bounds(hwnd) else { continue; };
         let model = view.model.borrow();
         // Layout plans can outlive the expansion animation. Never use an
         // intermediate frame as the destination height of a merged group.
@@ -133,7 +135,7 @@ pub(super) fn scale_bounds(r: RectDip, monitors: &[MonitorDescriptor]) -> RectDi
     }
 }
 pub(super) fn nearest_monitor(px: RectDip, monitors: &[MonitorDescriptor]) -> Option<&MonitorDescriptor> {
-    monitors.iter().min_by_key(|m| {
+    monitors.iter().filter(|m| m.is_usable()).min_by_key(|m| {
         let w = m.work_area;
         let x = px.x + px.width / 2.0;
         let y = px.y + px.height / 2.0;
@@ -240,6 +242,22 @@ mod tests {
     }
 
     #[test]
+    fn nearest_monitor_ignores_unusable_work_areas() {
+        let bounds = luciddesk_window::PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+        let mut monitor = MonitorDescriptor {
+            id: luciddesk_core::MonitorId::new("primary"),
+            bounds,
+            work_area: bounds,
+            dpi: 96,
+            primary: true,
+        };
+        for width in [0, -1] {
+            monitor.work_area.width = width;
+            assert!(nearest_monitor(RectDip::default(), std::slice::from_ref(&monitor)).is_none());
+        }
+    }
+
+    #[test]
     fn mixed_dpi_negative_origin_roundtrips_and_rejects_offscreen() {
         let m = MonitorDescriptor {
             id: luciddesk_core::MonitorId::new("left"),
@@ -264,6 +282,8 @@ mod tests {
         assert_eq!(px.width, 720.0);
         assert_eq!(stored.x * 1.5, px.x);
         for r in [
+            RectDip { x: 0.0, y: 0.0, width: 0.1, height: 200.0 },
+            RectDip { x: 0.0, y: 0.0, width: 200.0, height: 0.1 },
             RectDip {
                 x: -1.0,
                 y: 0.0,

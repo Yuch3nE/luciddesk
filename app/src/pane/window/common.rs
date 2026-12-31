@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::GetDpiForWindow,
         WindowsAndMessaging::{
-            GetClientRect, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+            GetClientRect, GetWindowRect, IsIconic, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
         },
     },
 };
@@ -31,6 +31,15 @@ pub(in crate::pane) fn client(hwnd: HWND) -> RECT {
         GetClientRect(hwnd, &raw mut r);
     }
     r
+}
+
+/// Minimized windows report the icon's bounds, not the pane's desktop layout.
+pub(in crate::pane) fn layout_bounds(hwnd: HWND) -> Option<RECT> {
+    let mut rect = RECT::default();
+    if unsafe { IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &raw mut rect) == 0 } {
+        return None;
+    }
+    (rect.left < rect.right && rect.top < rect.bottom).then_some(rect)
 }
 
 pub(in crate::pane) fn invalidate(hwnd: HWND) {

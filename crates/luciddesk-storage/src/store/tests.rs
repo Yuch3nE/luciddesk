@@ -245,6 +245,44 @@ use luciddesk_core::{
 use rusqlite::Connection;
 
 #[test]
+fn nonfinite_panel_geometry_cannot_replace_a_readable_workspace() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let id = PanelId::new(1);
+    let original = RectDip::new(-1920.0, -100.0, 320.0, 240.0);
+    let mut workspace = Workspace::from_panels(vec![Panel::new(id, "Left", original)]).unwrap();
+    store.save_workspace(&workspace).unwrap();
+    for rect in [
+        RectDip { x: f32::NEG_INFINITY, ..original },
+        RectDip { y: f32::NAN, ..original },
+        RectDip { height: f32::INFINITY, ..original },
+    ] {
+        workspace.panel_mut(id).unwrap().set_rect(rect);
+        assert!(store.save_workspace(&workspace).is_err());
+        assert_eq!(store.load_workspace().unwrap().panel(id).unwrap().rect(), original);
+    }
+}
+
+#[test]
+fn nonfinite_desktop_coordinates_are_rejected_on_save_and_load() {
+    use luciddesk_core::{MonitorId, PointDip};
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let mut workspace = Workspace::new();
+    let mut item = DesktopItem::new(ShellIdentity::Namespace { parsing_name: "Test".into() }, "Test");
+    let placement = |x| DesktopPlacement::FreeDesktop {
+        monitor: MonitorId::new("Left"),
+        position: PointDip::new(x, -200.0),
+    };
+    item.set_placement(placement(-1500.0));
+    workspace.reconcile_desktop_items([item]);
+    store.save_workspace(&workspace).unwrap();
+    workspace.desktop_items_mut()[0].set_placement(placement(f32::INFINITY));
+    assert!(store.save_workspace(&workspace).is_err());
+    assert_eq!(*store.load_workspace().unwrap().desktop_items()[0].placement(), placement(-1500.0));
+    store.connection.execute("UPDATE desktop_items SET y=?1", [f64::MAX]).unwrap();
+    assert!(store.load_workspace().is_err());
+}
+
+#[test]
 fn desktop_origins_survive_reopen_but_not_release_deletion_or_display_replacement() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("workspace.db");

@@ -361,7 +361,10 @@ impl Client {
         self.try_exchange(request, timeout, reuse).map_err(|(e, _)| e)
     }
     fn try_exchange(&mut self, request: &Request, timeout: Duration, reuse: bool) -> Result<Response, (io::Error, DispatchStage)> {
-        let deadline = Instant::now() + timeout;
+        let deadline = Instant::now().checked_add(timeout).ok_or_else(|| (
+            io::Error::new(io::ErrorKind::InvalidInput, "timeout exceeds the clock range"),
+            DispatchStage::Encoding,
+        ))?;
         // Only a local request encoding failure is an input error. Bad server
         // frames after dispatch must still be treated as uncertain results.
         let frame = encode_frame(request).map_err(|e| (e, DispatchStage::Encoding))?;
@@ -636,6 +639,9 @@ mod tests {
         })).unwrap();
         let mut client = Client::at(&name);
         for _ in 0..2 {
+            let (error, stage) = client.call_tracked(&apply, Duration::MAX).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(stage, DispatchStage::Encoding);
             let (error, stage) = client.call_tracked(&apply, Duration::ZERO).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::TimedOut);
             assert_eq!(stage, DispatchStage::Connecting);

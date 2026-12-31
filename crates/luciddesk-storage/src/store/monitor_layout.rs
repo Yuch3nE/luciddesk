@@ -40,13 +40,7 @@ impl WorkspaceStore {
         })?;
         rows.map(|row| {
             let (id, r) = row?;
-            if id == 0
-                || ![r.x, r.y, r.width, r.height]
-                    .into_iter()
-                    .all(f32::is_finite)
-                || r.width <= 0.0
-                || r.height <= 0.0
-            {
+            if id == 0 || !super::geometry::valid(r) {
                 return Err(StoreError::InvalidData("invalid saved layout".into()));
             }
             Ok((PanelId::new(id), r))
@@ -76,12 +70,7 @@ pub(super) fn update(
         }
     }
     for (id, r) in layout {
-        if ![r.x, r.y, r.width, r.height]
-            .into_iter()
-            .all(f32::is_finite)
-            || r.width <= 0.0
-            || r.height <= 0.0
-        {
+        if !super::geometry::valid(*r) {
             return Err(StoreError::InvalidData("invalid monitor geometry".into()));
         }
         let id = i64::try_from(id.get())

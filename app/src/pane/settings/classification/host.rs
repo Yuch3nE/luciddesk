@@ -196,16 +196,16 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                 }
                 WM_PAINT => organizer.paint(&state, hwnd, scale),
                 WM_SIZE => {
+                    if wp == SIZE_MINIMIZED as usize {
+                        organizer.cancel_gesture(hwnd);
+                    }
                     organizer.clear_hover();
                     redraw(hwnd);
                 }
                 WM_ACTIVATE => {
                     if wp & 0xffff == WA_INACTIVE as usize {
-                        let _ = organizer.stop_rule_drag(hwnd);
+                        organizer.cancel_gesture(hwnd);
                         organizer.clear_hover();
-                        organizer.pressed = None;
-                        organizer.scroll_grab.cancel(hwnd);
-                        interaction::release_capture(hwnd);
                         redraw(hwnd);
                     } else {
                         organizer.store_revision = None;
@@ -265,10 +265,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                     redraw(hwnd);
                 }
                 WM_CAPTURECHANGED | WM_CANCELMODE => {
-                    let _ = organizer.stop_rule_drag(hwnd);
-                    organizer.pressed = None;
-                    organizer.scroll_grab.cancel(hwnd);
-                    interaction::release_capture(hwnd);
+                    organizer.cancel_gesture(hwnd);
                     redraw(hwnd);
                 }
                 WM_KEYDOWN | WM_SYSKEYDOWN | CLASSIFICATION_KEY => {
@@ -935,6 +932,13 @@ impl Organizer {
         }
         redraw(hwnd);
         true
+    }
+
+    fn cancel_gesture(&mut self, hwnd: HWND) {
+        let _ = self.stop_rule_drag(hwnd);
+        self.pressed = None;
+        self.scroll_grab.cancel(hwnd);
+        interaction::release_capture(hwnd);
     }
 
     fn stop_rule_drag(&mut self, hwnd: HWND) -> Option<RuleDrag> {

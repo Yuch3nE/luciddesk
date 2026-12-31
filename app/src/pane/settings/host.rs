@@ -612,6 +612,20 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             ) {
                 return None;
             }
+            // WindowHost handles minimized paints. Position and activation
+            // messages can also trigger layout. Keep queued selections flowing.
+            if !matches!(msg, WM_PAINT | SELECT_SETTING) && ((msg == WM_SIZE && wp == SIZE_MINIMIZED as usize)
+                || unsafe { IsIconic(hwnd) != 0 })
+            {
+                if msg == WM_SIZE {
+                    timer.sync(hwnd, false);
+                    hover = None;
+                    scroll_hover = None;
+                    interface_motion.brand_pointer = None;
+                    scene_key = None;
+                }
+                return None;
+            }
             let mut snapshot_changed = host.refresh_typography().unwrap_or(false);
             if msg == WM_ACTIVATE && wp & 0xffff != WA_INACTIVE as usize {
                 preference_revision = None;

@@ -80,6 +80,7 @@ impl GestureEnd {
         match msg {
             WM_LBUTTONUP => Some(Self::Released),
             WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_CLOSE => Some(Self::Interrupted),
+            WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(Self::Interrupted),
             WM_ACTIVATE if wp & 0xffff == WA_INACTIVE as usize => Some(Self::Interrupted),
             WM_SHOWWINDOW if wp == 0 => Some(Self::Interrupted),
             _ => None,

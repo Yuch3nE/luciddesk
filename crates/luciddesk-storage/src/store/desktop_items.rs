@@ -11,6 +11,13 @@ use std::{collections::{HashMap, HashSet}, path::PathBuf};
 const LAYOUT: &str = "desktop_origin_layout_v1";
 const ORIGIN: &str = "desktop_origin:";
 
+fn desktop_point(x: f32, y: f32) -> Result<PointDip, StoreError> {
+    if !x.is_finite() || !y.is_finite() {
+        return Err(StoreError::InvalidData("invalid desktop coordinates".into()));
+    }
+    Ok(PointDip::new(x, y))
+}
+
 impl WorkspaceStore {
     /// Original Explorer slots for the current monitor and icon geometry.
     /// # Errors
@@ -191,15 +198,10 @@ pub(super) fn write_desktop_items(
         };
         let (placement_kind, monitor_id, x, y, pane_id, grid_column, grid_row) =
             match item.placement() {
-                DesktopPlacement::FreeDesktop { monitor, position } => (
-                    "free",
-                    Some(monitor.as_str()),
-                    Some(f64::from(position.x)),
-                    Some(f64::from(position.y)),
-                    None,
-                    None,
-                    None,
-                ),
+                DesktopPlacement::FreeDesktop { monitor, position } => {
+                    let p = desktop_point(position.x, position.y)?;
+                    ("free", Some(monitor.as_str()), Some(f64::from(p.x)), Some(f64::from(p.y)), None, None, None)
+                }
                 DesktopPlacement::Pane { pane_id, position } => (
                     "pane",
                     None,
@@ -290,10 +292,10 @@ impl PersistedDesktopItem {
         let placement = match self.placement_kind.as_str() {
             "free" => DesktopPlacement::FreeDesktop {
                 monitor: MonitorId::new(required(self.monitor_id, "monitor id")?),
-                position: PointDip::new(
+                position: desktop_point(
                     required(self.x, "desktop x")?,
                     required(self.y, "desktop y")?,
-                ),
+                )?,
             },
             "pane" => DesktopPlacement::Pane {
                 pane_id: PanelId::new(

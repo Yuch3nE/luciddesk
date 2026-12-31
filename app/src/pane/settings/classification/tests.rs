@@ -172,7 +172,13 @@ fn settings_and_tray_share_one_preview_and_manage_rules_returns_to_settings() {
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Organize as isize + 1);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 1);
 
+        ShowWindow(organizer, SW_MINIMIZE);
+        assert_ne!(IsIconic(organizer), 0);
+        InvalidateRect(organizer, std::ptr::null(), 0);
+        SendMessageW(organizer, WM_PAINT, 0, 0);
+        assert_eq!(GetUpdateRect(organizer, std::ptr::null_mut(), 0), 0);
         show_organize_preview(&state, settings).unwrap();
+        assert_eq!(IsIconic(organizer), 0);
         assert_eq!(state.borrow().organizer.as_ref().unwrap().hwnd().cast::<std::ffi::c_void>(), organizer);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Organize as isize + 1);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 1);
@@ -377,6 +383,15 @@ fn rule_drag_saves_insertion_on_release_and_cancels_other_drops() {
     mouse(WM_LBUTTONUP, x, below_third);
     assert_eq!(order(), initial);
     assert_ne!(unsafe { IsWindow(hwnd) }, 0);
+
+    mouse(WM_LBUTTONDOWN, x, y);
+    mouse(WM_MOUSEMOVE, x, below_third);
+    unsafe {
+        SendMessageW(hwnd, WM_SIZE, SIZE_MINIMIZED as usize, 0);
+        SendMessageW(hwnd, WM_SIZE, 0, 0);
+    }
+    mouse(WM_LBUTTONUP, x, below_third);
+    assert_eq!(order(), initial, "minimizing must cancel a pending rule move");
 
     mouse(WM_LBUTTONDOWN, x, y);
     mouse(WM_MOUSEMOVE, x, below_third);

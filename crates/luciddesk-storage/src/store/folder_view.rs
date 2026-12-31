@@ -33,7 +33,17 @@ pub(super) fn read(db: &Connection, key_name: &str) -> Result<Option<String>, St
             .flatten()
             .map(|v| v.to_string()));
     }
-    Ok(db.query_row("SELECT name_width,modified_width,type_width,size_width FROM panel_folder_view WHERE panel_id=?1 AND name_width IS NOT NULL",[id],|r|Ok([r.get::<_,f64>(0)?,r.get(1)?,r.get(2)?,r.get(3)?])).optional()?.map(|v|v.map(|v|format!("{v:.6}")).join(",")))
+    let widths = db.query_row(
+        "SELECT name_width,modified_width,type_width,size_width FROM panel_folder_view WHERE panel_id=?1 AND name_width IS NOT NULL",
+        [id],
+        |r| Ok([r.get::<_, f64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
+    ).optional()?;
+    Ok(widths.map(|values| values.map(|value| {
+        // Keep the legacy representation when exact. Rounding a tiny positive
+        // width to zero would invalidate the entire set on the next load.
+        let fixed = format!("{value:.6}");
+        if fixed.parse::<f64>() == Ok(value) { fixed } else { value.to_string() }
+    }).join(",")))
 }
 pub(super) fn write(db: &Connection, key_name: &str, value: &str) -> Result<bool, StoreError> {
     let Some((id, visible)) = key(key_name) else {

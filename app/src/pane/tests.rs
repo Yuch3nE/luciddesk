@@ -1447,13 +1447,16 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
         assert!(restored.iter().zip(saved.unwrap()).all(|(a, b)| (a - b).abs() < 0.000001));
         assert_eq!(folder::saved_columns(&state.store, PanelId::new(2)).unwrap(), None);
         keyboard_events.borrow_mut().clear();
-        for (message, key) in [(WM_KEYDOWN, 0x1b), (WM_CAPTURECHANGED, 0)] {
+        for (message, key) in [
+            (WM_KEYDOWN, 0x1b), (WM_CAPTURECHANGED, 0), (WM_SIZE, SIZE_MINIMIZED as usize),
+        ] {
             let boundary = model.borrow().list_columns(width)[2];
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, position(boundary));
             SendMessageW(hwnd, WM_MOUSEMOVE, 1, position(boundary - 20.0));
             assert_ne!(model.borrow().folder_columns, saved);
             SendMessageW(hwnd, message, key, 0);
             assert_eq!(model.borrow().folder_columns, saved);
+            if message == WM_SIZE { SendMessageW(hwnd, WM_SIZE, 0, 0); }
             SendMessageW(hwnd, WM_LBUTTONUP, 0, position(boundary - 20.0));
         }
         assert!(keyboard_events.borrow().is_empty());

@@ -82,6 +82,12 @@ impl WindowHost {
 
     pub fn frame_message(&mut self, hwnd: HWND, msg: u32, lp: isize) -> Option<isize> {
         match msg {
+            // Win+D may request a paint with a nonzero, icon-sized client.
+            // Validate it without rebuilding the scene or resizing its surface.
+            WM_PAINT if unsafe { IsIconic(hwnd) != 0 } => {
+                Self::acknowledge_paint(hwnd);
+                Some(0)
+            }
             WM_NCCALCSIZE | WM_NCPAINT => Some(0),
             WM_NCACTIVATE | WM_ERASEBKGND => Some(1),
             WM_WINDOWPOSCHANGING if lp != 0 && !self.raising => {

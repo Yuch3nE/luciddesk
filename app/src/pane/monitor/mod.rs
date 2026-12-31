@@ -24,41 +24,16 @@ pub(super) const TIMER: usize = 71;
 
 /// Layout changes run after the menu callback releases application/model borrows.
 pub(super) fn resize_layout(hwnd: HWND, compact: bool) -> Option<luciddesk_core::RectDip> {
-    use windows_sys::Win32::{
-        Foundation::RECT,
-        Graphics::Gdi::{
-            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        },
-        UI::{
-            WindowsAndMessaging::{
-                GetWindowRect, IsWindow, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-            },
-        },
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+    let current = crate::pane::window::common::layout_bounds(hwnd)?;
+    let work = luciddesk_window::PlacementScreen::for_window(hwnd as isize)?.work;
     unsafe {
-        if IsWindow(hwnd) == 0 {
-            return None;
-        }
-        let mut current = RECT::default();
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetWindowRect(hwnd, &raw mut current) == 0
-            || GetMonitorInfoW(
-                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-                &raw mut monitor,
-            ) == 0
-        {
-            return None;
-        }
         let scale = crate::pane::window::common::scale(hwnd);
         let (width, height) = if compact {
             (320.0, 280.0)
         } else {
             (360.0, 600.0)
         };
-        let work = monitor.rcWork;
         let width = ((width * scale).round() as i32)
             .min(work.right - work.left)
             .max(1);

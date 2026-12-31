@@ -31,7 +31,7 @@ impl CubicBezier {
     }
 
     pub fn sample(&self, x: f32) -> f32 {
-        if x <= 0.0 { return 0.0; }
+        if x.is_nan() || x <= 0.0 { return 0.0; }
         if x >= 1.0 { return 1.0; }
         let i = self.0.partition_point(|&(px, _)| px < x);
         let (x0, y0) = self.0[i - 1];
@@ -245,6 +245,7 @@ mod tests {
     #[test]
     fn timing_curve_preserves_endpoints_and_monotonicity() {
         static CURVE: CubicBezier = CubicBezier::new(0.9, 0.1, 1.0, 0.2);
+        assert_eq!(CURVE.sample(f32::NAN), 0.0);
         assert_eq!(CURVE.sample(-1.0), 0.0);
         assert_eq!(CURVE.sample(0.0), 0.0);
         assert_eq!(CURVE.sample(1.0), 1.0);

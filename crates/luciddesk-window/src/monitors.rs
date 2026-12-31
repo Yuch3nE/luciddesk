@@ -34,7 +34,8 @@ impl PlacementScreen {
             return None;
         }
         let work = info.rcWork;
-        (work.left < work.right && work.top < work.bottom).then(|| Self {
+        PixelRect::from_rect(work)?;
+        Some(Self {
             work,
             dpi: monitor_dpi(monitor),
         })
@@ -74,19 +75,24 @@ impl PlacementScreen {
     #[must_use]
     pub fn centered(self, width: i32, height: i32) -> RECT {
         let work = self.work;
-        let width = width.min(work.right - work.left);
-        let height = height.min(work.bottom - work.top);
+        let Some(area) = PixelRect::from_rect(work) else { return RECT::default(); };
+        let width = width.clamp(1, area.width);
+        let height = height.clamp(1, area.height);
         let (left, top) = centered_origin(work, work, width, height);
         RECT { left, top, right: left + width, bottom: top + height }
     }
 }
 
 pub(crate) fn centered_origin(work: RECT, anchor: RECT, width: i32, height: i32) -> (i32, i32) {
-    let x = anchor.left + (anchor.right - anchor.left - width) / 2;
-    let y = anchor.top + (anchor.bottom - anchor.top - height) / 2;
+    fn axis(low: i32, high: i32, start: i32, end: i32, size: i32) -> i32 {
+        let size = size.max(1);
+        let centered = i64::from(start) + (i64::from(end) - i64::from(start) - i64::from(size)) / 2;
+        let limit = high.saturating_sub(size).max(low);
+        i32::try_from(centered.clamp(i64::from(low), i64::from(limit))).unwrap_or(low)
+    }
     (
-        x.clamp(work.left, (work.right - width).max(work.left)),
-        y.clamp(work.top, (work.bottom - height).max(work.top)),
+        axis(work.left, work.right, anchor.left, anchor.right, width),
+        axis(work.top, work.bottom, anchor.top, anchor.bottom, height),
     )
 }
 
@@ -99,6 +105,13 @@ pub struct MonitorDescriptor {
     pub primary: bool,
 }
 
+impl MonitorDescriptor {
+    #[must_use]
+    pub fn is_usable(&self) -> bool {
+        self.dpi > 0 && self.bounds.is_usable() && self.work_area.is_usable()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PixelRect {
     pub x: i32,
@@ -108,26 +121,28 @@ pub struct PixelRect {
 }
 
 impl PixelRect {
-    const fn from_rect(rect: RECT) -> Self {
-        Self {
+    fn is_usable(self) -> bool {
+        self.width > 0 && self.height > 0
+            && self.x.checked_add(self.width).is_some()
+            && self.y.checked_add(self.height).is_some()
+    }
+
+    fn from_rect(rect: RECT) -> Option<Self> {
+        let area = Self {
             x: rect.left,
             y: rect.top,
-            width: rect.right - rect.left,
-            height: rect.bottom - rect.top,
-        }
+            width: rect.right.checked_sub(rect.left)?,
+            height: rect.bottom.checked_sub(rect.top)?,
+        };
+        area.is_usable().then_some(area)
     }
 }
 
-/// Enumerates active display monitors with stable device names and effective DPI.
+/// Enumerates active displays. Return an empty list on a partial read so
+/// transient display changes cannot be mistaken for a disconnected monitor.
 #[must_use]
 pub fn enumerate_monitors() -> Vec<MonitorDescriptor> {
-    unsafe extern "system" fn callback(
-        monitor: HMONITOR,
-        _device_context: HDC,
-        _bounds: *mut RECT,
-        data: LPARAM,
-    ) -> i32 {
-        let monitors = unsafe { &mut *(data as *mut Vec<MonitorDescriptor>) };
+    fn read_descriptor(monitor: HMONITOR) -> Option<MonitorDescriptor> {
         const MONITOR_INFO_SIZE: u32 = {
             assert!(size_of::<MONITORINFOEXW>() <= u32::MAX as usize);
             #[allow(clippy::cast_possible_truncation)]
@@ -138,33 +153,50 @@ pub fn enumerate_monitors() -> Vec<MonitorDescriptor> {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = MONITOR_INFO_SIZE;
         if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast()) } == 0 {
-            return 1;
+            return None;
         }
+        let bounds = PixelRect::from_rect(info.monitorInfo.rcMonitor)?;
+        let work_area = PixelRect::from_rect(info.monitorInfo.rcWork)?;
         let length = info
             .szDevice
             .iter()
             .position(|character| *character == 0)
             .unwrap_or(info.szDevice.len());
         let id = String::from_utf16_lossy(&info.szDevice[..length]);
-        monitors.push(MonitorDescriptor {
+        Some(MonitorDescriptor {
             id: MonitorId::new(id),
-            bounds: PixelRect::from_rect(info.monitorInfo.rcMonitor),
-            work_area: PixelRect::from_rect(info.monitorInfo.rcWork),
+            bounds,
+            work_area,
             dpi: monitor_dpi(monitor),
             primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
-        });
+        })
+    }
+
+    unsafe extern "system" fn callback(
+        monitor: HMONITOR,
+        _device_context: HDC,
+        _bounds: *mut RECT,
+        data: LPARAM,
+    ) -> i32 {
+        let monitors = unsafe { &mut *(data as *mut Vec<MonitorDescriptor>) };
+        let Some(descriptor) = read_descriptor(monitor) else {
+            monitors.clear();
+            return 0;
+        };
+        monitors.push(descriptor);
         1
     }
 
     let mut monitors: Vec<MonitorDescriptor> = Vec::new();
-    unsafe {
+    let complete = unsafe {
         EnumDisplayMonitors(
             std::ptr::null_mut(),
             std::ptr::null(),
             Some(callback),
             (&raw mut monitors) as LPARAM,
-        );
-    }
+        )
+    };
+    if complete == 0 { return Vec::new(); }
     monitors.sort_by_key(|monitor| !monitor.primary);
     monitors
 }
@@ -172,6 +204,17 @@ pub fn enumerate_monitors() -> Vec<MonitorDescriptor> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn centering_handles_a_transient_zero_size_and_large_offscreen_anchors() {
+        let work = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+        let screen = PlacementScreen { work, dpi: 96 };
+        let small = screen.centered(-1, 0);
+        assert_eq!((small.right - small.left, small.bottom - small.top), (1, 1));
+        let huge = RECT { left: i32::MIN, top: 0, right: i32::MAX, bottom: 1080 };
+        assert_eq!(centered_origin(work, huge, 400, 220), (-400, 430));
+        assert_eq!(centered_origin(work, work, i32::MAX, i32::MAX), (work.left, work.top));
+    }
 
     #[test]
     fn dialog_centers_on_its_parent_and_stays_inside_the_work_area() {
@@ -197,7 +240,7 @@ mod tests {
             let point = POINT { x: right - 1, y: bottom - 1 };
             for screen in [PlacementScreen::for_rect(control), PlacementScreen::at(point)] {
                 let screen = screen.unwrap();
-                assert_eq!(PixelRect::from_rect(screen.work), monitor.work_area);
+                assert_eq!(PixelRect::from_rect(screen.work), Some(monitor.work_area));
                 assert_eq!(screen.dpi, monitor.dpi);
             }
         }

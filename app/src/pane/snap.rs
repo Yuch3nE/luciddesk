@@ -25,21 +25,84 @@ use windows_sys::Win32::Foundation::RECT;
 
 /// Integer-pixel origins shared by proximity snapping and explicit CLI placement.
 pub struct AxisTargets {
-    pub before: i32,
-    pub after: i32,
-    pub start: i32,
-    pub center: i32,
-    pub end: i32,
+    pub before: i64,
+    pub after: i64,
+    pub start: i64,
+    pub center: i64,
+    pub end: i64,
 }
+
 impl AxisTargets {
     pub fn new(start: i32, end: i32, extent: i32, gap: i32) -> Self {
-        Self {
-            before: start - extent - gap,
-            after: end + gap,
-            start,
-            center: start + ((end - start - extent) as f32 / 2.0).round() as i32,
-            end: end - extent,
+        Span::new(start, end).targets(i64::from(extent), i64::from(gap))
+    }
+}
+
+// Two valid Win32 coordinates can be more than i32::MAX pixels apart.
+// Widen before subtracting, then constrain both translated edges together.
+#[derive(Clone, Copy)]
+struct Span {
+    start: i64,
+    end: i64,
+}
+
+impl Span {
+    fn new(start: i32, end: i32) -> Self {
+        Self { start: i64::from(start), end: i64::from(end) }
+    }
+
+    fn x(r: &RECT) -> Self { Self::new(r.left, r.right) }
+    fn y(r: &RECT) -> Self { Self::new(r.top, r.bottom) }
+
+    fn targets(self, extent: i64, gap: i64) -> AxisTargets {
+        let offset = self.end - self.start - extent;
+        AxisTargets {
+            before: self.start - extent - gap,
+            after: self.end + gap,
+            start: self.start,
+            // Round a half pixel away from zero on either side of the anchor.
+            center: self.start + offset.midpoint(offset.signum()),
+            end: self.end - extent,
         }
+    }
+
+    fn overlaps(self, other: Self, margin: i64) -> bool {
+        self.start < other.end + margin && self.end > other.start - margin
+    }
+
+    fn adjacent(self, other: Self, margin: i64) -> bool {
+        (self.start - other.end).abs() <= margin || (self.end - other.start).abs() <= margin
+    }
+
+    fn shifted(self, delta: i64) -> (i32, i32) {
+        let delta = delta.clamp(
+            i64::from(i32::MIN) - self.start.min(self.end),
+            i64::from(i32::MAX) - self.start.max(self.end),
+        );
+        ((self.start + delta) as i32, (self.end + delta) as i32)
+    }
+
+    fn snapped(
+        self,
+        cross: Self,
+        peers: impl Iterator<Item = (Self, Self)>,
+        work: Option<Self>,
+        gap: i64,
+        threshold: i64,
+    ) -> (i32, i32) {
+        let mut nearest = Nearest::new(threshold);
+        if let Some(work) = work {
+            nearest.pair(work.start + gap - self.start, work.end - gap - self.end);
+        }
+        for (along, across) in peers {
+            if !cross.overlaps(across, gap + threshold) { continue; }
+            let targets = along.targets(self.end - self.start, gap);
+            nearest.pair(targets.after - self.start, targets.before - self.start);
+            if cross.adjacent(across, gap + threshold) {
+                nearest.pair(targets.start - self.start, targets.end - self.start);
+            }
+        }
+        self.shifted(nearest.best.unwrap_or(0))
     }
 }
 
@@ -52,89 +115,57 @@ impl DragOrigin {
     pub fn new(bounds: RECT, pointer: windows_sys::Win32::Foundation::POINT) -> Self {
         Self { bounds, pointer }
     }
+
     pub fn proposal(&self, pointer: windows_sys::Win32::Foundation::POINT) -> RECT {
-        let dx = pointer.x - self.pointer.x;
-        let dy = pointer.y - self.pointer.y;
-        RECT {
-            left: self.bounds.left + dx,
-            right: self.bounds.right + dx,
-            top: self.bounds.top + dy,
-            bottom: self.bounds.bottom + dy,
-        }
+        let dx = i64::from(pointer.x) - i64::from(self.pointer.x);
+        let dy = i64::from(pointer.y) - i64::from(self.pointer.y);
+        let (left, right) = Span::x(&self.bounds).shifted(dx);
+        let (top, bottom) = Span::y(&self.bounds).shifted(dy);
+        RECT { left, top, right, bottom }
     }
 }
 
 // Keep the first candidate on ties, just like Iterator::min_by_key.
 // A drag can generate several candidates per peer on every mouse move.
 struct Nearest {
-    threshold: i32,
-    best: Option<i32>,
+    threshold: i64,
+    best: Option<i64>,
 }
 
 impl Nearest {
-    fn new(threshold: i32) -> Self {
+    fn new(threshold: i64) -> Self {
         Self { threshold, best: None }
     }
 
-    fn consider(&mut self, delta: i32) {
+    fn consider(&mut self, delta: i64) {
         let distance = delta.abs();
         if distance <= self.threshold && self.best.is_none_or(|old| distance < old.abs()) {
             self.best = Some(delta);
         }
     }
 
-    fn target(value: i32, threshold: i32, targets: impl Iterator<Item = i32>) -> Option<i32> {
-        let mut nearest = Self::new(threshold);
-        for target in targets {
-            nearest.consider(target - value);
-        }
-        nearest.best.map(|delta| value + delta)
+    fn target(value: i32, threshold: i64, targets: impl Iterator<Item = i32>) -> Option<i32> {
+        targets.min_by_key(|target| target.abs_diff(value))
+            .filter(|target| i64::from(target.abs_diff(value)) <= threshold)
     }
 
-    fn pair(&mut self, first: i32, second: i32) {
+    fn pair(&mut self, first: i64, second: i64) {
         self.consider(first);
         self.consider(second);
     }
 }
 
-// Choose the nearest edge independently on each axis, using the actual visible pane bounds.
+// The horizontal snap determines which peers are in range for vertical snapping.
 pub fn snap(rect: &mut RECT, peers: &[RECT], work: Option<&RECT>, gap: i32, threshold: i32) {
-    let mut horizontal = Nearest::new(threshold);
-    if let Some(work) = work {
-        horizontal.pair(work.left + gap - rect.left, work.right - gap - rect.right);
-    }
-    for peer in peers {
-        if rect.top < peer.bottom + gap + threshold && rect.bottom > peer.top - gap - threshold {
-            let targets = AxisTargets::new(peer.left, peer.right, rect.right - rect.left, gap);
-            horizontal.pair(targets.after - rect.left, targets.before - rect.left);
-            if (rect.top - peer.bottom).abs() <= gap + threshold
-                || (rect.bottom - peer.top).abs() <= gap + threshold
-            {
-                horizontal.pair(targets.start - rect.left, targets.end - rect.left);
-            }
-        }
-    }
-    let delta = horizontal.best.unwrap_or(0);
-    rect.left += delta;
-    rect.right += delta;
-    let mut vertical = Nearest::new(threshold);
-    if let Some(work) = work {
-        vertical.pair(work.top + gap - rect.top, work.bottom - gap - rect.bottom);
-    }
-    for peer in peers {
-        if rect.left < peer.right + gap + threshold && rect.right > peer.left - gap - threshold {
-            let targets = AxisTargets::new(peer.top, peer.bottom, rect.bottom - rect.top, gap);
-            vertical.pair(targets.after - rect.top, targets.before - rect.top);
-            if (rect.left - peer.right).abs() <= gap + threshold
-                || (rect.right - peer.left).abs() <= gap + threshold
-            {
-                vertical.pair(targets.start - rect.top, targets.end - rect.top);
-            }
-        }
-    }
-    let delta = vertical.best.unwrap_or(0);
-    rect.top += delta;
-    rect.bottom += delta;
+    let (gap, threshold) = (i64::from(gap), i64::from(threshold));
+    (rect.left, rect.right) = Span::x(rect).snapped(
+        Span::y(rect), peers.iter().map(|p| (Span::x(p), Span::y(p))),
+        work.map(Span::x), gap, threshold,
+    );
+    (rect.top, rect.bottom) = Span::y(rect).snapped(
+        Span::x(rect), peers.iter().map(|p| (Span::y(p), Span::x(p))),
+        work.map(Span::y), gap, threshold,
+    );
 }
 
 /// Resize only the dragged edges. Peer alignment overrides grid snapping, but
@@ -152,18 +183,16 @@ pub fn resize(
     let right = matches!(edge, WMSZ_RIGHT | WMSZ_TOPRIGHT | WMSZ_BOTTOMRIGHT);
     let top = matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT);
     let bottom = matches!(edge, WMSZ_BOTTOM | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT);
+    let threshold = i64::from(threshold);
+    let margin = i64::from(gap) + threshold;
+    let (x, y) = (Span::x(proposal), Span::y(proposal));
     let beside = |peer: &&RECT| {
-        ((proposal.left - peer.right).abs() <= gap + threshold
-            || (proposal.right - peer.left).abs() <= gap + threshold)
-            && proposal.top < peer.bottom + threshold
-            && proposal.bottom > peer.top - threshold
+        x.adjacent(Span::x(peer), margin) && y.overlaps(Span::y(peer), threshold)
     };
     let stacked = |peer: &&RECT| {
-        ((proposal.top - peer.bottom).abs() <= gap + threshold
-            || (proposal.bottom - peer.top).abs() <= gap + threshold)
-            && proposal.left < peer.right + threshold
-            && proposal.right > peer.left - threshold
+        y.adjacent(Span::y(peer), margin) && x.overlaps(Span::x(peer), threshold)
     };
+
     if left || right {
         let value = if left { proposal.left } else { proposal.right };
         let candidates = peers
@@ -211,6 +240,30 @@ pub fn resize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drag_across_coordinate_limits_preserves_extent() {
+        use windows_sys::Win32::Foundation::POINT;
+        let origin = DragOrigin::new(
+            RECT { left: 40, top: -50, right: 340, bottom: 150 },
+            POINT { x: i32::MIN, y: i32::MAX },
+        );
+        let proposal = origin.proposal(POINT { x: i32::MAX, y: i32::MIN });
+        assert_eq!((proposal.left, proposal.right), (i32::MAX - 300, i32::MAX));
+        assert_eq!((proposal.top, proposal.bottom), (i32::MIN, i32::MIN + 200));
+    }
+
+    #[test]
+    fn distant_edges_never_wrap_into_snap_range() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::WMSZ_TOPRIGHT;
+        let peer = RECT { left: i32::MIN, top: 0, right: i32::MIN + 300, bottom: 300 };
+        let proposal = RECT { left: i32::MAX - 300, top: 4, right: i32::MAX, bottom: 304 };
+        let mut rect = proposal;
+        snap(&mut rect, &[peer], None, 5, 14);
+        assert_eq!((rect.left, rect.top), (proposal.left, proposal.top));
+        resize(&mut rect, &proposal, WMSZ_TOPRIGHT, &[peer], 5, 14);
+        assert_eq!((rect.right, rect.top), (proposal.right, proposal.top));
+    }
     #[test]
     fn short_search_pane_escapes_peer_corner_during_slow_drag() {
         use windows_sys::Win32::Foundation::POINT;

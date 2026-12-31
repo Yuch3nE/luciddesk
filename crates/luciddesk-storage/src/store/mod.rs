@@ -679,6 +679,9 @@ fn insert_panel(
     let (backdrop_kind, opacity, color) = encode_backdrop(base);
     decode_backdrop(backdrop_kind, opacity, color)?;
     let rect = panel.rect();
+    if !geometry::valid(rect) {
+        return Err(StoreError::InvalidData("invalid panel geometry".into()));
+    }
     transaction.prepare_cached(
         "INSERT INTO panels(
              id, title, x, y, width, height,
@@ -785,7 +788,7 @@ impl PersistedPanel {
         Ok(Self {
             id: row.get(0)?,
             title: row.get(1)?,
-            rect: RectDip::from_bounds(row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?),
+            rect: RectDip { x: row.get(2)?, y: row.get(3)?, width: row.get(4)?, height: row.get(5)? },
             visibility: PanelVisibility {
                 collapsed: row.get(6)?,
                 always_on_top: row.get(12)?,
@@ -819,12 +822,7 @@ impl PersistedPanel {
         self, icon_defaults: luciddesk_core::IconDisplay, folder_defaults: FolderDefaults,
         default_layout: &str,
     ) -> Result<Panel, StoreError> {
-        if ![self.rect.x, self.rect.y, self.rect.width, self.rect.height]
-            .into_iter()
-            .all(f32::is_finite)
-            || self.rect.width <= 0.0
-            || self.rect.height <= 0.0
-        {
+        if !geometry::valid(self.rect) {
             return Err(StoreError::InvalidData("invalid panel geometry".into()));
         }
         let id = u64::try_from(self.id)

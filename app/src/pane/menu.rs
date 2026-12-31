@@ -145,11 +145,12 @@ fn submenu_slide_offset(
     win11: bool,
     animate: bool,
 ) -> Option<i32> {
-    let row = parent.filter(|_| win11 && animate)?;
+    let row = parent.filter(|_| win11 && animate && height > 0)?;
     // A cascade constrained by the bottom of the work area may open upward.
-    let from_bottom = (top + height - row.bottom).abs() < (row.top - top).abs();
+    let bottom = i64::from(top) + i64::from(height);
+    let from_bottom = (bottom - i64::from(row.bottom)).abs() < i64::from(row.top.abs_diff(top));
     // Explorer's first visible frame already shows the bottom half of the list.
-    let distance = (height + 1) / 2;
+    let distance = height / 2 + height % 2;
     Some(if from_bottom { distance } else { -distance })
 }
 
@@ -161,14 +162,18 @@ fn approaching_child(origin: POINT, point: POINT, child: RECT, tolerance: i32) -
     } else {
         child.right
     };
-    let dx = i64::from(edge - origin.x);
-    let travel = i64::from(point.x - origin.x);
+    // Each difference may span the entire signed coordinate range. Their
+    // cross products can exceed i64 even though each point fits in i32.
+    let dx = i128::from(edge) - i128::from(origin.x);
+    let travel = i128::from(point.x) - i128::from(origin.x);
     if dx == 0 || travel.signum() != dx.signum() || travel.abs() > dx.abs() {
         return false;
     }
-    let projected = i64::from(point.y - origin.y) * dx.abs();
-    let low = i64::from(child.top - tolerance - origin.y) * travel.abs();
-    let high = i64::from(child.bottom + tolerance - origin.y) * travel.abs();
+    let origin_y = i128::from(origin.y);
+    let tolerance = i128::from(tolerance);
+    let projected = (i128::from(point.y) - origin_y) * dx.abs();
+    let low = (i128::from(child.top) - tolerance - origin_y) * travel.abs();
+    let high = (i128::from(child.bottom) + tolerance - origin_y) * travel.abs();
     (low..=high).contains(&projected)
 }
 
@@ -178,22 +183,21 @@ fn submenu_origin(row: RECT, size: (i32, i32), work: RECT, scale: f32, win11: bo
     } else {
         SUBMENU_GAP
     };
-    let gap = (gap_dip * scale).round() as i32;
+    let gap = i64::from((gap_dip * scale).round() as i32);
     let limits = menu_limits(size, work, scale);
-    let right_side = row.right + gap;
-    let left_side = row.left - gap - size.0;
+    let right_side = i64::from(row.right) + gap;
+    let left_side = i64::from(row.left) - gap - i64::from(size.0);
     let left = if right_side <= limits.right {
         right_side
-    } else if left_side >= limits.left || row.left - work.left >= work.right - row.right {
+    } else if left_side >= limits.left
+        || i64::from(row.left) - i64::from(work.left) >= i64::from(work.right) - i64::from(row.right)
+    {
         left_side
     } else {
         right_side
     };
-    let top = if win11 { row.top } else { row.top - gap };
-    (
-        left.clamp(limits.left, limits.right),
-        top.clamp(limits.top, limits.bottom),
-    )
+    let top = i64::from(row.top) - if win11 { 0 } else { gap };
+    limits.clamp(left, top)
 }
 
 /// Snap the submenu pitch before accumulating rows. A fractional pixel per
@@ -734,10 +738,10 @@ pub(super) fn screen_button(owner: HWND, bounds: luciddesk_core::RectDip, scale:
         ClientToScreen(owner, &raw mut origin);
     }
     Anchor::Button(RECT {
-        left: origin.x + (bounds.x * scale).round() as i32,
-        top: origin.y + (bounds.y * scale).round() as i32,
-        right: origin.x + ((bounds.x + bounds.width) * scale).round() as i32,
-        bottom: origin.y + ((bounds.y + bounds.height) * scale).round() as i32,
+        left: origin.x.saturating_add((bounds.x * scale).round() as i32),
+        top: origin.y.saturating_add((bounds.y * scale).round() as i32),
+        right: origin.x.saturating_add(((bounds.x + bounds.width) * scale).round() as i32),
+        bottom: origin.y.saturating_add(((bounds.y + bounds.height) * scale).round() as i32),
     })
 }
 
@@ -760,18 +764,32 @@ impl Placement<'_> {
     }
 }
 
-fn menu_limits((width, height): (i32, i32), work: RECT, scale: f32) -> RECT {
-    let margin = (8.0 * scale).round() as i32;
-    let inset_x = margin.min((work.right - work.left - width).max(0) / 2);
-    let inset_y = margin.min((work.bottom - work.top - height).max(0) / 2);
-    let min_x = work.left + inset_x;
-    let min_y = work.top + inset_y;
-    RECT {
-        left: min_x,
-        top: min_y,
-        right: (work.right - width - inset_x).max(min_x),
-        bottom: (work.bottom - height - inset_y).max(min_y),
+// An off-screen candidate can exceed Win32's range before we decide
+// which side to open on. Narrow only after fitting to the work area.
+struct MenuLimits {
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
+}
+
+impl MenuLimits {
+    fn clamp(&self, left: i64, top: i64) -> (i32, i32) {
+        (left.clamp(self.left, self.right) as i32, top.clamp(self.top, self.bottom) as i32)
     }
+}
+
+fn menu_limits((width, height): (i32, i32), work: RECT, scale: f32) -> MenuLimits {
+    let margin = i64::from((8.0 * scale).round() as i32).max(0);
+    let axis = |start: i32, end: i32, size: i32| {
+        let start = i64::from(start);
+        let room = (i64::from(end) - start - i64::from(size.max(0))).max(0);
+        let inset = margin.min(room / 2);
+        (start + inset, start + room - inset)
+    };
+    let (left, right) = axis(work.left, work.right, width);
+    let (top, bottom) = axis(work.top, work.bottom, height);
+    MenuLimits { left, top, right, bottom }
 }
 
 fn standard_menu_origin(
@@ -781,24 +799,23 @@ fn standard_menu_origin(
     scale: f32,
 ) -> (i32, i32) {
     let limits = menu_limits((width, height), work, scale);
-    let gap = (SUBMENU_GAP * scale).round() as i32;
+    let gap = i64::from((SUBMENU_GAP * scale).round() as i32);
     let (left, top_edge, bottom_edge) = match anchor {
-        Anchor::Point(point) => (point.x, point.y, point.y),
-        Anchor::Button(rect) => (rect.right - width, rect.top, rect.bottom),
+        Anchor::Point(point) => (i64::from(point.x), i64::from(point.y), i64::from(point.y)),
+        Anchor::Button(rect) => (
+            i64::from(rect.right) - i64::from(width), i64::from(rect.top), i64::from(rect.bottom),
+        ),
     };
     let below = bottom_edge + gap;
-    let above = top_edge - gap - height;
+    let above = top_edge - gap - i64::from(height);
     let top = if below > limits.bottom
-        && (above >= limits.top || top_edge - work.top > work.bottom - bottom_edge)
+        && (above >= limits.top || top_edge - i64::from(work.top) > i64::from(work.bottom) - bottom_edge)
     {
         above
     } else {
         below
     };
-    (
-        left.clamp(limits.left, limits.right),
-        top.clamp(limits.top, limits.bottom),
-    )
+    limits.clamp(left, top)
 }
 
 fn file_menu_origin(
@@ -809,10 +826,11 @@ fn file_menu_origin(
     has_bar: bool,
 ) -> (i32, i32, bool) {
     let limits = menu_limits(size, work, scale);
-    let left = if point.x > limits.right && point.x - size.0 >= limits.left {
-        point.x - size.0
+    let (x, y) = (i64::from(point.x), i64::from(point.y));
+    let left = if x > limits.right && x - i64::from(size.0) >= limits.left {
+        x - i64::from(size.0)
     } else {
-        point.x
+        x
     };
     // Explorer aligns the top edge with the click when opening down. When
     // opening up, the divider above the mirrored strip sits at the click.
@@ -821,15 +839,11 @@ fn file_menu_origin(
     } else {
         0
     };
-    let above = point.y - size.1 + strip;
-    let flip = point.y > limits.bottom
-        && (above >= limits.top || point.y - work.top > work.bottom - point.y);
-    let top = if flip { above } else { point.y };
-    (
-        left.clamp(limits.left, limits.right),
-        top.clamp(limits.top, limits.bottom),
-        flip,
-    )
+    let above = y - i64::from(size.1) + i64::from(strip);
+    let flip = y > limits.bottom
+        && (above >= limits.top || y - i64::from(work.top) > i64::from(work.bottom) - y);
+    let (left, top) = limits.clamp(left, if flip { above } else { y });
+    (left, top, flip)
 }
 
 fn tray_menu_origin(
@@ -838,16 +852,11 @@ fn tray_menu_origin(
     work: RECT,
     scale: f32,
 ) -> (i32, i32) {
-    let gap = (SUBMENU_GAP * scale).round() as i32;
+    let gap = i64::from((SUBMENU_GAP * scale).round() as i32);
     let limits = menu_limits((width, height), work, scale);
-    let left = anchor.x.clamp(limits.left, limits.right);
-    let above = anchor.y - gap - height;
-    let top = if above >= limits.top {
-        above.clamp(limits.top, limits.bottom)
-    } else {
-        (anchor.y + gap).clamp(limits.top, limits.bottom)
-    };
-    (left, top)
+    let above = i64::from(anchor.y) - gap - i64::from(height);
+    let top = if above >= limits.top { above } else { i64::from(anchor.y) + gap };
+    limits.clamp(i64::from(anchor.x), top)
 }
 
 pub(super) fn show_entries(

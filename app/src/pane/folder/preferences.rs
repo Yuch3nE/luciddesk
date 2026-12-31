@@ -83,7 +83,7 @@ pub(in crate::pane) fn save_columns(
         .store
         .save_preference(
             &format!("panel_folder_columns:{}", id.get()),
-            &widths.map(|value| format!("{value:.6}")).join(","),
+            &columns::encode(widths),
         )
         .map_err(|error| error.to_string())
 }

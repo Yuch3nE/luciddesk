@@ -1383,6 +1383,22 @@ fn button_picker_and_submenu_share_the_control_screen_at_display_edges() {
 }
 
 #[test]
+fn paging_empty_or_shortened_menus_ignores_stale_indices() {
+    let rows: Vec<_> = (1..=16).map(|id| entry(id, "Item", "", "")).collect();
+    let mut metrics = RowMetrics::new(&rows, None, true, 1.5);
+    metrics.constrain(&rows, None, 180.0);
+    metrics.scroll(&rows, isize::MAX);
+    for down in [false, true] {
+        assert_eq!(metrics.page(&[], None, down), None);
+        assert_eq!(metrics.page(&rows[..1], Some(usize::MAX), down), Some(0));
+    }
+    metrics.reveal(&rows[..1], usize::MAX);
+    assert_eq!(metrics.positioned_rows(&rows[..1], None).count(), 1);
+    metrics.reveal(&[], 0);
+    assert!(metrics.visible(&[]).is_empty());
+}
+
+#[test]
 fn scrolling_keeps_actions_fixed_and_hit_tests_the_visible_commands() {
     let mut rows: Vec<_> = (1..=48).map(|id| entry(id, "Item", "", "")).collect();
     rows[5] = entry(0, "", "", "");
@@ -1434,6 +1450,44 @@ fn scrolling_keeps_actions_fixed_and_hit_tests_the_visible_commands() {
         metrics.scroll(&rows, 1);
         assert_eq!(last, metrics.visible(&rows));
     }
+}
+
+#[test]
+fn menu_placement_is_independent_of_the_monitor_origin() {
+    let positions = |base: i32, offset: i32| {
+        let work = RECT { left: base, top: base, right: base + 1000, bottom: base + 1000 };
+        let point = POINT { x: base + offset, y: base + offset };
+        let row = RECT {
+            left: point.x.max(base + 240) - 240,
+            right: point.x,
+            top: point.y.max(base + 32) - 32,
+            bottom: point.y,
+        };
+        let size = (320, 400);
+        let (x, y, _) = file_menu_origin(point, size, work, 1.5, true);
+        [
+            (x, y),
+            standard_menu_origin(Anchor::Point(point), size, work, 1.5),
+            standard_menu_origin(Anchor::Button(row), size, work, 1.5),
+            tray_menu_origin(point, size, work, 1.5),
+            submenu_origin(row, size, work, 1.5, false),
+        ].map(|(x, y)| (x - base, y - base))
+    };
+    for offset in [1, 350, 999] {
+        for base in [i32::MIN, -1920, i32::MAX - 1000] {
+            assert_eq!(positions(base, offset), positions(0, offset));
+        }
+    }
+}
+
+#[test]
+fn submenu_motion_handles_distant_pointer_and_window_coordinates() {
+    let child = RECT { left: i32::MAX - 300, right: i32::MAX, top: i32::MAX - 500, bottom: i32::MAX };
+    let origin = POINT { x: i32::MIN, y: i32::MIN };
+    let near = POINT { x: child.left, y: child.top + 100 };
+    assert!(approaching_child(origin, near, child, 8));
+    assert!(!approaching_child(origin, POINT { x: near.x, y: near.y - 200 }, child, 8));
+    assert_eq!(submenu_slide_offset(Some(child), i32::MIN, 100, true, true), Some(-50));
 }
 
 #[test]

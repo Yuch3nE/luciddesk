@@ -506,7 +506,8 @@ where
                 renderer.release_device_resources();
                 if let Some(surface) = surface.take() { surface.retire(); }
             }) { return Some(0); }
-            if message == WM_DESTROY || (message == WM_SHOWWINDOW && wparam == 0) {
+            let minimizing = message == WM_SIZE && wparam == SIZE_MINIMIZED as usize;
+            if minimizing || message == WM_DESTROY || (message == WM_SHOWWINDOW && wparam == 0) {
                 ink_timer.cancel(hwnd);
                 control_redraw.sync(hwnd, false);
             }
@@ -522,7 +523,7 @@ where
             }
             if message == TAB_CHANGED { folder_viewport.set(None); }
             if matches!(message, WM_PAINT | WM_WINDOWPOSCHANGED | WM_SHOWWINDOW | WM_SIZE | WM_DPICHANGED | TAB_CHANGED)
-                && !folder_viewport_pending.get()
+                && !minimizing && !folder_viewport_pending.get()
             {
                 let read_key = move |model: &RefCell<GroupModel>| {
                     let model = model.borrow();
@@ -546,7 +547,7 @@ where
                     folder_viewport.set(None);
                 }
             }
-            if matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | TAB_CHANGED | WM_CANCELMODE
+            if minimizing || matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | TAB_CHANGED | WM_CANCELMODE
                 | WM_KILLFOCUS | WM_RBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN | WM_SHOWWINDOW)
             {
                 last_item_click = None;
@@ -627,13 +628,49 @@ where
                 return Some(0);
             }
             let event = |value| (events.borrow_mut())(value);
+            // Minimize can precede capture loss. Cancel against the old viewport
+            // before a late button-up can persist a preview or commit a merge.
+            if minimizing || matches!(message, WM_CAPTURECHANGED | WM_CANCELMODE) {
+                if let Some(selection) = marquee.take() {
+                    selection.restore(&mut model.borrow_mut());
+                }
+                renderer.marquee = None;
+                tab_press = None;
+                scrollbar_drag = None;
+                model.borrow_mut().scrollbar.dragging = false;
+                if let Some(drag) = column_drag.take() {
+                    model.borrow_mut().folder_columns = drag.original;
+                }
+                model.borrow_mut().pressed_button = None;
+                item_drag.finish_preview();
+                if minimizing || message == WM_CANCELMODE {
+                    moving_or_sizing = false;
+                    move_origin = None;
+                    unsafe { KillTimer(hwnd, 5); }
+                    drag_clipped.hide(hwnd, false);
+                    if pane_moved {
+                        pane_moved = false;
+                        event(Event::FinishPaneMove(false));
+                    }
+                    unsafe {
+                        if windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd {
+                            ReleaseCapture();
+                        }
+                    }
+                }
+                invalidate(hwnd);
+                if !minimizing {
+                    unsafe { PostMessageW(hwnd, SYNC_POINTER, 0, 0); }
+                }
+                return Some(0);
+            }
             if message == SYNC_POINTER && wparam != 0 {
                 auto_hide.reset(hwnd, wparam == MANUAL_COLLAPSE);
             }
             if message == WM_ENTERSIZEMOVE {
                 moving_or_sizing = true;
                 auto_hide.cancel(hwnd);
-            } else if matches!(message, WM_EXITSIZEMOVE | WM_CANCELMODE) {
+            } else if message == WM_EXITSIZEMOVE {
                 moving_or_sizing = false;
             }
             let hover_tick = message == WM_TIMER && wparam == super::auto_hide::TIMER;
@@ -1222,10 +1259,7 @@ where
                     drag_clipped.hide(hwnd, hidden);
                     pane_moved = false;
                     move_origin = None;
-                    let mut r = RECT::default();
-                    unsafe {
-                        GetWindowRect(hwnd, &raw mut r);
-                    }
+                    let Some(r) = common::layout_bounds(hwnd) else { return Some(0); };
                     let s = scale(hwnd);
                     event(Event::Geometry(RectDip::from_bounds(
                         r.left as f32 / s,
@@ -1319,14 +1353,17 @@ where
                         match hit {
                             ColumnHit::Divider(divider) => {
                                 let m = model.borrow();
-                                let full = super::columns::bounds(grid.cell_width, m.folder_columns);
+                                // Hidden or tiny columns can have equal pixel edges.
+                                // Keep their stored fractions intact during the drag.
+                                let proportions = m.folder_columns.unwrap_or_else(|| {
+                                    let full = super::layout::list_columns(grid.cell_width);
+                                    std::array::from_fn(|i| (full[i + 1] - full[i]) / (full[4] - full[0]))
+                                });
                                 column_drag = Some(ColumnDrag {
                                     divider,
                                     bounds: m.list_columns(grid.cell_width),
                                     original: m.folder_columns,
-                                    proportions: std::array::from_fn(|i| {
-                                        (full[i + 1] - full[i]) / (full[4] - full[0])
-                                    }),
+                                    proportions,
                                     visible: m.folder_visible_columns,
                                 });
                                 drop(m);
@@ -1649,34 +1686,6 @@ where
                         }
                         event(Event::Drop { index, point: p, offset: item_drag.offset });
                     }
-                    Some(0)
-                }
-                WM_CAPTURECHANGED | WM_CANCELMODE => {
-                    if let Some(selection) = marquee.take() {
-                        selection.restore(&mut model.borrow_mut());
-                    }
-                    renderer.marquee = None;
-                    tab_press = None;
-                    scrollbar_drag = None;
-                    model.borrow_mut().scrollbar.dragging = false;
-                    if let Some(drag) = column_drag.take() {
-                        model.borrow_mut().folder_columns = drag.original;
-                    }
-                    model.borrow_mut().pressed_button = None;
-                    if message == WM_CANCELMODE {
-                        unsafe { KillTimer(hwnd, 5); }
-                        drag_clipped.hide(hwnd, false);
-                        if pane_moved {
-                            event(Event::FinishPaneMove(false));
-                            pane_moved = false;
-                        }
-                        unsafe {
-                            ReleaseCapture();
-                        }
-                    }
-                    invalidate(hwnd);
-                    item_drag.finish_preview();
-                    unsafe { PostMessageW(hwnd, SYNC_POINTER, 0, 0); }
                     Some(0)
                 }
                 WM_NCLBUTTONDBLCLK => {

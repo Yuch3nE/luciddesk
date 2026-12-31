@@ -21,6 +21,17 @@ pub(super) fn columns(w: &Workspace, id: PanelId) -> usize {
 pub(super) fn position(slot: usize, columns: usize) -> GridPosition {
     GridPosition::new((slot % columns.max(1)) as u32, (slot / columns.max(1)) as u32)
 }
+
+/// Walk cells directly. A flattened index can overflow even on x64 at
+/// `(u32::MAX, u32::MAX)`. Resume at the first hole after the final row.
+pub(super) fn next_cell(cell: GridPosition, columns: usize) -> GridPosition {
+    if let Some(column) = cell.column.checked_add(1).filter(|&col| (col as usize) < columns) {
+        GridPosition::new(column, cell.row)
+    } else {
+        GridPosition::new(0, cell.row.wrapping_add(1))
+    }
+}
+
 pub(super) fn extent(w: &Workspace, id: PanelId) -> (usize, usize) {
     if w.panel(id).is_some_and(Panel::free_layout) {
         let (right, bottom) = free_layout::extent(w, id); let g = free_layout::grid(w, id);
@@ -104,18 +115,16 @@ pub(super) fn place(w: &mut Workspace, id: PanelId, keys: &[String], start: Grid
         occupied.insert((old.column, old.row));
     }
 
-    let mut slot = start.row as usize * columns + start.column as usize;
+    let mut cell = start;
     for key in keys {
-        let mut cell = position(slot, columns);
         while occupied.contains(&(cell.column, cell.row)) {
-            slot += 1;
-            cell = position(slot, columns);
+            cell = next_cell(cell, columns);
         }
         if let Some(index) = selected[key.as_str()] {
             set_position(&mut items[index], id, cell, free, grid);
             occupied.insert((cell.column, cell.row));
         }
-        slot += 1;
+        cell = next_cell(cell, columns);
     }
 }
 
@@ -139,6 +148,45 @@ mod tests {
             DesktopPlacement::Pane { position, .. } => *position, _ => panic!("not in pane"),
         }
     }
+    #[test]
+    fn last_grid_cell_wraps_without_overwriting_other_icons() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        let keys: Vec<_> = ordered_desktop_items(&s.workspace, id).iter()
+            .map(|i| i.identity().persistent_key()).collect();
+        let last = GridPosition::new(u32::MAX, u32::MAX);
+        place(&mut s.workspace, id, &keys[1..3], last);
+        assert_eq!(cell(&s.workspace, &keys[1]), last);
+        assert_eq!(cell(&s.workspace, &keys[0]), GridPosition::new(0, 0));
+        assert_eq!(cell(&s.workspace, &keys[2]), GridPosition::new(1, 0));
+    }
+
+    #[test]
+    fn an_extreme_viewport_cannot_create_unaddressable_drop_cells() {
+        let s = fixture();
+        let mut model = create_model(&s, PanelId::new(1)).unwrap();
+        model.scroll = 2;
+        let grid = model.grid(f32::MAX, 180.0);
+        let (slot, _) = model.drop_destination(grid, f32::MAX, grid.content_top, luciddesk_core::PointDip::default());
+        assert_eq!(position(slot, grid.columns), GridPosition::new(u32::MAX, 2));
+    }
+
+    #[test]
+    fn last_grid_row_stays_visible_and_accepts_drops() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        s.workspace.desktop_items_mut()[0].set_placement(DesktopPlacement::Pane {
+            pane_id: id, position: GridPosition::new(u32::MAX, u32::MAX),
+        });
+        let mut model = create_model(&s, id).unwrap();
+        model.scroll = u32::MAX as usize;
+        let grid = model.grid(600.0, 180.0);
+        let last = model.items.len() - 1;
+        assert!(model.visible_indices(grid, 0.0, 180.0).any(|i| i == last));
+        let (slot, _) = model.drop_destination(grid, layout::PADDING, grid.content_top, luciddesk_core::PointDip::default());
+        assert_eq!(position(slot, grid.columns), GridPosition::new(0, u32::MAX));
+    }
+
     #[test]
     fn deleting_refreshing_and_reloading_keep_sparse_cells_without_repeat_writes() {
         let mut s = fixture(); let id = PanelId::new(1);

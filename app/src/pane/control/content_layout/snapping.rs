@@ -44,6 +44,13 @@ pub(super) fn expand(
             .ok_or("source monitor unavailable")?.dpi as f32 / 96.0;
         ((r.width / source_scale * scale).round(), (r.height / source_scale * scale).round())
     };
+    // A sparse grid may span billions of cells. Check the measured size
+    // before narrowing it to native coordinates or computing edge offsets.
+    if !(1.0..=m.work_area.width as f32).contains(&width)
+        || !(1.0..=m.work_area.height as f32).contains(&height)
+    {
+        return Err("panel does not fit the target monitor work area".into());
+    }
     let horizontal = snap::AxisTargets::new(anchor.x.round() as i32,
         (anchor.x + anchor.width).round() as i32, width as i32, snap::gap_px());
     let vertical = snap::AxisTargets::new(anchor.y.round() as i32,

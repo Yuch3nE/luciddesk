@@ -585,11 +585,16 @@ impl Search {
         }
     }
     fn select(&mut self, index: usize, ctrl: bool, shift: bool) {
-        if index >= self.entries.len() {
+        let count = self.entries.len();
+        if index >= count {
             return;
         }
+        if ctrl && self.selection.last().is_some_and(|&i| i >= count) {
+            self.selection_mut().retain(|&i| i < count);
+        }
         if shift {
-            let anchor = self.anchor.unwrap_or(index);
+            let anchor = self.anchor.filter(|&i| i < count).unwrap_or(index);
+            self.anchor = Some(anchor);
             let selection = self.selection_mut();
             if !ctrl {
                 selection.clear();
@@ -616,6 +621,7 @@ impl Search {
         } else if index >= self.scroll + self.visible_rows {
             self.scroll = index + 1 - self.visible_rows;
         }
+        self.scroll = self.scroll.min(self.entries.len().saturating_sub(self.visible_rows));
     }
     fn selected(&self) -> Vec<ShellIdentity> {
         if self.replacing {
@@ -978,25 +984,10 @@ fn fit_search(work: RECT, current: RECT, scale: f32, state: &mut Search) -> RECT
 }
 
 fn resize(hwnd: HWND, state: &mut Search) {
-    unsafe {
-        let mut current = RECT::default();
-        GetWindowRect(hwnd, &raw mut current);
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let work = if GetMonitorInfoW(
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-            &raw mut monitor,
-        ) != 0
-        {
-            monitor.rcWork
-        } else {
-            current
-        };
-        let bounds = fit_search(work, current, scale(hwnd), state);
-        common::position(hwnd, &bounds, 0);
-    }
+    let Some(current) = common::layout_bounds(hwnd) else { return; };
+    let Some(screen) = luciddesk_window::PlacementScreen::for_window(hwnd as isize) else { return; };
+    let bounds = fit_search(screen.work, current, scale(hwnd), state);
+    common::position(hwnd, &bounds, 0);
     // SetWindowPos can reenter a busy owner callback, so do not depend on
     // WM_WINDOWPOSCHANGED to move the owned native editor with the pane.
     let editor = edit(hwnd);
@@ -1064,6 +1055,7 @@ pub(super) fn create(
     let wake = state.wake.clone();
     let mut last_click: Option<(std::path::PathBuf, Instant)> = None;
     let mut move_origin: Option<super::snap::DragOrigin> = None;
+    let mut minimized = false;
     let mut tooltip: Option<Tooltip> = None;
     let mut error_tip = false;
     let prepared = Rc::new(std::cell::Cell::new(false));
@@ -1246,6 +1238,14 @@ pub(super) fn create(
                     return Some(1);
                 }
                 WM_WINDOWPOSCHANGED | WM_SIZE => {
+                    if msg == WM_SIZE {
+                        let was_minimized = minimized;
+                        minimized = wp == SIZE_MINIMIZED as usize;
+                        if was_minimized && !minimized {
+                            // Results may have changed while resize was deferred.
+                            resize(hwnd, &mut state);
+                        }
+                    }
                     if let Some(input) = input.borrow().as_ref() {
                         input.position(hwnd);
                     }
@@ -1278,10 +1278,7 @@ pub(super) fn create(
                 WM_EXITSIZEMOVE => {
                     move_origin = None;
                     resize(hwnd, &mut state);
-                    let mut r = RECT::default();
-                    unsafe {
-                        GetWindowRect(hwnd, &raw mut r);
-                    }
+                    let Some(r) = common::layout_bounds(hwnd) else { return Some(0); };
                     let s = scale(hwnd);
                     (callback.borrow_mut())(Event::Geometry(RectDip::new(
                         r.left as f32 / s,

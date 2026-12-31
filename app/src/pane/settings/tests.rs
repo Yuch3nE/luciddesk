@@ -945,6 +945,58 @@ fn close_errors_are_reported_after_borrows_and_callback_return() {
 }
 
 #[test]
+fn minimized_settings_defer_layout_until_restore() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let directory = tempfile::tempdir().unwrap();
+    state.borrow_mut().store = WorkspaceStore::open(&directory.path().join("workspace.db")).unwrap();
+    host::show_at(&state, PanelId::new(1), 16).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
+    let send = |msg, wp| unsafe { SendMessageW(hwnd, msg, wp, 0) };
+    for page in [16, 6] {
+        send(SELECT_TEST_PAGE, page);
+        send(WM_PAINT, 0);
+        unsafe { ShowWindow(hwnd, SW_MINIMIZE); }
+        assert_ne!(unsafe { IsIconic(hwnd) }, 0);
+        let reads = send(INSPECT_SNAPSHOT_READS, 0);
+        send(REFRESH_SNAPSHOT, 0);
+        send(WM_PAINT, 0);
+        assert_eq!(send(INSPECT_SNAPSHOT_READS, 0), reads);
+        unsafe { ShowWindow(hwnd, SW_RESTORE); }
+        send(WM_PAINT, 0);
+        assert_eq!(unsafe { IsIconic(hwnd) }, 0);
+        assert_eq!(send(INSPECT_PAGE, 0), isize::try_from(page).unwrap());
+        assert!(send(INSPECT_SNAPSHOT_READS, 0) > reads);
+    }
+    send(WM_CLOSE, 0);
+}
+
+#[test]
+fn settings_buttons_fit_transient_minimized_widths() {
+    let _sta = crate::pane::test_support::apartment();
+    // The shell can shrink the client below the sidebar width during Win+D.
+    for inner in [-142.0, 0.0, 48.0, 84.0] {
+        let mut body = Scene::empty(Backdrop::Mica, 244.0, TITLE_HEIGHT);
+        let width = body.content_left + Tokens::MARGIN + 2.0 * Tokens::INSET + inner;
+        let mut form = SettingsForm::new(&mut body, width, "");
+        form.classification_overview(false, 0, 0, 0, true);
+        form.undo_delete_bar("Deleted", "Undo", Action::Classification(classification::Command::UndoDelete), true);
+        form.backup_overview(&recovery::View::default(), recovery::Policy::default());
+        form.backup_undo_banner("before-restore.db".into());
+        form.backup_record_row(&recovery::Record {
+            path: "backup.db".into(),
+            date: "2026-12-31 04:15".into(),
+            kind: recovery::BackupKind::Manual,
+            bytes: 1024,
+        });
+        let run = body.controls.iter().find(|c| matches!(c.action, Action::OpenOrganizer)).unwrap();
+        assert_eq!(run.bounds.right - run.bounds.left, inner.max(0.0));
+    }
+}
+
+#[test]
 fn backup_in_progress_preserves_policy_controls_and_prevents_duplicate_jobs() {
     for enabled in [false, true] {
         let mut body = scene(
@@ -1611,6 +1663,33 @@ fn custom_frame_keeps_caption_buttons_and_resize_edges_separate() {
 fn settings_pages() -> impl Iterator<Item = (usize, bool)> {
     [0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15].into_iter()
         .map(|page| (page, false)).chain([(6, true)])
+}
+
+#[test]
+fn settings_pages_keep_ordered_viewports_during_transient_resizes() {
+    let _apartment = crate::pane::test_support::apartment();
+    for (width, height) in [(0.0, 0.0), (1.0, 400.0), (112.0, 70.0), (244.5, 280.5), (940.0, 620.0)] {
+        for (page, maintenance) in settings_pages().chain([(16, false), (ACCENT_COLOR_PAGE, false)]) {
+            let mut body = scene(width, height, page, true, (PanelTheme::System, Backdrop::Mica),
+                luciddesk_core::PaneOptions::DEFAULT);
+            if page == 6 {
+                layout::backup_page(&mut body, width, &recovery::View::default(),
+                    recovery::Policy::default(), maintenance, false);
+            }
+            let mut navigation = f32::MAX;
+            let mut content = f32::MAX;
+            body.scroll_navigation(&mut navigation);
+            body.scroll_to(width, height, &mut content);
+            for viewport in [body.viewport, body.navigation_viewport].into_iter().flatten() {
+                assert!(viewport.left <= viewport.right && viewport.top <= viewport.bottom,
+                    "page {page}, size {width} by {height}");
+            }
+            assert!((0.0..=body.scroll_max).contains(&body.scroll_offset));
+            if width <= body.content_left {
+                assert!(body.scrollbar().is_none());
+            }
+        }
+    }
 }
 
 #[test]
@@ -2726,6 +2805,14 @@ fn corner_slider_drags_to_both_limits_and_saves() {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 0, middle);
         SendMessageW(hwnd, WM_CAPTURECHANGED, 0, 0);
         assert_eq!(saved(), 12.0, "losing capture must finish the preview");
+        // Size can arrive before activation or capture notifications.
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, left);
+        SendMessageW(hwnd, WM_SIZE, SIZE_MINIMIZED as usize, 0);
+        assert_eq!(saved(), 0.0, "minimizing must finish the current preview");
+        SendMessageW(hwnd, WM_SIZE, 0, 0);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 1, right);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, right);
+        assert_eq!(saved(), 0.0, "a stale drag must not resume after restore");
         SendMessageW(hwnd, WM_CLOSE, 0, 0);
     }
 }

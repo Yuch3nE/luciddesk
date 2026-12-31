@@ -34,6 +34,15 @@ pub(super) struct Bar {
 
 impl Bar {
     pub const WIDTH: f32 = 11.0;
+
+    fn thumb(length: f32, visible: usize, max: usize, scroll: f32) -> (f32, f32) {
+        // A free-layout extent can saturate usize. Add the page size in
+        // floating point and normalize before multiplying by the track length.
+        let fraction = visible as f32 / (max as f32 + visible as f32);
+        let size = (length * fraction).max(16.0).min(length);
+        let offset = (length - size) * (scroll / max as f32).clamp(0.0, 1.0);
+        (offset, size)
+    }
     pub fn for_model(model: &GroupModel, width: f32, height: f32) -> Option<Self> {
         if model.collapsed || model.reveal < 1.0 { return None; }
         Self::for_grid(model, model.grid(width, height), width, height)
@@ -52,25 +61,26 @@ impl Bar {
         let max = grid.max_scroll(model.items.len());
         let top = grid.content_top + 4.0;
         let height = height - model.horizontal_inset(width) - layout::PADDING - top;
-        if max == 0 || height <= 0.0 || width < 32.0 { return None; }
+        if max == 0 || height <= 0.0 || width < 32.0
+            || ![width, height, scroll].into_iter().all(f32::is_finite) { return None; }
         let page = grid.visible_rows.max(1);
         let visible = if model.free_layout && !model.is_list() { page } else { model.content_rows(grid).saturating_sub(max).max(1) };
-        let thumb_height = (height * visible as f32 / (max + visible) as f32).max(16.0).min(height);
+        let (offset, thumb_height) = Self::thumb(height, visible, max, scroll);
         Some(Self {
             horizontal: false,
             left: width - 16.0, top, height, thumb_height, max, page,
-            thumb_top: top + (height - thumb_height)
-                * scroll.clamp(0.0, max as f32) / max as f32,
+            thumb_top: top + offset,
         })
     }
     pub fn horizontal(model: &GroupModel, width: f32, height: f32) -> Option<Self> {
         let max = model.horizontal_max(width).ceil() as usize;
-        if model.collapsed || model.reveal < 1.0 || max == 0 || width < 32.0 { return None; }
+        if model.collapsed || model.reveal < 1.0 || max == 0 || width < 32.0 || height < 16.0
+            || ![width, height, model.scroll_x].into_iter().all(f32::is_finite) { return None; }
         let page = (width - layout::PADDING * 2.0).max(1.0) as usize;
         let length = (width - 32.0).max(1.0);
-        let thumb_height = (length * page as f32 / (max + page) as f32).max(16.0).min(length);
+        let (offset, thumb_height) = Self::thumb(length, page, max, model.horizontal_offset(width));
         Some(Self { horizontal: true, left: height - 16.0, top: 12.0, height: length,
-            thumb_top: 12.0 + (length - thumb_height) * model.horizontal_offset(width) / max as f32,
+            thumb_top: 12.0 + offset,
             thumb_height, max, page })
     }
     pub fn axis(self, x: f32, y: f32) -> f32 { if self.horizontal { x } else { y } }
@@ -88,7 +98,9 @@ impl Bar {
     pub fn drag_to(self, y: f32, grab_offset: f32) -> usize {
         let travel = self.height - self.thumb_height;
         if travel <= 0.0 { return 0; }
-        (((y - grab_offset - self.top) / travel).clamp(0.0, 1.0) * self.max as f32).round() as usize
+        let fraction = ((y - grab_offset - self.top) / travel).clamp(0.0, 1.0);
+        if fraction >= 1.0 { return self.max; }
+        (f64::from(fraction) * self.max as f64).round() as usize
     }
     pub fn page_to(self, scroll: usize, y: f32) -> usize {
         if y < self.thumb_top { scroll.saturating_sub(self.page) }
@@ -99,6 +111,17 @@ impl Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragging_to_the_last_row_never_rounds_past_it() {
+        for max in [16_777_217, u32::MAX as usize, usize::MAX] {
+            let bar = Bar { horizontal: false, left: 0.0, top: 0.0, height: 200.0,
+                thumb_top: 0.0, thumb_height: 20.0, max, page: 3 };
+            assert_eq!(bar.drag_to(180.0, 0.0), max);
+            assert_eq!(bar.drag_to(200.0, 0.0), max);
+            assert!(bar.drag_to(179.5, 0.0) < max);
+        }
+    }
     #[test]
     fn hover_expands_and_reverses_smoothly_and_drag_keeps_it_open() {
         let _sta = crate::pane::test_support::apartment();

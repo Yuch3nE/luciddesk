@@ -687,11 +687,20 @@ fn folder_plan_preview_is_pure_updates_are_atomic_and_removal_keeps_files() {
     let pane_id = id(&pane).unwrap();
     assert_eq!(folder::saved_columns(&state.store, pane_id).unwrap(), Some(widths));
     assert_eq!(state.store.folder_preferences(pane_id).unwrap().visible_columns, 5);
+    let tiny = [0.4_f32, 1e-8, 0.3, 0.3];
+    let tiny_plan = preview(&mut snapshot, &mut state, json!([{
+        "op":"folder.update","pane_id":pane,"column_widths":tiny
+    }]));
+    assert!(snapshot.respond(&mut state, &apply(&tiny_plan)).ok);
+    assert_eq!(folder::saved_columns(&state.store, pane_id).unwrap(), Some(tiny));
+    folder::save_columns(&state, pane_id, tiny).unwrap();
+    assert_eq!(state.store.folder_preferences(pane_id).unwrap().column_widths, Some(tiny));
     // The f32 sum of the first case rounds inside the tolerance, but SQLite rejects it.
     for (last, valid) in [(0.429, false), (0.42901, true), (0.43099, true), (0.43101, false)] {
         let widths = [0.30_f32, 0.11, 0.16, last];
         let prefs = luciddesk_storage::FolderPreferences { column_widths: Some(widths), ..Default::default() };
         assert_eq!(prefs.validate().is_ok(), valid);
+        assert_eq!(crate::pane::columns::valid(widths), valid);
         let plan = preview(&mut snapshot, &mut state, json!([{
             "op":"folder.update","pane_id":pane,"column_widths":widths
         }]));

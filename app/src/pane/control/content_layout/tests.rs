@@ -198,6 +198,21 @@ fn relative_snap_has_fixed_gap_in_all_directions_and_alignments() {
     }
 }
 #[test]
+fn snap_rejects_oversized_sparse_content_before_pixel_placement() {
+    let mut s = super::super::super::tests::test_state();
+    let id = PanelId::new(1);
+    fixed_grid::toggle(&mut s.workspace, id).unwrap();
+    let key = super::super::super::ordered_desktop_items(&s.workspace, id)[0].identity().persistent_key();
+    fixed_grid::place(&mut s.workspace, id, &[key], luciddesk_core::GridPosition::new(u32::MAX, 0));
+    let op = Operation::Snap {
+        pane_id: "1".into(), target_pane_id: "2".into(), side: SnapSide::Left,
+        align: SnapAlign::Start, icon_columns: Some(1),
+    };
+    let positions = HashMap::from([(PanelId::new(2), RectDip::new(-1500.0, 100.0, 720.0, 540.0))]);
+    assert!(expand(&s.workspace, &s.store, &op, &[monitor()], &positions).is_err());
+}
+
+#[test]
 fn relative_snap_rejects_self_and_offscreen_and_uses_pending_target() {
     let s = super::super::super::tests::test_state();
     let m = monitor();

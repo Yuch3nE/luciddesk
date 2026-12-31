@@ -1647,10 +1647,12 @@ mod tests {
             for (msg, wp) in [
                 (WM_MOUSEWHEEL, 120 << 16), (WM_CANCELMODE, 0),
                 (WM_CAPTURECHANGED, 0), (WM_ACTIVATE, WA_INACTIVE as usize),
+                (WM_SIZE, SIZE_MINIMIZED as usize),
             ] {
                 SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
                 assert_ne!(view_options().grid_scale, before.grid_scale);
                 SendMessageW(hwnd, msg, wp, 0);
+                if msg == WM_SIZE { SendMessageW(hwnd, WM_SIZE, 0, 0); }
                 SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
                 assert_eq!(view_options(), before);
                 assert_eq!(state.borrow().workspace.panel_options(id), before);
@@ -2180,6 +2182,9 @@ mod tests {
             assert_eq!(IsZoomed(hwnd), 0);
             click(SC_MINIMIZE);
             assert_ne!(IsIconic(hwnd), 0);
+            common::invalidate(hwnd);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+            assert_eq!(GetUpdateRect(hwnd, std::ptr::null_mut(), 0), 0);
             show(&state, target).unwrap();
             assert_eq!(window(), hwnd);
             assert_eq!(IsIconic(hwnd), 0);

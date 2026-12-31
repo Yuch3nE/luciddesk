@@ -1,6 +1,13 @@
 //! Geometry-only saves avoid walking icons, folder preferences and TOML.
 use super::{PanelId, RectDip, StoreError, WorkspaceStore, monitor_layout, params};
 
+// SQLite REAL accepts infinity. Apply the same rules on full saves,
+// incremental saves and reads so a committed layout can always be reloaded.
+pub(super) fn valid(r: RectDip) -> bool {
+    [r.x, r.y, r.width, r.height].into_iter().all(f32::is_finite)
+        && r.width > 0.0 && r.height > 0.0
+}
+
 impl WorkspaceStore {
     /// Atomically saves panel rectangles and optional monitor layout, without other state.
     ///
@@ -15,13 +22,7 @@ impl WorkspaceStore {
         let tx = self.connection.unchecked_transaction()?;
         let mut seen = std::collections::HashSet::new();
         for (id, r) in rectangles {
-            if !seen.insert(*id)
-                || ![r.x, r.y, r.width, r.height]
-                    .into_iter()
-                    .all(f32::is_finite)
-                || r.width <= 0.0
-                || r.height <= 0.0
-            {
+            if !seen.insert(*id) || !valid(*r) {
                 return Err(StoreError::InvalidData("invalid panel geometry".into()));
             }
             if !tx.query_row(

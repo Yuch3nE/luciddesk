@@ -470,6 +470,20 @@ fn viewport_fits_screen_edges_and_reduces_rows_at_high_dpi() {
     }
 }
 #[test]
+fn shift_selection_after_a_shorter_result_set_ignores_the_old_anchor() {
+    for ctrl in [false, true] {
+        let mut state = populated_search();
+        state.select(24, false, false);
+        state.entries.truncate(2);
+        state.select(1, ctrl, true);
+        assert_eq!(state.selection, BTreeSet::from([1]));
+        state.select(0, false, true);
+        assert_eq!(state.selection, BTreeSet::from([0, 1]));
+        assert_eq!(state.scroll, 0);
+    }
+}
+
+#[test]
 fn keyboard_range_extension_keeps_disjoint_selection_and_ctrl_only_focus() {
     let mut state = populated_search();
     state.select(0, false, false);

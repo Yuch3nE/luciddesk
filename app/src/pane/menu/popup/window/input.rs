@@ -481,7 +481,8 @@ impl Window {
                     level.select(button.id);
                 }
             }
-            MenuTarget::Row(index) if rows[index].selectable() => {
+            MenuTarget::Row(index) if self.input.metrics.visible(rows).contains(&index)
+                && rows[index].selectable() => {
                 if rows[index].children.is_empty() {
                     if key != Some(VK_RIGHT) {
                         if let Some(popup) = self.content.picker_mut() {

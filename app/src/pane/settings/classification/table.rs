@@ -790,11 +790,14 @@ fn skip_reason(reason: hybrid::SkipReason) -> &'static str {
 }
 
 fn centered_label(cell: Rect, label: &str, center: f32) -> Rect {
+    let available = (cell.right - cell.left).max(0.0);
     let width = text_width_with_weight(label, HEADING_SIZE, SEMIBOLD)
         .ceil()
-        .min(cell.right - cell.left);
-    let left = (center - width / 2.0).clamp(cell.left, cell.right - width);
-    Rect::from_xywh(left, cell.top, width, cell.bottom - cell.top)
+        .min(available);
+    // Subtracting a full label width from a fractional right edge can
+    // round below the left edge. Clamp the offset in cell coordinates.
+    let offset = (center - cell.left - width / 2.0).clamp(0.0, available - width);
+    Rect::from_xywh(cell.left + offset, cell.top, width, cell.bottom - cell.top)
 }
 
 fn summary_target(mut cell: Rect) -> Rect {
@@ -1213,6 +1216,17 @@ fn labeled_field(scene: &mut Scene, label_bounds: Rect, label: &str) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipped_headers_stay_inside_fractional_or_empty_cells() {
+        for (left, right) in [(10.1, 42.4), (24.0, 24.0), (48.0, 20.0)] {
+            let cell = Rect { left, right, top: 24.0, bottom: 48.0 };
+            let label = centered_label(cell, "Enabled for this rule", left.midpoint(right));
+            assert_eq!(label.left, left);
+            assert!(label.right >= label.left);
+            assert!((label.right - right.max(left)).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn classification_action_spacing_stays_fixed_with_long_headers() {

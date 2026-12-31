@@ -959,15 +959,18 @@ impl Scrollbar {
 
     pub fn new(viewport: Bounds, maximum: f32, offset: f32) -> Option<Self> {
         let track = viewport.height - Self::GUTTER;
-        if maximum <= 0.0 || track <= 0.0 {
+        if viewport.width < Self::GUTTER || maximum <= 0.0 || track <= 0.0
+            || ![viewport.x + viewport.width, viewport.y + viewport.height, maximum, offset]
+                .into_iter().all(f32::is_finite)
+        {
             return None;
         }
-        let height = (track * track / (track + maximum)).clamp(28.0_f32.min(track), track);
+        let height = (track / (1.0 + maximum / track)).clamp(28.0_f32.min(track), track);
         let travel = track - height;
         let top = viewport.y + Self::GUTTER / 2.0;
         let thumb = Bounds::new(
             viewport.x + viewport.width - 10.0,
-            top + travel * offset.clamp(0.0, maximum) / maximum,
+            top + travel * (offset / maximum).clamp(0.0, 1.0),
             Self::THUMB_WIDTH,
             height,
         );
@@ -2096,6 +2099,19 @@ mod tests {
         assert_eq!(canvas.fills, [(bounds, Tone::Selection)]);
         assert_eq!(canvas.borders, [(style::FOCUS_STROKE, Tone::Accent)]);
         assert_eq!(canvas.labels[0].1, Tone::AccentInk);
+    }
+
+    #[test]
+    fn scrollbar_rejects_invalid_tracks_and_handles_large_offsets() {
+        let viewport = Bounds::new(10.0, 20.0, 240.0, 360.0);
+        for bad in [0.0, -1.0, f32::INFINITY, f32::NAN] {
+            assert!(Scrollbar::new(Bounds { width: bad, ..viewport }, 80.0, 0.0).is_none());
+            assert!(Scrollbar::new(Bounds { height: bad, ..viewport }, 80.0, 0.0).is_none());
+            assert!(Scrollbar::new(viewport, bad, 0.0).is_none());
+        }
+        assert!(Scrollbar::new(viewport, 80.0, f32::NAN).is_none());
+        let bar = Scrollbar::new(viewport, f32::MAX, f32::MAX).unwrap();
+        assert_eq!(bar.thumb.y + bar.thumb.height, viewport.y + viewport.height - Scrollbar::GUTTER / 2.0);
     }
 
     #[test]

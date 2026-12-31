@@ -55,6 +55,13 @@ pub fn header_right_buttons_width(groups: usize) -> f32 {
     }
 }
 
+// GridPosition stores a u32 per axis. Keep even a restored, oversized
+// viewport addressable when a drop is flattened to a slot on x64.
+fn grid_columns(width: f32, cell_width: f32) -> usize {
+    let count = ((width - PADDING * 2.0) / cell_width).floor().max(1.0) as usize;
+    count.min((u32::MAX as usize).saturating_add(1))
+}
+
 /// Shared grid metrics for rendering and the first desktop pane.
 pub fn desktop_grid(width: f32, height: f32, icon_size: f32, grid_scale: f32, display: luciddesk_core::IconDisplay) -> Grid {
     let factor = if display.icon_only { 1.0 } else { grid_scale / 100.0 };
@@ -70,7 +77,7 @@ pub fn desktop_grid(width: f32, height: f32, icon_size: f32, grid_scale: f32, di
     grid.icon_size *= factor;
     grid.text_scale = factor;
     grid.icon_only = display.icon_only;
-    grid.columns = ((width - PADDING * 2.0) / grid.cell_width).floor().max(1.0) as usize;
+    grid.columns = grid_columns(width, grid.cell_width);
     grid.visible_rows = ((height - grid.content_top - PADDING) / grid.cell_height).floor().max(1.0) as usize;
     grid
 }
@@ -155,7 +162,7 @@ impl Grid {
             content_top: HEADER + PADDING,
             scroll_limit: None,
             list_end_offset: 0.0,
-            columns: ((width - PADDING * 2.0) / cell_width).floor().max(1.0) as usize,
+            columns: grid_columns(width, cell_width),
             cell_width,
             cell_height,
             icon_size,
@@ -191,7 +198,7 @@ impl Grid {
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn hit(self, x: f32, y: f32, scroll: f32, count: usize) -> Option<usize> {
-        if x < PADDING || y < self.content_top {
+        if !x.is_finite() || !y.is_finite() || !scroll.is_finite() || x < PADDING || y < self.content_top {
             return None;
         }
         let column = ((x - PADDING) / self.cell_width).floor() as usize;
@@ -200,7 +207,7 @@ impl Grid {
         }
         let origin = self.origin_at(scroll, count);
         let row = ((y - origin) / self.cell_height + scroll).floor() as usize;
-        let index = row * self.columns + column;
+        let index = row.checked_mul(self.columns)?.checked_add(column)?;
         (index < count).then_some(index)
     }
 
@@ -243,6 +250,14 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn hit_rejects_unrepresentable_grid_cells() {
+        let grid = Grid::system(500.0, 260.0, 48.0, (88.0, 96.0));
+        for (x, y, scroll) in [(20.0, f32::MAX, 0.0), (f32::NAN, 100.0, 0.0), (20.0, 100.0, f32::INFINITY)] {
+            assert_eq!(grid.hit(x, y, scroll, 12), None);
+        }
+    }
+
     #[test]
     fn resize_reflows_and_hit_testing_tracks_scrolled_rows() {
         let wide = Grid::system(500.0, 260.0, 48.0, (88.0, 96.0));

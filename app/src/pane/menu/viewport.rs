@@ -36,7 +36,7 @@ impl RowMetrics {
     }
 
     pub(in crate::pane) fn visible(self, rows: &[Entry]) -> std::ops::Range<usize> {
-        self.viewport.map_or(0..rows.len(), |v| v.first..v.end)
+        self.viewport.map_or(0..rows.len(), |v| v.first.min(rows.len())..v.end.min(rows.len()))
     }
 
     pub(in crate::pane) fn scroll_buttons(self, count: usize) -> Option<[(f32, bool); 2]> {
@@ -100,6 +100,7 @@ impl RowMetrics {
     }
 
     pub(super) fn page(self, rows: &[Entry], selected: Option<usize>, down: bool) -> Option<usize> {
+        let last = rows.len().checked_sub(1)?;
         let visible = self.visible(rows);
         let step = visible.len().saturating_sub(1).max(1);
         let enabled = |&i: &usize| rows[i].selectable();
@@ -109,7 +110,7 @@ impl RowMetrics {
                 .find(enabled)
                 .or_else(|| (0..rows.len()).rev().find(enabled))
         } else {
-            let target = selected.map_or(visible.start, |i| i.saturating_sub(step));
+            let target = selected.map_or(visible.start, |i| i.saturating_sub(step)).min(last);
             (0..=target)
                 .rev()
                 .find(enabled)
@@ -119,6 +120,10 @@ impl RowMetrics {
 
     pub(super) fn reveal(&mut self, rows: &[Entry], index: usize) {
         let Some(v) = self.viewport else { return };
+        if index >= rows.len() {
+            if v.end > rows.len() { self.scroll_to(rows, v.first); }
+            return;
+        }
         if index < v.first {
             self.scroll_to(rows, index);
         } else if index >= v.end {

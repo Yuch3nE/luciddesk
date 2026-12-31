@@ -53,24 +53,25 @@ pub(super) fn toggle(w: &mut Workspace, id: PanelId) -> Result<(), String> {
             }
         }
     } else {
-        let positions: Vec<_> = ordered_desktop_indices(w, id)
-            .map(|index| (index, point(&w.desktop_items()[index], g)))
-            .collect();
         // Round in the unbounded content grid before choosing a stride. The
         // viewport must not clamp icons in horizontally scrolled content.
-        let columns = positions.iter().map(|(_, p)| (p.x / g.cell_width).round() as usize + 1)
+        let positions: Vec<_> = ordered_desktop_indices(w, id)
+            .map(|index| {
+                let p = point(&w.desktop_items()[index], g);
+                (index, GridPosition::new(
+                    (p.x / g.cell_width).round() as u32,
+                    (p.y / g.cell_height).round() as u32,
+                ))
+            })
+            .collect();
+        let columns = positions.iter().map(|(_, p)| p.column as usize + 1)
             .max().unwrap_or(1).max(fixed_grid::visible_columns(w, id));
         let mut used = std::collections::HashSet::new();
-        for (index, p) in positions {
-            let mut slot = (p.y / g.cell_height).round() as usize * columns
-                + (p.x / g.cell_width).round() as usize;
-            while !used.insert(slot) {
-                slot += 1;
+        for (index, mut position) in positions {
+            while !used.insert((position.column, position.row)) {
+                position = fixed_grid::next_cell(position, columns);
             }
-            w.desktop_items_mut()[index].set_placement(DesktopPlacement::Pane {
-                pane_id: id,
-                position: fixed_grid::position(slot, columns),
-            });
+            w.desktop_items_mut()[index].set_placement(DesktopPlacement::Pane { pane_id: id, position });
         }
     }
     Ok(())
@@ -196,6 +197,47 @@ mod tests {
         toggle(&mut s.workspace, id).unwrap();
         s
     }
+    #[test]
+    fn extreme_free_positions_keep_both_scrollbars_inside_their_tracks() {
+        use crate::pane::scrollbar::Bar;
+        let mut s = fixture();
+        s.workspace.desktop_items_mut()[0].set_pane_position(Some(PointDip::new(f32::MAX, f32::MAX)));
+        let mut model = create_model(&s, PanelId::new(1)).unwrap();
+        model.scroll_x = f32::MAX;
+        model.scroll = usize::MAX;
+        let vertical = Bar::for_model(&model, 600.0, 350.0).unwrap();
+        let horizontal = Bar::horizontal(&model, 600.0, 350.0).unwrap();
+        for bar in [vertical, horizontal] {
+            assert!(bar.thumb_top.is_finite());
+            assert_eq!(bar.thumb_top + bar.thumb_height, bar.top + bar.height);
+            assert_eq!(bar.drag_to(bar.top + bar.height, 0.0), bar.max);
+        }
+    }
+
+    #[test]
+    fn extreme_free_positions_do_not_overflow_or_merge_on_grid_conversion() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        for item in &mut s.workspace.desktop_items_mut()[..2] {
+            item.set_pane_position(Some(PointDip::new(f32::MAX, f32::MAX)));
+        }
+        toggle(&mut s.workspace, id).unwrap();
+        let cells: HashSet<_> = s.workspace.desktop_items().iter().map(|item| {
+            let DesktopPlacement::Pane { position, .. } = *item.placement() else { unreachable!() };
+            (position.column, position.row)
+        }).collect();
+        assert_eq!(cells.len(), s.workspace.desktop_items().len());
+    }
+
+    #[test]
+    fn stale_free_selection_does_not_index_a_removed_icon() {
+        let s = fixture();
+        let mut model = create_model(&s, PanelId::new(1)).unwrap();
+        let grid = model.grid(640.0, 480.0);
+        model.selected = Some(model.items.len());
+        assert_eq!(model.next_selection(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_DOWN, grid), None);
+    }
+
     #[test]
     fn stale_drag_anchor_or_missing_destination_leaves_the_whole_selection_in_place() {
         let mut s = fixture();

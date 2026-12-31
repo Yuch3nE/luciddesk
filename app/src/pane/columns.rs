@@ -29,7 +29,12 @@ pub(super) fn valid(widths: [f32; 4]) -> bool {
     widths
         .iter()
         .all(|value| *value > 0.0 && *value < 1.0)
-        && (widths.iter().sum::<f32>() - 1.0).abs() < 0.001
+        && (widths.into_iter().map(f64::from).sum::<f64>() - 1.0).abs() < 0.001
+}
+
+pub(super) fn encode(widths: [f32; 4]) -> String {
+    // Match the f32-to-REAL widening used by structured folder updates.
+    widths.map(|value| f64::from(value).to_string()).join(",")
 }
 
 pub(super) fn decode(value: &str) -> Option<[f32; 4]> {
@@ -42,60 +47,115 @@ pub(super) fn decode(value: &str) -> Option<[f32; 4]> {
     valid(widths).then_some(widths)
 }
 
-pub(super) fn bounds(width: f32, proportions: Option<[f32; 4]>) -> [f32; 5] {
-    let mut bounds = super::layout::list_columns(width);
-    if let Some(values) = proportions.filter(|values| valid(*values)) {
-        let content = width - bounds[0];
-        let sum = values.iter().sum::<f32>();
-        for index in 1..4 {
-            bounds[index] = bounds[index - 1] + content * values[index - 1] / sum;
-        }
-    }
-    bounds
-}
-
 pub(super) fn visible_bounds(width: f32, proportions: Option<[f32; 4]>, visible: u8) -> [f32; 5] {
-    let original = bounds(width, proportions);
-    let visible = visible | 1;
-    let sum: f32 = (0..4).filter(|i| visible & (1 << i) != 0)
-        .map(|i| original[i + 1] - original[i]).sum();
-    let mut result = [original[0]; 5];
-    for i in 0..4 {
-        result[i + 1] = result[i] + if visible & (1 << i) != 0 {
-            (original[i + 1] - original[i]) / sum * (width - original[0])
-        } else { 0.0 };
+    if !width.is_finite() || width <= 0.0 {
+        return [0.0; 5];
     }
-    let last = (0..4).rfind(|i| visible & (1 << i) != 0).unwrap();
-    result[last + 1..].fill(width);
+    let defaults = super::layout::list_columns(width);
+    let visible = visible | 1;
+    // Normalize before converting to pixel edges. Subtracting rounded edges
+    // can erase both remaining columns when the large ones are hidden.
+    let mut weights = match proportions.filter(|p| valid(*p)) {
+        Some(values) => values.map(f64::from),
+        None if visible & 15 == 15 => return defaults,
+        None => std::array::from_fn(|i| f64::from(defaults[i + 1] - defaults[i])),
+    };
+    for (i, weight) in weights.iter_mut().enumerate() {
+        if visible & (1 << i) == 0 { *weight = 0.0; }
+    }
+    let total = weights.iter().sum::<f64>();
+    let left = f64::from(defaults[0]);
+    let mut result = [defaults[0]; 5];
+    let mut prefix = 0.0;
+    for (i, weight) in weights.into_iter().enumerate() {
+        prefix += weight;
+        result[i + 1] = if prefix >= total { width } else {
+            (left + (f64::from(width) - left) * (prefix / total)) as f32
+        };
+    }
     result
 }
 
 pub(super) fn resize_visible(bounds: [f32; 5], divider: usize, x: f32,
-    mut proportions: [f32; 4], visible: u8) -> [f32; 4] {
+    proportions: [f32; 4], visible: u8) -> [f32; 4] {
+    const MIN_WIDTH: f32 = 48.0;
+    if !(1..4).contains(&divider) || visible & (1 << divider) == 0 {
+        return proportions;
+    }
     let left = (0..divider).rfind(|i| (visible | 1) & (1 << i) != 0).unwrap();
     let start = bounds[left];
     let end = bounds[divider + 1];
-    let minimum = 48.0_f32.min((end - start) / 2.0);
-    let fraction = (x.clamp(start + minimum, end - minimum) - start) / (end - start);
+    let span = end - start;
+    if span <= 0.0 {
+        return proportions;
+    }
+    // When both minimum widths cannot fit, computing the midpoint from
+    // opposite ends can round the lower bound above the upper bound.
+    let fraction = if span <= 2.0 * MIN_WIDTH {
+        0.5
+    } else {
+        (x - start).clamp(MIN_WIDTH, span - MIN_WIDTH) / span
+    };
     let pair = proportions[left] + proportions[divider];
-    proportions[left] = pair * fraction;
-    proportions[divider] = pair * (1.0 - fraction);
-    proportions
-}
-
-#[cfg(test)]
-pub(super) fn resize(mut bounds: [f32; 5], divider: usize, x: f32) -> [f32; 4] {
-    let left = bounds[divider - 1];
-    let right = bounds[divider + 1];
-    let minimum = 48.0_f32.min((right - left) / 2.0);
-    bounds[divider] = x.clamp(left + minimum, right - minimum);
-    let content = bounds[4] - bounds[0];
-    std::array::from_fn(|index| (bounds[index + 1] - bounds[index]) / content)
+    let mut resized = proportions;
+    resized[left] = pair * fraction;
+    resized[divider] = pair * (1.0 - fraction);
+    if valid(resized) { resized } else { proportions }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bounds(width: f32, proportions: Option<[f32; 4]>) -> [f32; 5] {
+        visible_bounds(width, proportions, 15)
+    }
+
+    fn resize(bounds: [f32; 5], divider: usize, x: f32) -> [f32; 4] {
+        let content = bounds[4] - bounds[0];
+        let proportions = std::array::from_fn(|i| (bounds[i + 1] - bounds[i]) / content);
+        resize_visible(bounds, divider, x, proportions, 15)
+    }
+
+    #[test]
+    fn collapsed_column_bounds_preserve_proportions() {
+        let proportions = [0.4, 0.2, 0.25, 0.15];
+        let empty = visible_bounds(0.0, Some(proportions), 15);
+        assert_eq!(empty, [0.0; 5]);
+        assert_eq!(resize_visible(empty, 1, 1.0, proportions, 15), proportions);
+        let tiny = [1e-12, 0.5, 0.25, 0.25];
+        assert_eq!(visible_bounds(600.0, Some(tiny), 1), [30.0, 600.0, 600.0, 600.0, 600.0]);
+    }
+
+    #[test]
+    fn tiny_visible_columns_share_space_even_when_hidden_columns_dominate() {
+        let proportions = [1e-12, 0.5, 1e-12, 0.5];
+        assert!(valid(proportions));
+        let bounds = visible_bounds(600.0, Some(proportions), 0b0101);
+        assert_eq!(bounds, [30.0, 315.0, 315.0, 600.0, 600.0]);
+        for mask in 0..=15 {
+            for width in [1.0, 90.5, 600.0, 3840.0] {
+                let bounds = visible_bounds(width, Some(proportions), mask);
+                assert!(bounds.windows(2).all(|p| p[0] <= p[1]));
+                assert_eq!(bounds[4], width);
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_column_pairs_split_evenly_at_fractional_dpi() {
+        let proportions = [0.4, 0.2, 0.25, 0.15];
+        for width in [133.0, 156.0 / 1.25, 188.0 / 1.5, 221.0 / 1.75, 251.0 / 2.0] {
+            let bounds = visible_bounds(width, None, 15);
+            for x in [0.0, width] {
+                let changed = resize_visible(bounds, 1, x, proportions, 15);
+                assert!(valid(changed));
+                assert_eq!(changed[0], changed[1]);
+                assert_eq!(changed[2..], proportions[2..]);
+            }
+        }
+    }
+
     #[test]
     fn optional_columns_fill_the_pane_and_resize_across_hidden_neighbors() {
         let proportions = [0.4, 0.2, 0.25, 0.15];
@@ -130,8 +190,9 @@ mod tests {
                 }
             }
             assert!((changed[divider] - original[divider] - 20.0).abs() < 0.001);
-            let encoded = widths.map(|value| format!("{value:.6}")).join(",");
+            let encoded = encode(widths);
             let restored = decode(&encoded).unwrap();
+            assert_eq!(restored, widths);
             for width in [180.0, 400.0, 1200.0] {
                 let resized = bounds(width, Some(restored));
                 assert_eq!(resized[4], width);

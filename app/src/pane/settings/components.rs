@@ -123,7 +123,7 @@ impl<'a> SettingsForm<'a> {
             combo_width: 232.0,
             in_group: false,
             x,
-            width: (width - x - right_margin).min(Tokens::MAX_WIDTH),
+            width: (width - x - right_margin).clamp(0.0, Tokens::MAX_WIDTH),
             y,
         }
     }
@@ -297,10 +297,11 @@ impl<'a> SettingsForm<'a> {
             Rect::from_xywh(self.x + 8.0, top, self.width - 16.0, height),
             label, action, false);
     }
+    fn inner_width(&self) -> f32 {
+        (self.width - 2.0 * Tokens::INSET).max(0.0)
+    }
     fn button_width(&self, label: &str) -> f32 {
-        (text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING)
-            .max(112.0)
-            .min(self.width - 2.0 * Tokens::INSET)
+        (text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING).max(112.0).min(self.inner_width())
     }
     pub fn footer_button(&mut self, label: &str, action: Action) {
         let width = self.button_width(label);
@@ -670,7 +671,7 @@ impl<'a> SettingsForm<'a> {
 
         let top = self.y;
         let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
+        let inner = self.inner_width();
         let badge_size = 36.0;
         let badge_advance = badge_size + 12.0;
         let text_left = left + badge_advance;
@@ -691,7 +692,7 @@ impl<'a> SettingsForm<'a> {
 
         let button = |key, action, kind| {
             let label = crate::i18n::text(key);
-            let width = (text_width(label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+            let width = (text_width(label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(84.0).min(inner);
             (label, action, kind, width)
         };
         let details = failed.then(|| button("ui-view-details", Action::BackupStatus, ControlKind::Button));
@@ -832,7 +833,7 @@ impl<'a> SettingsForm<'a> {
 
         let top = self.y;
         let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
+        let inner = self.inner_width();
         let badge_size = 32.0;
         let badge_advance = badge_size + 12.0;
         let text_left = left + badge_advance;
@@ -840,7 +841,7 @@ impl<'a> SettingsForm<'a> {
         let title = crate::i18n::text("ui-undo-this-restore");
         let desc = crate::i18n::text("ui-return-to-the-configuration-before-this-restore");
         let btn_label = crate::i18n::text("ui-undo-restore");
-        let btn_w = (text_width(btn_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+        let btn_w = (text_width(btn_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(84.0).min(inner);
         let available_inline = inner - badge_advance - Tokens::INSET - btn_w;
         let stacked = available_inline < Tokens::MIN_LABEL_WIDTH;
         let available = if stacked { (inner - badge_advance).max(1.0) } else { available_inline };
@@ -948,10 +949,10 @@ impl<'a> SettingsForm<'a> {
     pub fn backup_record_row(&mut self, record: &recovery::Record) {
         let top = self.y;
         let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
+        let inner = self.inner_width();
 
         let restore_label = crate::i18n::text("ui-restore-06f9");
-        let restore_w = (text_width(restore_label, style::TEXT).ceil() + 24.0).clamp(72.0, inner);
+        let restore_w = (text_width(restore_label, style::TEXT).ceil() + 24.0).max(72.0).min(inner);
         let more_w = 32.0;
         let btn_h = 30.0;
         let gap = 6.0;
@@ -1059,7 +1060,7 @@ impl<'a> SettingsForm<'a> {
 
         let top = self.y;
         let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
+        let inner = self.inner_width();
         let badge_size = 36.0;
         let badge_advance = badge_size + 12.0;
         let text_left = left + badge_advance;
@@ -1112,7 +1113,7 @@ impl<'a> SettingsForm<'a> {
         };
 
         let run_label = crate::i18n::text("classification-run");
-        let run_w = (text_width(run_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(84.0, inner);
+        let run_w = (text_width(run_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(84.0).min(inner);
         let title_w = text_width(title, 14.0).ceil() + 2.0;
         let pill_h = 22.0;
         let pill_w = text_width_with_weight(&pill_label, 12.0, windows::canvas::FontWeight(600)).ceil() + 28.0;
@@ -1258,8 +1259,8 @@ impl<'a> SettingsForm<'a> {
     pub fn undo_delete_bar(&mut self, message: &str, button_label: &str, action: Action, enabled: bool) {
         let top = self.y;
         let left = self.x + Tokens::INSET;
-        let inner = self.width - 2.0 * Tokens::INSET;
-        let btn_w = (text_width(button_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).clamp(80.0, inner);
+        let inner = self.inner_width();
+        let btn_w = (text_width(button_label, style::TEXT).ceil() + 2.0 * style::BUTTON_PADDING).max(80.0).min(inner);
         let text_w = (inner - btn_w - Tokens::INSET).max(1.0);
         let text_h = text_height(message, 13.0, text_w).max(20.0);
         let height = (text_h + 22.0).max(48.0);
@@ -2097,7 +2098,7 @@ impl Scene {
     }
 
     pub fn page_title(&mut self, width: f32, label: impl Into<String>) {
-        let available = (width - self.content_left - Tokens::MARGIN).min(Tokens::MAX_WIDTH);
+        let available = (width - self.content_left - Tokens::MARGIN).clamp(0.0, Tokens::MAX_WIDTH);
         self.text(Rect::from_xywh(self.content_left, 20.0, available, 36.0), label, 3);
     }
 
@@ -2208,7 +2209,7 @@ impl Scene {
             self.viewport = Some(Rect::from_xywh(
                 self.content_left,
                 top,
-                (width - self.content_left - Tokens::MARGIN).min(Tokens::MAX_WIDTH),
+                (width - self.content_left - Tokens::MARGIN).clamp(0.0, Tokens::MAX_WIDTH),
                 bottom - top,
             ));
             self.scroll_max = (content_bottom + 2.0 * pad - bottom).max(0.0);
@@ -2224,7 +2225,8 @@ impl Scene {
             return;
         }
         let left = self.content_left;
-        let viewport = Rect::from_xywh(left, self.content_top, width - left, (height - self.footer_height - self.content_top).max(0.0));
+        let viewport = Rect::from_xywh(left, self.content_top, (width - left).max(0.0),
+            (height - self.footer_height - self.content_top).max(0.0));
         let bottom = self.content_bottom();
         self.scroll_max = (bottom + Tokens::MARGIN - viewport.bottom).max(0.0);
         *offset = offset.clamp(0.0, self.scroll_max);

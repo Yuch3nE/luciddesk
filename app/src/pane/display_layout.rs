@@ -4,6 +4,8 @@ use luciddesk_window::MonitorDescriptor;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+const TOPOLOGY_DELAY: Duration = Duration::from_secs(2);
+
 /// Shared initial bounds for startup and user-created panels, in DIP.
 pub(super) fn new_pane(workspace: &Workspace, search: bool) -> RectDip {
     let (width, height) = if search { (360.0, 200.0) } else { (480.0, 360.0) };
@@ -59,6 +61,24 @@ impl Layouts {
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.next_check
     }
+
+    fn stable_change(&mut self, current: &[MonitorDescriptor], now: Instant) -> bool {
+        if !usable_topology(current) {
+            // A partial read interrupts the observation interval.
+            self.pending = None;
+            return false;
+        }
+        if self.monitors == current {
+            self.pending = None;
+            self.next_check = None;
+            return false;
+        }
+        if let Some((pending, since)) = &self.pending && pending == current {
+            return now.saturating_duration_since(*since) >= TOPOLOGY_DELAY;
+        }
+        self.pending = Some((current.to_vec(), now));
+        false
+    }
 }
 pub(super) fn key(monitors: &[MonitorDescriptor]) -> String {
     let mut parts: Vec<_> = monitors
@@ -67,6 +87,12 @@ pub(super) fn key(monitors: &[MonitorDescriptor]) -> String {
         .collect();
     parts.sort();
     parts.join("|")
+}
+
+fn usable_topology(monitors: &[MonitorDescriptor]) -> bool {
+    // A partial topology would move panels off an unavailable display and
+    // persist those positions. Wait for all work areas to become usable.
+    !monitors.is_empty() && monitors.iter().all(MonitorDescriptor::is_usable)
 }
 
 fn fit(mut r: RectDip, monitors: &[MonitorDescriptor]) -> RectDip {
@@ -82,8 +108,8 @@ fn fit(mut r: RectDip, monitors: &[MonitorDescriptor]) -> RectDip {
         let w = m.work_area;
         r.width = r.width.min(w.width as f32).max(1.0);
         r.height = r.height.min(w.height as f32).max(1.0);
-        r.x = r.x.clamp(w.x as f32, (w.x + w.width) as f32 - r.width);
-        r.y = r.y.clamp(w.y as f32, (w.y + w.height) as f32 - r.height);
+        r.x = r.x.clamp(w.x as f32, w.x as f32 + (w.width as f32 - r.width));
+        r.y = r.y.clamp(w.y as f32, w.y as f32 + (w.height as f32 - r.height));
     }
     r
 }
@@ -128,7 +154,7 @@ pub(super) fn initialize(
     s: &mut PaneApp,
     monitors: Vec<MonitorDescriptor>,
 ) -> Result<LayoutChanges, String> {
-    if monitors.is_empty() {
+    if !usable_topology(&monitors) {
         return Ok(LayoutChanges::default());
     }
     let topology = key(&monitors);
@@ -226,15 +252,15 @@ pub(super) fn capture(s: &mut PaneApp) -> Option<(String, Vec<(PanelId, RectDip)
         return None;
     };
     let current = luciddesk_window::enumerate_monitors();
-    if runtime.layouts.monitors != current || runtime.layouts.pending.is_some() {
+    if !usable_topology(&current) || runtime.layouts.monitors != current || runtime.layouts.pending.is_some() {
         return None;
     }
     for view in &s.views {
-        let mut r = RECT::default();
-        if unsafe { GetWindowRect(view.window.hwnd().cast(), &raw mut r) } == 0 {
+        let hwnd = view.window.hwnd().cast();
+        let Some(r) = window::common::layout_bounds(hwnd) else {
             continue;
-        }
-        let scale = crate::pane::window::common::scale(view.window.hwnd().cast());
+        };
+        let scale = window::common::scale(hwnd);
         let panel = s.workspace.panel(view.id).unwrap();
         runtime.layouts.positions.insert(
             view.id,
@@ -285,30 +311,16 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             return Ok(());
         }
         // Retry transient empty topology and wait for a stable display arrangement.
-        runtime.layouts.next_check = Some(Instant::now() + Duration::from_secs(2));
+        runtime.layouts.next_check = Some(Instant::now() + TOPOLOGY_DELAY);
     }
     let current = luciddesk_window::enumerate_monitors();
-    if current.is_empty() {
-        return Ok(());
-    }
     let changes = {
         let mut s = state.borrow_mut();
         let Some(runtime) = &mut s.runtime else {
             return Ok(());
         };
-        if runtime.layouts.monitors == current {
-            runtime.layouts.pending = None;
-            runtime.layouts.next_check = None;
+        if !runtime.layouts.stable_change(&current, Instant::now()) {
             return Ok(());
-        }
-        match &runtime.layouts.pending {
-            Some((pending, since))
-                if *pending == current && since.elapsed() >= Duration::from_secs(2) => {}
-            Some((pending, _)) if *pending == current => return Ok(()),
-            _ => {
-                runtime.layouts.pending = Some((current, Instant::now()));
-                return Ok(());
-            }
         }
         initialize(&mut s, current)?
     };
@@ -322,6 +334,104 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_display_detection_requires_a_new_stable_interval() {
+        let bounds = luciddesk_window::PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+        let primary = MonitorDescriptor {
+            id: luciddesk_core::MonitorId::new("primary"),
+            bounds, work_area: bounds, dpi: 96, primary: true,
+        };
+        let changed = [MonitorDescriptor { dpi: 144, ..primary.clone() }];
+        let mut layouts = Layouts { monitors: vec![primary.clone()], ..Layouts::default() };
+        let start = Instant::now();
+        assert!(!layouts.stable_change(&changed, start));
+        assert!(!layouts.stable_change(&[], start + TOPOLOGY_DELAY));
+        let resumed = start + 2 * TOPOLOGY_DELAY;
+        assert!(!layouts.stable_change(&changed, resumed));
+        assert!(!layouts.stable_change(&changed, resumed + TOPOLOGY_DELAY / 2));
+        assert!(layouts.stable_change(&changed, resumed + TOPOLOGY_DELAY));
+
+        let partial = [primary.clone(), MonitorDescriptor { dpi: 0, ..primary.clone() }];
+        assert!(!layouts.stable_change(&partial, resumed + 2 * TOPOLOGY_DELAY));
+        assert!(layouts.pending.is_none());
+        assert!(layouts.next_check.is_some());
+        assert!(!layouts.stable_change(&[primary], resumed + 3 * TOPOLOGY_DELAY));
+        assert!(layouts.pending.is_none() && layouts.next_check.is_none());
+    }
+
+    #[test]
+    fn unusable_monitor_work_area_preserves_the_last_layout() {
+        let mut app = super::super::tests::test_state();
+        app.runtime = Some(runtime::State::new("unused.db".into()));
+        let bounds = luciddesk_window::PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+        let screen = MonitorDescriptor {
+            id: luciddesk_core::MonitorId::new("primary"),
+            bounds,
+            work_area: bounds,
+            dpi: 96,
+            primary: true,
+        };
+        initialize(&mut app, vec![screen.clone()]).unwrap();
+        let previous = app.runtime.as_ref().unwrap().layouts.positions.clone();
+        let mut invalid = screen.clone();
+        invalid.dpi = 0;
+        assert!(!usable_topology(&[screen.clone(), invalid]));
+        let mut invalid = screen.clone();
+        invalid.work_area.x = i32::MAX;
+        assert!(!usable_topology(&[invalid]));
+        for (width, height) in [(0, 1080), (1920, 0), (-1, 1080)] {
+            let mut invalid = screen.clone();
+            invalid.work_area.width = width;
+            invalid.work_area.height = height;
+            initialize(&mut app, vec![invalid]).unwrap();
+            let layouts = &app.runtime.as_ref().unwrap().layouts;
+            assert_eq!(layouts.monitors.as_slice(), std::slice::from_ref(&screen));
+            assert_eq!(layouts.positions, previous);
+        }
+    }
+
+    #[test]
+    fn minimized_move_end_keeps_workspace_geometry() {
+        let _sta = crate::pane::test_support::apartment();
+        for search in [false, true] {
+            let mut app = super::super::tests::test_state();
+            let id = PanelId::new(1);
+            app.workspace.panel_mut(id).unwrap().set_search(search);
+            app.store.save_workspace(&app.workspace).unwrap();
+            let state = Rc::new(RefCell::new(app));
+            create_view(&state, id).unwrap();
+            let hwnd = state.borrow().views[0].window.hwnd().cast();
+            let position = || state.borrow().workspace.panel(id).unwrap().rect();
+            let original = position();
+            unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE); }
+            assert_ne!(unsafe { IsIconic(hwnd) }, 0);
+            unsafe { SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0); }
+            let saved = state.borrow().store.load_workspace().unwrap();
+            assert_eq!(saved.panel(id).unwrap().rect(), original, "search={search}");
+            assert_eq!(position(), original, "search={search}");
+        }
+    }
+
+    #[test]
+    fn capture_ignores_minimized_pane_geometry() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = super::super::tests::test_state();
+        app.runtime = Some(runtime::State::new("unused.db".into()));
+        initialize(&mut app, luciddesk_window::enumerate_monitors()).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        let id = PanelId::new(1);
+        create_view(&state, id).unwrap();
+        let hwnd = state.borrow().views[0].window.hwnd().cast();
+        let position = || capture(&mut state.borrow_mut()).unwrap().1.into_iter()
+            .find(|(panel, _)| *panel == id).unwrap().1;
+        let original = position();
+        unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE); }
+        assert_ne!(unsafe { IsIconic(hwnd) }, 0);
+        let captured = position();
+        unsafe { ShowWindow(hwnd, SW_RESTORE); }
+        assert_eq!(captured, original);
+    }
 
     #[test]
     fn saving_another_pane_during_expansion_preserves_the_expanded_height_on_reload() {
