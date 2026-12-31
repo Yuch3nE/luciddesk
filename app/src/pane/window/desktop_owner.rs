@@ -212,11 +212,22 @@ fn schedule(delay: u32) {
     });
     if failed {
         WATCH.with_borrow_mut(|watch| watch.shortcut = None);
-        update_shortcut_owners(std::ptr::null_mut());
+        update_shortcut_owners(std::ptr::null_mut(), false);
         resume_search_layout();
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
             "pane.desktop_owner", "could not schedule desktop host synchronization");
     }
+}
+
+// The search EDIT is a separate foreground popup, owned directly by its
+// pane. Keep the original HWND for focus transitions and layout deferral.
+fn focused_pane(foreground: HWND) -> Option<HWND> {
+    if foreground.is_null() { return None; }
+    let owner = unsafe { GetWindow(foreground, GW_OWNER) };
+    WATCH.with_borrow(|watch| {
+        if watch.panes.contains(&(foreground as usize)) { return Some(foreground); }
+        watch.panes.contains(&(owner as usize)).then_some(owner)
+    })
 }
 
 // Windows 10 can raise WorkerW on a later Win+D without delivering another
@@ -236,18 +247,16 @@ fn follow_shortcut(foreground: HWND) {
 fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
     let Some(mut handoff) = WATCH.with_borrow(|watch| watch.shortcut) else { return; };
     let previous = handoff.foreground as HWND;
+    let pane = focused_pane(previous);
     // WorkerW can take focus between two passive moves of the search EDIT
     // and its pane. Keep the group intact through the first Shell settle
     // interval so the second move isn't rejected by either window.
     if !handoff.settling && now < handoff.deadline && !owner.is_null()
-        && foreground == owner && previous != owner && !previous.is_null()
+        && foreground == owner && previous != owner && pane.is_some_and(|hwnd| hwnd != previous)
     {
-        let pane = unsafe { GetWindow(previous, GW_OWNER) };
-        if WATCH.with_borrow(|watch| watch.panes.contains(&(pane as usize))) {
-            handoff.foreground = owner as usize;
-            handoff.deadline = now + Duration::from_millis(250);
-            handoff.settling = true;
-        }
+        handoff.foreground = owner as usize;
+        handoff.deadline = now + Duration::from_millis(250);
+        handoff.settling = true;
     }
     let waiting = handoff.waiting(foreground, now)
         && (!handoff.settling || handoff.foreground == owner as usize);
@@ -258,13 +267,11 @@ fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
         watch.restored.append(&mut watch.minimized);
     });
     let entering = waiting && (handoff.settling || previous != owner);
-    update_shortcut_owners(if entering { owner } else { std::ptr::null_mut() });
+    update_shortcut_owners(if entering { owner } else { std::ptr::null_mut() }, pane.is_some());
     if !entering { resume_search_layout(); }
-    // Win10 can minimize the apps without moving focus off a pane. WorkerW
-    // then receives focus on the *return* shortcut, after MINIMIZEEND.
-    if !waiting && !handoff.settling && foreground == previous
-        && WATCH.with_borrow(|w| w.panes.contains(&handoff.foreground))
-    {
+    // Win10 can leave focus on a pane or its EDIT. WorkerW then receives
+    // focus on the *return* shortcut, after MINIMIZEEND.
+    if !waiting && !handoff.settling && foreground == previous && pane.is_some() {
         remember_minimized_apps();
     }
 }
@@ -301,11 +308,8 @@ fn remember_minimized_apps() {
 // On Windows 10 WorkerW can move in front of all unowned windows a frame
 // before the foreground event arrives. Join only the move into Show Desktop.
 // Never replace an existing owner, including the search pane's own EDIT.
-fn update_shortcut_owners(owner: HWND) {
-    let (panes, pane_focused) = WATCH.with_borrow(|watch| {
-        let focused = watch.shortcut.is_some_and(|s| watch.panes.contains(&s.foreground));
-        (watch.panes.clone(), focused)
-    });
+fn update_shortcut_owners(owner: HWND, pane_focused: bool) {
+    let panes = WATCH.with_borrow(|watch| watch.panes.clone());
     for pane in panes {
         let hwnd = pane as HWND;
         if !managed_pane(hwnd) { continue; }
@@ -607,6 +611,25 @@ pub(in crate::pane) fn start(hwnd: HWND) {
     watch(hwnd);
 }
 
+fn prepare_shell_shortcut(foreground: HWND, shell: HWND) -> bool {
+    let Some(pane) = focused_pane(foreground) else { return false; };
+    if shell.is_null() || !shell_owned(pane) || unsafe { GetWindow(pane, GW_OWNER) != shell } {
+        return false;
+    }
+    // MINIMIZEEND can precede the first desktop foreground sync. Arm the
+    // Shell-owned group before handing focus to Explorer, without changing
+    // owners or starting the Win10 timer and search layout deferral.
+    WATCH.with_borrow(|watch| {
+        for &pane in &watch.panes {
+            let hwnd = pane as HWND;
+            if shell_owned(hwnd) && is_visible_unpinned(hwnd) && unsafe { GetWindow(hwnd, GW_OWNER) == shell } {
+                unsafe { SetPropW(hwnd, RETURN_TO_HOST, 1usize as _); }
+            }
+        }
+    });
+    true
+}
+
 unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
     unsafe {
         if code == HC_ACTION as i32 && matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN)
@@ -620,10 +643,8 @@ unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
                 follow_shortcut(foreground);
                 return CallNextHookEx(std::ptr::null_mut(), code, wp, lp);
             }
-            let pane = if shell_owned(foreground) { foreground } else { GetWindow(foreground, GW_OWNER) };
             let shell = GetShellWindow();
-            if !shell.is_null() && shell_owned(pane) && GetWindow(pane, GW_OWNER) == shell
-                && WATCH.with_borrow(|watch| watch.panes.contains(&(pane as usize))) {
+            if prepare_shell_shortcut(foreground, shell) {
                 // Explorer must get focus before it saves which apps to
                 // restore. Continue passing the shortcut to the Shell.
                 SetForegroundWindow(shell);
@@ -1260,13 +1281,29 @@ mod tests {
 
     #[test]
     fn desktop_return_after_pane_kept_focus_does_not_require_app_activation() {
+        check_desktop_return(false);
+    }
+
+    #[test]
+    fn desktop_return_after_editor_kept_focus_does_not_require_app_activation() {
+        check_desktop_return(true);
+    }
+
+    fn check_desktop_return(with_editor: bool) {
         let host = fixture();
         let app = fixture();
         let (host, app) = (host.hwnd().cast(), app.hwnd().cast());
         let (pane, moves) = managed(host);
         let hwnd = pane.hwnd().cast();
+        let editor = with_editor.then(fixture);
         unsafe {
             for window in [host, app, hwnd] { ShowWindow(window, SW_SHOWNOACTIVATE); }
+            let focused = if let Some(editor) = &editor {
+                let edit = editor.hwnd().cast();
+                SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
+                ShowWindow(edit, SW_SHOWNOACTIVATE);
+                edit
+            } else { hwnd };
             let foreground = GetForegroundWindow();
             for (timeout, notify) in [(false, true), (true, true), (true, false)] {
                 RemovePropW(hwnd, DESKTOP_LAYER);
@@ -1275,27 +1312,33 @@ mod tests {
                 position(host, hwnd);
                 SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
                 // Explorer minimizes the app but leaves the pane in front.
-                follow_shortcut(hwnd);
-                sync_shortcut(host, hwnd, Instant::now());
+                follow_shortcut(focused);
+                sync_shortcut(host, focused, Instant::now());
                 ShowWindow(app, SW_SHOWMINNOACTIVE);
                 assert_ne!(IsIconic(app), 0);
-                synchronize_with_foreground(host, hwnd);
+                synchronize_with_foreground(host, focused);
                 if timeout {
                     let deadline = WATCH.with_borrow(|w| w.shortcut.unwrap().deadline);
-                    sync_shortcut(host, hwnd, deadline);
-                    synchronize_with_foreground(host, hwnd);
+                    sync_shortcut(host, focused, deadline);
+                    synchronize_with_foreground(host, focused);
                     assert!(GetWindow(hwnd, GW_OWNER).is_null());
                 }
                 assert!(above(hwnd, host));
 
                 // The app is restored before the Shell foreground event.
-                follow_shortcut(hwnd);
+                follow_shortcut(focused);
                 ShowWindow(app, SW_SHOWNOACTIVATE);
                 if notify {
                     let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
                     changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
                 }
                 sync_shortcut(host, host, Instant::now());
+                if with_editor {
+                    let handoff = WATCH.with_borrow(|w| w.shortcut.unwrap());
+                    assert!(handoff.settling);
+                    sync_shortcut(host, host, handoff.deadline);
+                    assert_eq!(GetWindow(focused, GW_OWNER), hwnd);
+                }
                 position(app, hwnd);
                 position(host, app);
                 assert!(application_boundary(app) && above(hwnd, app) && above(app, host));
@@ -1306,6 +1349,84 @@ mod tests {
                 moves.set(0);
                 synchronize_with_foreground(host, host);
                 assert_eq!(moves.get(), 0);
+                WATCH.with_borrow_mut(|w| w.restored.clear());
+            }
+        }
+    }
+
+    #[test]
+    fn shell_shortcut_only_marks_visible_unpinned_peers_with_the_same_owner() {
+        let shell = fixture();
+        let host = shell.hwnd().cast();
+        let (pane, _) = managed(host);
+        let (peer, _) = managed(host);
+        let hwnd = pane.hwnd().cast();
+        let other = peer.hwnd().cast();
+        unsafe {
+            for w in [hwnd, other] {
+                SetWindowLongPtrW(w, GWLP_HWNDPARENT, host as isize);
+                SetPropW(w, SHELL_OWNED, 1usize as _);
+            }
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            ShowWindow(other, SW_HIDE);
+            assert!(prepare_shell_shortcut(hwnd, host));
+            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+            ShowWindow(other, SW_SHOWNOACTIVATE);
+            SetPropW(other, PINNED_LAYER, 1usize as _);
+            assert!(prepare_shell_shortcut(hwnd, host));
+            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+            RemovePropW(other, PINNED_LAYER);
+            assert!(prepare_shell_shortcut(hwnd, host));
+            assert!(!GetPropW(other, RETURN_TO_HOST).is_null());
+            mark_revealed(other);
+            SetWindowLongPtrW(other, GWLP_HWNDPARENT, 0);
+            assert!(prepare_shell_shortcut(hwnd, host));
+            assert!(GetPropW(other, RETURN_TO_HOST).is_null());
+        }
+    }
+
+    #[test]
+    fn shell_owned_pane_accepts_app_restore_before_desktop_foreground() {
+        let shell = fixture();
+        let host = shell.hwnd().cast();
+        let app = fixture();
+        let app = app.hwnd().cast();
+        let (pane, _) = managed(host);
+        let hwnd = pane.hwnd().cast();
+        let editor = fixture();
+        let edit = editor.hwnd().cast();
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+            SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+            SetWindowLongPtrW(edit, GWLP_HWNDPARENT, hwnd as isize);
+            for w in [host, app, hwnd, edit] { ShowWindow(w, SW_SHOWNOACTIVATE); }
+            assert!(!prepare_shell_shortcut(app, host));
+            assert!(!prepare_shell_shortcut(edit, app));
+            assert!(GetPropW(hwnd, RETURN_TO_HOST).is_null());
+            for focused in [edit, hwnd] {
+                RemovePropW(hwnd, DESKTOP_LAYER);
+                RemovePropW(hwnd, RETURN_TO_HOST);
+                position(hwnd, HWND_TOP);
+                position(host, hwnd);
+                SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+                assert!(prepare_shell_shortcut(focused, host));
+                assert!(!defer_search_layout(hwnd, edit));
+                ShowWindow(app, SW_SHOWMINNOACTIVE);
+                assert_ne!(IsIconic(app), 0);
+                synchronize_with_foreground(host, focused);
+                // No Shell foreground sync between minimizing and restoring the app.
+                ShowWindow(app, SW_SHOWNOACTIVATE);
+                let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
+                changed(hook, EVENT_SYSTEM_MINIMIZEEND, app, OBJID_WINDOW, 0, 0, 0);
+                WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
+                position(app, hwnd);
+                position(host, app);
+                assert!(above(hwnd, app) && above(app, host));
+                synchronize_with_foreground(host, host);
+                assert!(above(app, hwnd) && above(hwnd, host));
+                assert_eq!(GetWindow(hwnd, GW_OWNER), host);
+                assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
+                assert!(GetPropW(hwnd, SHORTCUT_OWNER).is_null());
                 WATCH.with_borrow_mut(|w| w.restored.clear());
             }
         }
@@ -1493,7 +1614,7 @@ mod tests {
             assert!(set_layer(pinned.hwnd().cast(), true));
             SetWindowLongPtrW(owned.hwnd().cast(), GWLP_HWNDPARENT, other.hwnd() as isize);
             let foreground = GetForegroundWindow();
-            update_shortcut_owners(desktop);
+            update_shortcut_owners(desktop, false);
             assert_eq!(GetWindow(hwnd, GW_OWNER), desktop);
             assert!(following_desktop(hwnd, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
             assert!(!following_desktop(hwnd, REORDER_WITHOUT_ACTIVATION));
@@ -1502,14 +1623,14 @@ mod tests {
             assert!(GetWindow(pinned.hwnd().cast(), GW_OWNER).is_null());
             assert_eq!(GetWindow(owned.hwnd().cast(), GW_OWNER), other.hwnd().cast());
             assert_eq!(GetForegroundWindow(), foreground);
-            update_shortcut_owners(std::ptr::null_mut());
+            update_shortcut_owners(std::ptr::null_mut(), false);
             assert!(GetWindow(hwnd, GW_OWNER).is_null());
             assert!(GetPropW(hwnd, SHORTCUT_OWNER).is_null());
             assert!(layer_matches(hwnd, false));
             assert!(layer_matches(pinned.hwnd().cast(), true));
             assert_eq!(IsWindowVisible(hidden.hwnd().cast()), 0);
             assert_eq!(GetWindow(owned.hwnd().cast(), GW_OWNER), other.hwnd().cast());
-            update_shortcut_owners(desktop);
+            update_shortcut_owners(desktop, false);
             assert!(set_layer(hwnd, true));
             assert!(GetWindow(hwnd, GW_OWNER).is_null());
             assert!(layer_matches(hwnd, true));
