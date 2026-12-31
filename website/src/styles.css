@@ -1463,16 +1463,18 @@
   background: var(--aw-color-accent-soft);
   color: var(--aw-color-accent);
 }
-.cl-icon-material { background: rgb(16 185 129 / .12); color: #059669; }
-.dark .cl-icon-material { color: #6ee7b7; }
-.cl-icon-text, .cl-icon-gpu { background: rgb(139 92 246 / .12); color: #7c3aed; }
-.dark .cl-icon-text, .dark .cl-icon-gpu { color: #c4b5fd; }
+.cl-icon-feature, .cl-icon-material { background: rgb(16 185 129 / .12); color: #059669; }
+.dark .cl-icon-feature, .dark .cl-icon-material { color: #6ee7b7; }
+.cl-icon-improvement { background: rgb(59 130 246 / .12); color: #2563eb; }
+.dark .cl-icon-improvement { color: #93c5fd; }
+.cl-icon-performance, .cl-icon-text, .cl-icon-gpu { background: rgb(139 92 246 / .12); color: #7c3aed; }
+.dark .cl-icon-performance, .dark .cl-icon-text, .dark .cl-icon-gpu { color: #c4b5fd; }
 .cl-icon-search, .cl-icon-folder { background: rgb(6 182 212 / .12); color: #0891b2; }
 .dark .cl-icon-search, .dark .cl-icon-folder { color: #67e8f9; }
 .cl-icon-store, .cl-icon-updater { background: rgb(99 102 241 / .12); color: #4f46e5; }
 .dark .cl-icon-store, .dark .cl-icon-updater { color: #a5b4fc; }
-.cl-icon-upgrade { background: rgb(245 158 11 / .15); color: #b45309; }
-.dark .cl-icon-upgrade { color: #fcd34d; }
+.cl-icon-fix, .cl-icon-upgrade { background: rgb(245 158 11 / .15); color: #b45309; }
+.dark .cl-icon-fix, .dark .cl-icon-upgrade { color: #fcd34d; }
 
 .cl-topic-title {
   margin: 0;

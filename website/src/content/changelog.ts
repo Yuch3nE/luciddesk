@@ -3,7 +3,9 @@ import enSource from '../../../CHANGELOG.en.md?raw';
 import type { Locale } from '~/lib/i18n';
 import {
   changeType,
+  indexChangeText,
   releaseScale,
+  summarizeChanges,
   topicIcon,
   topicRole,
   type ChangeType,
@@ -27,7 +29,7 @@ export interface Release {
 export interface RenderedChangeItem {
   html: string;
   plain: string;
-  type: ChangeType;
+  type: ChangeType | null;
 }
 
 export interface RenderedChangeGroup {
@@ -45,6 +47,7 @@ export interface ChangelogEntry {
   latest: boolean;
   scale: ReleaseScale;
   totalItems: number;
+  upgradeItems: number;
   counts: { type: ChangeType; count: number }[];
   introduction: string[];
   groups: RenderedChangeGroup[];
@@ -54,7 +57,8 @@ export interface ReleaseSearchRecord {
   version: string;
   dateLabel: string;
   totalItems: number;
-  searchText: string;
+  date: string | null;
+  searchGroups: ReturnType<typeof indexChangeText>;
 }
 
 const categoryNames: Record<string, [string, string]> = {
@@ -124,14 +128,6 @@ export const plainNote = (value: string) => value
   .replace(/\*\*([^*]+)\*\*/g, '$1')
   .trim();
 
-const COUNT_ORDER: ChangeType[] = ['feature', 'improvement', 'fix', 'performance', 'docs', 'packaging', 'removed', 'maintenance'];
-
-function countTypes(items: { type: ChangeType }[]): { type: ChangeType; count: number }[] {
-  const map = new Map<ChangeType, number>();
-  for (const item of items) map.set(item.type, (map.get(item.type) ?? 0) + 1);
-  return COUNT_ORDER.filter(t => map.has(t)).map(t => ({ type: t, count: map.get(t)! }));
-}
-
 export function buildChangelogEntry(release: Release, lang: Locale, latest: boolean): ChangelogEntry {
   const groups: RenderedChangeGroup[] = release.groups.map(group => ({
     title: group.title,
@@ -143,7 +139,6 @@ export function buildChangelogEntry(release: Release, lang: Locale, latest: bool
     }),
   }));
 
-  const allItems = groups.flatMap(g => g.items);
   const dateLabel = release.date
     ? releaseDate(release.date, lang)
     : lang === 'en' ? 'Feature baseline · Not a standalone release' : '功能基线 · 未单独发布';
@@ -155,8 +150,7 @@ export function buildChangelogEntry(release: Release, lang: Locale, latest: bool
     dateLabel,
     latest,
     scale: releaseScale(groups),
-    totalItems: allItems.length,
-    counts: countTypes(allItems),
+    ...summarizeChanges(groups),
     introduction: release.introduction.map(inlineNote),
     groups,
   };
@@ -164,22 +158,16 @@ export function buildChangelogEntry(release: Release, lang: Locale, latest: bool
 
 export function buildSearchIndex(lang: Locale): ReleaseSearchRecord[] {
   return releasesByLocale[lang].map(release => {
-    const totalItems = release.groups.reduce((sum, g) => sum + g.items.length, 0);
+    const totalItems = release.groups.reduce((sum, g) => sum + (topicRole(g.title) === 'upgrade' ? 0 : g.items.length), 0);
     const dateLabel = release.date
       ? releaseDate(release.date, lang)
       : lang === 'en' ? 'Baseline' : '功能基线';
-    const snippets = [
-      release.version,
-      `v${release.version}`,
-      release.date ?? '',
-      ...release.groups.map(g => g.title),
-      ...release.groups.flatMap(g => g.items.map(plainNote)),
-    ];
     return {
       version: release.version,
       dateLabel,
       totalItems,
-      searchText: snippets.join(' ').toLowerCase(),
+      date: release.date,
+      searchGroups: indexChangeText(release.groups.map(g => ({ title: g.title, items: g.items.map(plainNote) }))),
     };
   });
 }

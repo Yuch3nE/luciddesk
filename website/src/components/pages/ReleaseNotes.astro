@@ -4,6 +4,7 @@ import Layout from '~/layouts/PageLayout.astro';
 import { Badge } from '~/components/ui/badge';
 import { ArrowUpRight, Download, Sparkles } from 'lucide-react';
 import { localeOf, localizedPath } from '~/lib/i18n';
+import { changeTotalsLabel } from '~/lib/change-types';
 import { releasesByLocale, buildChangelogEntry, releaseDate } from '~/content/changelog';
 
 interface Props { version: string }
@@ -39,7 +40,7 @@ const githubReleaseUrl = release.date ? `https://github.com/Yuch3nE/luciddesk/re
             )}
             {release.date ? <time datetime={release.date}>{entry.dateLabel}</time> : <span>{entry.dateLabel}</span>}
             <span aria-hidden="true">·</span>
-            <span class="tabular-nums">{entry.totalItems} {en ? 'updates' : '项更新'}</span>
+            <span class="tabular-nums">{changeTotalsLabel(entry, lang)}</span>
           </div>
           <h1 class="font-heading text-3xl font-bold tracking-tight text-heading sm:text-4xl">{title}</h1>
         </div>

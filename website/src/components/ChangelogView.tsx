@@ -8,11 +8,13 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  Gauge,
   Layers,
   LayoutGrid,
   List,
   Menu,
   Package,
+  Plus,
   Power,
   RefreshCw,
   Search,
@@ -20,11 +22,12 @@ import {
   Sparkles,
   Type,
   Wand2,
+  Wrench,
   X,
 } from 'lucide-react';
 import ChangeBadge from './ChangeBadge';
 import { Badge } from './ui/badge';
-import type { ChangeType, ReleaseScale, TopicIconId } from '~/lib/change-types';
+import { CHANGE_ORDER, changeTotalsLabel, matchesRelease, matchesReleaseMetadata, summarizeChanges, type ChangeType, type ReleaseScale, type TopicIconId } from '~/lib/change-types';
 import type { Locale } from '~/lib/i18n';
 import type { ChangelogEntry, ReleaseSearchRecord, RenderedChangeGroup } from '~/content/changelog';
 
@@ -58,6 +61,10 @@ const SCALE_LABELS: Record<ReleaseScale, [string, string]> = {
 
 function TopicIcon({ icon, className = 'size-4' }: { icon: TopicIconId; className?: string }) {
   switch (icon) {
+    case 'feature': return <Plus className={className} aria-hidden="true" />;
+    case 'improvement': return <Sparkles className={className} aria-hidden="true" />;
+    case 'performance': return <Gauge className={className} aria-hidden="true" />;
+    case 'fix': return <Wrench className={className} aria-hidden="true" />;
     case 'menu': return <Menu className={className} aria-hidden="true" />;
     case 'material': return <Sparkles className={className} aria-hidden="true" />;
     case 'tabs': return <Layers className={className} aria-hidden="true" />;
@@ -138,9 +145,10 @@ export function CalloutBanner({
       <div className="cl-callout-head">
         <span className="cl-callout-badge">
           <AlertTriangle className="size-3.5" aria-hidden="true" />
-          <span>{label}</span>
+          {group.title !== label && group.title !== 'Upgrading' && <span>{label}</span>}
         </span>
         <h3 className="cl-callout-title">{group.title}</h3>
+        <span className="cl-topic-count tabular-nums">{group.items.length}</span>
       </div>
       <ul className="cl-callout-list">
         {group.items.map((item, idx) => (
@@ -304,28 +312,24 @@ export default function ChangelogView({
         counts.set(c.type, (counts.get(c.type) ?? 0) + c.count);
       }
     }
-    const order: ChangeType[] = ['feature', 'improvement', 'fix', 'performance', 'packaging', 'docs', 'removed', 'maintenance'];
-    return order.filter(t => (counts.get(t) ?? 0) > 0).map(t => ({ type: t, count: counts.get(t)! }));
+    return CHANGE_ORDER.filter(t => (counts.get(t) ?? 0) > 0).map(t => ({ type: t, count: counts.get(t)! }));
   }, [entries]);
 
   const filteredEntries = useMemo(() => {
     if (!isFiltering) return entries;
     return entries.flatMap(entry => {
-      const versionMatches = normalizedQuery.length > 0 && (
-        entry.version.toLowerCase().includes(normalizedQuery)
-        || `v${entry.version}`.toLowerCase().includes(normalizedQuery)
-      );
+      const releaseMatches = matchesReleaseMetadata(entry, normalizedQuery);
       const groups = entry.groups.flatMap(group => {
         const titleMatches = normalizedQuery.length > 0 && group.title.toLowerCase().includes(normalizedQuery);
         const items = group.items.filter(item => {
           const typeOk = activeType === 'all' || item.type === activeType;
-          const queryOk = !normalizedQuery || versionMatches || titleMatches || item.plain.toLowerCase().includes(normalizedQuery);
+          const queryOk = releaseMatches || titleMatches || item.plain.toLowerCase().includes(normalizedQuery);
           return typeOk && queryOk;
         });
         return items.length > 0 ? [{ ...group, items }] : [];
       });
       if (groups.length === 0) return [];
-      return [{ ...entry, groups }];
+      return [{ ...entry, groups, ...summarizeChanges(groups) }];
     });
   }, [entries, isFiltering, activeType, normalizedQuery]);
 
@@ -333,9 +337,9 @@ export default function ChangelogView({
   const crossPageMatches = useMemo(() => {
     if (!normalizedQuery || searchIndex.length === 0) return [];
     return searchIndex
-      .filter(record => !visibleVersions.has(record.version) && record.searchText.includes(normalizedQuery))
+      .filter(record => !visibleVersions.has(record.version) && matchesRelease(record, activeType, normalizedQuery))
       .slice(0, 8);
-  }, [normalizedQuery, searchIndex, visibleVersions]);
+  }, [activeType, normalizedQuery, searchIndex, visibleVersions]);
 
   return (
     <div className="cl-root">
@@ -453,7 +457,7 @@ export default function ChangelogView({
                     <div className="cl-tl-meta">
                       <span className="cl-scale-pill">{SCALE_LABELS[entry.scale][en ? 1 : 0]}</span>
                       <span className="text-xs text-muted tabular-nums">
-                        {entry.totalItems} {en ? 'updates' : '项'}
+                        {changeTotalsLabel(entry, lang)}
                       </span>
                     </div>
                     <BreakdownBar counts={entry.counts} total={entry.totalItems} lang={lang} compact />
@@ -492,7 +496,7 @@ export default function ChangelogView({
                         />
                       ))}
                     </div>
-                  ) : (
+                  ) : regularGroups.length > 0 && (
                     <div className="cl-compact-card">
                       {regularGroups.map((group, idx) => (
                         <div key={idx} className="cl-compact-group">

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateRelease } from './update-repository.mjs';
-import { changeType } from '../src/lib/change-types.ts';
+import { changeType, indexChangeText, matchesRelease, topicIcon, topicRole, summarizeChanges, changeTotalsLabel, releaseScale } from '../src/lib/change-types.ts';
 import { syncReleaseDocs, documents, correctReleaseNotes, validateManualPair, validateReleaseDoc } from './sync-release-docs.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -18,6 +18,57 @@ test('release actions recognize English past tense without matching longer words
   ]) assert.equal(changeType('Panels', entry), type);
   assert.equal(changeType('Documentation', 'Fixed a typo'), 'docs');
 });
+test('fixed bilingual headings determine badges and icons even with conflicting verbs', () => {
+  for (const [zh, en, type] of [
+    ['新功能', 'New features', 'feature'], ['改进', 'Improvements', 'improvement'],
+    ['性能', 'Performance', 'performance'], ['修复', 'Fixes', 'fix'],
+  ]) {
+    for (const title of [zh, en]) {
+      assert.equal(topicRole(title), 'regular');
+      assert.equal(topicIcon(title), type);
+      assert.equal(changeType(title, 'Removed the old option'), type);
+      assert.equal(changeType(title, '新增 GPU 加速'), type);
+    }
+  }
+  assert.equal(changeType('Panels', 'Removed the old option'), 'removed');
+});
+
+test('upgrade notes have their own count and cannot change the scale or match update filters', () => {
+  for (const title of ['升级提示', 'Upgrading', 'Upgrade notes', 'Upgrading from 1.0.0']) {
+    assert.equal(topicIcon(title), 'upgrade');
+    const item = { type: changeType(title, 'Added a migration step') };
+    assert.equal(item.type, null);
+    const notes = { role: topicRole(title), items: [item, item] };
+    const changes = { role: 'regular', items: Array(7).fill({ type: 'improvement' }) };
+    const summary = summarizeChanges([notes, changes]);
+    assert.deepEqual(summary, { totalItems: 7, upgradeItems: 2, counts: [{ type: 'improvement', count: 7 }] });
+    assert.equal(releaseScale([notes, changes]), 'maintenance');
+    assert.equal(changeTotalsLabel(summary, 'zh'), '7 项更新 · 2 条升级提示');
+    assert.equal(changeTotalsLabel(summary, 'en'), '7 updates · 2 upgrade notes');
+    assert.equal(changeTotalsLabel(summarizeChanges([notes]), 'zh'), '2 条升级提示');
+  }
+});
+
+test('cross-page matches respect the selected type for text, headings and release metadata', () => {
+  const record = {
+    version: '1.2.3', date: '2027-01-01',
+    searchGroups: indexChangeText([
+      { title: '升级提示', items: ['旧版本未记录'] },
+      { title: 'Panels', items: ['Fixed drag', 'Added tabs'] },
+    ]),
+  };
+  assert.equal(matchesRelease(record, 'all', '旧版本未记录'), true);
+  assert.equal(matchesRelease(record, 'fix', '旧版本未记录'), false);
+  assert.equal(matchesRelease(record, 'fix', '升级提示'), false);
+  assert.equal(matchesRelease(record, 'fix', 'panels'), true);
+  assert.equal(matchesRelease(record, 'fix', 'tabs'), false);
+  assert.equal(matchesRelease(record, 'feature', 'tabs'), true);
+  for (const query of ['v1.2.3', '2027-01']) {
+    assert.equal(matchesRelease(record, 'fix', query), true);
+    assert.equal(matchesRelease(record, 'performance', query), false);
+  }
+});
+
 test('other public document corrections reject wrong versions and incomplete content', () => {
   const valid = '<!-- release-doc-version: 0.23.0 -->\n# CLI\n## Usage\nInstructions';
   assert.equal(validateReleaseDoc(valid, '0.23.0'), true);

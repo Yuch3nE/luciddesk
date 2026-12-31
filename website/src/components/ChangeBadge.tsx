@@ -14,7 +14,8 @@ const types = {
   maintenance: { labels: ['维护', 'Maintenance'], Icon: Settings2, style: 'border-slate-500/20 bg-slate-500/10 text-slate-700 dark:border-slate-400/25 dark:bg-slate-400/14 dark:text-slate-300' },
 };
 
-export default function ChangeBadge({type, lang, count}: {type: ChangeType; lang: Locale; count?: number}) {
+export default function ChangeBadge({type, lang, count}: {type: ChangeType | null; lang: Locale; count?: number}) {
+  if (type === null) return null;
   const {labels, Icon, style} = types[type];
   return <Badge variant="outline" className={`shrink-0 gap-1.5 rounded-md px-2 py-1 text-xs font-medium ${style}`}>
     <Icon className="size-3" aria-hidden="true"/>{labels[lang === 'en' ? 1 : 0]}{count !== undefined && <span className="tabular-nums opacity-80">{count}</span>}
