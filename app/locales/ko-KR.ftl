@@ -16,7 +16,7 @@ ui-could-not-add-luciddesk-tray-icon = { "LucidDesk 알림 영역 아이콘을 �
 ui-could-not-initialize-tray-interaction = { "LucidDesk 알림 영역 아이콘을 활성화할 수 없습니다.\u000A\u000A오류 세부 정보:\u000AWindows에서 알림 영역 아이콘의 상호 작용 설정을 적용하지 못했습니다." }
 
 # 显示面板
-ui-show-panels = { "패널 표시" }
+ui-show-panels = { "모든 패널 표시" }
 
 # 新建面板
 ui-new-group = { "새 패널" }
@@ -76,34 +76,34 @@ ui-select-a-folder-to-display = { "표시할 폴더 선택" }
 ui-could-not-open-folder-picker = { "폴더 선택 창을 열 수 없습니다." }
 
 # 检测到第三方桌面管理软件时的补充指引
-desktop-manager-guidance = { $manager } 데스크톱 구성 요소가 감지되었습니다. 이번 문제의 원인인지는 아직 확실하지 않습니다. 문제가 계속되면 해당 소프트웨어에서 바탕 화면 아이콘 관리를 일시 중지한 뒤 다시 시도하세요.
+desktop-manager-guidance = { $manager } 바탕 화면 구성 요소가 감지되었습니다. 이번 문제의 원인인지는 아직 확실하지 않습니다. 문제가 계속되면 해당 소프트웨어에서 바탕 화면 아이콘 관리를 일시 중지한 뒤 다시 시도하세요.
 # 桌面图标已被其他连接管理或正在恢复
 desktop-owner-busy = 바탕 화면 아이콘이 다른 연결(예: 다른 LucidDesk 인스턴스)에서 사용 중이거나 아직 복구 중입니다. 잠시 후 다시 시도하세요.
-desktop-sync-failed = 데스크톱 아이콘을 동기화할 수 없습니다.
+desktop-sync-failed = 바탕 화면 아이콘을 동기화할 수 없습니다.
 # 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
-desktop-connect-component-failed = 데스크톱 연결 구성 요소를 준비하지 못했습니다. 다시 시도하거나 진단 정보를 복사하세요.
+desktop-connect-component-failed = 바탕 화면 연결 구성 요소를 준비하지 못했습니다. 다시 시도하거나 진단 정보를 복사하세요.
 # 桌面组件缓存不匹配，正在重建
-desktop-connect-cache-mismatch = 데스크톱 구성 요소 캐시 검증에 실패해 다시 준비하고 있습니다.
+desktop-connect-cache-mismatch = 바탕 화면 구성 요소 캐시 검증에 실패해 다시 준비하고 있습니다.
 # 桌面组件部署正忙
-desktop-connect-component-busy = 데스크톱 구성 요소를 배포하는 중입니다. 잠시 후 자동으로 다시 시도합니다.
+desktop-connect-component-busy = 바탕 화면 구성 요소를 배포하는 중입니다. 잠시 후 자동으로 다시 시도합니다.
 # Explorer 中旧版组件尚未释放
-desktop-connect-old-component = 탐색기의 이전 데스크톱 구성 요소가 아직 해제되지 않았습니다. 해제 후 다시 연결합니다.
+desktop-connect-old-component = 탐색기의 이전 바탕 화면 구성 요소가 아직 해제되지 않았습니다. 해제 후 다시 연결합니다.
 # 桌面连接响应超时
-desktop-connect-timeout = 데스크톱 연결 시간이 초과되어 자동으로 다시 연결하고 있습니다.
+desktop-connect-timeout = 바탕 화면 연결 시간이 초과되어 자동으로 다시 연결하고 있습니다.
 # 桌面过滤连接握手失败
-desktop-connect-handshake-failed = 데스크톱 필터 핸드셰이크에 실패해 다시 연결하고 있습니다.
+desktop-connect-handshake-failed = 바탕 화면 필터 핸드셰이크에 실패해 다시 연결하고 있습니다.
 # 桌面同步尚未完成
-desktop-connect-sync-busy = 데스크톱 아이콘 동기화가 아직 완료되지 않았습니다. 잠시 후 다시 시도하세요.
+desktop-connect-sync-busy = 바탕 화면 아이콘 동기화가 아직 완료되지 않았습니다. 잠시 후 다시 시도하세요.
 # 桌面过滤请求正忙
-desktop-connect-request-busy = 다른 데스크톱 아이콘 요청을 처리 중입니다. 잠시 후 다시 시도하세요.
+desktop-connect-request-busy = 다른 바탕 화면 아이콘 요청을 처리 중입니다. 잠시 후 다시 시도하세요.
 # 桌面过滤/同步请求执行失败
-desktop-connect-request-failed = 데스크톱 아이콘 동기화 요청에 실패해 복구를 시도하고 있습니다.
+desktop-connect-request-failed = 바탕 화면 아이콘 동기화 요청에 실패해 복구를 시도하고 있습니다.
 # Explorer 拒绝桌面过滤请求
-desktop-connect-rejected = 탐색기에서 데스크톱 아이콘 요청을 거부했습니다. 복구를 시도하고 있습니다.
+desktop-connect-rejected = 탐색기에서 바탕 화면 아이콘 요청을 거부했습니다. 복구를 시도하고 있습니다.
 # 桌面过滤数据/请求无效
-desktop-connect-invalid = 데스크톱 아이콘 데이터 검증에 실패해 이번 동기화를 건너뛰었습니다.
+desktop-connect-invalid = 바탕 화면 아이콘 데이터 검증에 실패해 이번 동기화를 건너뛰었습니다.
 # 未识别的桌面连接失败原因兜底文案
-desktop-connect-cause-generic = 데스크톱 아이콘 서비스에 일시적으로 연결할 수 없어 자동으로 다시 시도하고 있습니다.
+desktop-connect-cause-generic = 바탕 화면 아이콘 서비스에 일시적으로 연결할 수 없어 자동으로 다시 시도하고 있습니다.
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "파일 탐색기 보기 필터와의 연결이 끊어졌습니다." }
@@ -161,7 +161,7 @@ ui-tabs = { "탭" }
 ui-close-panel = { "패널 닫기" }
 
 # 新建标签页
-ui-new-group-tab = { "새 패널 탭" }
+ui-new-group-tab = { "새 탭" }
 
 # 上一个标签页
 ui-previous-tab = { "이전 탭" }
@@ -308,7 +308,7 @@ ui-luciddesk-configuration-db = { "LucidDesk 설정 (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A다음 폴더에 일시적으로 접근할 수 없습니다. 구성을 복원해도 해당 패널 연결은 유지됩니다:\u000A" }{ $paths }{ "\u000A" }
 
 # 恢复备份确认正文（面板数、版本、备份路径与可选不可访问文件夹列表）
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "무결성 및 호환성 검사를 통과했습니다.\u000A패널 " }{ $panel_count }{ "개 · 앱 버전 " }{ $version }{ "\u000A\u000A복원하면 현재 설정, 레이아웃 및 폴더 연결이 교체되며 디스크의 파일은 변경되지 않습니다.\u000A복원 전에 현재 구성이 자동으로 백업되므로 필요하면 이번 복원을 취소할 수 있습니다.\u000A\u000A백업 파일: " }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000A이 백업을 복원하시겠습니까?" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "무결성 및 호환성 검사를 통과했습니다.\u000A패널 " }{ $panel_count }{ "개 · 앱 버전 " }{ $version }{ "\u000A\u000A복원하면 현재 설정, 레이아웃 및 폴더 연결이 교체되며 디스크의 파일은 변경되지 않습니다.\u000A복원 전에 현재 구성이 자동으로 백업되므로 필요하면 이번 복원을 실행 취소할 수 있습니다.\u000A\u000A백업 파일: " }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000A이 백업을 복원하시겠습니까?" }
 
 # 恢复备份
 ui-restore-backup = { "백업 복원" }
@@ -443,7 +443,7 @@ ui-invalid-hex-color = 6자리 16진수 색상 코드를 입력하세요(예: #1
 ui-press-a-shortcut = { "단축키를 누르세요… (Esc 취소)" }
 
 # 此快捷键与现有操作冲突或不受支持，请使用字母、数字、功能键或空格，可搭配 Ctrl、Shift、Alt。
-ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "충돌하거나 지원하지 않는 단축키입니다. 문자, 숫자, 기능 키, Space와 Ctrl, Shift, Alt를 사용하세요." }
+ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "충돌하거나 지원하지 않는 단축키입니다. 문자, 숫자, 기능 키 또는 Space를 사용하고, 필요에 따라 Ctrl, Shift, Alt를 조합하세요." }
 # 全局快捷键与预览快捷键冲突时的错误提示
 ui-shortcut-conflict-with-preview = 미리 보기 단축키와 충돌합니다. 다른 키 조합을 선택하세요.
 
@@ -505,7 +505,7 @@ ui-panel-closed-or-active-tab-changed = { "패널을 병합할 수 없습니다.
 panel-merge-dispatch-failed = { "선택한 패널을 병합할 수 없습니다. 다시 시도하세요." }
 
 # + {remaining} 个标签页（汇总预览标签）
-ui-tabs-a81a = { "+ " }{ $remaining }{ "개 탭" }
+ui-tabs-a81a = { "+ 탭 " }{ $remaining }{ "개" }
 
 # 面板窗口子类回调注册失败（生命周期与 DPI 监听）
 ui-could-not-register-panel-notifications = { "패널 창을 초기화할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A창 메시지 수신을 등록하지 못했습니다. LucidDesk를 다시 시작하세요." }
@@ -604,10 +604,10 @@ ui-loading-more = { "더 불러오는 중…" }
 ui-loading-failed-click-to-retry = { "불러오기 실패 · 클릭하여 다시 시도" }
 
 # {} 个结果
-ui-results = { $count }{ "개 결과" }
+ui-results = { "결과 " }{ $count }{ "개" }
 
 # {} 个结果 · 已选 {} 项
-ui-results-selected = { $total }{ "개 결과 · " }{ $selected }{ "개 선택됨" }
+ui-results-selected = { "결과 " }{ $total }{ "개 · " }{ $selected }{ "개 선택됨" }
 
 # 无法创建搜索输入框
 ui-could-not-create-search-box = { "검색 입력란을 만들 수 없습니다. 검색 패널을 다시 열거나 LucidDesk를 다시 시작하세요." }
@@ -664,7 +664,7 @@ ui-choose-a-color-and-opacity = { "단색으로 배경을 채우며 색상과 �
 # 亚克力与液态玻璃共用的材质预览描述
 ui-frosted-glass-reveals-depth-in-the-background = { "반투명 유리 질감으로 배경 화면의 깊이와 색감이 비치도록 합니다." }
 # 液态玻璃材质预览描述
-ui-liquid-glass-preview-description = 배경화면의 빛과 깊이를 굴절해 가장자리에 맑은 질감을 만듭니다.
+ui-liquid-glass-preview-description = 배경 화면의 빛과 깊이를 굴절해 가장자리에 맑은 질감을 만듭니다.
 
 # 材质预览尾注
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "예시 미리 보기 · 실제 효과는 배경 화면에 따라 달라집니다" }
@@ -768,7 +768,7 @@ ui-appearance = { "모양" }
 
 # 应用主题
 ui-app-theme = { "앱 테마" }
-ui-follow-global = { "전역 설정" }
+ui-follow-global = { "전역 설정 사용" }
 panel-general = 일반
 panel-name = 패널 이름
 panel-window-behavior = 창 동작
@@ -776,7 +776,7 @@ panel-title-text = 제목 및 텍스트
 panel-tab-name = 탭 이름
 panel-window-shared = 이 창의 모든 탭에 적용
 panel-auto-collapse-hint = 마우스가 벗어나면 접고 제목 표시줄에 올리면 펼칩니다.
-panel-manual-hover-hint = 직접 접은 패널을 일시적으로 펼칩니다.
+panel-manual-hover-hint = 수동으로 접은 패널의 제목 표시줄에 마우스를 올리면 일시적으로 펼칩니다.
 panel-current-folder = 현재 폴더
 panel-folder-root = 연결된 폴더
 panel-arrangement = 정렬 방식
@@ -813,7 +813,7 @@ ui-window-material = { "창 재질" }
 
 # 亚克力
 ui-glass-live = { "동적 배경 화면 굴절" }
-ui-glass-live-description = { "Wallpaper Engine·Lively 등 동적 배경 화면을 실시간 굴절합니다(GPU 사용량 소폭 증가)." }
+ui-glass-live-description = { "Wallpaper Engine · Lively 등 동적 배경 화면을 실시간 굴절합니다(GPU 사용량 소폭 증가)." }
 ui-glass-refraction = { "정적 배경 화면 굴절" }
 ui-glass-refraction-description = { "동적 배경 화면 굴절이 꺼져 있거나 사용할 수 없을 때 정적 배경 화면을 굴절합니다." }
 ui-liquid-glass = { "Liquid Glass" }
@@ -856,7 +856,7 @@ ui-from-transparent-to-dense-the-center-is-the-default = { "투명함에서 진�
 ui-default = { "기본값" }
 
 # 恢复默认效果强度
-ui-reset-material = { "효과 강도 기본값으로 재설정" }
+ui-reset-material = { "기본 효과 강도로 복원" }
 
 # 面板外形
 ui-panel-shape = { "패널 모양" }
@@ -890,7 +890,7 @@ ui-panel-text = { "패널 텍스트" }
 # 面板文字自动模式说明
 ui-panel-text-description = { "‘전체’는 배경 화면 전체의 밝기에 맞춰 하나의 글자색을 사용하고, ‘부분’은 영역별 배경 화면의 밝기에 따라 글자색을 각각 조정합니다." }
 # 开启增强文字对比度时隐藏自动选色的提示
-ui-panel-text-protected-description = { "‘텍스트 배경 대비’를 끄면 배경 화면의 밝기에 따라 글자색을 자동으로 조정할 수 있습니다." }
+ui-panel-text-protected-description = { "‘텍스트 대비 강화’를 끄면 배경 화면의 밝기에 따라 글자색을 자동으로 조정할 수 있습니다." }
 
 ui-panel-text-adaptive-panel = { "자동 · 전체" }
 ui-panel-text-adaptive-local = { "자동 · 부분" }
@@ -903,7 +903,7 @@ ui-light-text = { "밝은 텍스트" }
 ui-dark-text = { "어두운 텍스트" }
 
 # 增强文字对比度
-ui-text-contrast-backing = { "텍스트 배경 대비" }
+ui-text-contrast-backing = { "텍스트 대비 강화" }
 
 # 右键菜单外观
 ui-menu-appearance = { "우클릭 메뉴 스타일" }
@@ -915,7 +915,7 @@ ui-menu-standard-description = { "앱 테마를 따르며 기본 효과 강도�
 ui-menu-immersive-description = { "패널의 테마, 효과 강도 및 글자색을 그대로 사용하므로 글자 가독성이 떨어질 수 있습니다." }
 ui-text-readability = { "텍스트 가독성" }
 # 增强文字对比度开关说明
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "부드러운 반투명 배경을 덧씌워 글자 가독성을 높입니다. 켜면 배경 화면 연동 자동 글자색이 일시 중지되고, 끄면 다시 작동합니다." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "부드러운 반투명 배경을 덧씌워 글자 가독성을 높입니다. 켜면 배경 화면에 따라 글자색을 자동으로 조정하는 기능이 일시 중지되고, 끄면 다시 작동합니다." }
 ui-text-shadow = { "텍스트 그림자" }
 # 文字阴影自动模式说明
 ui-text-shadow-description = { "‘자동’은 필요할 때 밝은 글자에만 그림자를 추가합니다." }
@@ -1072,7 +1072,7 @@ ui-back-up-now = { "지금 백업" }
 ui-restore-from-file = { "파일에서 복원…" }
 
 # 撤销本次恢复
-ui-undo-this-restore = { "이 복원 실행 취소" }
+ui-undo-this-restore = { "이번 복원 실행 취소" }
 
 # 撤销本次恢复说明
 ui-return-to-the-configuration-before-this-restore = { "설정, 레이아웃 및 폴더 연결을 이번 복원 이전 상태로 되돌립니다." }
@@ -1133,13 +1133,13 @@ graphics-mode-hint = 켜면 GPU를 우선 사용하고, 끄면 CPU로 렌더링�
 graphics-active = { "현재 사용 중: " }{ $device }
 
 # 首选 GPU 不可用已回退状态
-graphics-fallback = { "선호 GPU를 사용할 수 없어 " }{ $device }{ " 장치로 전환했습니다." }
+graphics-fallback = { "선호하는 GPU를 사용할 수 없어 전환했습니다. 현재 사용 중: " }{ $device }
 
 # 环境变量强制 WARP 状态说明
 graphics-forced = 환경 변수 LUCIDDESK_RENDERER에 따라 CPU 소프트웨어 렌더링(WARP)이 강제로 적용되었습니다.
 
 # 渲染用 GPU 下拉标签
-graphics-adapter = 선호 GPU
+graphics-adapter = 선호하는 GPU
 
 graphics-adapter-hint = 자동으로 설정하면 Windows가 GPU를 선택합니다. 변경 사항은 즉시 적용됩니다.
 
@@ -1162,11 +1162,11 @@ ui-report-an-issue = { "문제 신고" }
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
 font-fallback = 대체 글꼴: { $font }
-font-preview = 바탕 화면 · 파일 미리 보기  Aa 0123
+font-preview = 바탕 화면 패널 · 파일 미리 보기  Aa 0123
 
 show-panels-enable = 전역 단축키 사용
 
-show-panels-description = 각 패널의 항상 위 설정을 유지한 채 모든 패널을 화면 앞으로 가져옵니다.
+show-panels-description = 각 패널의 ‘항상 위에 표시’ 설정을 유지한 채 모든 패널을 화면 앞으로 가져옵니다.
 
 # 显示所有面板全局快捷键未开启时的说明
 show-panels-disabled = 기본값은 꺼짐입니다. 켜면 전역 단축키로 모든 패널을 전면에 표시할 수 있습니다.
@@ -1196,7 +1196,7 @@ compact-menu-description = 켜면 마우스 오른쪽 단추 클릭 시 Windows 
 update-title = 소프트웨어 업데이트
 update-store-managed = 이 버전의 업데이트는 Microsoft Store에서 관리합니다.
 update-open-store = Microsoft Store에서 보기
-update-package-managed = 처음 설치한 경로에서 업데이트를 받으세요.
+update-package-managed = 처음 설치할 때 사용한 출처를 통해 이 버전을 업데이트하세요.
 update-check = 업데이트 확인
 update-open-page = 다운로드 페이지 열기
 # 重新检查更新按钮
@@ -1352,10 +1352,10 @@ update-current-notes = 업데이트 설명
 update-view-current-notes = 업데이트 설명 보기
 update-dialog-version = 현재 버전은 { $version }입니다.
 update-dialog-version-restart = { "현재 버전은 " }{ $version }{ "입니다. 설치하는 동안 LucidDesk가 종료되며 완료 후 자동으로 다시 열립니다." }
-update-notes-loading = 릴리스 정보를 불러오는 중…
-update-notes-unavailable = 현재 릴리스 정보를 불러올 수 없습니다.
+update-notes-loading = 업데이트 설명을 불러오는 중…
+update-notes-unavailable = 현재 업데이트 설명을 불러올 수 없습니다.
 # 更新说明摘要主题与更新条数
-update-notes-summary = { $topics }개 주제 · { $updates }개 업데이트
+update-notes-summary = 주제 { $topics }개 · 업데이트 { $updates }개
 # 新增角标
 update-note-tone-feature = 추가
 # 改进角标
@@ -1423,7 +1423,7 @@ update-last-checked = 마지막 확인 { $time }
 
 # 仅图标模式开关
 icon-only-title = 아이콘만 표시
-icon-only-description = 파일 이름을 숨기고 마우스를 올리면 표시합니다.
+icon-only-description = 파일 이름을 숨기고 마우스를 올리면 전체 이름을 표시합니다.
 
 icon-size-title = 아이콘 크기
 icon-size-small = 작게
@@ -1498,7 +1498,7 @@ organizer-preview-stale = 규칙이 변경되었습니다. 최신 결과를 보�
 classification-preview-changed = 미리 보기가 업데이트되었습니다
 classification-preview-confirm = 정리 확인
 classification-diff-added = 추가
-classification-diff-removed = 제외
+classification-diff-removed = 제거
 classification-diff-changed = 변경
 classification-diff-transition = { $before } → { $after }
 # 跳过原因：下载临时文件扩展名或 ~$ 锁文件前缀
@@ -1513,7 +1513,7 @@ classification-undo-organize = 이전 정리 실행 취소
 organizer-undo-heading = 실행 취소 완료
 organizer-undo-summary = 실행 취소 결과
 organizer-restored = 복원됨
-classification-desktop-unavailable = 바탕 화면 연동이 사용 중이거나 연결이 끊겼습니다.
+classification-desktop-unavailable = 바탕 화면 연동이 다른 작업을 처리 중이거나 연결이 끊겼습니다.
 classification-rules = 분류 규칙
 classification-priority = 위에서 아래로 순서대로 확인하며, 처음 일치하는 활성 규칙이 적용됩니다. 드래그하여 순서를 바꿀 수 있습니다.
 classification-add = 규칙 추가
@@ -1548,7 +1548,7 @@ classification-extensions = 확장자
 # 关键词输入框标签
 classification-keyword = 키워드
 classification-regex = 정규식 사용
-classification-pattern = 정규 표현식
+classification-pattern = 정규식
 classification-enabled = 사용
 classification-edit = 규칙 편집
 classification-delete = 삭제
@@ -1608,7 +1608,7 @@ classification-empty-overview = 아직 분류 규칙이 없습니다. 아래 템
 classification-overview-summary = { $enabled } / { $total }개 규칙 사용 중 · 미분류 아이콘만 대상 그룹으로 분류하며 디스크의 원본 파일은 이동하지 않습니다.
 classification-enabled-badge = { $enabled } / { $total } 사용 중
 classification-templates-heading = 템플릿으로 빠르게 시작
-classification-templates-hint = 템플릿을 선택한 뒤 대상 패널을 지정하고 저장하세요.
+classification-templates-hint = 템플릿을 선택한 뒤 대상 그룹을 지정하고 저장하세요.
 ui-show-more-options = 더 많은 옵션 표시
 ui-share = 공유
 ui-copy-as-path = 경로로 복사

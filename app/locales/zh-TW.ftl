@@ -10,13 +10,13 @@ ui-could-not-register-tray-recovery-message = { "無法完成系統匣圖示設�
 ui-luciddesk-desktop-organization = { "LucidDesk · 桌面面板與檔案整理" }
 
 # 无法添加 LucidDesk 托盘图标
-ui-could-not-add-luciddesk-tray-icon = { "無法新增 LucidDesk 系統匣圖示" }
+ui-could-not-add-luciddesk-tray-icon = { "無法將 LucidDesk 系統匣圖示新增至 Windows 工作列。" }
 
 # 无法初始化托盘交互
 ui-could-not-initialize-tray-interaction = { "無法啟用 LucidDesk 系統匣圖示。\u000A\u000A錯誤詳細資料：\u000AWindows 未接受系統匣圖示的互動設定。" }
 
 # 显示面板
-ui-show-panels = { "顯示面板" }
+ui-show-panels = { "顯示所有面板" }
 
 # 新建面板
 ui-new-group = { "新增面板" }
@@ -37,8 +37,8 @@ ui-panel-background-description = { "隱藏面板背景材質，直接顯示桌�
 # 恢复此面板默认设置
 ui-reset-panel-settings = { "恢復此面板的預設設定" }
 # 恢复此面板默认设置的确认正文
-ui-reset-panel-confirm = 要將「{ $panel }」恢復為預設設定嗎？此面板的自訂配置、檢視和外觀設定將恢復為預設值。
-ui-reset-panel-shared = 此視窗中所有分頁的標籤樣式、分頁列對齊方式和滑鼠移入時展開也將還原為全域設定。
+ui-reset-panel-confirm = 要將「{ $panel }」恢復為預設設定嗎？此面板的自訂版面配置、檢視和外觀設定將恢復為預設值。
+ui-reset-panel-shared = 此視窗中所有分頁的分頁樣式、分頁列對齊方式和滑鼠移入時展開也將恢復為全域設定。
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "結束 LucidDesk" }
@@ -70,7 +70,7 @@ ui-group-not-found = { "找不到此面板。" }
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "無法讀取此資料夾的內容，請檢查路徑和存取權限。\u000A\u000A錯誤詳細資料：\u000A" }{ $error }
 
 # 选择要显示的文件夹
-ui-select-a-folder-to-display = { "選擇要對應的資料夾" }
+ui-select-a-folder-to-display = { "選擇要顯示的資料夾" }
 
 # 无法打开文件夹选择器
 ui-could-not-open-folder-picker = { "無法開啟資料夾選擇視窗。" }
@@ -106,10 +106,10 @@ desktop-connect-invalid = 桌面圖示資料驗證未通過，本次同步已略
 desktop-connect-cause-generic = 暫時無法連線到桌面圖示服務，正在自動重試。
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Explorer 檢視篩選連線已中斷" }
+ui-explorer-view-filter-disconnected = { "與 Windows 檔案總管的桌面連線已中斷。" }
 
 # 桌面过滤连接尚未就绪
-ui-desktop-filter-is-not-ready = { "桌面篩選連線尚未就緒" }
+ui-desktop-filter-is-not-ready = { "桌面連線尚未建立，無法執行此操作。" }
 
 # 桌面面板正在同步
 ui-desktop-groups-are-syncing-try-again-shortly = { "桌面面板正在同步，請稍後重試。" }
@@ -161,7 +161,7 @@ ui-tabs = { "分頁" }
 ui-close-panel = { "關閉面板" }
 
 # 新建标签页
-ui-new-group-tab = { "新增面板分頁" }
+ui-new-group-tab = { "新增分頁" }
 
 # 上一个标签页
 ui-previous-tab = { "上一個分頁" }
@@ -308,7 +308,7 @@ ui-luciddesk-configuration-db = { "LucidDesk 設定 (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A以下資料夾暫時無法存取，還原配置時會保留其面板關聯：\u000A" }{ $paths }{ "\u000A" }
 
 # 恢复备份确认正文（面板数、版本、备份路径与可选不可访问文件夹列表）
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "已通過完整性與相容性檢查。\u000A包含 " }{ $panel_count }{ " 個面板 · 應用程式版本 " }{ $version }{ "。\u000A\u000A還原將取代目前的設定、配置與資料夾對應，不會修改磁碟上的檔案。\u000A還原前會自動備份目前的配置，需要時可撤銷本次還原。\u000A\u000A備份檔案：" }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000A確定要還原此備份嗎？" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "已通過完整性與相容性檢查。\u000A包含 " }{ $panel_count }{ " 個面板 · 應用程式版本 " }{ $version }{ "。\u000A\u000A還原將取代目前的設定、版面配置與資料夾對應，不會修改磁碟上的檔案。\u000A還原前會自動備份目前的配置，需要時可撤銷本次還原。\u000A\u000A備份檔案：" }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000A確定要還原此備份嗎？" }
 
 # 恢复备份
 ui-restore-backup = { "還原備份" }
@@ -704,7 +704,7 @@ folder-default-view-description = { "未單獨設定檢視方式的資料夾面�
 ui-reset-view-defaults = { "恢復預設檢視與顯示欄位" }
 
 # 恢复文件夹面板的默认视图和显示列。
-folder-reset-view-description = 還原資料夾面板的預設檢視方式與顯示欄位。
+folder-reset-view-description = 恢復資料夾面板的預設檢視方式與顯示欄位。
 
 # 主题与材质
 ui-theme-materials = { "佈景主題與材質" }
@@ -874,7 +874,7 @@ ui-edge-snapping = { "邊緣吸附" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移動面板時自動吸附到鄰近面板和螢幕邊緣。" }
 
 # 标签样式
-ui-tab-style = { "標籤樣式" }
+ui-tab-style = { "分頁樣式" }
 ui-tab-style-tab = { "分頁" }
 ui-tab-style-button = { "按鈕" }
 ui-tab-underline-accent = { "底線跟隨主題色" }
@@ -910,9 +910,9 @@ ui-menu-appearance = { "右鍵選單外觀" }
 ui-menu-standard = { "標準" }
 ui-menu-immersive = { "沉浸式" }
 # 标准菜单外观说明
-ui-menu-standard-description = { "跟隨應用程式主題，使用預設材質強度。" }
+ui-menu-standard-description = { "跟隨應用程式主題，使用預設效果強度。" }
 # 沉浸式菜单外观说明
-ui-menu-immersive-description = { "沿用面板的主題、材質強度和文字顏色，可能影響可讀性。" }
+ui-menu-immersive-description = { "沿用面板的主題、效果強度和文字顏色，可能影響可讀性。" }
 ui-text-readability = { "文字可讀性" }
 # 增强文字对比度开关说明
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "疊加柔和磨砂襯底提升可讀性；開啟時暫停依桌布自動選色，關閉後恢復。" }
@@ -1039,7 +1039,7 @@ backup-export-short = { "匯出設定" }
 backup-recent-title = { "最近備份" }
 backup-count-badge = { "共 " }{ $count }{ " 份" }
 backup-view-all = { "檢視全部" }
-backup-empty-history-hint = { "手動備份或開啟自動備份後，紀錄會顯示在這裡。" }
+backup-empty-history-hint = { "手動備份或開啟自動備份後，記錄會顯示在這裡。" }
 backup-policy-section = { "自動備份原則" }
 backup-maintenance-summary = { "設定資料夾、重新載入設定" }
 backup-config-folder-description = { "在檔案總管中檢視本機設定檔。" }
@@ -1060,7 +1060,7 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "設定或配置變更�
 ui-backup-interval = { "最短備份間隔" }
 
 # 自动备份保留数量
-ui-keep-automatic-backups = { "保留自動備份" }
+ui-keep-automatic-backups = { "自動備份保留數量" }
 
 # 自动备份超出保留数量时的删除规则
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限時自動刪除較早的自動備份，手動備份不受影響。" }
@@ -1108,7 +1108,7 @@ ui-available-fonts = { "可用字型" }
 ui-no-fonts-available = { "找不到符合的字型" }
 
 # 恢复默认字体
-ui-reset-font = { "還原預設字型" }
+ui-reset-font = { "恢復預設字型" }
 
 # 桌面面板
 ui-desktop-panel = { "桌面面板" }
@@ -1311,7 +1311,7 @@ plugin-error-monitor-start = 系統監控元件啟動失敗，請重試；若持
 # 共享错误展示
 error-open-action = 無法開啟「{ $action }」。請稍後重試。
 copy-retry = 重試複製
-error-copy-clipboard = 無法複製到剪貼簿。請關閉占用剪貼簿的程式後重試。
+error-copy-clipboard = 無法複製到剪貼簿。請關閉佔用剪貼簿的程式後重試。
 # 设置保存失败提示
 error-save-setting = { "無法儲存這項設定。請確認設定資料夾可寫入後重試。" }
 # 数据库读写失败的用户原因
@@ -1330,9 +1330,9 @@ error-operation-title = 操作未完成
 # 启动失败弹窗标题
 error-startup-title = { "LucidDesk 無法啟動" }
 error-connection-title = { "桌面連線無法使用" }
-error-unknown = { "未提供錯誤詳細資訊。" }
+error-unknown = { "未提供錯誤詳細資料。" }
 
-error-open-item = { "無法開啟所選項目。\u000A\u000A項目：\u000A" }{ $path }{ "\u000A\u000A錯誤詳細資訊：\u000A" }{ $error }
+error-open-item = { "無法開啟所選項目。\u000A\u000A項目：\u000A" }{ $path }{ "\u000A\u000A錯誤詳細資料：\u000A" }{ $error }
 
 settings-nav-panel = 面板
 settings-nav-basics = 基本設定
@@ -1423,7 +1423,7 @@ update-last-checked = 上次檢查 { $time }
 
 # 仅图标模式开关
 icon-only-title = { "僅圖示模式" }
-icon-only-description = 隱藏檔名，懸停顯示完整名稱。
+icon-only-description = 隱藏檔名，滑鼠移入時顯示完整名稱。
 
 icon-size-title = 圖示大小
 icon-size-small = 小
@@ -1608,7 +1608,7 @@ classification-empty-overview = { "尚未設定分類規則，可從下方範本
 classification-overview-summary = 已啟用 { $enabled } / { $total } 條規則 · 僅將未分組圖示歸入目標群組，不會移動磁碟上的原始檔案。
 classification-enabled-badge = { $enabled } / { $total } 已啟用
 classification-templates-heading = 從常用範本快速開始
-classification-templates-hint = 選擇分類範本後，指定目標分組即可儲存。
+classification-templates-hint = 選擇分類範本後，指定目標群組即可儲存。
 ui-show-more-options = 顯示其他選項
 ui-share = 共用
 ui-copy-as-path = 複製為路徑

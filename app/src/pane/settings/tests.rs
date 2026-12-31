@@ -526,6 +526,28 @@ fn settings_menu_entries_open_their_pages_in_the_same_window() {
 }
 
 #[test]
+fn settings_language_change_updates_title_independently_of_snapshot_probe() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    crate::i18n::with_locale(0, || {
+        host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
+        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        let title = || crate::pane::native_editor::text(hwnd);
+        let original = title();
+        assert_eq!(original, crate::i18n::text("ui-luciddesk-settings"));
+
+        crate::i18n::with_locale(2, || {
+            unsafe { SendMessageW(hwnd, INSPECT_SNAPSHOT_READS, 0, 0); }
+            assert_eq!(title(), original);
+            unsafe { SendMessageW(hwnd, crate::i18n::CHANGED, 0, 0); }
+            assert_eq!(title(), crate::i18n::text("ui-luciddesk-settings"));
+        });
+        unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+    });
+}
+
+#[test]
 fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;

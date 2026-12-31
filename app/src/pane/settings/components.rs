@@ -83,6 +83,7 @@ pub(super) struct SettingsForm<'a> {
     note: Option<RowNote<'a>>,
     combo_width: f32,
     in_group: bool,
+    scroll_descriptions: bool,
     x: f32,
     width: f32,
     y: f32,
@@ -122,6 +123,7 @@ impl<'a> SettingsForm<'a> {
             note: None,
             combo_width: 232.0,
             in_group: false,
+            scroll_descriptions: false,
             x,
             width: (width - x - right_margin).clamp(0.0, Tokens::MAX_WIDTH),
             y,
@@ -142,7 +144,7 @@ impl<'a> SettingsForm<'a> {
     }
     /// Panel forms share the standard global settings control metrics.
     pub fn panel(scene: &'a mut Scene, width: f32) -> Self {
-        Self::new(scene, width, "")
+        Self { scroll_descriptions: true, ..Self::new(scene, width, "") }
     }
     fn row_gap(&self) -> f32 {
         if self.in_group { 0.0 } else { Tokens::GAP }
@@ -427,7 +429,7 @@ impl<'a> SettingsForm<'a> {
                 description_height,
             );
             if action_width > 0.0 {
-                self.scene.inline_description(bounds, description, Tokens::INLINE_DESCRIPTION);
+                self.scene.card_description(bounds, description, Tokens::INLINE_DESCRIPTION, self.scroll_descriptions);
             } else {
                 self.scene.text(bounds, description, Tokens::SUPPORTING_TEXT);
             }
@@ -2087,12 +2089,29 @@ impl<'a> SettingsForm<'a> {
 }
 
 impl Scene {
+    // Register just before adding the owning control, after any inline reset pill.
+    pub fn scroll_label(&mut self, text: Option<usize>, measured: f32, available: f32) {
+        if measured > available {
+            let width = measured.ceil() + 1.0;
+            self.scroll_labels.push(ScrollLabel {
+                control: self.controls.len(), text, width, travel: width - available, offset: 0.0,
+            });
+        }
+    }
+
     fn inline_description(&mut self, bounds: Rect, text: &str, style: usize) {
+        self.card_description(bounds, text, style, false);
+    }
+
+    fn card_description(&mut self, bounds: Rect, text: &str, style: usize, scroll: bool) {
         use windows::canvas::FontWeight;
         let weight = if style == Tokens::STATUS_ACCENT_SMALL { FontWeight(500) } else { FontWeight::NORMAL };
         let breaks = ['\r', '\n', '\u{2028}', '\u{2029}'];
         let line = if text.contains(breaks) { text.replace(breaks, " ") } else { text.to_owned() };
-        if text_width_with_weight(&line, 12.0, weight) > bounds.right - bounds.left {
+        let measured = text_width_with_weight(&line, 12.0, weight);
+        if scroll {
+            self.scroll_label(Some(self.text.len()), measured, bounds.width());
+        } else if measured > bounds.width() {
             self.description_tips.push((self.text.len(), text.to_owned()));
         }
         self.text(bounds, line, style);

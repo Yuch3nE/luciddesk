@@ -51,6 +51,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let prepared = Rc::clone(&host.prepared);
     let mut hover: Option<usize> = None;
     let mut hover_tip = interaction::HoverTip::default();
+    let mut labels = LabelMotion::default();
     let mut focus: Option<usize> = None;
     let mut keyboard_focus = false;
     let mut press: Option<PanelPress> = None;
@@ -81,6 +82,11 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
                 || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS)
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
+            if interrupted || matches!(msg, WM_ACTIVATE | WM_MOUSEWHEEL | WM_LBUTTONDOWN) {
+                labels = LabelMotion::default();
+            } else if msg == WM_MOUSELEAVE {
+                labels.hover = None;
+            }
             if interrupted && msg != WM_CLOSE {
                 scroll_drag.cancel(hwnd);
                 if let Some(held) = press.take() {
@@ -251,6 +257,8 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         }
                         scroll_max = scene.scroll_max;
                         scroll.constrain(scroll_max);
+                        let key_focus = if keyboard_focus { focus } else { None };
+                        let panning = labels.frame(&mut scene, key_focus, now, enabled);
                         let toggling = toggle_motion.frame(&scene, now, enabled);
                         let (motion, playing) = interface_motion.frame(&scene, motions::MotionInput {
                             owner: hwnd,
@@ -260,10 +268,10 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             now,
                             enabled,
                         });
-                        timer.sync(hwnd, toggling || playing || reveal_motions.is_playing() || (scroll_playing && (scroll.offset - scroll.target).abs() > 0.01));
+                        timer.sync(hwnd, panning || toggling || playing || reveal_motions.is_playing() || (scroll_playing && (scroll.offset - scroll.target).abs() > 0.01));
                         host.paint(hwnd, SettingsFrame {
                             scene: &scene, bounds, scale, dark, material: scene.material,
-                            hover, focus: if keyboard_focus { focus } else { None },
+                            hover, focus: key_focus,
                             toggles: &toggle_motion.positions, motion,
                         });
                     } else {
@@ -297,6 +305,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         VK_TAB | VK_UP | VK_DOWN if !open_combo => {
                             focus = scene.next_focus(focus, key);
                             keyboard_focus = true;
+                            labels = LabelMotion::default();
                             if let Some(control) = focus.and_then(|i| scene.controls.get(i))
                                 && !scene.fixed_control(control)
                             {
@@ -312,10 +321,13 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             activate = current.map(|control| control.action.clone());
                         }
                         VK_LEFT | VK_RIGHT | VK_HOME | VK_END => {
-                            let value = current?.action.slider_step(key)?;
-                            let event = slider_event(&state.borrow(), target, &value)?;
-                            if slider_changed(&state.borrow(), target, &event) {
-                                activate = Some(Action::Change(event));
+                            if let Some(value) = current?.action.slider_step(key) {
+                                let event = slider_event(&state.borrow(), target, &value)?;
+                                if slider_changed(&state.borrow(), target, &event) {
+                                    activate = Some(Action::Change(event));
+                                }
+                            } else if !keyboard_focus || animations_enabled() || !labels.step(&scene, focus?, key) {
+                                return None;
                             }
                         }
                         _ => return None,
@@ -356,8 +368,15 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         return Some(0);
                     }
                     let hit = scene.hit_test(x, y, |_| true);
+                    let mut label_hover = None;
                     if msg == WM_MOUSEMOVE && press.is_none() {
-                        hover_tip.update(hwnd, scale, scene.description_tip(x, y));
+                        let label = scene.scroll_label_at(x, y, hit);
+                        label_hover = label.map(|(owner, _, _)| owner);
+                        let tip = scene.description_tip(x, y).or_else(|| {
+                            let (_, bounds, text) = label?;
+                            (!animations_enabled()).then_some((bounds, text))
+                        });
+                        hover_tip.update(hwnd, scale, tip);
                     }
                     if msg == WM_LBUTTONDOWN {
                         focus = hit;
@@ -394,7 +413,8 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             controls::slider_fraction(control.bounds, x));
                     }
                     if activate.is_some() { before_focus = Some(scene); }
-                    if msg != WM_MOUSEMOVE || hover != hit || press.is_some() {
+                    if msg != WM_MOUSEMOVE || hover != hit || labels.hover != label_hover || press.is_some() {
+                        labels.hover = label_hover;
                         hover = hit;
                         common::invalidate(hwnd);
                     }
@@ -402,6 +422,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 _ => return None,
             }
             if let Some(action) = activate {
+                labels = LabelMotion::default();
                 let mut track_focus = false;
                 let action = if matches!(action, Action::SolidColor) { Action::Page(COLORS) } else { action };
                 match action {
@@ -475,6 +496,56 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     center_settings(hwnd, screen, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
     unsafe { window_host::show(hwnd, &prepared); }
     Ok(())
+}
+
+#[derive(Default)]
+struct LabelMotion {
+    hover: Option<usize>,
+    active: Option<(usize, Instant)>,
+    manual_offset: f32,
+}
+
+impl LabelMotion {
+    fn step(&mut self, scene: &Scene, control: usize, key: u16) -> bool {
+        let Some(label) = scene.scroll_labels.iter().find(|l| l.control == control) else {
+            return false;
+        };
+        // Overlap adjacent views so words cut by the clip can still be read.
+        let step = (label.width - label.travel) * 0.75;
+        self.manual_offset = match key {
+            VK_LEFT => (self.manual_offset - step).max(0.0),
+            VK_RIGHT => (self.manual_offset + step).min(label.travel),
+            VK_HOME => 0.0,
+            VK_END => label.travel,
+            _ => return false,
+        };
+        true
+    }
+
+    fn frame(&mut self, scene: &mut Scene, focus: Option<usize>, now: Instant, enabled: bool) -> bool {
+        for label in &mut scene.scroll_labels { label.offset = 0.0; }
+        let target = if enabled { self.hover.or(focus) } else { focus };
+        let Some(label) = scene.scroll_labels.iter_mut().find(|l| Some(l.control) == target) else {
+            self.active = None;
+            return false;
+        };
+        if !enabled {
+            self.active = None;
+            label.offset = self.manual_offset.min(label.travel);
+            return false;
+        }
+        let start = match self.active {
+            Some((id, start)) if id == label.control => start,
+            _ => {
+                self.active = Some((label.control, now));
+                now
+            }
+        };
+        // Pause on the beginning, then pan once at a constant speed in DIPs per second.
+        let elapsed = (now.saturating_duration_since(start).as_secs_f32() - 0.5).max(0.0);
+        label.offset = (elapsed * 40.0).min(label.travel);
+        label.offset < label.travel
+    }
 }
 
 // A preview cannot outlive the press which produced it.
@@ -665,9 +736,8 @@ fn build_scene(
             },
         }).collect();
     let reset = crate::i18n::text("ui-reset-panel-settings");
-    let content_x = Tokens::navigation_width(
-        entries.iter().map(|e| (e.label.as_str(), e.section)).chain(std::iter::once((reset, None))),
-    );
+    // Only page names size the sidebar. The pinned action scrolls inside its own label.
+    let content_x = Tokens::navigation_width(entries.iter().map(|e| (e.label.as_str(), e.section)));
     let mut s = Scene::empty(material, content_x, TITLE_HEIGHT);
     let nav_width = content_x - Tokens::NAV_RIGHT_GAP - Tokens::NAV_LEFT;
     let nav_y = layout::sidebar(&mut s, content_x, height - TITLE_HEIGHT, &entries,
@@ -679,6 +749,8 @@ fn build_scene(
         Tokens::NAV_LEFT + Tokens::GAP, reset_y - Tokens::GAP,
         nav_width - 2.0 * Tokens::GAP, 1.0,
     ));
+    let label_width = nav_width - NavigationItem::SIDEBAR_LABEL_INSET - NavigationItem::END_INSET;
+    s.scroll_label(None, components::text_width(reset, Style::TEXT_SIZE), label_width);
     s.control(
         ControlKind::Navigation(icon::RESET_ICON),
         Rect::from_xywh(Tokens::NAV_LEFT, reset_y, nav_width, NavigationItem::HEIGHT),
@@ -1283,6 +1355,113 @@ mod tests {
         let prefs = state.borrow().store.folder_preferences(id).unwrap();
         assert_eq!(prefs.sort_column, 2);
         assert_eq!(prefs.column_widths, Some([0.4, 0.2, 0.2, 0.2]));
+    }
+
+    #[test]
+    fn reduced_motion_keyboard_can_read_the_middle_of_a_long_label() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut scene = Scene::empty(Backdrop::Mica, 244.0, 0.0);
+        let mut form = SettingsForm::panel(&mut scene, 800.0);
+        form.combo("Text", &"Long description ".repeat(40), "Auto", Action::Page(0));
+        form.combo("Mode", "Short", "Auto", Action::Page(1));
+        let label = scene.scroll_labels[0];
+        let visible = label.width - label.travel;
+        assert!(label.travel > visible * 2.0);
+        let mut motion = LabelMotion::default();
+        let now = Instant::now();
+        let mut read = |key| {
+            assert!(motion.step(&scene, label.control, key));
+            assert!(!motion.frame(&mut scene, Some(label.control), now, false));
+            scene.scroll_labels[0].offset
+        };
+        let first = read(VK_RIGHT);
+        assert!(first > 0.0 && first < visible);
+        let second = read(VK_RIGHT);
+        assert!(second > first && second < first + visible);
+        assert_eq!(read(VK_END), label.travel);
+        assert_eq!(read(VK_RIGHT), label.travel);
+        assert!(read(VK_LEFT) < label.travel);
+        assert_eq!(read(VK_HOME), 0.0);
+        assert_eq!(read(VK_LEFT), 0.0);
+        assert!(!motion.step(&scene, 1, VK_RIGHT));
+    }
+
+    #[test]
+    fn panel_long_labels_scroll_only_inside_their_text_bounds() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        let panel = app.workspace.panel_mut(id).unwrap();
+        panel.set_folder(Some(r"C:\Users\Public\Documents".into()));
+        panel.set_auto_hide(false);
+        let now = Instant::now();
+        let mut covered = [false; 2];
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                let painter = Painter::new().unwrap();
+                for tab in [0, TEXT_TAB] {
+                    let mut scene = build_scene(&app, id, (800.0, 560.0), false, tab, &mut 0.0, None).unwrap();
+                    for scale in [1.0, 1.5, 2.0] {
+                        let width = (800.0 * scale) as u32;
+                        let bitmap = crate::pane::canvas::Offscreen::new(&device, width, (560.0 * scale) as u32).unwrap();
+                        let render = |s: &Scene| {
+                            painter.paint(&bitmap.target, s, 800.0, 560.0, scale, false, false, None, None,
+                                &std::collections::HashMap::new()).unwrap();
+                            bitmap.pixels().unwrap()
+                        };
+                        let before = render(&scene);
+                        for label in scene.scroll_labels.clone() {
+                            let control = &scene.controls[label.control];
+                            let mut clip = control.bounds;
+                            if let Some(i) = label.text {
+                                assert!(matches!(control.kind, ControlKind::Toggle | ControlKind::Combo));
+                                clip = scene.text[i].0;
+                                assert!(clip.right < control.bounds.left || clip.bottom < control.bounds.top);
+                            } else {
+                                assert!(matches!(control.action, Action::Change(Event::PanelResetSettings(_))));
+                                clip.left += NavigationItem::SIDEBAR_LABEL_INSET;
+                                clip.right -= NavigationItem::END_INSET;
+                            }
+                            covered[usize::from(label.text.is_some())] = true;
+                            let (x, y) = (clip.left + 1.0, clip.top + 1.0);
+                            let hit = scene.hit_test(x, y, |_| true);
+                            let mut motion = LabelMotion {
+                                hover: scene.scroll_label_at(x, y, hit).map(|(owner, _, _)| owner),
+                                ..Default::default()
+                            };
+                            assert_eq!(motion.hover, Some(label.control));
+                            assert!(motion.frame(&mut scene, None, now, true));
+                            assert!(scene.scroll_labels.iter().all(|l| l.offset == 0.0));
+                            motion.hover = None;
+                            let focus = Some(label.control);
+                            assert!(motion.frame(&mut scene, focus, now + Duration::from_millis(510), true));
+                            assert!(scene.scroll_labels.iter().any(|l| l.offset > 0.0 && l.offset < l.travel));
+                            assert!(!motion.frame(&mut scene, focus, now + Duration::from_secs(60), true));
+                            assert!(scene.scroll_labels.iter().any(|l| l.offset == l.travel));
+                            let after = render(&scene);
+                            let mut changed = false;
+                            for (i, (a, b)) in before.chunks_exact(4).zip(after.chunks_exact(4)).enumerate() {
+                                if a == b { continue; }
+                                let x = (i % width as usize) as f32;
+                                let y = (i / width as usize) as f32;
+                                assert!(x >= (clip.left * scale).floor() && x < (clip.right * scale).ceil()
+                                    && y >= (clip.top * scale).floor() && y < (clip.bottom * scale).ceil(),
+                                    "{} at {scale}x: ({x}, {y})", crate::i18n::language());
+                                changed = true;
+                            }
+                            assert!(changed);
+                            assert!(!motion.frame(&mut scene, None, now, true));
+                            assert!(scene.scroll_labels.iter().all(|l| l.offset == 0.0));
+                            assert!(!motion.frame(&mut scene, focus, now, false));
+                            assert!(motion.active.is_none());
+                            motion.frame(&mut scene, None, now, false);
+                        }
+                    }
+                }
+            });
+        }
+        assert_eq!(covered, [true, true]);
     }
 
     #[test]

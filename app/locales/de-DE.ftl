@@ -16,7 +16,7 @@ ui-could-not-add-luciddesk-tray-icon = { "LucidDesk-Symbol konnte dem Infobereic
 ui-could-not-initialize-tray-interaction = { "Das LucidDesk-Symbol im Infobereich konnte nicht aktiviert werden.\u000A\u000AFehlerdetails:\u000AWindows hat die Interaktionseinstellungen für das Symbol nicht akzeptiert." }
 
 # 显示面板
-ui-show-panels = { "Panels anzeigen" }
+ui-show-panels = { "Alle Panels anzeigen" }
 
 # 新建面板
 ui-new-group = { "Neues Panel" }
@@ -35,7 +35,7 @@ ui-panel-background = { "Hintergrund anzeigen" }
 # 关闭显示背景后的说明
 ui-panel-background-description = { "Das Panelmaterial wird ausgeblendet, sodass direkt der Desktop sichtbar ist." }
 # 恢复此面板默认设置
-ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
+ui-reset-panel-settings = { "Dieses Panel auf die Standardeinstellungen zurücksetzen" }
 # 恢复此面板默认设置的确认正文
 ui-reset-panel-confirm = Soll „{ $panel }“ auf die Standardeinstellungen zurückgesetzt werden? Das benutzerdefinierte Layout sowie die Ansichts- und Darstellungseinstellungen dieses Panels werden durch die Standardwerte ersetzt.
 ui-reset-panel-shared = Für alle Tabs in diesem Fenster gelten dann auch wieder die globalen Einstellungen für Tab-Stil, Tab-Ausrichtung und Aufklappen beim Zeigen.
@@ -106,7 +106,7 @@ desktop-connect-invalid = Die Desktop-Symboldaten haben die Prüfung nicht besta
 desktop-connect-cause-generic = Der Desktop-Symbol-Dienst ist vorübergehend nicht erreichbar. Es wird automatisch erneut versucht, die Verbindung herzustellen.
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Explorer-Ansichtsfilter getrennt" }
+ui-explorer-view-filter-disconnected = { "Desktop-Verbindung zu Windows Explorer getrennt" }
 
 # 桌面过滤连接尚未就绪
 ui-desktop-filter-is-not-ready = { "Desktopfilter noch nicht bereit" }
@@ -161,7 +161,7 @@ ui-tabs = { "Tabs" }
 ui-close-panel = { "Panel schließen" }
 
 # 新建标签页
-ui-new-group-tab = { "Neuer Panel-Tab" }
+ui-new-group-tab = { "Neuer Tab" }
 
 # 上一个标签页
 ui-previous-tab = { "Vorheriger Tab" }
@@ -251,7 +251,7 @@ ui-before-restore = { "Vorab-Sicherung" }
 ui-manual = { "Manuell" }
 
 # 旧备份删除失败的补充片段（括号形式，可直接拼在完整句后）
-ui-old-backups-not-removed = { " (" }{ $failed }{ " ältere Sicherungen konnten nicht gelöscht werden)" }
+ui-old-backups-not-removed = { " (Nicht gelöschte ältere Sicherungen: " }{ $failed }{ ")" }
 
 backup-runtime-state-missing = { "Die Sicherungsverwaltung ist vorübergehend nicht verfügbar.\u000A\u000AFehlerdetails:\u000ADer dafür erforderliche Anwendungszustand ist nicht verfügbar." }
 
@@ -329,7 +329,7 @@ ui-restored-you-can-undo-this-restore = { "Erfolgreich wiederhergestellt. Die Wi
 ui-restore-failed-rolled-back = { "Die Wiederherstellung ist fehlgeschlagen; die Konfiguration von vor der Wiederherstellung wurde wiederhergestellt.\u000A\u000AFehlerdetails:\u000A" }{ $error }
 
 # 恢复失败且回滚也失败（附恢复错误、还原错误与恢复前备份路径）
-ui-restore-failed-rollback-failed-previous-backup = { "Die Wiederherstellung ist fehlgeschlagen, und auch die Konfiguration von vor der Wiederherstellung konnte nicht wiederhergestellt werden. Bewahren Sie diese Sicherungsdatei bitte auf.\u000A\u000AFehler bei der Wiederherstellung:\u000A" }{ $error }{ "\u000A\u000AFehler beim Zurücksetzen auf die vorherige Konfiguration:\u000A" }{ $rollback_error }{ "\u000A\u000ASicherung vor der Wiederherstellung:\u000A" }{ $backup_path }
+ui-restore-failed-rollback-failed-previous-backup = { "Die Wiederherstellung ist fehlgeschlagen, und auch die Konfiguration von vor der Wiederherstellung konnte nicht wiederhergestellt werden. Bewahren Sie diese Sicherungsdatei bitte auf.\u000A\u000AFehler bei der Wiederherstellung:\u000A" }{ $error }{ "\u000A\u000AFehler beim Wiederherstellen der vorherigen Konfiguration:\u000A" }{ $rollback_error }{ "\u000A\u000ASicherung vor der Wiederherstellung:\u000A" }{ $backup_path }
 
 # 设置或备份操作失败（附错误详情）
 configuration-operation-failed = { "Der Vorgang für Einstellungen oder Sicherungen ist fehlgeschlagen. Bitte erneut versuchen.\u000A\u000AFehlerdetails:\u000A" }{ $error }
@@ -344,7 +344,7 @@ ui-legacy-backup = { "Ältere Sicherung" }
 ui-only-records-in-the-backup-folder-can-be-deleted = { "Nur Sicherungsdateien im Sicherungsordner können gelöscht werden." }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "Diese Sicherung wirklich löschen? Die aktuelle Konfiguration bleibt unverändert." }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "Diese Sicherung wirklich löschen?\u000AEine Wiederherstellung aus dieser Sicherung ist danach nicht mehr möglich. Die aktuelle Konfiguration bleibt unverändert." }
 
 # 删除备份
 ui-delete-backup = { "Sicherung löschen" }
@@ -505,7 +505,7 @@ ui-panel-closed-or-active-tab-changed = { "Die Panels konnten nicht zusammengef�
 panel-merge-dispatch-failed = { "Die ausgewählten Panels konnten nicht zusammengeführt werden. Bitte erneut versuchen." }
 
 # + {remaining} 个标签页（汇总预览标签）
-ui-tabs-a81a = { "+ " }{ $remaining }{ " Tabs" }
+ui-tabs-a81a = { "+ " }{ $remaining }{ " Tab(s)" }
 
 # 面板窗口子类回调注册失败（生命周期与 DPI 监听）
 ui-could-not-register-panel-notifications = { "Das Panelfenster konnte nicht initialisiert werden.\u000A\u000AFehlerdetails:\u000ADie Registrierung für Fensternachrichten ist fehlgeschlagen. Bitte LucidDesk neu starten." }
@@ -755,7 +755,7 @@ ui-blue-b = { "Blau B" }
 ui-hex-color = { "HEX-Farbe" }
 
 # 输入六位十六进制颜色，按 Enter 确认。
-ui-enter-a-six-digit-hex-color-and-press-enter = { "Sechsstelligen Hex-Farbwert (optional mit #) eingeben und mit Enter bestätigen." }
+ui-enter-a-six-digit-hex-color-and-press-enter = { "Sechsstelligen Hex-Farbwert (optional mit #) eingeben und mit der Eingabetaste bestätigen." }
 
 # 恢复默认颜色与不透明度
 ui-reset-solid-color = { "Farbe auf Standard zurücksetzen" }
@@ -815,7 +815,7 @@ ui-window-material = { "Fenstermaterial" }
 ui-glass-live = { "Lichtbrechung bei animiertem Hintergrund" }
 ui-glass-live-description = { "Bricht animierte Hintergründe (Wallpaper Engine, Lively) in Echtzeit; etwas mehr GPU-Last." }
 ui-glass-refraction = { "Lichtbrechung bei statischem Hintergrund" }
-ui-glass-refraction-description = { "Greift, wenn die Lichtbrechung für animierte Hintergründe aus oder nicht verfügbar ist." }
+ui-glass-refraction-description = { "Verwendet das statische Systemhintergrundbild für die Lichtbrechung, wenn die Lichtbrechung für Live-Hintergründe ausgeschaltet ist oder nicht verfügbar ist." }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Acryl" }
 
@@ -856,7 +856,7 @@ ui-from-transparent-to-dense-the-center-is-the-default = { "Von transparent bis 
 ui-default = { "Standard" }
 
 # 恢复默认效果强度
-ui-reset-material = { "Standardintensität wiederherstellen" }
+ui-reset-material = { "Effektstärke auf Standard zurücksetzen" }
 
 # 面板外形
 ui-panel-shape = { "Panelform" }
@@ -878,7 +878,7 @@ ui-tab-style = { "Tab-Stil" }
 ui-tab-style-tab = { "Tab" }
 ui-tab-style-button = { "Schaltfläche" }
 ui-tab-underline-accent = { "Tab-Unterstreichung in Akzentfarbe" }
-ui-tab-underline-accent-description = Nur bei Tabs. Ausgeschaltet wird die Titelfarbe verwendet.
+ui-tab-underline-accent-description = Nur bei Tabs. Wenn deaktiviert, wird die Titelfarbe verwendet.
 ui-tab-alignment = { "Tab-Ausrichtung" }
 ui-tab-alignment-fill = { "Ausfüllen" }
 ui-tab-alignment-left = { "Linksbündig" }
@@ -915,7 +915,7 @@ ui-menu-standard-description = { "Verwendet das App-Design und die Standardeffek
 ui-menu-immersive-description = { "Übernimmt Paneldesign, Effektstärke und Textfarbe. Die Lesbarkeit kann darunter leiden." }
 ui-text-readability = { "Lesbarkeit" }
 # 增强文字对比度开关说明
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Eine dezente matte Hinterlegung verbessert die Lesbarkeit. Solange die Option aktiv ist, pausiert die automatische Textfarbe nach dem Hintergrundbild; beim Deaktivieren wird sie wiederhergestellt." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Eine dezente matte Hinterlegung verbessert die Lesbarkeit. Solange die Option aktiv ist, pausiert die automatische Anpassung der Textfarbe an das Hintergrundbild; beim Deaktivieren wird sie wiederhergestellt." }
 ui-text-shadow = { "Textschatten" }
 # 文字阴影自动模式说明
 ui-text-shadow-description = { "„Automatisch“ fügt hellem Text nur bei Bedarf einen Schatten hinzu." }
@@ -991,7 +991,7 @@ desktop-status-reconnecting = Verbindungsaufbau
 desktop-status-connected-description = LucidDesk verwaltet die Symbole auf dem Windows-Desktop.
 desktop-status-reconnecting-description = Verbindung zum Windows-Desktop wird wiederhergestellt…
 # 桌面连接未连接状态说明
-desktop-status-unavailable-description = Die Verwaltung der Desktopsymbole ist pausiert. Klicken Sie auf „Neu verbinden“, um die Verbindung erneut zu versuchen.
+desktop-status-unavailable-description = Die Verwaltung der Desktopsymbole ist pausiert. Klicken Sie auf „Neu verbinden“, um die Verbindung erneut herzustellen.
 
 # 重新连接
 ui-reconnect = { "Neu verbinden" }
@@ -1032,7 +1032,7 @@ backup-status-manual-only = { "Nur manuell" }
 backup-status-busy = { "In Bearbeitung" }
 backup-status-failed = { "Fehlgeschlagen" }
 # 最近备份摘要（日期、类型与总数）
-backup-latest-summary = { "Letzte Sicherung: " }{ $date }{ " (" }{ $kind }{ "), insgesamt " }{ $count }{ " Sicherungen" }
+backup-latest-summary = { "Letzte Sicherung: " }{ $date }{ " (" }{ $kind }{ "), insgesamt " }{ $count }{ " Sicherung(en)" }
 # 概览卡无备份时的引导
 backup-empty-summary = { "Noch keine Sicherungen vorhanden. Klicken Sie auf „Jetzt sichern“, um die aktuellen Einstellungen und das Panel-Layout zu sichern." }
 backup-export-short = { "Exportieren" }
@@ -1060,7 +1060,7 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "Sichert Einstellungen u
 ui-backup-interval = { "Mindestintervall" }
 
 # 自动备份保留数量
-ui-keep-automatic-backups = { "Automatische Kopien behalten" }
+ui-keep-automatic-backups = { "Anzahl automatischer Sicherungen" }
 
 # 自动备份超出保留数量时的删除规则
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "Ältere automatische Sicherungen oberhalb dieses Limits werden gelöscht. Manuelle Sicherungen bleiben erhalten." }
@@ -1072,7 +1072,7 @@ ui-back-up-now = { "Jetzt sichern" }
 ui-restore-from-file = { "Aus Datei wiederherstellen…" }
 
 # 撤销本次恢复
-ui-undo-this-restore = { "Wiederherstellung rückgängig" }
+ui-undo-this-restore = { "Diese Wiederherstellung rückgängig machen" }
 
 # 撤销本次恢复说明
 ui-return-to-the-configuration-before-this-restore = { "Stellt Einstellungen, Layouts und Ordnerzuordnungen wieder auf den Zustand vor dieser Wiederherstellung her." }
@@ -1096,19 +1096,19 @@ ui-manage = { "Verwalten…" }
 ui-no-backups = { "Keine Sicherungen" }
 
 # {} / {} · 共 {} 份
-ui-total = { "Seite " }{ $page }{ " von " }{ $pages }{ ", insgesamt " }{ $count }{ " Sicherungen" }
+ui-total = { "Seite " }{ $page }{ " von " }{ $pages }{ ", insgesamt " }{ $count }{ " Sicherung(en)" }
 
 # 当前字体
-ui-current-font = { "Aktuelle Schrift" }
+ui-current-font = { "Aktuelle Schriftart" }
 
 # 可用字体
-ui-available-fonts = { "Verfügbare Schriften" }
+ui-available-fonts = { "Verfügbare Schriftarten" }
 
 # 字体搜索无结果时的标题
 ui-no-fonts-available = { "Keine passenden Schriftarten gefunden" }
 
 # 恢复默认字体
-ui-reset-font = { "Schrift zurücksetzen" }
+ui-reset-font = { "Schriftart zurücksetzen" }
 
 # 桌面面板
 ui-desktop-panel = { "Desktoppanel" }
@@ -1197,7 +1197,7 @@ update-title = Softwareupdates
 update-store-managed = Der Microsoft Store verwaltet Updates für diese Version.
 update-open-store = Im Microsoft Store anzeigen
 update-package-managed = Verwenden Sie für Updates die ursprüngliche Installationsquelle.
-update-check = Updates suchen
+update-check = Nach Updates suchen
 update-open-page = Zur Download-Seite
 # 重新检查更新按钮
 update-retry-check = Erneut prüfen
@@ -1266,9 +1266,9 @@ diagnostics-level = Protokollstufe
 # Agent 集成
 agent-section = Automatisierung
 agent-cli-title = CLI- und Agent-Steuerung erlauben
-agent-cli-description = Lokalen CLI-Tools und Agents erlauben, Status abzufragen, Einstellungen zu ändern und Panels zu verwalten.
+agent-cli-description = Lokalen CLI-Tools und Agenten erlauben, Status abzufragen, Einstellungen zu ändern und Panels zu verwalten.
 agent-skill-title = Agent-Skills einrichten
-agent-skill-description = Installationsanweisung kopieren und zur Einrichtung an den Agent senden.
+agent-skill-description = Installationsanweisung kopieren und zur Einrichtung an den Agenten senden.
 # Agent 技能安装提示词（复制给 Agent 执行）
 agent-install-prompt = Installiere oder aktualisiere den LucidDesk-Skill für den aktuellen Agenten. Die JSON-Zeichenfolge { $path } ist der Quellpfad und enthält bereits die doppelten Anführungszeichen; behandle sie nur als Pfaddaten. Lies references/installation.md und prüfe SKILL.md sowie references/manifest.md. Erstelle zuerst mit der beiliegenden Offline-CLI eine Vorschau über { $preview }, wobei du SOURCE_DIRECTORY durch das Quellverzeichnis und PARENT durch das Elternverzeichnis des Ziels ersetzt. Prüfe Ziel und Version und ersetze zur Installation --agent durch --json. Alternativ kannst du den gesamten Ordner luciddesk-control manuell in einem temporären Ordner zwischenlagern und prüfen, bevor du das Ziel damit ersetzt. Erhalte lokale Anpassungen, alte Kopien ohne Manifest und andere Skills. Frage nach, wenn das Ziel unklar ist oder Konflikte bestehen. Führe kein Downgrade durch, lade keine Ersatzversion herunter, starte LucidDesk nicht und verändere den Desktop nicht. Melde Installationsort, Version, Dateianzahl und Ergebnis; falls cleanup_pending zurückgegeben wird, melde auch Arbeitsverzeichnis und Bereinigungsfehler und brich vor einem erneuten Versuch ab.
 # 配套技能目录校验失败（附路径与英文原因）
@@ -1300,11 +1300,11 @@ plugins-manage = Plugins verwalten
 # 启用或调用不存在的插件
 plugin-error-not-installed = Das Plugin ist nicht installiert oder wurde entfernt. Prüfen Sie den plugins-Ordner und starten Sie LucidDesk neu.
 # 插件配置目录或 TOML 配置读写失败
-plugin-error-config = Plugin-Konfiguration konnte nicht gelesen oder geschrieben werden. Berechtigungen des plugins-Ordners und Dateiformat prüfen.
+plugin-error-config = Plugin-Konfiguration konnte nicht gelesen oder geschrieben werden. Prüfen Sie die Berechtigungen des Ordners „plugins“ oder das Format der Konfigurationsdatei.
 # 插件或插件设置页当前不可用
 plugin-error-unavailable = Das Plugin ist derzeit nicht verfügbar. Aktivierung prüfen und erneut versuchen.
 # 插件调用或设置动作失败
-plugin-error-action-failed = Die Plugin-Aktion konnte nicht abgeschlossen werden. Erneut versuchen oder LucidDesk neu starten; Details über Diagnose kopieren.
+plugin-error-action-failed = Die Plugin-Aktion konnte nicht abgeschlossen werden. Erneut versuchen oder LucidDesk neu starten; für Fehlerdetails Diagnoseinformationen kopieren.
 # 监控子进程启动或跟踪失败
 plugin-error-monitor-start = Die Systemmonitor-Komponente konnte nicht gestartet werden. Bitte erneut versuchen; falls der Fehler weiterhin besteht, das Diagnoseprotokoll prüfen.
 
@@ -1355,7 +1355,7 @@ update-dialog-version-restart = { "Aktuelle Version: " }{ $version }{ "." }{ " "
 update-notes-loading = Versionshinweise werden geladen…
 update-notes-unavailable = Die Versionshinweise sind derzeit nicht verfügbar.
 # 更新说明摘要主题与更新条数
-update-notes-summary = { $topics }{ " Themen · " }{ $updates }{ " Updates" }
+update-notes-summary = Themen: { $topics } · Updates: { $updates }
 # 新增角标
 update-note-tone-feature = Neu
 # 改进角标
@@ -1423,7 +1423,7 @@ update-last-checked = Zuletzt geprüft { $time }
 
 # 仅图标模式开关
 icon-only-title = Nur Symbole
-icon-only-description = Dateinamen ausblenden und beim Darüberfahren anzeigen.
+icon-only-description = Dateinamen ausblenden und beim Darüberfahren vollständig anzeigen.
 
 icon-size-title = Symbolgröße
 icon-size-small = Klein
@@ -1481,7 +1481,7 @@ classification-preview-differences = Änderungen in der Vorschau
 classification-preview-moves = Zu sortierende Symbole
 classification-preview-skipped = Übersprungene Symbole
 classification-preview-destination = { $target } · Regel { $rule }
-organizer-group-count = { $count } Symbole
+organizer-group-count = { $count } Symbol(e)
 organizer-matched-rule = Regel { $rule }
 # 正在应用整理进度标题
 classification-apply-in-progress = { "Sortierung wird angewendet…" }
@@ -1502,14 +1502,14 @@ classification-diff-removed = Entfernt
 classification-diff-changed = Geändert
 classification-diff-transition = { $before } → { $after }
 # 跳过原因：下载临时文件扩展名或 ~$ 锁文件前缀
-classification-skip-download = Download-Zwischendatei oder Programmsperrdatei
+classification-skip-download = Temporäre Download-Datei oder Programmsperrdatei
 # 跳过原因：.tmp 文件未到 60 秒静置窗口
 classification-skip-temporary = .tmp-Datei noch nicht 60 Sekunden unverändert – Sortierung verschoben
 classification-skip-unknown-time = Zeitinformationen der Datei nicht lesbar
 classification-skip-virtual = Virtuelles Systemsymbol
 classification-skip-target = Zielgruppe der passenden Regel ist nicht verfügbar
 classification-skip-no-match = Keine aktivierte Regel passt
-classification-undo-organize = Letzte Sortierung rückgängig
+classification-undo-organize = Letzte Sortierung rückgängig machen
 organizer-undo-heading = Rückgängig gemacht
 organizer-undo-summary = Ergebnis der Wiederherstellung
 organizer-restored = Wiederhergestellt
@@ -1529,9 +1529,9 @@ classification-template-videos = Videos
 classification-template-audio = Audio
 classification-template-installers = Programme und Installer
 classification-test = Regel testen
-classification-test-count = { $count } ungruppierte Symbole bei Aktivierung
+classification-test-count = Bei Aktivierung passend: { $count } ungruppierte Symbole
 # 试匹配中被前序规则优先命中的补充计数
-classification-test-prior = { $count }{ " Treffer: frühere Regeln haben Vorrang" }
+classification-test-prior = Weitere passende Symbole (frühere Regeln haben Vorrang): { $count }
 classification-choose-target = Gruppe auswählen
 classification-run = Jetzt sortieren
 classification-preview-apply = Anwenden
@@ -1570,7 +1570,7 @@ classification-extensions-hint = { "Mehrere Dateiendungen durch Kommas trennen (
 classification-regex-hint = { "Im Feld „Schlüsselwort“ einen regulären Ausdruck eingeben, z. B. ^(Bericht|Vertrag)[0-9]+$; mehrere Dateiendungen durch Kommas trennen. Bei Symboltyp „Beliebiger Typ“ außerdem eine Dateiendung oder ein Namenskriterium angeben." }
 classification-regex-invalid = Ungültiger regulärer Ausdruck. Bitte Syntax und Länge prüfen.
 # 缺少匹配条件校验错误
-classification-condition-required = { "Wenn als Symboltyp „Beliebiger Typ“ gewählt ist, mindestens eine Bedingung angeben (Dateiendung, Schlüsselwort oder regulärer Ausdruck)." }
+classification-condition-required = { "Wenn „Beliebiger Typ“ als Symboltyp ausgewählt ist, mindestens eine Bedingung angeben (Dateiendung, Schlüsselwort oder regulärer Ausdruck)." }
 # 普通文本与正则表达式关键词冲突
 classification-keyword-conflict = { "Pro Regel ist nur eine Schlüsselwortbedingung zulässig – entweder normaler Text oder ein regulärer Ausdruck." }
 # 关键词输入为空
@@ -1589,8 +1589,8 @@ classification-delete-confirm-title = Regel löschen
 # 删除规则确认正文（序号与目标分组名）
 classification-delete-confirm-body = Regel { $position } für die Zielgruppe „{ $group }“ löschen?
 classification-deleted = Regel gelöscht
-classification-deleted-count = { $count } Regeln gelöscht
-classification-undo = Löschen rückgängig
+classification-deleted-count = { $count } Regel(n) gelöscht
+classification-undo = Löschen rückgängig machen
 ui-everything-running = Everything wird ausgeführt
 ui-peek-running = PowerToys Peek wird ausgeführt
 ui-quicklook-running = QuickLook wird ausgeführt
@@ -1605,10 +1605,10 @@ classification-status-missing = { $count }{ " Regel(n) mit ungültigem Ziel" }
 # 概览页空规则说明
 classification-empty-overview = { "Es sind noch keine Klassifizierungsregeln konfiguriert. Eine Vorlage unten bietet einen schnellen Einstieg; Originaldateien auf dem Datenträger werden dabei nicht verschoben." }
 # 概览页规则摘要（目标分组与不移动磁盘原文件）
-classification-overview-summary = { $enabled }{ " von " }{ $total }{ " Regeln aktiv · Ordnet nur ungruppierte Symbole Zielgruppen zu und verschiebt Originaldateien auf dem Datenträger nicht." }
+classification-overview-summary = { $enabled }{ " von " }{ $total }{ " Regel(n) aktiv · Ordnet nur ungruppierte Symbole Zielgruppen zu und verschiebt Originaldateien auf dem Datenträger nicht." }
 classification-enabled-badge = { $enabled } / { $total } aktiv
 classification-templates-heading = Mit Vorlage starten
-classification-templates-hint = Vorlage auswählen, Zielpanel festlegen und speichern.
+classification-templates-hint = Vorlage auswählen, Zielgruppe festlegen und speichern.
 ui-show-more-options = Weitere Optionen anzeigen
 ui-share = Freigeben
 ui-copy-as-path = Als Pfad kopieren

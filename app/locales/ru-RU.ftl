@@ -16,7 +16,7 @@ ui-could-not-add-luciddesk-tray-icon = { "Не удалось добавить �
 ui-could-not-initialize-tray-interaction = { "Не удалось включить значок LucidDesk в области уведомлений.\u000A\u000AСведения об ошибке:\u000AWindows не приняла настройки взаимодействия со значком." }
 
 # 显示面板
-ui-show-panels = { "Показать панели" }
+ui-show-panels = { "Показать все панели" }
 
 # 新建面板
 ui-new-group = { "Новая панель" }
@@ -83,7 +83,7 @@ desktop-sync-failed = Не удалось синхронизировать зн�
 # 组件准备失败（含 MSIX 部署、路径、签名或文件异常兜底）
 desktop-connect-component-failed = Не удалось подготовить компонент подключения к рабочему столу. Повторите попытку позже или скопируйте диагностическую информацию.
 # 桌面组件缓存不匹配，正在重建
-desktop-connect-cache-mismatch = Кэш компонента рабочего стола не прошёл проверку и переподготавливается.
+desktop-connect-cache-mismatch = Кэш компонента рабочего стола не прошёл проверку. Компонент подготавливается повторно.
 # 桌面组件部署正忙
 desktop-connect-component-busy = Компонент рабочего стола устанавливается. Повторная попытка будет выполнена автоматически.
 # Explorer 中旧版组件尚未释放
@@ -161,7 +161,7 @@ ui-tabs = { "Вкладки" }
 ui-close-panel = { "Закрыть панель" }
 
 # 新建标签页
-ui-new-group-tab = { "Новая вкладка панели" }
+ui-new-group-tab = { "Новая вкладка" }
 
 # 上一个标签页
 ui-previous-tab = { "Предыдущая вкладка" }
@@ -179,7 +179,7 @@ ui-move-left = { "Переместить влево" }
 ui-move-right = { "Переместить вправо" }
 
 # 分离为独立面板
-ui-detach-as-panel = { "Отделить в панель" }
+ui-detach-as-panel = { "Отделить в отдельную панель" }
 
 # 关闭标签页
 ui-close-tab = { "Закрыть вкладку" }
@@ -251,7 +251,7 @@ ui-before-restore = { "Перед восстановлением" }
 ui-manual = { "Вручную" }
 
 # 旧备份删除失败的补充片段（括号形式，可直接拼在完整句后）
-ui-old-backups-not-removed = { " (не удалось удалить старых копий: " }{ $failed }{ ")" }
+ui-old-backups-not-removed = { " (не удалось удалить старые копии: " }{ $failed }{ ")" }
 
 backup-runtime-state-missing = { "Управление резервными копиями временно недоступно.\u000A\u000AСведения об ошибке:\u000AСостояние приложения, необходимое для работы с резервными копиями, недоступно." }
 
@@ -271,7 +271,7 @@ backup-task-failed = { "Ошибка при выполнении операци�
 backup-policy-unavailable = { "Не удалось прочитать параметры резервного копирования.\u000A\u000AСведения об ошибке:\u000A" }{ $error }
 backup-history-unavailable = Не удалось прочитать историю резервных копий.
 backup-config-missing = В резервной копии отсутствует config.toml. Восстановить общие настройки невозможно.
-backup-cli-completed = Операция CLI с резервной копией завершена.
+backup-cli-completed = Операция резервного копирования через CLI завершена.
 
 backup-request-not-scheduled = Не удалось запланировать операцию с настройками или резервной копией. Повторите попытку.
 # 导出目标与源备份路径相同
@@ -308,10 +308,10 @@ ui-luciddesk-configuration-db = { "Настройки LucidDesk (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000AСледующие папки сейчас недоступны. При восстановлении конфигурации их привязки к панелям будут сохранены:\u000A" }{ $paths }{ "\u000A" }
 
 # 恢复备份确认正文（面板数、版本、备份路径与可选不可访问文件夹列表）
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Проверка целостности и совместимости пройдена.\u000AПанелей: " }{ $panel_count }{ " · Версия приложения: " }{ $version }{ ".\u000A\u000AВосстановление заменит текущие настройки, расположение и привязки папок, но не изменит файлы на диске.\u000AПеред восстановлением текущая конфигурация будет автоматически сохранена, поэтому при необходимости восстановление можно будет отменить.\u000A\u000AФайл резервной копии: " }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000AВосстановить эту резервную копию?" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Проверка целостности и совместимости пройдена.\u000AПанелей: " }{ $panel_count }{ " · Версия приложения: " }{ $version }{ ".\u000A\u000AВосстановление заменит текущие настройки, расположение и привязки папок, но не изменит файлы на диске.\u000AПеред восстановлением текущая конфигурация будет автоматически сохранена, поэтому при необходимости восстановление можно будет отменить.\u000A\u000AФайл резервной копии: " }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000AВосстановить конфигурацию из этой резервной копии?" }
 
 # 恢复备份
-ui-restore-backup = { "Восстановить копию" }
+ui-restore-backup = { "Восстановить из копии" }
 
 # 已取消恢复
 ui-restore-canceled = { "Восстановление отменено" }
@@ -344,7 +344,7 @@ ui-legacy-backup = { "Копия старого формата" }
 ui-only-records-in-the-backup-folder-can-be-deleted = { "Можно удалять только файлы в папке резервных копий." }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "Удалить эту резервную копию? Текущие настройки не изменятся." }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "Удалить эту резервную копию?\u000AВосстановить конфигурацию из этой копии после удаления будет нельзя. Текущие настройки не изменятся." }
 
 # 删除备份
 ui-delete-backup = { "Удалить копию" }
@@ -365,7 +365,7 @@ backup-source-path-reserved = Нельзя выбрать базу данных,
 backup-source-not-standalone = Файл резервной копии неполный или сейчас записывается другой программой (например, в той же папке есть журнал -wal). Закройте программы, использующие этот файл, и повторите попытку.
 # 备份磁盘空间不足
 backup-insufficient-space = Недостаточно свободного места на диске для создания резервной копии (требуется байт: { $required }, доступно байт: { $available }). Освободите место на диске и повторите попытку.
-configuration-reloaded = Настройки перечитаны и применены.
+configuration-reloaded = Конфигурация повторно загружена и применена.
 
 # 正在导出…
 ui-exporting = { "Экспорт…" }
@@ -617,7 +617,7 @@ ui-open = { "Открыть" }
 # 搜索底栏快捷键提示（仅打开）
 search-footer-open = { $open_key } — открыть
 # 搜索底栏快捷键提示（打开与预览）
-search-footer-open-preview = { $open_key } — открыть · { $preview_key } — просмотр
+search-footer-open-preview = { $open_key } — открыть · { $preview_key } — предпросмотр
 
 # 打开文件位置
 ui-open-file-location = { "Открыть расположение файла" }
@@ -662,7 +662,7 @@ ui-stronger-wallpaper-tones-with-a-deeper-base = { "Более выраженн�
 ui-choose-a-color-and-opacity = { "Однотонный фон с возможностью настроить цвет и непрозрачность." }
 
 # 亚克力与液态玻璃共用的材质预览描述
-ui-frosted-glass-reveals-depth-in-the-background = { "Полупрозрачная текстура стекла, сквозь которую видны глубина и цвета обоев." }
+ui-frosted-glass-reveals-depth-in-the-background = { "Полупрозрачная текстура стекла, передающая глубину и цвета обоев." }
 # 液态玻璃材质预览描述
 ui-liquid-glass-preview-description = Передаёт преломление света и глубину оттенков обоев, а края выглядят прозрачными, как кристалл.
 
@@ -719,7 +719,7 @@ ui-fonts = { "Шрифты" }
 ui-folder-panels = { "Панели папок" }
 
 # 文件预览
-ui-file-preview = { "Просмотр файлов" }
+ui-file-preview = { "Предпросмотр файлов" }
 
 # 备份与恢复页面
 ui-backup-restore = { "Резервное копирование" }
@@ -776,7 +776,7 @@ panel-title-text = Заголовок и текст
 panel-tab-name = Имя вкладки
 panel-window-shared = Для всех вкладок окна
 panel-auto-collapse-hint = Уведите курсор для сворачивания, наведите на заголовок для показа.
-panel-manual-hover-hint = Для свёрнутых вручную панелей.
+panel-manual-hover-hint = Свернутые вручную панели можно временно развернуть, наведя курсор на заголовок.
 panel-current-folder = Текущая папка
 panel-folder-root = Подключённая папка
 panel-arrangement = Расположение
@@ -918,7 +918,7 @@ ui-text-readability = { "Читаемость текста" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет мягкую матовую подложку для удобства чтения: пока включено, автоматический подбор цвета по обоям приостановлен, после выключения возобновляется." }
 ui-text-shadow = { "Тень текста" }
 # 文字阴影自动模式说明
-ui-text-shadow-description = { "В автоматическом режиме светлый текст получает тень только при необходимости." }
+ui-text-shadow-description = { "В автоматическом режиме тень для светлого текста добавляется только при необходимости." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
 ui-text-shadow-style = { "Стиль тени" }
@@ -948,13 +948,13 @@ ui-preview-service = { "Служба предпросмотра" }
 ui-enable-file-preview = { "Включить предпросмотр" }
 
 # 预览程序
-ui-preview-app = { "Программа просмотра" }
+ui-preview-app = { "Программа предпросмотра" }
 
 # 快捷键
 ui-keyboard-shortcut = { "Сочетание клавиш" }
 
 # 预览快捷键
-ui-preview-shortcut = { "Клавиши предпросмотра" }
+ui-preview-shortcut = { "Сочетание клавиш предпросмотра" }
 # 空格键名称（快捷键按钮与底栏提示）
 key-space = Пробел
 
@@ -968,7 +968,7 @@ ui-search-service = { "Служба поиска" }
 ui-enable-search-panel = { "Включить панель поиска" }
 
 # 全局快捷键
-ui-global-shortcut = { "Глобальные клавиши" }
+ui-global-shortcut = { "Глобальное сочетание клавиш" }
 
 # GitHub 代码仓库链接按钮
 ui-project-website = { "Репозиторий GitHub" }
@@ -981,7 +981,7 @@ ui-operating-system = { "Операционная система" }
 # 系统版本号获取失败时的界面文本
 system-version-unavailable = Версия Windows недоступна
 # 系统修订号未确认时的界面文本（不带前导分隔符）
-system-revision-unconfirmed = редакция не подтверждена
+system-revision-unconfirmed = ревизия не подтверждена
 
 # 桌面连接
 ui-desktop-connection = { "Подключение к рабочему столу" }
@@ -1127,7 +1127,7 @@ graphics-auto = Автоматически
 graphics-software = Программная отрисовка на ЦП
 
 # GPU 加速开关说明
-graphics-mode-hint = Когда включено, в приоритете используется GPU; когда выключено — выполняется отрисовка на ЦП.
+graphics-mode-hint = При включении предпочтительно используется GPU, при выключении выполняется отрисовка на ЦП.
 
 # 当前渲染设备状态
 graphics-active = Сейчас используется: { $device }
@@ -1162,7 +1162,7 @@ ui-report-an-issue = { "Сообщить об ошибке" }
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
 font-fallback = Резервный шрифт: { $font }
-font-preview = Панели · Просмотр файлов  Ёё 0123
+font-preview = Панели · Предпросмотр файлов  Ёё 0123
 
 show-panels-enable = Включить глобальное сочетание
 
@@ -1189,7 +1189,7 @@ tray-update-available = Доступно обновление (v{ $version })
 ui-rename-panel = { "Переименовать" }
 
 # Windows 11 风格右键菜单开关
-compact-menu-title = Меню правой кнопки в стиле Windows 11
+compact-menu-title = Контекстное меню в стиле Windows 11
 # Windows 11 风格右键菜单说明
 compact-menu-description = Если включено, при щелчке правой кнопкой открывается меню в стиле Windows 11; если выключено — классическое меню.
 # Обновление вручную
@@ -1261,7 +1261,7 @@ ui-desktop-log-failed = { "Не удалось записать журнал д�
 
 diagnostics-section = Диагностические журналы
 # 诊断日志级别标签
-diagnostics-level = Уровень журнала
+diagnostics-level = Уровень ведения журнала
 
 # Agent 集成
 agent-section = Автоматизация
@@ -1317,7 +1317,7 @@ error-save-setting = Не удалось сохранить настройку. 
 # 数据库读写失败的用户原因
 error-store-database = Не удалось прочитать или записать базу данных. Повторите попытку позже; если проблема сохраняется, проверьте свободное место на диске и скопируйте диагностическую информацию.
 # 配置或工作区数据校验无效的用户原因
-error-store-invalid-data = Данные конфигурации или рабочей области некорректны, операция не выполнена. Можно восстановить резервную копию или скопировать диагностическую информацию для проверки.
+error-store-invalid-data = Данные конфигурации или рабочей области некорректны, операция не выполнена. Можно восстановить конфигурацию из резервной копии или скопировать диагностическую информацию для проверки.
 # config.toml 被外部修改导致拒绝保存
 error-config-modified = Файл конфигурации изменён другой программой. Перед сохранением перезагрузите конфигурацию.
 # 数据库版本或结构不兼容
@@ -1337,7 +1337,7 @@ error-open-item = { "Не удалось открыть выбранный об�
 settings-nav-panel = Панель
 settings-nav-basics = Основные настройки
 settings-nav-appearance = Панели и оформление
-settings-nav-files = Файлы и порядок
+settings-nav-files = Файлы и упорядочение
 settings-nav-maintenance = Обслуживание и помощь
 
 desktop-gesture-section = Действия на рабочем столе
@@ -1345,7 +1345,7 @@ desktop-gesture-section = Действия на рабочем столе
 desktop-gesture-title = Скрывать значки и панели двойным щелчком
 desktop-gesture-description = Дважды щёлкните пустое место рабочего стола, чтобы скрыть все значки и панели. Повторите, чтобы восстановить.
 
-update-view = Новая версия
+update-view = Просмотреть обновление
 # 当前版本更新说明窗口标题
 update-current-notes = Примечания к обновлению
 # 查看当前版本更新说明按钮
@@ -1367,7 +1367,7 @@ update-note-tone-performance = Производительность
 # 文档角标
 update-note-tone-docs = Документация
 # 发布/包角标
-update-note-tone-packaging = Сборка
+update-note-tone-packaging = Выпуск
 # 移除角标
 update-note-tone-removed = Удалено
 # 提示角标
@@ -1529,7 +1529,7 @@ classification-template-videos = Видео
 classification-template-audio = Аудио
 classification-template-installers = Программы и установщики
 classification-test = Проверить
-classification-test-count = При включении совпадёт { $count } значков вне групп
+classification-test-count = Совпадений среди значков вне групп после включения: { $count }
 # 试匹配中被前序规则优先命中的补充计数
 classification-test-prior = Также совпадают с правилом, но попадают под более ранние правила — таких значков: { $count }
 classification-choose-target = Выберите группу
@@ -1608,7 +1608,7 @@ classification-empty-overview = Правила классификации ещё
 classification-overview-summary = Включено: { $enabled } / { $total } · В целевые группы помещаются только значки без группы, исходные файлы на диске не перемещаются.
 classification-enabled-badge = { $enabled } / { $total } вкл.
 classification-templates-heading = Быстрый старт по шаблону
-classification-templates-hint = Выберите шаблон, укажите целевую панель и сохраните.
+classification-templates-hint = Выберите шаблон, укажите целевую группу и сохраните.
 ui-show-more-options = Показать дополнительные параметры
 ui-share = Поделиться
 ui-copy-as-path = Копировать как путь

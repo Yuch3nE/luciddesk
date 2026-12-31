@@ -91,28 +91,45 @@ impl GestureEnd {
 impl Scene {
     pub(super) fn description_tip(&self, x: f32, y: f32) -> Option<(Rect, &str)> {
         self.description_tips.iter().find_map(|(index, full)| {
-            let mut bounds = self.text[*index].0;
-            if !contains(&bounds, x, y) {
+            self.description_at(*index, x, y).map(|bounds| (bounds, full.as_str()))
+        })
+    }
+
+    pub(super) fn scroll_label_at(&self, x: f32, y: f32, hit: Option<usize>) -> Option<(usize, Rect, &str)> {
+        self.scroll_labels.iter().find_map(|label| {
+            let control = &self.controls[label.control];
+            let bounds = if hit == Some(label.control) {
+                control.bounds
+            } else {
+                self.description_at(label.text?, x, y)?
+            };
+            let text = label.text.map_or(control.label.as_str(), |i| self.text[i].1.as_str());
+            Some((label.control, bounds, text))
+        })
+    }
+
+    fn description_at(&self, index: usize, x: f32, y: f32) -> Option<Rect> {
+        let mut bounds = self.text[index].0;
+        if !contains(&bounds, x, y) {
+            return None;
+        }
+        if let Some(region) = self.reveal_region(index, |r| &r.text) {
+            if region.leaving {
                 return None;
             }
-            if let Some(region) = self.reveal_region(*index, |r| &r.text) {
-                if region.leaving {
-                    return None;
-                }
-                bounds.left = bounds.left.max(region.bounds.left);
-                bounds.top = bounds.top.max(region.bounds.top);
-                bounds.right = bounds.right.min(region.bounds.right);
-                bounds.bottom = bounds.bottom.min(region.bounds.bottom);
-            }
-            let viewport = self.viewport.filter(|_| !self.fixed_list());
-            for clip in viewport.iter().chain(self.disclosure_text_clip(*index)) {
-                bounds.left = bounds.left.max(clip.left);
-                bounds.top = bounds.top.max(clip.top);
-                bounds.right = bounds.right.min(clip.right);
-                bounds.bottom = bounds.bottom.min(clip.bottom);
-            }
-            contains(&bounds, x, y).then_some((bounds, full.as_str()))
-        })
+            bounds.left = bounds.left.max(region.bounds.left);
+            bounds.top = bounds.top.max(region.bounds.top);
+            bounds.right = bounds.right.min(region.bounds.right);
+            bounds.bottom = bounds.bottom.min(region.bounds.bottom);
+        }
+        let viewport = self.viewport.filter(|_| !self.fixed_list());
+        for clip in viewport.iter().chain(self.disclosure_text_clip(index)) {
+            bounds.left = bounds.left.max(clip.left);
+            bounds.top = bounds.top.max(clip.top);
+            bounds.right = bounds.right.min(clip.right);
+            bounds.bottom = bounds.bottom.min(clip.bottom);
+        }
+        contains(&bounds, x, y).then_some(bounds)
     }
 
     pub(super) fn hit_test(

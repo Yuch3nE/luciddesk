@@ -16,7 +16,7 @@ ui-could-not-add-luciddesk-tray-icon = { "LucidDesk の通知領域アイコン�
 ui-could-not-initialize-tray-interaction = { "LucidDesk の通知領域アイコンを有効にできません。\u000A\u000Aエラーの詳細：\u000AWindows が通知領域アイコンの操作設定を受け付けませんでした。" }
 
 # 显示面板
-ui-show-panels = { "パネルを表示" }
+ui-show-panels = { "すべてのパネルを表示" }
 
 # 新建面板
 ui-new-group = { "新しいパネル" }
@@ -106,10 +106,10 @@ desktop-connect-invalid = デスクトップアイコンのデータ検証に失
 desktop-connect-cause-generic = デスクトップアイコンサービスに一時的に接続できません。自動で再接続しています。
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "エクスプローラーの表示フィルターとの接続が切断されました。" }
+ui-explorer-view-filter-disconnected = { "Windows エクスプローラーとのデスクトップ接続が切断されました。" }
 
 # 桌面过滤连接尚未就绪
-ui-desktop-filter-is-not-ready = { "デスクトップフィルターの準備がまだ完了していません。" }
+ui-desktop-filter-is-not-ready = { "デスクトップへの接続がまだ確立していないため、この操作を実行できません。" }
 
 # 桌面面板正在同步
 ui-desktop-groups-are-syncing-try-again-shortly = { "デスクトップパネルは同期中です。しばらくしてから再試行してください。" }
@@ -149,7 +149,7 @@ ui-hover-restore-description = { "折りたたんだパネルにポインター�
 
 # 始终置顶
 ui-always-on-top = { "常に手前に表示" }
-ui-panel-layer-failed = このパネルの最前面表示を変更できませんでした。もう一度お試しください。
+ui-panel-layer-failed = このパネルの「常に手前に表示」設定を変更できませんでした。もう一度お試しください。
 
 # 新建桌面面板（菜单项）
 ui-new-group-panel = { "新しいデスクトップパネル" }
@@ -161,7 +161,7 @@ ui-tabs = { "タブ" }
 ui-close-panel = { "パネルを閉じる" }
 
 # 新建标签页
-ui-new-group-tab = { "新しいパネルタブ" }
+ui-new-group-tab = { "新しいタブ" }
 
 # 上一个标签页
 ui-previous-tab = { "前のタブ" }
@@ -268,12 +268,12 @@ ui-configuration-unchanged-no-new-backup-needed = { "設定に変更がないた
 backup-task-failed = { "バックアップ操作に失敗しました。\u000A\u000Aエラーの詳細：\u000A" }{ $error }
 
 # 无法读取备份策略（附错误详情）
-backup-policy-unavailable = { "バックアップポリシーを読み取れません。\u000A\u000Aエラーの詳細：\u000A" }{ $error }
+backup-policy-unavailable = { "バックアップ設定を読み取れません。\u000A\u000Aエラーの詳細：\u000A" }{ $error }
 backup-history-unavailable = バックアップ履歴を読み取れませんでした。
-backup-config-missing = バックアップに config.toml がありません。グローバル設定を復元できません。
+backup-config-missing = バックアップに config.toml がありません。全体設定を復元できません。
 backup-cli-completed = CLI のバックアップ操作が完了しました。
 
-backup-request-not-scheduled = 設定またはバックアップ処理を開始できませんでした。もう一度お試しください。
+backup-request-not-scheduled = 設定またはバックアップの操作を開始できませんでした。もう一度お試しください。
 # 导出目标与源备份路径相同
 backup-export-source-is-destination = エクスポート先が元のバックアップファイルと同じです。別の保存先またはファイル名を選択してください。
 
@@ -308,7 +308,7 @@ ui-luciddesk-configuration-db = { "LucidDesk 設定 (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A次のフォルダーは一時的に利用できませんが、設定の復元時にはパネルとの関連付けが保持されます：\u000A" }{ $paths }{ "\u000A" }
 
 # 恢复备份确认正文（面板数、版本、备份路径与可选不可访问文件夹列表）
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "整合性と互換性の確認が完了しました。\u000Aパネル数：" }{ $panel_count }{ " · アプリのバージョン " }{ $version }{ "。\u000A\u000A復元すると現在の設定、レイアウト、フォルダーの関連付けが置き換わります。ディスク上のファイルは変更されません。\u000A復元前に現在の設定を自動でバックアップするため、必要に応じて今回の復元を取り消せます。\u000A\u000Aバックアップファイル：" }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000Aこのバックアップを復元しますか？" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "整合性と互換性の確認が完了しました。\u000Aパネル数：" }{ $panel_count }{ " · アプリのバージョン " }{ $version }{ "。\u000A\u000A復元すると現在の設定、レイアウト、フォルダーの関連付けが置き換わります。ディスク上のファイルは変更されません。\u000A復元前に現在の設定を自動でバックアップするため、必要に応じて今回の復元を元に戻せます。\u000A\u000Aバックアップファイル：" }{ $backup_path }{ "\u000A" }{ $missing }{ "\u000Aこのバックアップを復元しますか？" }
 
 # 恢复备份
 ui-restore-backup = { "バックアップを復元" }
@@ -440,10 +440,10 @@ ui-close = { "閉じる" }
 ui-invalid-hex-color = 6 桁の 16 進数で色を入力してください（例：#1A2B3C）。先頭の # は省略できます。
 
 # 按下快捷键…
-ui-press-a-shortcut = { "ショートカット入力…（Esc取消）" }
+ui-press-a-shortcut = { "ショートカットを入力…（Esc でキャンセル）" }
 
 # 此快捷键与现有操作冲突或不受支持，请使用字母、数字、功能键或空格，可搭配 Ctrl、Shift、Alt。
-ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "競合または非対応のキーです。英数字、F キー、スペースと Ctrl、Shift、Alt を使用してください。" }
+ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "競合しているか、対応していないキーです。英数字、F キー、スペースを使用してください。Ctrl、Shift、Alt との組み合わせも使用できます。" }
 # 全局快捷键与预览快捷键冲突时的错误提示
 ui-shortcut-conflict-with-preview = プレビューのショートカットと競合します。別のキーの組み合わせを指定してください。
 
@@ -517,7 +517,7 @@ ui-could-not-initialize-borderless-group-window = { "パネルウィンドウの
 ui-desktop-audit-thread-stopped-restarting = { "デスクトップ状態の確認が中断されました。自動で復旧しています。" }
 
 # 桌面图标变动期间延后同步
-ui-desktop-is-changing-group-refresh-deferred = { "デスクトップアイコンが変更されているため、今回の同期は後で自動的に再試行します。" }
+ui-desktop-is-changing-group-refresh-deferred = { "デスクトップアイコンが変更されているため、今回の同期は後で自動的に再試行されます。" }
 # 无法读取桌面视图状态
 ui-desktop-read-failed = デスクトップアイコンの状態が一時的に読み取れません。
 
@@ -607,7 +607,7 @@ ui-loading-failed-click-to-retry = { "読み込み失敗 · クリックして�
 ui-results = { $count }{ " 件の結果" }
 
 # {} 个结果 · 已选 {} 项
-ui-results-selected = { $total }{ " 件の結果 · 選択中 " }{ $selected }{ " 件" }
+ui-results-selected = { $total }{ " 件の結果 · " }{ $selected }{ " 件を選択中" }
 
 # 无法创建搜索输入框
 ui-could-not-create-search-box = { "検索ボックスを作成できません。検索パネルを開き直すか、LucidDesk を再起動してください。" }
@@ -710,7 +710,7 @@ folder-reset-view-description = フォルダーパネルの表示と列を既定
 ui-theme-materials = { "テーマと背景" }
 
 # 面板布局
-ui-panel-layout = { "パネルの配置" }
+ui-panel-layout = { "パネルのレイアウト" }
 
 # 字体
 ui-fonts = { "フォント" }
@@ -878,7 +878,7 @@ ui-tab-style = { "タブのスタイル" }
 ui-tab-style-tab = { "タブ" }
 ui-tab-style-button = { "ボタン" }
 ui-tab-underline-accent = { "下線にアクセントカラーを使う" }
-ui-tab-underline-accent-description = タブ形式にのみ適用。オフにするとタイトルと同じ色を使います。
+ui-tab-underline-accent-description = タブ形式にのみ適用されます。オフにするとタイトルと同じ色を使います。
 ui-tab-alignment = { "タブの配置" }
 ui-tab-alignment-fill = { "均等に配置" }
 ui-tab-alignment-left = { "左揃え" }
@@ -1108,7 +1108,7 @@ ui-available-fonts = { "利用可能なフォント" }
 ui-no-fonts-available = { "一致するフォントが見つかりません" }
 
 # 恢复默认字体
-ui-reset-font = { "フォントをリセット" }
+ui-reset-font = { "既定のフォントに戻す" }
 
 # 桌面面板
 ui-desktop-panel = { "デスクトップパネル" }
@@ -1162,11 +1162,11 @@ ui-report-an-issue = { "問題を報告" }
 ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.en.md" }
 
 font-fallback = 代替フォント：{ $font }
-font-preview = デスクトップ · ファイル  Aa 0123
+font-preview = デスクトップパネル · ファイルプレビュー  Aa 0123
 
 show-panels-enable = グローバルショートカットを有効にする
 
-show-panels-description = 各パネルの最前面設定を維持したまま、すべてのパネルを手前に表示します。
+show-panels-description = 各パネルの「常に手前に表示」設定を維持したまま、すべてのパネルを手前に表示します。
 
 # 显示所有面板全局快捷键未开启时的说明
 show-panels-disabled = 既定ではオフです。オンにすると、グローバルショートカットですべてのパネルを前面に表示できます。
@@ -1230,18 +1230,18 @@ startup-custom-command = カスタム起動コマンドが登録されていま�
 startup-msix-desktop-enabled = デスクトップ版がサインイン時に起動する設定です。重複起動を防ぐため、Windows のスタートアップ アプリでオフにしてください。
 startup-msix-desktop-unconfirmed = デスクトップ版の起動状態を確認できません。Windows のスタートアップ アプリで確認してください。
 startup-transfer-toggle = スタートアップ項目が別の場所の LucidDesk を指しています。スイッチをオンにし、確認ダイアログで承認すると、現在のバージョンに切り替わります。
-startup-transfer-title = 起動バージョンを切り替え
+startup-transfer-title = 起動バージョンの切り替え
 startup-transfer-intro = サインイン時に起動する LucidDesk を現在のバージョンに切り替えます。
 startup-transfer-from = 現在の起動パス
 startup-transfer-to = 新しい起動パス
 startup-transfer-note = Windows のスタートアップ アプリ側の有効・無効設定はそのまま保持されます。
-startup-transfer-action = このバージョンに切り替え
+startup-transfer-action = このバージョンに切り替える
 startup-transfer-unavailable = LucidDesk が作成したスタートアップ項目のみ切り替えられます。
 startup-transfer-changed = スタートアップ項目が変更されました。状態を確認してから再試行してください。
 startup-manage = Windows のスタートアップを管理
 startup-invalid-path = アプリのパスが無効か、起動コマンドが 260 文字を超えています。
 # 启动项状态在操作前被外部改变
-startup-state-changed = スタートアップ項目の状態が別のプログラムによって変更されました。更新してから再試行してください。
+startup-state-changed = スタートアップ項目の状態が別のプログラムによって変更されました。最新の状態に更新してから再試行してください。
 # 启动项后台 worker 断开
 startup-worker-disconnected = スタートアップ状態の更新が中断されました。再試行してください。
 # 启动项系统接口访问失败的用户原因
@@ -1311,7 +1311,7 @@ plugin-error-monitor-start = システムモニターコンポーネントの起
 # 共享错误展示
 error-open-action = 「{ $action }」を開けませんでした。しばらくしてから再試行してください。
 copy-retry = コピーを再試行
-error-copy-clipboard = クリップボードにコピーできませんでした。使用中のアプリを閉じてから再試行してください。
+error-copy-clipboard = クリップボードにコピーできませんでした。クリップボードを使用中のアプリを閉じてから再試行してください。
 # 设置保存失败提示
 error-save-setting = 設定を保存できませんでした。設定フォルダーに書き込みできるか確認してから再試行してください。
 # 数据库读写失败的用户原因
@@ -1365,7 +1365,7 @@ update-note-tone-fix = 修正
 # 性能角标
 update-note-tone-performance = 性能
 # 文档角标
-update-note-tone-docs = 文書
+update-note-tone-docs = ドキュメント
 # 发布/包角标
 update-note-tone-packaging = 公開
 # 移除角标
@@ -1423,7 +1423,7 @@ update-last-checked = 前回の確認 { $time }
 
 # 仅图标模式开关
 icon-only-title = アイコンのみモード
-icon-only-description = ファイル名を非表示にし、ホバーで表示します。
+icon-only-description = ファイル名を非表示にし、ホバーで完全な名前を表示します。
 
 icon-size-title = アイコンのサイズ
 icon-size-small = 小
@@ -1442,7 +1442,7 @@ menu-icons-with-names = アイコンと名前
 menu-icons-only = アイコンのみ
 
 folder-columns-title = 一覧の表示列
-folder-columns-description = 一覧表示に表示する追加の列を選択します（名前は常に表示されます）。
+folder-columns-description = 一覧に表示する追加の列を選択します（名前は常に表示されます）。
 
 startup-toggle-description = Windows へのサインイン後に LucidDesk を自動起動します。
 
@@ -1471,10 +1471,10 @@ classification-title = 自動分類
 organizer-rules = ルール管理
 organizer-preview-description = 保存済みのルールに基づき、未分類のデスクトップアイコンの整理内容をプレビューします。
 # 自动分类概览说明（强调不移动磁盘原文件）
-classification-description = ルールに従って未分類のデスクトップアイコンをターゲットグループに振り分けます。ディスク上の元ファイルを移動しません。
-classification-auto = 新しいアイコンを自動整理
+classification-description = ルールに従って未分類のデスクトップアイコンを対象グループに振り分けます。ディスク上の元ファイルを移動しません。
+classification-auto = 新しいアイコンを自動で整理
 # 自动整理新图标说明
-classification-auto-description = 新しく追加されたデスクトップアイコンを自動でターゲットグループに振り分けます。既存のアイコンは「今すぐ整理」で整理できます。
+classification-auto-description = 新しく追加されたデスクトップアイコンを自動で対象グループに振り分けます。既存のアイコンは「今すぐ整理」で整理できます。
 classification-preview-title = 整理プレビュー
 classification-preview-empty = 未分類のデスクトップアイコンはありません。
 classification-preview-differences = プレビューの変更
@@ -1507,11 +1507,11 @@ classification-skip-download = ダウンロード用の一時ファイルまた�
 classification-skip-temporary = .tmp ファイル（更新から 60 秒未満のため整理を保留）
 classification-skip-unknown-time = ファイルの時刻情報を取得できません
 classification-skip-virtual = システムの仮想アイコン
-classification-skip-target = 一致したルールのターゲットグループが利用できません
+classification-skip-target = 一致したルールの対象グループが利用できません
 classification-skip-no-match = 一致する有効なルールがありません
 classification-undo-organize = 前回の整理を元に戻す
 organizer-undo-heading = 元に戻しました
-organizer-undo-summary = 取り消し結果
+organizer-undo-summary = 元に戻した結果
 organizer-restored = 復元済み
 classification-desktop-unavailable = デスクトップ連携が処理中か、接続されていません。
 classification-rules = 分類ルール
@@ -1531,14 +1531,14 @@ classification-template-installers = アプリとインストーラー
 classification-test = ルールをテスト
 classification-test-count = 有効にすると未分類のアイコン { $count } 件に一致します
 # 试匹配中被前序规则优先命中的补充计数
-classification-test-prior = ほかに { $count } 件がこのルールにも一致しますが、先行ルールで先に一致します
+classification-test-prior = ほかに { $count } 件もこのルールに一致しますが、前のルールが優先されます
 classification-choose-target = グループを選択
 classification-run = 今すぐ整理
 classification-preview-apply = 適用
 classification-empty = 分類ルールがありません
 # 无规则时的添加引导
 classification-add-hint = 「ルールを追加」をクリックするか、「ルールテンプレート」から作成してください。
-classification-missing = ターゲットグループがありません
+classification-missing = 対象グループがありません
 classification-item-type = アイコンの種類
 classification-item-type-any = 指定なし
 classification-item-type-file = ファイル
@@ -1562,7 +1562,7 @@ organizer-organized-icons = 整理したアイコン
 classification-no-target = 先にデスクトップグループを作成または選択してください。
 classification-conflict = 他の操作でルールが更新されました。閉じてから編集し直してください。
 classification-reorder = ドラッグまたは Alt+↑/↓ で優先順位を変更
-classification-target = ターゲットグループ
+classification-target = 対象グループ
 classification-conditions = 一致条件
 # 普通文本关键词模式的扩展名与条件提示
 classification-extensions-hint = 複数の拡張子はカンマ区切り（例：pdf, docx）で入力し、キーワードはアイコン名で照合します。アイコンの種類が「指定なし」の場合は、拡張子またはアイコン名の一致条件も入力してください。
@@ -1587,7 +1587,7 @@ classification-actions = 操作
 
 classification-delete-confirm-title = ルールを削除
 # 删除规则确认正文（序号与目标分组名）
-classification-delete-confirm-body = ルール { $position }（ターゲットグループ：{ $group }）を削除しますか？
+classification-delete-confirm-body = ルール { $position }（対象グループ：{ $group }）を削除しますか？
 classification-deleted = ルールを削除しました
 classification-deleted-count = { $count } 件のルールを削除しました
 classification-undo = 削除を元に戻す
@@ -1601,14 +1601,14 @@ classification-overview-title = デスクトップ自動分類
 classification-status-enabled = 自動整理オン
 classification-status-manual = 手動のみ
 # 目标分组失效的规则条数胶囊
-classification-status-missing = { $count }{ " 件のターゲットグループが無効" }
+classification-status-missing = { $count }{ " 件のルールで対象グループが無効" }
 # 概览页空规则说明
 classification-empty-overview = 分類ルールはまだ設定されていません。下のテンプレートからすぐに始められます。分類整理ではディスク上の元ファイルを移動しません。
 # 概览页规则摘要（目标分组与不移动磁盘原文件）
-classification-overview-summary = { $enabled }{ " / " }{ $total }{ " 件のルールが有効 · 未分類アイコンのみをターゲットグループに振り分け、ディスク上の元ファイルを移動しません。" }
+classification-overview-summary = { $enabled }{ " / " }{ $total }{ " 件のルールが有効 · 未分類アイコンのみを対象グループに振り分け、ディスク上の元ファイルを移動しません。" }
 classification-enabled-badge = { $enabled } / { $total } 有効
 classification-templates-heading = テンプレートから始める
-classification-templates-hint = テンプレートを選んでターゲットグループを指定するだけで保存できます。
+classification-templates-hint = テンプレートを選んで対象グループを指定するだけで保存できます。
 ui-show-more-options = その他のオプションを表示
 ui-share = 共有
 ui-copy-as-path = パスのコピー

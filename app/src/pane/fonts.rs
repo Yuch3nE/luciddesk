@@ -226,7 +226,7 @@ mod tests {
                 set(self.0.clone());
             }
         }
-        let _restore = Restore(family());
+        let _restore = Restore(FAMILY.read().unwrap().clone());
         set(crate::i18n::default_font().into());
         let names = installed();
         let alternative = names

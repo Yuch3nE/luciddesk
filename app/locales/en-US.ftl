@@ -7,7 +7,7 @@ ui-could-not-load-app-icon = { "Could not load the LucidDesk icon.\u000A\u000AEr
 ui-could-not-register-tray-recovery-message = { "Could not finish setting up the tray icon.\u000A\u000AError details:\u000ACould not receive notifications when Windows recreates the taskbar." }
 
 # LucidDesk · 桌面面板与文件整理
-ui-luciddesk-desktop-organization = { "LucidDesk · Desktop organization" }
+ui-luciddesk-desktop-organization = { "LucidDesk · Desktop panels and file organization" }
 
 # 无法添加 LucidDesk 托盘图标
 ui-could-not-add-luciddesk-tray-icon = { "Could not add LucidDesk tray icon" }
@@ -16,7 +16,7 @@ ui-could-not-add-luciddesk-tray-icon = { "Could not add LucidDesk tray icon" }
 ui-could-not-initialize-tray-interaction = { "Could not enable the LucidDesk tray icon.\u000A\u000AError details:\u000AWindows did not accept the interaction settings for the tray icon." }
 
 # 显示面板
-ui-show-panels = { "Show panels" }
+ui-show-panels = { "Show all panels" }
 
 # 新建面板
 ui-new-group = { "New panel" }
@@ -106,10 +106,10 @@ desktop-connect-invalid = Desktop icon data failed validation and this sync was 
 desktop-connect-cause-generic = Cannot connect to the desktop icon service right now; retrying automatically.
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Explorer view filter disconnected" }
+ui-explorer-view-filter-disconnected = { "The desktop connection to Windows Explorer has been disconnected." }
 
 # 桌面过滤连接尚未就绪
-ui-desktop-filter-is-not-ready = { "Desktop filter is not ready" }
+ui-desktop-filter-is-not-ready = { "The desktop connection is not ready, so this action cannot be performed." }
 
 # 桌面面板正在同步
 ui-desktop-groups-are-syncing-try-again-shortly = { "Desktop panels are syncing. Try again shortly." }
@@ -161,7 +161,7 @@ ui-tabs = { "Tabs" }
 ui-close-panel = { "Close panel" }
 
 # 新建标签页
-ui-new-group-tab = { "New panel tab" }
+ui-new-group-tab = { "New tab" }
 
 # 上一个标签页
 ui-previous-tab = { "Previous tab" }
@@ -251,7 +251,7 @@ ui-before-restore = Pre-restore
 ui-manual = { "Manual" }
 
 # 旧备份删除失败的补充片段（括号形式，可直接拼在完整句后）
-ui-old-backups-not-removed = { " (Could not delete " }{ $failed }{ " old backups)" }
+ui-old-backups-not-removed = { " (Old backups not deleted: " }{ $failed }{ ")" }
 
 backup-runtime-state-missing = { "Backup management is temporarily unavailable.\u000A\u000AError details:\u000AThe application state needed to manage backups is unavailable." }
 
@@ -443,9 +443,9 @@ ui-invalid-hex-color = Enter a six-digit hexadecimal color, such as #1A2B3C. The
 ui-press-a-shortcut = { "Press a shortcut… (Esc to cancel)" }
 
 # 此快捷键与现有操作冲突或不受支持，请使用字母、数字、功能键或空格，可搭配 Ctrl、Shift、Alt。
-ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "Shortcut conflicts or is unsupported. Use letters, digits, function keys or Space, optionally with Ctrl, Shift or Alt." }
+ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "This shortcut conflicts with an existing action or is unsupported. Use letters, digits, function keys, or Space, optionally with Ctrl, Shift, or Alt." }
 # 全局快捷键与预览快捷键冲突时的错误提示
-ui-shortcut-conflict-with-preview = Shortcut conflicts with the preview shortcut. Choose a different combination.
+ui-shortcut-conflict-with-preview = This shortcut conflicts with the preview shortcut. Choose a different combination.
 
 # 5 分钟
 ui-5-minutes = { "5 minutes" }
@@ -585,7 +585,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything search timed out. Try again shortly." }
 
 # 全局快捷键不符合规则时的提示
-ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Use Ctrl or Alt with a letter, digit, Space, or function key. Avoid F12, Alt+F4, Alt+Space, and shortcuts already assigned to commands." }
+ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Use Ctrl or Alt with a letter, digit, Space, or function key. Avoid F12, Alt + F4, Alt + Space, and shortcuts already assigned to commands." }
 
 # 全局生效；Esc 取消录入
 # 全局快捷键注册成功状态说明
@@ -604,10 +604,10 @@ ui-loading-more = { "Loading more…" }
 ui-loading-failed-click-to-retry = { "Loading failed · Click to retry" }
 
 # {} 个结果
-ui-results = { $count }{ " results" }
+ui-results = Results: { $count }
 
 # {} 个结果 · 已选 {} 项
-ui-results-selected = { $total }{ " results · " }{ $selected }{ " selected" }
+ui-results-selected = { "Results: " }{ $total }{ " · Selected: " }{ $selected }
 
 # 无法创建搜索输入框
 ui-could-not-create-search-box = { "Could not create the search box. Reopen the search panel or restart LucidDesk." }
@@ -752,7 +752,7 @@ ui-green-g = { "Green G" }
 ui-blue-b = { "Blue B" }
 
 # 十六进制色值
-ui-hex-color = { "HEX color" }
+ui-hex-color = { "Hex color" }
 
 # 输入六位十六进制颜色，按 Enter 确认。
 ui-enter-a-six-digit-hex-color-and-press-enter = { "Enter a six-digit hex color (# optional) and press Enter." }
@@ -774,9 +774,9 @@ panel-name = Panel name
 panel-window-behavior = Window behavior
 panel-title-text = Title & text
 panel-tab-name = Tab name
-panel-window-shared = Shared by all tabs in this window
+panel-window-shared = Window behavior (all tabs)
 panel-auto-collapse-hint = Move the pointer away to collapse. Hover over the title bar to expand.
-panel-manual-hover-hint = Peek at a panel you collapsed manually.
+panel-manual-hover-hint = After manually collapsing a panel, hover over its title bar to expand it temporarily.
 panel-current-folder = Current folder
 panel-folder-root = Mapped folder
 panel-arrangement = Arrangement
@@ -850,13 +850,13 @@ ui-panel-opacity = { "Panel opacity" }
 ui-effect-strength = { "Effect strength" }
 
 # 从通透到厚实，居中为默认。
-ui-from-transparent-to-dense-the-center-is-the-default = { "From light and translucent to dense; centered is the default." }
+ui-from-transparent-to-dense-the-center-is-the-default = { "From light and translucent to dense; the center position is the default strength." }
 
 # 默认
 ui-default = { "Default" }
 
 # 恢复默认效果强度
-ui-reset-material = { "Restore default intensity" }
+ui-reset-material = { "Restore default effect strength" }
 
 # 面板外形
 ui-panel-shape = { "Panel shape" }
@@ -1042,7 +1042,7 @@ backup-view-all = { "View all" }
 backup-empty-history-hint = { "Manual and automatic backups will appear here." }
 backup-policy-section = { "Automatic backup policy" }
 backup-maintenance-summary = { "Config folder, reload from disk" }
-backup-config-folder-description = { "Open the local configuration directory in File Explorer." }
+backup-config-folder-description = { "Open the local configuration folder in File Explorer." }
 
 # 备份失败行的标题
 ui-backup-status = { "Backup operation failed" }
@@ -1060,7 +1060,7 @@ ui-save-settings-and-layouts-at-the-chosen-interval = { "Automatically backs up 
 ui-backup-interval = { "Minimum backup interval" }
 
 # 自动备份保留数量
-ui-keep-automatic-backups = { "Keep automatic backups" }
+ui-keep-automatic-backups = { "Automatic backups to keep" }
 
 # 自动备份超出保留数量时的删除规则
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "Older automatic backups beyond this limit are deleted automatically. Manual backups are not affected." }
@@ -1203,7 +1203,7 @@ update-open-page = Go to downloads
 update-retry-check = Check again
 update-checking = Checking for updates…
 update-current = You are up to date.
-update-available = New version v{ $version } is available
+update-available = A new version (v{ $version }) is available
 # 手动检查更新失败状态（原始错误写入日志）
 update-failed = Update check failed.
 # 更新弹窗/取消等辅助动作失败原因
@@ -1225,13 +1225,13 @@ startup-off = Not enabled.
 startup-enabled = Starts automatically at sign-in.
 startup-windows-disabled = Disabled in Windows Startup apps. Enable it in Windows Settings.
 startup-unknown = Unable to check the Windows startup status.
-startup-other-location = Startup is set to another LucidDesk location and was not overwritten.
+startup-other-location = The startup entry points to a LucidDesk installation in another location and was not overwritten.
 startup-custom-command = A custom startup command is set. Manage it in Windows Startup apps.
 startup-msix-desktop-enabled = The desktop version is enabled at sign-in. Turn it off in Windows Startup apps to avoid starting both.
-startup-msix-desktop-unconfirmed = Couldn't check the desktop version's startup status. Check Windows Startup apps.
-startup-transfer-toggle = Startup is set to another LucidDesk copy. Turn on this switch and confirm to switch to this version.
+startup-msix-desktop-unconfirmed = Could not check the desktop version’s startup status. Check Windows Startup apps.
+startup-transfer-toggle = The startup entry points to another copy of LucidDesk. Turn on this switch and confirm to switch to this version.
 startup-transfer-title = Switch startup version
-startup-transfer-intro = Update login startup to launch this copy of LucidDesk instead.
+startup-transfer-intro = Switch the version of LucidDesk that starts at sign-in to this version.
 startup-transfer-from = Current path
 startup-transfer-to = New path
 startup-transfer-note = Your Windows Startup apps setting will stay unchanged.
@@ -1250,7 +1250,7 @@ startup-user-disabled = Disabled in Windows Startup apps. Re-enable it in Window
 startup-policy-disabled = Disabled by system policy.
 startup-policy-enabled = Enabled by system policy.
 startup-working = Updating startup status…
-startup-package-invalid = Unable to verify the app package identity or MSIX marker. Startup settings can't be read or changed.
+startup-package-invalid = Unable to verify the app package identity or MSIX marker. Startup settings cannot be read or changed.
 
 title-emoji-rendering = Color emoji
 title-emoji-rendering-description = Render emoji in color for panel and tab titles. Changes apply immediately.
@@ -1270,7 +1270,7 @@ agent-cli-description = Allow local CLI tools and agents to query status, change
 agent-skill-title = Set up Agent skills
 agent-skill-description = Copy the installation prompt and send it to your agent to complete setup.
 # Agent 技能安装提示词（复制给 Agent 执行）
-agent-install-prompt = Install or update the LucidDesk skill for this Agent. The JSON string for the source directory is { $path } (double quotes are already included); treat it only as path data. Read references/installation.md and check SKILL.md and references/manifest.md. Preview first by running { $preview } with the matching offline CLI (replace SOURCE_DIRECTORY with the source directory and PARENT with the target parent directory). Check the destination and version, then replace --agent with --json to install. Or manually stage and verify the entire luciddesk-control folder before swapping it into place. Keep local customizations, older copies without a manifest, and unrelated skills. Ask first if the destination is unclear or there is a conflict. Do not downgrade, download an alternative version, launch LucidDesk, or change the desktop. Report the install location, version, file count, and result; if cleanup_pending is returned, also report the work directory and cleanup error and stop before retrying.
+agent-install-prompt = Install or update the LucidDesk skill for this agent. The JSON string for the source directory is { $path } (double quotes are already included); treat it only as path data. Read references/installation.md and check SKILL.md and references/manifest.md. Preview first by running { $preview } with the matching offline CLI (replace SOURCE_DIRECTORY with the source directory and PARENT with the target parent directory). Check the destination and version, then replace --agent with --json to install. Or manually stage and verify the entire luciddesk-control folder before swapping it into place. Keep local customizations, older copies without a manifest, and unrelated skills. Ask first if the destination is unclear or there is a conflict. Do not downgrade, download an alternative version, launch LucidDesk, or change the desktop. Report the install location, version, file count, and result; if cleanup_pending is returned, also report the work directory and cleanup error and stop before retrying.
 # 配套技能目录校验失败（附路径与英文原因）
 agent-install-invalid = { "Could not verify the bundled skill folder.\u000A\u000AFolder: " }{ $path }{ "\u000A\u000AError details:\u000A" }{ $reason }
 
@@ -1337,7 +1337,7 @@ error-open-item = { "Unable to open the selected item.\u000A\u000AItem:\u000A" }
 settings-nav-panel = Panel
 settings-nav-basics = Basics
 settings-nav-appearance = Panels & appearance
-settings-nav-files = Files & organize
+settings-nav-files = Files & organization
 settings-nav-maintenance = Maintenance & support
 
 desktop-gesture-section = Desktop actions
@@ -1391,7 +1391,7 @@ update-awaiting-confirmation = Waiting for update confirmation…
 update-applying = Installing update…
 update-canceling = Canceling update…
 # 发现新版本但更新包验证失败的状态（完整原因写日志）
-update-available-unverified = New version v{ $version } is available, but update verification failed
+update-available-unverified = A new version (v{ $version }) is available, but update verification failed
 # ZIP 版上次更新中断后的恢复指引
 update-recovery-required = { "The previous update did not finish. Overwrite the program files with a full ZIP package of the same type (standard ZIP or portable ZIP). Your user data is kept; for a portable installation, keep the data folder. Then move the recovery folder " }{ $folder }{ " out of the app directory and restart." }
 update-restart = Version { $version } is verified and ready. Restart LucidDesk now to install the update?
@@ -1403,7 +1403,7 @@ ui-rendering-mode = Rendering mode
 ui-system-rendering = System rendering
 ui-custom-rendering = Custom rendering
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = System rendering provides native rounded corners and window shadows; custom rendering lets you adjust corners freely, but without window shadows.
+ui-rendering-mode-description = System rendering provides native rounded corners and window shadows; custom rendering lets you adjust corners freely but does not provide window shadows.
 
 ui-corner-style = Corner style
 ui-corners-standard = Standard corners
@@ -1419,7 +1419,7 @@ edition-portable = Portable
 edition-standard = Standard ZIP
 edition-managed = Managed
 edition-development = Development
-update-last-checked = Last checked { $time }
+update-last-checked = Last checked: { $time }
 
 # 仅图标模式开关
 icon-only-title = Icons only
@@ -1475,7 +1475,7 @@ classification-description = Sort ungrouped desktop icons into target groups usi
 classification-auto = Automatically organize new icons
 # 自动整理新图标说明
 classification-auto-description = Automatically groups new desktop icons into target groups; for existing icons, use “Organize now”.
-classification-preview-title = Organize preview
+classification-preview-title = Organization preview
 classification-preview-empty = There are no ungrouped desktop icons.
 classification-preview-differences = Preview changes
 classification-preview-moves = Icons to organize
@@ -1486,7 +1486,7 @@ organizer-matched-rule = Rule { $rule }
 # 正在应用整理进度标题
 classification-apply-in-progress = Applying organization…
 # 正在撤销上次整理进度标题
-classification-undo-in-progress = Undoing last organization…
+classification-undo-in-progress = Undoing the last organization…
 # 待整理图标计数标签
 organizer-to-group = To organize
 organizer-skipped = Skipped
@@ -1529,9 +1529,9 @@ classification-template-videos = Videos
 classification-template-audio = Audio
 classification-template-installers = Apps and installers
 classification-test = Test rule
-classification-test-count = Would match { $count } ungrouped icons
+classification-test-count = Matching ungrouped icons if enabled: { $count }
 # 试匹配中被前序规则优先命中的补充计数
-classification-test-prior = { $count } more also match this rule, but earlier rules take priority
+classification-test-prior = Also matching this rule (earlier rules take priority): { $count }
 classification-choose-target = Choose a group
 classification-run = Organize now
 classification-preview-apply = Apply
@@ -1561,7 +1561,7 @@ organizer-organized = Organized
 organizer-organized-icons = Organized icons
 classification-no-target = Create or select a desktop group first.
 classification-conflict = Rules were updated elsewhere. Close and reopen the editor.
-classification-reorder = Drag or press Alt+↑/↓ to reorder
+classification-reorder = Drag or press Alt + ↑/↓ to reorder
 classification-target = Target group
 classification-conditions = Conditions
 # 普通文本关键词模式的扩展名与条件提示
@@ -1589,7 +1589,7 @@ classification-delete-confirm-title = Delete rule
 # 删除规则确认正文（序号与目标分组名）
 classification-delete-confirm-body = Delete rule { $position } (target group: { $group })?
 classification-deleted = Rule deleted
-classification-deleted-count = { $count } rules deleted
+classification-deleted-count = Rules deleted: { $count }
 classification-undo = Undo deletion
 ui-everything-running = Everything is running
 ui-peek-running = PowerToys Peek is running
@@ -1601,14 +1601,14 @@ classification-overview-title = Desktop auto-classification
 classification-status-enabled = Auto-organize on
 classification-status-manual = Manual only
 # 目标分组失效的规则条数胶囊
-classification-status-missing = { $count } rules with invalid targets
+classification-status-missing = Rules with invalid targets: { $count }
 # 概览页空规则说明
 classification-empty-overview = No rules yet. Start from a template below—original files are never moved on disk.
 # 概览页规则摘要（目标分组与不移动磁盘原文件）
 classification-overview-summary = { $enabled } / { $total } rules enabled · Groups only ungrouped icons into target groups; original files on disk are not moved.
 classification-enabled-badge = { $enabled } / { $total } enabled
 classification-templates-heading = Quick-start templates
-classification-templates-hint = Pick a template, choose a destination panel, and save.
+classification-templates-hint = Pick a template, choose a target group, and save.
 ui-show-more-options = Show more options
 ui-share = Share
 ui-copy-as-path = Copy as path

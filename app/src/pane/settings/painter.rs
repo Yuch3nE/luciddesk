@@ -39,12 +39,24 @@ impl PaintViewport<'_, '_> {
     }
 }
 
+impl ScrollLabel {
+    fn draw(
+        self, pass: &canvas::DrawPass<'_>, bounds: Rect, text: &str,
+        format: &windows::canvas::TextFormat, brush: &windows::canvas::Brush,
+    ) {
+        let _clip = pass.clip(&bounds);
+        let line = Rect::from_xywh(bounds.left - self.offset, bounds.top, self.width, bounds.height());
+        pass.clipped_cached_text(text, format, &line, brush);
+    }
+}
+
 struct WidgetCanvas<'a, 'b> {
     pass: &'a canvas::DrawPass<'b>,
     painter: &'a Painter,
     brushes: [&'a windows::canvas::Brush; WIDGET_BRUSH_COUNT],
     leading_text: Option<(usize, f32)>,
     bold_leading: bool,
+    scroll_label: Option<ScrollLabel>,
     motion: ControlMotion,
     palette: &'a style::Palette,
     selection: f32,
@@ -271,7 +283,11 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
                 } else {
                     &self.painter.formats[Tokens::CONTROL_TEXT]
                 };
-                self.pass.clipped_cached_text(label, format, &bounds, brush);
+                if let Some(scroll) = self.scroll_label {
+                    scroll.draw(self.pass, bounds, label, format, brush);
+                } else {
+                    self.pass.clipped_cached_text(label, format, &bounds, brush);
+                }
             }
             widgets::Alignment::Icon => {
                 let format = &self.painter.formats[4];
@@ -630,7 +646,7 @@ impl Painter {
                 };
                 let widget_canvas = WidgetCanvas {
                     pass: t, painter: self, brushes: widget_brushes, leading_text: None,
-                    bold_leading: false, motion: ControlMotion::default(), palette: &palette,
+                    bold_leading: false, scroll_label: None, motion: ControlMotion::default(), palette: &palette,
                     selection: 1.0, combo: false, scale, glass,
                 };
                 let selected = nav_selected;
@@ -748,6 +764,8 @@ impl Painter {
                     if let ControlKind::Navigation(icon) | ControlKind::Tab(icon) = c.kind {
                         let mut navigation = WidgetCanvas {
                             bold_leading: c.selected && c.enabled,
+                            scroll_label: s.scroll_labels.iter().copied()
+                                .find(|l| l.control == i && l.text.is_none() && l.offset > 0.0),
                             ..widget_canvas
                         };
                         navigation.selection = animation.selection.unwrap_or(1.0);
@@ -1267,7 +1285,9 @@ impl Painter {
                         0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::STATUS_PILL_NEUTRAL => muted,
                         _ => ink,
                     };
-                    if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE) {
+                    if let Some(scroll) = s.scroll_labels.iter().find(|l| l.text == Some(index) && l.offset > 0.0) {
+                        scroll.draw(t, *r, text, &self.formats[*size], text_brush);
+                    } else if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE) {
                         t.clipped_tabular_text(text, &self.formats[*size], r, text_brush);
                     } else {
                         t.clipped_cached_text(text, &self.formats[*size], r, text_brush);

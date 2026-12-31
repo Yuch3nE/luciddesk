@@ -38,16 +38,18 @@ const SELECT_SETTING: u32 = WM_APP + 98;
 const CLASSIFICATION_KEY: u32 = WM_APP + 99;
 const REFRESH_SNAPSHOT: u32 = WM_APP + 100;
 const REFRESH_STARTUP: u32 = WM_APP + 105;
+
+// Keep test probes separate from production broadcasts such as i18n::CHANGED.
 #[cfg(test)]
-const INSPECT_STARTUP: u32 = WM_APP + 198;
+const INSPECT_STARTUP: u32 = WM_APP + 0x1000;
 #[cfg(test)]
-const SELECT_TEST_PAGE: u32 = WM_APP + 199;
+const SELECT_TEST_PAGE: u32 = WM_APP + 0x1001;
 #[cfg(test)]
-const INSPECT_SNAPSHOT_READS: u32 = WM_APP + 200;
+const INSPECT_SNAPSHOT_READS: u32 = WM_APP + 0x1002;
 #[cfg(test)]
-const INSPECT_PAGE: u32 = WM_APP + 201;
+const INSPECT_PAGE: u32 = WM_APP + 0x1003;
 #[cfg(test)]
-const INSPECT_REVEAL: u32 = WM_APP + 202;
+const INSPECT_REVEAL: u32 = WM_APP + 0x1004;
 
 pub(super) fn refresh_snapshot(hwnd: windows_sys::Win32::Foundation::HWND) {
     unsafe { PostMessageW(hwnd, REFRESH_SNAPSHOT, 0, 0); }
@@ -171,6 +173,17 @@ mod motions;
 mod preview;
 use components::{SettingsForm, Tokens};
 use controls::{Control, ControlKind, DestinationChange, SectionHeader, Slider, Style};
+
+#[derive(Clone, Copy)]
+struct ScrollLabel {
+    control: usize,
+    // None for the control's own label, Some for a separate description.
+    text: Option<usize>,
+    width: f32,
+    travel: f32,
+    offset: f32,
+}
+
 struct Scene {
     content_left: f32,
     content_top: f32,
@@ -188,6 +201,7 @@ struct Scene {
     text: Vec<(Rect, String, usize)>,
     // Text indices follow the final caption and scroll transforms.
     description_tips: Vec<(usize, String)>,
+    scroll_labels: Vec<ScrollLabel>,
     cards: Vec<Rect>,
     segment_tracks: Vec<SegmentTrack>,
     status_pills: Vec<(Rect, luciddesk_window::controls::BadgeTone)>,
@@ -240,6 +254,7 @@ impl Scene {
             scroll_offset: 0.0,
             text: Vec::new(),
             description_tips: Vec::new(),
+            scroll_labels: Vec::new(),
             cards: Vec::new(),
             segment_tracks: Vec::new(),
             status_pills: Vec::new(),
