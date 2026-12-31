@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.33.0](https://img.shields.io/badge/Version-0.33.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Version: 0.34.0](https://img.shields.io/badge/Version-0.34.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -53,18 +53,18 @@
 
 <a id="whats-new-in-0330"></a>
 
-## What’s new in 0.33.0
+## What’s new in 0.34.0
 
-- **Choose an update source.** Standalone builds check CNB and GitHub in parallel by default, preferring the newer stable release and then the faster response. You can also pick a source manually or copy each package’s SHA-256 from the website.
-- **Redesigned About page.** See your edition and desktop connection status in one place. Standalone builds also show when LucidDesk last checked for updates. Select **View release notes** to read the installed version’s notes offline.
-- **Liquid Glass material:** Refracts static or live wallpapers along panel edges with subtle glass highlights; with local text colors enabled, even a single filename adapts between black and white across bright and dark patches.
-- **Browser-style tab dragging:** Press and hold a tab until it lifts to reorder it, merge it into another panel, or detach it onto the desktop—with live preview and `Esc` to cancel anytime.
-- **New Windows 11 file context menus:** Keeps Cut, Copy, and everyday actions right beside the pointer across desktop panels, folder panels, and search results, shifting the action bar to the bottom when opening upward and supporting app submenus like OneDrive.
-- **Per-panel settings & expand on hover:** Override material, theme, view, or scale per panel while keeping other options synced with global defaults; enable **Expand on hover** to peek inside collapsed panels.
-- **Follow wallpaper & custom accent color:** Adapt panels alone to your wallpaper’s brightness (while Settings and standard menus follow Windows), or switch the entire app together with your own accent color.
-- **Performance and compatibility.** LucidDesk uses less memory and opens file menus faster after idle periods. Restoring Settings no longer flashes the old background, and panels stay visible when you show the desktop on Windows 10.
+- **Organize desktop icons.** Manage rules in Settings, test them against your icons, then preview the whole batch with **Organize now**. New icons are picked up sooner after Explorer refreshes the desktop.
+- **Return icons to their original spots.** With Windows auto arrange off, LucidDesk remembers positions across restarts and display layouts. Occupied spots stay untouched. Drag an icon out of a panel to choose a new spot.
+- **Customize each panel.** Override individual settings such as icon size, shortcut arrows, theme and material. Other options can still follow the global defaults. Hover over a collapsed panel to peek inside.
+- **Rearrange tabs.** Press and hold a tab to lift it, then reorder it, move it to another panel or drop it on the desktop to create a separate panel.
+- **Windows 11 file menus.** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
+- **Liquid Glass and wallpaper themes.** Refract static or live wallpaper along panel edges. Text can change color across a single filename to stay readable.
+- **Show desktop.** Fixes address a crash when minimizing Settings and panels appearing above restored apps after pressing `Win + D` twice.
+- **Standalone updates.** LucidDesk checks GitHub and CNB in parallel and prefers the newer stable release. You can also choose either source manually.
 
-Full release notes: [0.33.0 Changelog](CHANGELOG.en.md#0330--2026-12-30)
+[Read the full 0.34.0 changelog](CHANGELOG.en.md#0340--2026-12-31)
 
 <a id="getting-started"></a>
 

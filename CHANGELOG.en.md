@@ -2,11 +2,19 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.33.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.34.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.33.0 · 2026-12-30
+## 0.34.0 · 2026-12-31
+
+### Desktop icons and `Win + D`
+
+- With Windows auto arrange off, LucidDesk remembers where icons were before you collected them. Returning icons from the menu or quitting the app restores them to available spots, even after a restart. Each display layout has its own positions.
+- Drag icons back to the desktop to choose where they land. LucidDesk keeps the group’s spacing where possible and leaves other icons in place. With auto arrange on, Windows controls the order.
+- Fix an issue where deleting files just after returning them could leave stale desktop icons. A file that is already gone no longer holds up the rest of a batch once its deletion is confirmed.
+- Fix a crash when `Win + D` minimizes Settings. On Windows 10 and 11, pressing the shortcut twice in quick succession could also leave panels in front of restored apps.
+- Fix search panel flicker and missing menu icons on Windows 10.
 
 ### New Windows 11 file context menus
 
@@ -22,6 +30,8 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Open **… → Settings for this panel** to change its layout, view, theme, or material. For example, give a folder panel a solid background while keeping it in sync with the global light or dark theme. You can also right-click a tab to configure its panel.
 - The view, icon size, arrangement and visible columns can each follow global settings. Increase the icon size in one panel while keeping its view and arrangement in sync with the others.
 - Turn off **Show background** under **Settings for this panel → Theme & materials** to see the desktop directly behind your icons. Select **Use global** for a single setting or **Reset this panel** to restore the panel defaults.
+- Add **Show shortcut arrows** to identify Windows shortcuts in panels and search results. Arrows are off by default. Enable them globally or for individual panels.
+- In free placement mode, new icons fill gaps without disturbing overlapping icons. Dragging a group into a panel keeps the icons near the drop point and preserves their spacing where possible.
 - Added **Expand on hover**. Move the pointer over a manually collapsed panel to peek inside. It collapses again when you move the pointer away.
 
 ### Drag tabs to rearrange, group or separate panels
@@ -52,6 +62,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 ### Background search updates and backups for larger workspaces
 
 - **Everything search** checks results in the background while you keep using the list. Only changes to the entries trigger a list update. If only the total changes, the count at the bottom updates on its own. This requires Everything 1.5 with change notifications. Press `F5` with Everything 1.4.1 or versions without notifications.
+- The redesigned **Backup and restore** page makes it easier to browse backup history and select a copy to restore.
 - Backups no longer have a fixed file size limit. A restore stops if LucidDesk cannot save a snapshot first. A failed export preserves the existing copy.
 
 ### Software updates and downloads
@@ -68,14 +79,15 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Icons, list rows and search results now use consistent selection highlights. It’s easier to tell selected items from items under the pointer in light mode.
 - In narrow Settings windows, long descriptions end in an ellipsis so buttons and switches stay on the same row. Hover over the description to read it in full.
 - Icons align more consistently in menus, dialogs and lists. Thumbnails and drag previews stay centered and keep their original proportions.
-- Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
+- Fix double-clicks opening the wrong file after scrolling. Folder panels refresh faster and remember the scroll position when you return from a subfolder.
 - Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
 
 ### Automatic classification and desktop organization
 
+- Manage rules directly in **Settings → Automatic classification**. **Organize now** opens a separate preview for existing icons. Review proposed changes by group and undo the last batch if needed.
 - Select **Test rule** before saving to see how many icons would be grouped, a few examples and how many earlier rules already cover. Testing leaves your desktop unchanged.
 - New templates cover videos, audio, and apps and installers. Groups with identical names now show their IDs, and the editor removes duplicate extensions.
-- Matching and grouping large batches of icons is faster. LucidDesk also skips redundant checks when the desktop stays the same.
+- New icons are picked up sooner after Explorer refreshes the desktop. Matching rules and placing icons in large batches is faster.
 
 ### Performance and compatibility
 
@@ -83,7 +95,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Windows 11 file context menus open faster after a period of inactivity.
 - Fixed an issue that prevented context menus from opening for files in some folders and improved support for long paths.
 - Fixed a brief flash of the old background when restoring Settings and a resource leak when repeatedly opening Settings with software rendering.
-- Fixed an issue on Windows 10 where other windows could cover panels and the search box after pressing **Win+D** to show the desktop.
+- Reduce memory usage when dragging a large selection. Fix a crash that could occur when quitting while a menu was fading out.
 
 ### Organizing your desktop with an AI assistant
 
@@ -95,6 +107,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Upgrades preserve the columns shown in folder panels. If migration fails, LucidDesk rolls the workspace back to its previous state.
 - When an older workspace or backup lacks inheritance settings, LucidDesk compares the view, icon size, arrangement and visible columns with their previous global values. Matching settings stay in sync. Other values stay fixed. Choose **Use global** to resume syncing any setting.
 - The former **Follow panel** menu option maps to **Standard**. Existing **Immersive** selections are preserved.
+- Older versions did not save desktop positions. LucidDesk starts recording them when it first collects each icon after the upgrade.
 
 ## 0.30.2 · 2026-12-20
 

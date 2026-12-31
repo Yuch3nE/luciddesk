@@ -21,6 +21,9 @@
 | 双击隐藏、恢复闪烁或过滤异常 | [Hook 验证](hook-validation.md)、[过滤回归](hybrid-desktop.md#过滤回归)、[绘图与绑定](rendering.md) |
 | 通知丢失、长期加载或工作线程退出 | [后台调度](event-driven-runtime.md) → [验证入口](validation.md#异步通知与线程退出回归) → [验证历史](validation-history.md) |
 | 图标收纳、释放或 Explorer 恢复 | [成员过滤](hybrid-desktop.md) → [选择与刷新时序](selection-latency.md) → [后台调度](event-driven-runtime.md) |
+| 图标归位、重启或切换显示器后的位置 | [成员与坐标恢复](hybrid-desktop.md#成员与坐标恢复) → [桌面图标原位](storage.md#桌面图标原位) |
+| 自动分类规则与新图标响应时间 | [自动分类与试匹配](../desktop-classification.md) → [后台审计](hybrid-desktop.md#通知后台审计与过时结果) → [调度条件](event-driven-runtime.md#各类工作的触发方式) |
+| Win+D 后面板层级或搜索框焦点异常 | [窗口归位](pane-drag-order.md#owner-重排与菜单) → [搜索输入框](pane-drag-order.md#搜索输入框的跟随规则) |
 | 菜单、重命名、选择或焦点异常 | [菜单与重命名](pane-item-rename.md) → [面板层级](pane-drag-order.md) → [选择时序](selection-latency.md) |
 | CLI、Agent 或 Skill | [CLI 接口设计](cli-agent.md) → [用户命令指南](../cli.md) → [Pane 模块边界](pane-structure.md) |
 | 绘制、材质、首帧或资源占用 | [绘图与绑定](rendering.md) → [背景材质](mica-materials.md) → [内存管理](memory-optimization.md) |

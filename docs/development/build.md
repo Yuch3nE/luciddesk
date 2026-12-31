@@ -232,7 +232,9 @@ cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml -
 
 Build CI 在推送标签或手动启动时运行。普通分支推送和 PR 不触发。手动构建仅上传 Actions 附件，不发布 Release。发布标签支持 `<版本>` 和 `v<版本>`（例如 `0.14.0` 或 `v0.14.0`）。公开仓库 `Yuch3nE/luciddesk` 核对标签与应用 Cargo 版本，完成检查与普通包、便携包及安装包打包，再发布对应 GitHub Release；其他标签会在版本校验阶段报错。同步本地仓库时需要一并同步标签；已触发的运行可在 Actions 页面重新运行。
 
-CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `.sha256` 和 `version.json`，共七个附件。Release 正文先说明文件用途，再列出中英文更新记录。更新器和官网仍识别历史普通 ZIP 名称，同一版本只能保留一套普通 ZIP 及其校验文件。发布任务先验证校验值；正文从标签对应源码中的 `CHANGELOG.md` 和 `CHANGELOG.en.md` 分别提取匹配版本章节，按中文、英文顺序合并，中间使用分隔线，不添加语言大标题，只显示一次版本标题与日期。新增功能和问题修复分别放在 `feat`、`fix` 分类下，更新说明聚焦应用行为；保留完整内容，并将相对链接转换为该标签下的 GitHub 链接。任一语言的章节缺失、重复或为空时中止发布；构建阶段会运行双语提取测试。重跑时同步更新正文与同名附件。发布权限仅授予独立的 Release 任务。
+CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `.sha256` 和 `version.json`，共七个附件。发布前先验证三份校验文件。重跑时同步更新正文与同名附件。发布权限仅授予独立的 Release 任务。
+
+`tools/release/release-notes.py` 读取已发布的正式版列表，跳过草稿、预发布版和当前或更高版本。正文先说明各文件用途，再列出上一正式版至当前标签的变更和完整差异链接。两份 Changelog 在该范围内的版本列表必须一致，且都要能找到上一正式版。各版本按中文、英文顺序呈现，保留主题分组和升级提示，相对链接指向当前标签。编写和验证步骤见[用户更新日志规范](changelog-authoring.md)。
 
 推送到 `main` 的更新记录或生成器改动会触发 `Sync release notes`，只同步当前应用版本已存在的 Release 正文，支持带或不带 `v` 的标签。这个任务不编译程序，不创建或移动标签，也不替换附件；修改旧版本说明时需同步对应版本的 Release 正文。
 

@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.33.0](https://img.shields.io/badge/Version-0.33.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
+[![Version: 0.34.0](https://img.shields.io/badge/Version-0.34.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -53,18 +53,18 @@
 
 <a id="0330-版本亮点"></a>
 
-## 0.33.0 版本亮点
+## 0.34.0 版本亮点
 
-- **独立发行版支持自动选线**。默认同时检查 CNB 和 GitHub，优先选择较新的正式版，同版本选响应更快的线路。也可手动指定来源，在官网查看或复制每个安装包的 SHA-256。
-- **新版「关于」页**集中显示安装类型和桌面连接状态。独立发行版还会显示上次检查时间。点击「查看更新内容」即可离线阅读当前版本的更新日志。
-- **液态玻璃材质**：拖动面板时实时折射静态或动态壁纸并呈现边缘微光；开启逐项自动选色后，同一行文件名也能按背景明暗自动切换黑白字色。
-- **浏览器式标签页拖拽**：长按标签浮起即可左右排序、合并进其他面板或拖出拆分为独立面板，松手前实时预览，按 `Esc` 随时取消。
-- **全新 Windows 11 文件右键菜单**：在桌面面板、文件夹面板与搜索结果中右键文件，常用操作紧贴指针，向上展开时自动移至底部，并支持 OneDrive 等应用子菜单。
-- **单面板独立设置与悬停展开**：每个面板可单独覆盖材质、主题、视图与缩放，其余选项继续跟随全局；开启 **悬停展开** 后，鼠标移入收起面板即可临时查看。
-- **主题跟随壁纸与自定义主题色**：可仅让面板随壁纸切换深浅（设置与标准菜单仍跟随 Windows），或让整个应用联动切换，并支持自定义主题色。
-- **降低常驻内存占用**，缩短闲置后打开文件右键菜单的等待时间，修复设置窗口还原时背景跳变和 Windows 10 显示桌面后面板被遮挡的问题。
+- **自动分类与一键整理**。在设置里管理规则，保存前先试匹配，再用「一键整理」预览整批结果。资源管理器批量刷新后，新图标也能更快归组。
+- **桌面图标原位恢复**。关闭 Windows 自动排列后，重启应用或切换显示器布局，仍可按对应布局找回空闲原位。直接拖出面板时，优先落在松手处。
+- **单独设置每个面板**。图标大小、快捷方式箭头、主题和材质都能单独调整，其余选项继续跟随全局。开启悬停展开后，移入收起的面板即可临时查看内容。
+- **长按拖动标签页**。等标签浮起后，可以左右排序、移到其他面板，或拖到桌面拆成独立面板。
+- **Windows 11 文件右键菜单**。在面板和搜索结果中，剪切、复制等常用操作紧靠指针。按住 `Shift` 右键单击可直接打开经典菜单。
+- **液态玻璃与壁纸主题**。面板边缘可折射静态或动态壁纸，文件名横跨明暗分界时，文字也能分段切换黑白颜色。
+- **显示桌面更稳定**。修复了设置窗口最小化时可能崩溃，以及连按 `Win + D` 后面板可能挡住已还原应用的问题。
+- **独立发行版自动选线**。同时检查 GitHub 和 CNB，优先选择较新的正式版，也可手动指定来源。
 
-查看完整变更：[0.33.0 更新日志](CHANGELOG.md#0330--2026-12-30)
+[查看 0.34.0 完整更新日志](CHANGELOG.md#0340--2026-12-31)
 
 <a id="开始使用"></a>
 

@@ -1,4 +1,4 @@
-<!-- manual-version: 0.33.0 -->
+<!-- manual-version: 0.34.0 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.33.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.34.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.
@@ -17,7 +17,7 @@ For LucidDesk 0.33.0. Requires **Windows 10 1809 (build 17763), x64, or later**.
 
 Closing Settings does not exit the app. Use **Exit LucidDesk** in the tray menu to quit. Need to install it first? See [installation and updates](installer.md).
 
-With **Auto arrange icons** turned off on the Windows desktop, LucidDesk remembers where each icon was before it entered a panel. When you quit or use the menu to return an icon, LucidDesk tries its original spot, even after a restart, provided the display layout, scaling, and icon settings still match. If another icon occupies that spot, it stays put. Dragging an icon back to the desktop uses the drop location. With auto arrange on, Windows controls the order.
+With **Auto arrange icons** turned off on the Windows desktop, LucidDesk remembers where each icon was before it entered a panel. LucidDesk saves positions separately for each display layout. After a restart or when you reconnect a monitor, quitting the app or returning an icon from the menu restores it to its original spot if the layout, scaling, icon size and spacing match and the spot is free. If another icon occupies that spot, it stays put. Dragging an icon back to the desktop uses the drop location. With auto arrange on, Windows controls the order.
 
 Earlier versions did not save desktop coordinates. After an upgrade, LucidDesk starts with the desktop positions it sees when it first collects those icons.
 
