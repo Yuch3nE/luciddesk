@@ -2515,6 +2515,7 @@ pub mod Windows {
                 pub const EVENT_OBJECT_NAMECHANGE: u32 = 32780;
                 pub const EVENT_OBJECT_PARENTCHANGE: u32 = 32783;
                 pub const EVENT_OBJECT_REORDER: u32 = 32772;
+                pub const EVENT_OBJECT_SHOW: u32 = 32770;
                 pub const EVENT_SYSTEM_FOREGROUND: u32 = 3;
                 pub const EVENT_SYSTEM_MINIMIZEEND: u32 = 23;
                 pub const EVENT_SYSTEM_MINIMIZESTART: u32 = 22;

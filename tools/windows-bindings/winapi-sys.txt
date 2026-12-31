@@ -786,6 +786,7 @@ Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_DESTROY
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_NAMECHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_PARENTCHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_REORDER
+Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_SHOW
 Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_FOREGROUND
 Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_MINIMIZEEND
 Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_MINIMIZESTART
