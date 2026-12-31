@@ -42,7 +42,9 @@ Open **… → Panel settings** to customize the current panel. A value you choo
 - For **dropdowns and segmented buttons**, select **Use global**. The current global value appears next to the setting name.
 - For **switches, sliders, and checkbox groups**, a gray **Use global** label means the setting follows the global value. After you make a change, click the **Use global** button with the reset icon to restore that setting.
 
-Choose **Restore default panel settings** and confirm to restore local layout and appearance settings to defaults. In a tab group, this also restores global values for tab style, tab alignment, and expand on hover.
+If a description or the reset button label is cut off, hover over the text or press `Tab` to focus the control. The text scrolls horizontally. With system animations off, hover to see the full text or use `←` and `→` to read it in sections. `Home` and `End` jump to the beginning and end. On sliders, these keys still adjust the value.
+
+Choose **Restore default panel settings** and confirm to reset the panel’s layout and appearance. In a tab group, tab style, tab alignment, and expand on hover also go back to following the global settings.
 
 | Group | Page | Options |
 | --- | --- | --- |
@@ -77,20 +79,20 @@ Manage classification rules directly under **Settings → Automatic classificati
 2. **Organize existing icons:** Click **Organize now** in **Settings → Automatic classification** or choose **Organize now** from the tray menu to open the dedicated preview window and scan unassigned desktop icons:
    - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (temporary download or program lock files, .tmp files idle for less than 60 seconds, virtual system icons, or no matching rule). Use **Manage rules** in the footer to jump back to Settings.
    - If you edit rules while a preview is open, a banner prompts you to click **Refresh preview**. If desktop items change before applying, LucidDesk refreshes the preview with a diff and asks you to confirm.
-   - After applying, click **Undo last organization** anytime to revert.
+   - Use **Undo last organization** once to undo the latest successful batch before reloading the workspace or quitting LucidDesk. Icons that have since been moved, replaced, or deleted are skipped.
 3. **Automatically organize new icons:** Turn on **Automatically organize new icons** to classify newly added desktop icons automatically; existing icons remain managed via **Organize now**.
 
 ### Find or hide panels
 
-- Click the tray icon or right-click and choose **Show panels** to bring the panels to the front. Under **Settings → General → Desktop actions**, turn on **Enable global shortcut** to use `Ctrl + Shift + D` by default.
+- Click the tray icon or right-click and choose **Show all panels** to bring the panels to the front. Under **Settings → General → Desktop actions**, turn on **Enable global shortcut** to use `Ctrl + Shift + D` by default.
   This brings panels forward temporarily. When you switch apps, ordinary panels return to the desktop. To keep a panel above other windows, toggle **Always on top** in that panel’s **…** menu. Tabs in the same window share this setting. Turning it off leaves other windows unchanged. Exiting the Windows snipping overlay (`Win + Shift + S`) also leaves the setting intact.
-- **Double-click to hide icons and panels:** Enable under **Settings → General → Desktop actions**. Double-click empty desktop space to hide all icons and panels; double-click again or click the tray icon to restore them.
+- **Double-click to hide icons and panels:** Enable under **Settings → General → Desktop actions**. Double-click empty desktop space to hide desktop icons and panels. Double-click again, click the tray icon, or choose **Show hidden panels** from the tray menu to restore them.
 
 ## Tabs
 
 Combine related desktop panels into one window and switch between them using tabs.
 
-- **Create:** Choose **New panel tab** from the panel menu or press `Ctrl + T`.
+- Choose **New tab** from the panel menu or press `Ctrl + T` to create a tab.
 - **Move the whole panel** by dragging its header or a tab immediately. To merge the entire group, drag it onto another desktop panel’s header and release when the merge preview appears.
 - **Move one tab** by holding the left mouse button on it for 0.3 seconds. When the tab lifts, drag sideways and release as soon as the neighboring tab starts sliding aside. Drag outside the header to see a temporary panel showing that tab’s contents. Drag back to keep reordering, release over another desktop panel’s header to move the tab there, or release on the desktop to detach it. Press `Esc` to cancel. Locked panels allow reordering within the same panel.
 - You can also right-click a tab and choose **Detach as panel**.
@@ -99,7 +101,7 @@ Combine related desktop panels into one window and switch between them using tab
 Under **Settings → Panel layout → Tab style**, choose **Tab** for a short underline that matches the current title color by default. Turn on **Use accent color for tab underlines** to use the Windows or custom accent color on every panel with the **Tab** style. The **Button** style keeps its neutral, translucent rounded background. Both styles support the same alignment options.
 
 Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default) or **Left aligned**:
-- **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.
+- **Left aligned** sizes each tab to fit its title and keeps the collapse and menu buttons visible. Wider tabs shrink first when space is tight. Hover over a shortened title to see the full name.
 - **Fill:** Keeps the active tab visible on overflow; switch other tabs via the context menu or keyboard shortcuts.
 
 Under **Panel settings → Panel layout → Tabs**, you can set either option independently. For example, choose **Button** and leave alignment on **Use global**.
@@ -143,13 +145,13 @@ Try `ext:pdf` for PDFs or `folder:` for folders. If no results appear, confirm E
 
 If you just started the preview app, select **Refresh**. You can use it as soon as the status says it is running. Version details may appear later. With preview enabled, LucidDesk keeps your current selection if the new app is unavailable.
 
-Choose a shortcut that does not conflict with Show all panels, file commands, or search commands. If a saved shortcut conflicts, LucidDesk uses `Space` for the session and leaves the configuration file unchanged at startup.
+Choose a shortcut that does not conflict with **Show all panels**, file commands, or search commands. If a saved shortcut conflicts, LucidDesk uses `Space` for the session and leaves the configuration file unchanged at startup.
 
 > Everything and preview tools are not bundled with LucidDesk and are off by default. Check each tool’s own OS requirements (such as [PowerToys](https://learn.microsoft.com/windows/powertoys/install)), as LucidDesk’s Windows 10 1809 minimum does not guarantee third-party compatibility.
 
 ## Theme, materials and appearance
 
-Configure theme, rendering mode, and window material in **Settings → Theme & materials**, and fine-tune outer corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
+Choose the theme, window material, context menu style, and text readability in **Settings → Theme & materials**. Adjust corner radius, borders, tabs, **Color emoji**, and snapping in **Settings → Panel layout**. Mica and Mica Alt require Windows 11.
 
 New workspaces follow Windows for both **Theme** and **Accent color**, using **Acrylic** as the default material. Choose **Custom** under **Accent color** to tint switches and selection indicators; turn on **Use accent color for tab underlines** in **Panel layout** to apply it to tab underlines as well.
 
@@ -164,9 +166,9 @@ With **Follow wallpaper** active, LucidDesk measures the visible primary-display
 ### Materials, rendering mode & snapping
 
 - **Solid color:** Pick a preset or fine-tune RGB / HEX values and panel opacity; click **Restore default color** to restore the default color and opacity.
-- **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are saved independently and default to on—live wallpaper takes priority, falling back to static wallpaper if capture cannot start, or keeping the translucent tint and edge highlights if neither is available. Live refraction supports Wallpaper Engine and selected Lively players (the captured layer may include desktop icons or a Windows capture border; turn off **Live wallpaper refraction** to refract static wallpaper only).
+- **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are independent and both default to on. With both enabled, the panel uses static wallpaper only when there is no live capture stream. If no image is available, the translucent tint and edge highlights remain. Live refraction supports Wallpaper Engine and selected Lively players. The captured image may include desktop icons or a Windows capture border. Turn off **Live wallpaper refraction** to use only the static wallpaper.
 - **Acrylic & Mica:** Adjust **Effect strength** (centered is default); Mica Alt uses a fixed effect. Effect strength applies to panels, the search box, and the material preview, while Settings and dialogs keep their own default strength (or the theme background in solid mode).
-- **Rendering mode:** **Custom rendering** (default) lets you adjust outer corner radius and border visibility (no system shadows). **System rendering** uses native Windows shadows with **Square corners**, **Small corners**, or **Standard corners**.
+- **Custom rendering** is the default. It lets you adjust the corner radius and has no system shadows. On Windows 11, you can switch all panels to **System rendering** under **Settings → Theme & materials → Rendering mode** for native shadows. Then choose **Square corners**, **Small corners**, or **Standard corners** under **Panel layout → Corner style**. **Show border** is available in both modes.
 - **Edge snapping & snap gap:** When snapping is enabled, configure the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for flush alignment).
 
 ### Context menu style
@@ -180,7 +182,9 @@ When upgrading or restoring a backup, the legacy Follow panel option resets to *
 
 ### Panel text and shadows
 
-Under **Theme & materials** for all panels or an individual panel, both **Panel text** wallpaper options estimate the background using the panel theme, material, strength and wallpaper colors. They target a contrast ratio of 4.5:1 for normal text. If only one text color meets the target, it takes priority. If both do, keeping the current color reduces flicker. File dates, sizes, inactive tabs and search result paths can become more opaque to improve readability.
+Set **Panel text** defaults in **Settings → Theme & materials**. To adjust a desktop or folder panel individually, open **Panel settings → Title & text**. For a search panel, open **Text readability**.
+
+Both automatic text color options estimate the background using the panel theme, material, strength and wallpaper colors. They target a contrast ratio of 4.5:1 for normal text. If only one text color meets the target, it takes priority. If both do, keeping the current color reduces flicker. File dates, sizes, inactive tabs and search result paths can become more opaque to improve readability.
 
 - **Auto · Panel** chooses one text color for the whole panel. If some areas remain hard to read on a mixed background, try the local option.
 - **Auto · Local** chooses colors independently for titles, tabs, file names and buttons. A label crossing a distinct boundary can use black text on the bright side and white text on the dark side. Labels over dense stripes and individual button icons keep a single color.
@@ -223,7 +227,7 @@ Search and choose a font supporting the active language in **Settings → Fonts*
 
 ### Common switches
 
-After sign-in, LucidDesk connects to the Windows desktop automatically. If Explorer is still starting, LucidDesk retries silently for the first 30 seconds. If the desktop is busy, the component fails to connect or icon synchronization breaks, a warning appears once. Retries continue after you close the warning. Folder panels and search remain available.
+LucidDesk connects to the Windows desktop when it starts. If Explorer is still starting, LucidDesk retries silently for the first 30 seconds. If the desktop is busy, the component fails to connect or icon synchronization breaks, a warning appears once. Retries continue after you close the warning. Folder panels and search remain available.
 
 A mention of **Stardock Fences** means Explorer has loaded its desktop component. The cause of the failure is still unknown. If the problem persists, pause desktop icon management in other apps and choose **Settings → About → Status → Reconnect**.
 
@@ -233,7 +237,7 @@ A mention of **Stardock Fences** means Explorer has loaded its desktop component
   - When switching installations, EXE and ZIP builds only take over entries that use the standard startup command. The Windows enabled or disabled state is preserved. Renamed portable copies must have verifiable version information on a local drive. Custom commands and unrecognized entries are left untouched.
   - If LucidDesk can confirm the startup path but cannot read the Windows startup state, the switch is temporarily unavailable. Check Windows Startup Apps, then return to **General**.
 - **Windows 11-style context menu** is available on Windows 11 under **Settings → Panel layout**. Desktop panels, folder panels and search results use the same compact menu for items. Choose **Show more options** to open the classic menu, or turn off this setting to open it directly next time.
-- Classic file menus and their submenus use the panel’s theme. When the panel follows the system, the menu uses the Windows app theme. Windows high contrast takes priority.
+- Classic file menus and their submenus use the app theme even when a panel has its own theme. When LucidDesk follows the system, these menus use the Windows app theme. Windows high contrast takes priority.
 - Hold **Shift** and right-click an item to open its classic menu with any available extended commands. For files selected across folders, the menu offers only the Cut, Copy and Delete actions supported by every item.
 
 If an option is missing, verify your version and OS details in **Settings → About**.
@@ -253,7 +257,7 @@ Open **Settings → Backup & restore** to check backup status. Click **Back up n
 3. Verify your panels and folder paths. To use search or file preview, make sure the corresponding app is running.
 4. To revert, click **Undo this restore…** near the top of **Backup & restore**, or restore the corresponding **Pre-restore** snapshot from history.
 
-> **Note:** Restoring replaces current settings and layouts without merging. Backups include settings and panel layouts only—not your original files, individual plugin settings, or external tools.
+> **Restoring replaces your current workspace and main configuration without merging them.** Backups exclude your files, external tools, plugin settings, and which plugins are enabled. To move your plugin settings, copy the `plugins` folder from your data directory separately.
 
 Editing settings while a restore is being prepared cancels that restore; stop editing and select the backup again. When exporting, choose a new filename—you cannot overwrite the active database or use `workspace.db` or `config.toml`.
 
@@ -311,11 +315,11 @@ Good practices:
 - **Review diffs:** If a preview summary is truncated or mentions additional changes, ask the agent to inspect the full diff before confirming. The CLI also supports read-only organization previews, search status checks, and paginated reads of folders and search results.
 - **Concurrency & timeouts:** If a preview reports waiting for a save or another backup task, wait per the returned guidance and preview again. If a submission times out, check its receipt before retrying to avoid duplicate actions.
 - **Backup commands:** The CLI can list, create, export, and restore backups (exports never overwrite existing files; restores save a pre-restore snapshot first). See the [CLI guide](cli.md#english-quick-start), or use **Backup & restore** directly.
-- **Privacy:** External agents may receive queried filenames, paths, and layout details—choose a provider matching your privacy needs. Turning off **Allow CLI and Agent control** blocks future connections without undoing submitted changes.
+- External agents may receive filenames, paths, and layout details in query results. Choose a provider that meets your privacy needs. Turning off **Allow CLI and Agent control** blocks further requests to the running app, including receipt queries. It does not cancel work you already submitted.
 
 ## Keyboard and file operations
 
-Click a panel to focus it first. Common shortcuts:
+Click a desktop or folder panel to focus it before using these shortcuts. Search results also support opening, previewing, refreshing, selecting all, copying, cutting, and deleting. The results list does not support renaming with `F2` or pasting files with `Ctrl + V`.
 
 | Shortcut | Action |
 | --- | --- |

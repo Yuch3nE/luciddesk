@@ -18,9 +18,9 @@
 
 默认的 **自动** 会比较 CNB 和 GitHub 的版本及响应速度。需要固定下载来源时，可在 **更新来源** 中选择其中一项。详见[更新来源和校验说明](usage.md#检查更新)。
 
-手动更新时，先从托盘退出 LucidDesk，再运行新版的同格式安装包并沿用原安装范围。MSI 使用原 MSI 渠道升级。启动后检查版本、面板和文件夹路径。
+手动更新时，先从托盘退出 LucidDesk，再运行新版的同格式安装包并沿用原安装范围。MSI 请使用新版 `.msi` 升级。应用内安装流程只识别有对应 Inno Setup 安装记录的 EXE 安装版及两种 ZIP。启动后检查版本、面板和文件夹路径。
 
-普通 ZIP 和便携 ZIP 请使用与当前版本相同的发行格式。更新器在后台启动，准备阶段可以取消。若出现空间不足或同名文件冲突，请参照[普通 ZIP](package.md#更新)或[便携版](portable.md#更新)处理。
+普通 ZIP 和便携 ZIP 请使用与当前版本相同的发行格式。更新器在后台启动，准备阶段可以取消。若出现空间不足或同名文件冲突，请参照[普通 ZIP](https://github.com/Yuch3nE/luciddesk/blob/main/docs/package.md#更新)或[便携版](portable.md#更新)处理。
 
 ## EXE 安装包
 
@@ -68,13 +68,13 @@ msiexec.exe /i "LucidDesk-<版本>-windows-x64.msi" INSTALLFOLDER="D:\Apps\Lucid
 
 ## CLI 与 Agent Skill
 
-主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。使用同一版本的主程序、CLI 和 Skill；更新时一起替换，不要混用。
+主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。主程序和 CLI 使用同一应用版本，Skill 单独编号。更新时请使用同一发行包中的配套文件。
 
 不使用 Agent 或脚本时，无需配置 CLI。需要连接 Agent 时，在“设置 → 通用 → 自动化”复制 Skill 安装提示词，交给你使用的 Agent；复制不会自动安装或授权整理。安装器不会修改 Agent 的目录或系统 PATH。
 
-在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 `cli.md` 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。
+在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 [CLI 指南](cli.md) 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。
 
 
 ## EXE 安装内容
 
-EXE 安装包采用明确的文件清单，包含主程序、桌面 DLL、CLI、Agent Skill、CLI 指南、协议、许可证、构建信息和安装标记。品牌说明、便携版指南、更新日志及图标刷新脚本保留在源码或 ZIP 包中，不再安装到程序目录。升级旧安装时不主动删除用户目录内已有的同名文档。
+EXE 安装包按清单安装主程序、桌面 DLL、`updater.exe`、CLI、Agent Skill、CLI 指南、`protocol.schema.json`、许可证、构建信息和 `installed` 标记。品牌说明、便携版指南、更新日志及图标刷新脚本保留在源码或 ZIP 包中，不再安装到程序目录。升级旧安装时不主动删除用户目录内已有的同名文档。

@@ -42,7 +42,7 @@ flowchart TD
 
 运行时区分三个状态：`Ready` 允许能力查询和调用，`Disabled` 保留清单并阻止调用，`Faulted` 保留清单和错误并阻止调用。用户的启用偏好与运行状态分别保存：启用偏好为真不代表配置加载成功，`supports` 只返回可用能力。
 
-发现阶段仅调用入口和 `manifest`，不打开配置。随后应用启停策略，只有启用的插件才接收 `config_open`。配置错误会尝试 `shutdown`，只将该插件置为 `Faulted`，不会让应用初始化失败，也不会妨碍其他插件。配置错误和原始 DLL 路径可通过 `installed` 的快照查看；开发中的插件页显示其错误。修复配置后可禁用再启用，或重新加载应用配置；清理失败时，必须先成功重试清理，才能再次打开配置。
+发现阶段仅调用入口和 `manifest`，不打开配置。随后应用启停策略，只有启用、声明 `config.v1` 且宿主已提供配置目录的插件才接收 `config_open`。配置错误会尝试 `shutdown`，只将该插件置为 `Faulted`，不会让应用初始化失败，也不会妨碍其他插件。`Runtime::installed()` 和应用层的 `plugins::snapshots()` 提供配置错误和 DLL 路径，`plugins::installed()` 只返回清单。修复配置后可禁用再启用，或重新加载应用配置；清理失败时，必须先成功重试清理，才能再次打开配置。
 
 重新加载配置时，已打开配置的插件先接收 `shutdown`，成功后才再次接收 `config_open`；切换配置根目录也遵循该顺序。清理失败时保留错误状态并阻止新配置打开，重试成功后再恢复；其他插件仍可独立调用。
 
@@ -108,7 +108,7 @@ ABI 不匹配时入口返回空指针。新增不兼容 ABI 时升级 ABI 常量
 - 一次调用必须在返回之前同步调用 `reply` **恰好一次**，即使响应只是 `null`。回调不能在后台线程或调用返回后执行。
 - 返回 `0` 表示成功，响应是操作定义的 JSON 值。
 - 返回 `-1` 表示失败，响应固定为 `{"code":"...","message":"..."}`。其他返回码属于协议错误。
-- 请求内存属于宿主，只能在调用期间读取。响应内存属于插件，宿主在回调期间复制；插件可在回调返回后释放它。谁分配谁释放。
+- 请求内存属于宿主，只能在调用期间读取。响应内存属于插件，宿主在同步回调中将其解析为自己的 JSON 值，插件可在回调返回后释放响应缓冲区。谁分配谁释放。
 - `user` 是宿主的不透明回调状态，插件只能原样传回，不得解引用或保留。
 - 宿主在请求中写入当前 `language`；能力操作可增加 `font`、主题、尺寸或业务参数。请求必须是 JSON 对象，包含非空字符串 `op`；不符合时返回 `BAD_REQUEST`。
 
@@ -126,7 +126,7 @@ SDK 提供 `serve_json`，负责解析、响应和捕获 Rust unwind；`call_jso
 
 ## 6. 主程序中的插件设置分组
 
-插件在清单中声明 `settings-page.v1`，即可在主程序设置窗口的“插件”分组中贡献一个设置页。分组位于软件自带设置项之后，先列出“插件管理”，再按已安装插件 ID 的稳定顺序列出可用设置页。未安装、禁用或初始化失败的插件不会贡献设置页；管理页保留其身份、状态与启停控制。
+插件在清单中声明 `settings-page.v1`，即可在主程序设置窗口的“插件”分组中贡献一个设置页。分组位于软件自带设置项之后，先列出“插件管理”，再按已安装插件 ID 的稳定顺序列出可用设置页。未安装、禁用或初始化失败的插件不会贡献设置页。管理页仍列出已发现但被禁用或配置失败的插件，可查看状态和切换启停。
 
 插件页面按字符串 ID 路由，不占用内置页面的数字编号。SDK 设置页示例 `example.settings` 与系统监控插件使用同一个通用宿主渲染器，无需为每个新插件增加布局代码。只有面板等业务能力仍需要对应适配器。插件数量较多时，导航组与右侧内容区分别滚动；滚轮、滚动条和键盘焦点均保持各自的可见范围。禁用当前插件或重新加载后其页面不可用时，设置窗口返回插件管理页。
 
@@ -159,8 +159,8 @@ SDK 提供 `serve_json`，负责解析、响应和捕获 Rust unwind；`call_jso
 
 | 操作 | 请求的主要字段 | 成功响应 |
 | --- | --- | --- |
-| `devices` | 无 | `{"devices":[network_devices,disk_devices,gpu_devices],"gpu_aliases":{...}}`；`devices` 三组依次为网络、磁盘、GPU 设备列表，每组每项为 `[id,name]`，`gpu_aliases` 是旧/别名 GPU ID 到规范 GPU ID 的映射对象 |
-| `inventory` | `devices: [network_devices,disk_devices,gpu_devices]`，可选 `gpu_aliases`（字符串键值对象，缺省为空映射） | `null`；更新主进程插件实例中的设备清单与 GPU 别名映射（`gpu::set_aliases`），不启动采样 |
+| `devices` | 无 | `{"devices":[[["net-id","Ethernet"]],[],[]],"gpu_aliases":{}}`；`devices` 三组依次为网络、磁盘、GPU 设备列表，每组每项为 `[id,name]`，`gpu_aliases` 是旧/别名 GPU ID 到规范 GPU ID 的映射对象 |
+| `inventory` | `devices`（与上一行同结构），可选 `gpu_aliases`（字符串键值对象，缺省为空映射） | `null`；更新主进程插件实例中的设备清单与 GPU 别名映射（`gpu::set_aliases`），不启动采样 |
 | `client_new` | 无 | 不透明 `u64` 客户端 ID |
 | `tick` | `id, visible, options` | 是否需要重绘的布尔值 |
 | `client_drop` | `id` | `null` |
@@ -171,7 +171,7 @@ SDK 提供 `serve_json`，负责解析、响应和捕获 Rust unwind；`call_jso
 
 `client_new`、`drawing_new` 及后续采样/绘图调用只在监控子进程执行。`client` 和 `drawing` 的 ID 仅在创建它们的进程中有效，不能跨进程使用、当作持久面板 ID 或保存到数据库。`bounds` 为 `[x,y,width,height]`，单位 DIP，内容区由宿主给定。`paint` 的 `context` 是借用的 `ID2D1DeviceContext*`；其他调用传空。宿主拥有 BeginDraw/EndDraw、目标、DPI 和窗口合成，插件只绘制内容，不调用 EndDraw、不保留目标，并配对恢复自己的 clip 状态。
 
-`options` 当前为：
+以下 `options` 示例表示已开启监控并显示全部指标。首次读取缺失的配置文件时，监控面板默认关闭。
 
 ```json
 {"enabled":true,"metrics":["Cpu","Memory","Gpu","Network","Disk"],"compact":false,"paused":false,"interval":1,"network":null,"disk":null,"gpu":null}
@@ -198,11 +198,12 @@ plugins::request("example.echo", serde_json::json!({"op":"echo","value":"hello"}
 本仓库的默认发行与可选监控构建：
 
 ```powershell
+./tools/ensure-inno.ps1
 ./tools/package.ps1 -Installer
 ./tools/package.ps1 -Plugins system-monitor
 ```
 
-第二条命令显式生成监控 DLL 并放入包内 `plugins`，清单记录其 SHA-256。插件源码统一放在 `plugins/<name>`，通用 SDK 留在 `crates`。新增插件添加 workspace member 和 `[package.metadata.luciddesk] plugin = "插件ID"` 后，可通过 `-Plugins` 选择；构建、打包和安装清单自动使用其 cdylib 产物。旧参数 `-SystemMonitorPlugin` 仍兼容。不要把示例 DLL 放进正式发行包。
+前两条命令准备 Inno Setup 并构建默认安装包。最后一条命令生成含监控 DLL 的 ZIP，若需同时生成安装包，再加 `-Installer`。DLL 位于包内 `plugins` 目录，清单记录其 SHA-256。插件源码统一放在 `plugins/<name>`，通用 SDK 留在 `crates`。新增插件添加 workspace member 和 `[package.metadata.luciddesk] plugin = "插件ID"` 后，可通过 `-Plugins` 选择；构建、打包和安装清单自动使用其 cdylib 产物。旧参数 `-SystemMonitorPlugin` 仍兼容。不要把示例 DLL 放进正式发行包。
 
 ## 9. 验证与排障
 
@@ -210,21 +211,11 @@ plugins::request("example.echo", serde_json::json!({"op":"echo","value":"hello"}
 ./tools/validation/test-plugins.ps1 -Offline
 ```
 
-真实宿主测试从**测试 EXE**旁的 `plugins` 目录加载 DLL，通常是目标目录的 `debug/deps/plugins`，不是仓库根目录。统一验证脚本会编译、部署测试 DLL，依次验证有插件和无插件，并恢复 DLL 及环境变量。手动开发可运行 `./tools/build-plugins.ps1`，默认部署到 `target/debug/plugins`。可设 `LUCIDDESK_TEST_MONITOR_PLUGIN=1` 断言监控插件实际加载，或设为 `0` 验证缺失/无效插件；设 `LUCIDDESK_TEST_EXAMPLE_PLUGIN=1` 运行独立示例发现与路由断言。
+测试从各自**测试 EXE 旁的 `plugins` 子目录**加载 DLL。应用和宿主库的测试程序可能位于不同目录。脚本通过 `cargo test --no-run --message-format=json-render-diagnostics` 查找 `profile.test` 为真的 `luciddesk`、`luciddesk_plugin_host` 构建产物，分别取 `executable` 的父目录，不假定固定的 Cargo 输出布局。
 
-最小示例的宿主集成测试可按以下步骤运行（在仓库根目录）：
+脚本默认使用 `target/plugin-tests`，也可用 `-TargetDirectory` 指定独立目录。脚本部署 `luciddesk_monitor.dll`、`echo-example.dll` 和 `settings-example.dll`，设置 `LUCIDDESK_TEST_MONITOR_PLUGIN`、`LUCIDDESK_TEST_EXAMPLE_PLUGIN` 和 `LUCIDDESK_TEST_SETTINGS_PLUGIN` 后执行真实 DLL 测试。第二轮只临时移走应用测试目录的监控 DLL，设 `LUCIDDESK_TEST_MONITOR_PLUGIN=0`，复测依赖监控插件是否存在的分支。最后恢复该 DLL 和原有环境变量。
 
-```powershell
-cargo build -p luciddesk-plugin-api --example minimal --locked --target-dir target/plugin-dev
-New-Item -ItemType Directory -Path target/plugin-dev/debug/deps/plugins -Force | Out-Null
-Copy-Item target/plugin-dev/debug/examples/minimal.dll target/plugin-dev/debug/deps/plugins/echo-example.dll -Force
-$env:LUCIDDESK_TEST_EXAMPLE_PLUGIN = '1'
-try {
-    cargo test -p luciddesk --bin luciddesk plugins::tests:: --locked --target-dir target/plugin-dev -- --test-threads=1
-} finally {
-    Remove-Item Env:LUCIDDESK_TEST_EXAMPLE_PLUGIN
-}
-```
+手动运行主程序时，`./tools/build-plugins.ps1` 默认部署到 `target/debug/plugins`。如果 EXE 在其他位置，用 `-Destination` 指向该 EXE 旁的 `plugins` 子目录。
 
 至少验证：有效入口；空/短表/版本不符；错误或重复清单；零次/多次回调；非法 JSON；结构化业务错误；有/无 DLL 的启动；重复 shutdown；禁用先于配置加载；配置失败隔离及恢复；关闭失败后禁止重新创建资源；当前语言与借用绘图上下文传递；真实面板绘图与设置动作；多插件页面分组、通用动作路由和禁用后的导航回退；所有资源在退出前释放。统一脚本包括运行时单测、不可跨线程的编译失败测试，以及部署真实示例 DLL 后的路由和重复引用释放测试。接口测试不等同于各 Windows 构建、第三方插件或异常原生代码的兼容性保证。
 
@@ -259,7 +250,7 @@ enabled = true
 需要磁盘配置的插件声明 `config.v1` 能力。主程序初始化或重新加载配置时，在调用功能操作前发送：
 
 ```json
-{"op":"config_open","directory":"<data-dir>/plugins/<plugin-id>"}
+{"op":"config_open","directory":"<data-dir>/plugins/<plugin-id>","language":"zh-CN"}
 ```
 
 目录由宿主按已验证的插件 ID 分配。插件自行决定文件名、格式、默认值、校验和保存时机，宿主不解析或改写配置文件。没有声明此能力的插件不接收该操作。重新加载失败应返回协议错误，不能覆盖原文件。

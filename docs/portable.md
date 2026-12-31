@@ -26,6 +26,7 @@
 | `updater.exe` | 独立更新程序，由“设置 → 关于”启动 |
 | `luciddesk.exe` | 主程序 |
 | `luciddesk_explorer.dll` | 同次构建的桌面组件，必须与主程序配套 |
+| `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json`、`skills/` | 命令行、协议定义及配套 Agent 指引 |
 | `portable` | 便携模式标记，文件名没有扩展名 |
 | `data/config.toml` | 使用便携数据路径时的全局配置 |
 | `data/workspace.db` | 工作区、布局及其他持久化状态 |
@@ -66,7 +67,7 @@
 
 需要手动升级时：
 
-1. 在 **设置 → 关于** 确认顶部 LucidDesk 标题旁的版本徽标为 **便携版**。从[官网下载区](https://luciddesk.bbkingdom365.com/#download)选择 CNB 或 GitHub，下载新版便携 ZIP（`-portable.zip`）及对应的 `.sha256`。
+1. 在 **设置 → 关于** 确认顶部 LucidDesk 标题旁的版本徽标为 **便携版**。从[官网下载区](https://luciddesk.bbkingdom365.com/#download)选择 CNB 或 GitHub，下载新版便携 ZIP（`-portable.zip`），并记下同一文件的 SHA-256。
 2. 核对文件，按需导出当前配置备份。
 3. 从托盘退出 LucidDesk，等待主进程和 Explorer 中的桌面组件释放。
 4. 解压新版并替换程序文件，保留原 `data` 和便携标记；确认 EXE 与 DLL 来自同一新版。
@@ -80,13 +81,13 @@
 
 ## 校验与移除
 
-ZIP 同目录的 `.sha256` 用于核对下载完整性：
+可与官网下载区显示的 SHA-256 或发布附件中同名 `.sha256` 文件的内容核对。用 PowerShell 计算下载文件的哈希。
 
 ```powershell
 Get-FileHash -LiteralPath '<便携 ZIP 完整路径>' -Algorithm SHA256
 ```
 
-将结果与校验文件中的哈希比较。`build.json` 另记录版本、Git 修订、未提交修改状态和两项二进制哈希，用于核对具体构建；它不替代 ZIP 的校验文件。更新内容见随包的 `CHANGELOG.md` 和 `CHANGELOG.en.md`。
+确认哈希一致后再解压。`build.json` 记录版本、Git 修订、已跟踪文件的修改状态、构建时间和环境。`files` 列出除清单自身外的发行文件及各自的 SHA-256，包括 `portable` 标记，不含运行后生成的 `data`。请另用 ZIP 的校验文件核对下载。更新内容见随包的 `CHANGELOG.md` 和 `CHANGELOG.en.md`。
 
 不再使用时，先退出并等待组件释放。保留所需数据或导出备份后，可手动删除便携目录；删除其中的 `data` 会同时删除设置、布局和该目录内的备份。环境变量指定的外部数据不会随程序目录删除，真实桌面文件也不属于便携程序的清理目标。
 
@@ -105,8 +106,8 @@ Windows 10 的用户反馈不代表每个版本都完成验收；ARM64、远程�
 
 ## CLI 与 Agent Skill
 
-主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。使用同一版本的主程序、CLI 和 Skill；更新时一起替换，不要混用。
+主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。主程序和 CLI 使用同一应用版本，Skill 单独编号。更新时请使用同一发行包中的配套文件。
 
-不使用 Agent 或脚本时，无需配置 CLI。需要连接 Agent 时，在“设置 → 通用 → 自动化”复制 Skill 安装提示词，交给你使用的 Agent；复制不会自动安装或授权整理。安装器不会修改 Agent 的目录或系统 PATH。
+不使用 Agent 或脚本时，无需配置 CLI。需要连接 Agent 时，在“设置 → 通用 → 自动化”复制 Skill 安装提示词，交给你使用的 Agent；复制不会自动安装或授权整理。解压 ZIP 不会修改 Agent 的目录或系统 PATH。
 
-在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 `cli.md` 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。
+在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 [CLI 指南](cli.md) 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。

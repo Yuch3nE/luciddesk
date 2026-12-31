@@ -7,23 +7,27 @@
 | 路径 | 内容与维护边界 |
 | --- | --- |
 | `Cargo.toml`、`Cargo.lock` | 主 workspace 成员、统一应用版本、共享依赖和依赖锁定 |
+| `version.json` | 发布用的版本元数据，发布工作流核对其与标签版本的一致性 |
 | `rust-toolchain.toml`、`.cargo/` | Rust 工具链与 Cargo 构建配置 |
 | `cli/`、`skills/` | 控制台命令、离线帮助和随包分发的 Agent 操作指南 |
-| `app/` | 主程序、窗口交互、内嵌资源及应用测试 |
+| `app/` | 主程序和独立更新器、窗口交互、内嵌资源及应用测试 |
 | `plugins/` | 可选 DLL 插件源码；系统监控的采样、绘图、设置页描述和语言资源 |
 | `crates/` | 领域模型、存储与 Windows 平台能力 |
-| `installer/` | Inno EXE 脚本、MSI 定义、安装检查、安装标记与许可文本 |
+| `installer/` | Inno EXE 脚本、MSI 定义、安装检查、安装标记、许可文本和 `winget/` 清单 |
 | `tools/` | 常用打包与工具链入口；辅助脚本按 `packaging`、`validation`、`release`、`assets`、`render-diagnostics`、`windows-bindings` 分类，见[脚本导航](../../tools/README.md) |
 | `docs/` | 使用说明、开发指南、品牌说明与设计素材 |
+| `website/` | Astro 官网、手册生成与校验脚本、部署入口，见[官网构建与部署](website-deployment.md) |
 | `screenshot/` | README 等文档使用的截图 |
-| `.github/` | 构建、发布说明及发布刷新工作流与配置 |
+| `.github/` | 构建、发布说明、发布刷新、CNB 同步和官网工作流 |
 | `target/` | 编译产物、打包输出、测试报告与本地实验数据；不作为源码目录 |
 
 根目录的双语 README 面向使用者，CONTRIBUTING 面向贡献者，CHANGELOG 保存发布历史，PRIVACY 说明隐私政策。专题实现文档通过[开发文档导航](README.md)进入，避免在根目录重复维护技术说明。
 
 主 workspace 包含 `app`、`cli`、`crates/` 下的共享库（含插件 SDK 与通用宿主运行时），以及 `plugins/system-monitor`。部分工具有自己的 `Cargo.toml`、`Cargo.lock` 和独立 workspace，例如 `tools/windows-bindings/`；根目录构建不会自动构建这些工具。
 
-CLI 的 `main.rs` 负责参数和输出，`shortcuts.rs` 复用预览/提交流程，`next_step.rs` 生成结构化后续指引，`help.rs` 与 `help/topics.rs` 负责离线发现，`skill.rs` 内嵌完整技能包。`skills/luciddesk-control/SKILL.md` 是入口，详细规则按任务放入 `references/`；维护与分发约束见 [CLI 与 Agent](cli-agent.md)。
+`cli/src/main.rs` 分派离线与在线命令，`args.rs` 解析参数。`online.rs` 构造请求，`shortcuts.rs` 将快捷命令映射到计划操作，`executor.rs` 执行查询、预览和提交。`output.rs` 处理文本输出和 Agent 精简结果，`next_step.rs` 生成后续指引。
+
+`help.rs` 与 `help/topics.rs` 负责离线帮助，`skill.rs` 内嵌完整技能包。`skills/luciddesk-control/SKILL.md` 是入口，详细规则按任务放入 `references/`。维护与分发约束见 [CLI 与 Agent](cli-agent.md)。
 
 ## 应用功能目录
 
@@ -31,6 +35,8 @@ CLI 的 `main.rs` 负责参数和输出，`shortcuts.rs` 复用预览/提交流�
 app/
 ├── Cargo.toml
 ├── build.rs                   # 应用构建脚本
+├── build/                     # 语言资源和着色器构建辅助
+├── updater/                   # updater.exe，校验、安装、替换文件与重启
 ├── assets/                    # 内嵌图标等资源与资源说明
 ├── locales/                   # 内嵌 Fluent 翻译资源
 ├── tests/
@@ -45,7 +51,9 @@ app/
     ├── plugins.rs             # 插件运行时与应用语言、持久化偏好的桥接
     ├── tray.rs                # 托盘入口与生命周期
     ├── window_visibility.rs   # 窗口可见性辅助
-    ├── updates/               # 应用更新查询与 HTTP 支持
+    ├── startup.rs             # 登录启动入口，startup/service.rs 协调设置页与 CLI 的状态查询
+    ├── msix.rs                # 包身份与商店相关行为
+    ├── updates/               # 查询、下载、校验、预检与更新器交接
     └── pane/
         ├── mod.rs             # 应用状态与功能入口
         ├── model.rs           # 窗口模型
@@ -69,7 +77,8 @@ app/
         ├── native_graphics/  # 图形绑定转换、合成层及 bindings/ 下的生成文件
         ├── scaled_icons.rs    # CPU 缩放图像缓存
         ├── assets.rs          # 图像资源入口
-        ├── assets/            # 图像资源辅助模块
+        ├── native_editor.rs   # 编辑框输入、焦点与 Win32 互操作
+        ├── shell_menu.rs      # 文件菜单分派，shell_menu/ 管理请求与宿主进程
         ├── acrylic/           # mod.rs 材质入口；运行时、画刷回退与兼容层
         └── tests.rs           # 面板集成回归
 ```
@@ -85,7 +94,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 
 | 要修改的行为 | 优先查看 | 专题说明 |
 | --- | --- | --- |
-| 桌面收纳与清单一致性 | `pane/hybrid/mod.rs`、`hybrid/inventory.rs`、`hybrid/audit.rs` | [成员过滤](hybrid-desktop.md) |
+| 桌面收纳与清单一致性 | `hybrid/mod.rs`、`hybrid/inventory.rs`、`hybrid/audit.rs` | [成员过滤](hybrid-desktop.md) |
 | 图标加载、刷新与回收 | `hybrid/icons.rs`、`hybrid/icon_changes.rs`、`hybrid/image_retention.rs` | [图标内存管理](memory-optimization.md) |
 | 文件夹导航与视图偏好 | `folder/mod.rs`、`folder/entry_mode.rs`、`folder/preferences.rs` | [使用说明](../usage.md) |
 | 搜索与面板快捷键 | `search/mod.rs`、`search/everything.rs`、`search/everything_settings.rs`、`show_hotkey.rs` | [后台调度](event-driven-runtime.md) |
@@ -100,6 +109,8 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | Crate | 实现入口与内部组织 |
 | --- | --- |
 | `luciddesk-api` | 本地控制协议、操作和响应模型；供主程序与 CLI 共用 |
+| `luciddesk-skill` | 设置页、CLI 与 ZIP 更新器共享的技能清单和文件校验 |
+| `luciddesk-plugin-api`、`luciddesk-plugin-host` | 插件 ABI、JSON 协议、发现、生命周期与宿主调用，见[插件开发指南](plugins.md) |
 | `luciddesk-diagnostics` | 日志等级、单行格式、限流、轮转与显式渲染追踪 |
 | `luciddesk-core` | `src/lib.rs` 重导出领域类型；身份、坐标、外观、项目、面板与工作区分别维护 |
 | `luciddesk-storage` | `src/store/` 管理配置、数据库、编解码、标签、显示器布局与恢复；公共错误位于 `src/error.rs` |
@@ -117,6 +128,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | 入口 | 用途 |
 | --- | --- |
 | `tools/package.ps1` | 普通包、便携包及 EXE / MSI 安装包 |
+| `tools/build-plugins.ps1` | 编译并按需部署可选插件 DLL |
 | `tools/package-msix.ps1` | 从普通生产包生成 MSIX |
 | `installer/LucidDesk.iss`、`shortcut-cleanup.iss`、`installed` | 安装逻辑、快捷方式清理及安装标记 |
 | `tools/ensure-inno.ps1`、`tools/ensure-wix.ps1`、`tools/use-windows-toolchain.ps1` | 安装器编译器和 Windows 构建工具链准备 |
@@ -134,7 +146,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 
 1. 先按职责选择 `app`、对应 crate、`installer` 或 `tools`，再决定子目录。UI 交互留在应用层，领域模型不依赖窗口或数据库。
 2. 功能专用实现放入所属功能目录；只有多个功能需要时才提升到共同父模块，并限制可见性，不为共享一个帮助函数扩大公共 API。
-3. 使用常规 `mod` 规则。`name.rs` 配合 `name/` 和 `name/mod.rs` 均可，不为形式统一搬动现有模块。示例的 `#[path]` 和生成绑定的 `include!` 按实际用途维护。
+3. 使用常规 `mod` 规则。模块入口可用 `name.rs` 配合 `name/`，也可用 `name/mod.rs`，同一模块只选一种入口，不为形式统一搬动现有模块。示例的 `#[path]` 和生成绑定的 `include!` 按实际用途维护。
 4. 测试靠近被验证的行为，避免另建与源码平行但缺乏归属的测试树。生成文件修改同时更新生成来源。
 5. 移动文件时同步 `mod`、相对路径、资源嵌入、构建脚本、工具调用和文档链接；修改独立工具还需检查它自己的 manifest。
 6. 源码移动后执行全目标编译和受影响测试；纯文档变更检查路径与链接即可。运行机制写入架构或专题文档，本页只维护定位入口与目录规则。

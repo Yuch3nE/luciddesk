@@ -9,9 +9,10 @@
 | `app/src/pane/window/mod.rs` | `set_layer`、`raise_among_peers`、`raise_once` 和 `borderless_proc` |
 | `app/src/pane/window/desktop_owner.rs` | 桌面注册、WinEvent 订阅、图标宿主跟踪和层级恢复 |
 | `app/src/pane/search/mod.rs` | 搜索窗口、原生 EDIT 的定位、层级同步、输入处理及托盘激活 |
-| `app/src/pane/hybrid/mod.rs` | 托盘动作与面板显示操作 |
+| `app/src/pane/hybrid/mod.rs`、`app/src/pane/show_hotkey.rs` | 托盘与全局快捷键入口 |
+| `app/src/pane/quick_reveal.rs` | 解除桌面临时隐藏，收集面板及系统监控窗口，按当前顺序临时前置 |
 
-普通分组和文件夹面板共用 `window::create`，搜索面板使用独立顶层窗口。两种面板通过 `attach_desktop` 和 `start_desktop` 进入共用的桌面注册与监听流程。Win10 上两种面板都以图标宿主为 Z 顺序参照，显示桌面时跟随宿主恢复层级。Win11 普通面板和搜索面板均为 Shell 拥有的顶层工具窗口，保留 DWM 原生背景画刷。搜索 EDIT 始终是由搜索窗口拥有的独立 popup。
+普通分组和文件夹面板共用 `window::create`，搜索面板使用独立顶层窗口。两种面板通过 `attach_desktop` 和 `start_desktop` 进入共用的桌面注册与监听流程。Win10 上两种面板都以图标宿主为 Z 顺序参照，显示桌面时跟随宿主恢复层级。Win11 优先将 Shell 设置为顶层面板的 owner，确认 `GW_OWNER` 后才标记为 `SHELL_OWNED`。窗口仍可使用 `HostBackdrop`。搜索 EDIT 始终是由搜索窗口拥有的独立 popup。
 
 ## 行为约束
 
@@ -19,8 +20,8 @@
 | --- | --- | --- |
 | 点击或拖动未置顶面板 | 在桌面面板之间抬升，不主动越过上方普通应用 | 置顶偏好、窗口尺寸和位置 |
 | 点击搜索输入框 | 抬升所属搜索面板，并同步 EDIT | 输入焦点逻辑与所属面板的置顶状态 |
-| 托盘搜索入口 | 沿用桌面层级，不承担跨应用前置功能 | 置顶偏好 |
-| 托盘或全局快捷键“显示所有面板” | 按当前 Z 顺序从后向前调用 `raise_once` 一次性前置 | 各窗口的置顶偏好及同层面板间的前后顺序。普通面板后续仍可被应用覆盖 |
+| 托盘搜索入口 | 单独显示搜索窗口，请求前台和输入焦点，仍受桌面层级约束 | 置顶偏好 |
+| 托盘或全局快捷键“显示所有面板” | 先恢复临时隐藏，再按当前 Z 顺序从后向前调用 `raise_once` 一次性前置 | 各窗口的置顶偏好及同层面板间的前后顺序。普通面板后续仍可被应用覆盖 |
 | 用户切换置顶 | `set_layer` 切换 topmost，并更新相关输入窗口 | 其他面板的独立偏好 |
 | 打开或关闭菜单 | 菜单可在置顶面板上方显示，不借此重新抬升下面的面板 | 面板之间原有的操作顺序 |
 
@@ -36,6 +37,8 @@
 - 关闭中的窗口通过 `CLOSING_PANE` 排除，不能继续作为抬升参照。
 
 仅处理 `WM_MOUSEACTIVATE` 无法覆盖已经激活、又被其他面板遮挡的情况。`borderless_proc` 同时处理客户区点击、非客户区点击及进入移动循环，并调用 `raise_among_peers`；这一入口不依赖模型回调中的可变借用。
+
+标题栏、缩放边缘和内容区保留正常鼠标激活，不再靠禁止标题栏激活绕过 Win+D 问题。`desktop_frame_and_content_preserve_normal_mouse_activation` 验证原生消息路由；真实长拖、内容区键盘交互后连续两次 Win+D 恢复其他应用仍需 Win10 实机验证。
 
 ## owner 重排与菜单
 
@@ -79,6 +82,26 @@ Win10 的普通面板和搜索面板平时没有原生 owner。除上述 Win+D �
 
 面板收到菜单请求时记录活动标签、标签顺序和文件夹路径。延迟打开前和执行命令前都要核对目标，避免旧菜单操作后来切入的内容。置顶、锁定、自动收起和手动收起作用于整个窗口。同一窗口内的标签共享这些设置，排序、重命名、移动、分离和关闭标签则以右键点击的标签为准。关闭标签前还要核对所属分组，防止标签分离后误关独立窗口。
 
+### 应用边界与宿主恢复
+
+桌面宿主恢复的应用边界检查忽略矩形面积为零的辅助窗口，即使它带有 `WS_VISIBLE`；尺寸查询失败时仍保守保留边界。`host_repair_crosses_zero_area_helpers_but_keeps_apps_above` 覆盖辅助窗口夹在宿主与面板之间、真实应用仍位于面板上方的情况。INFO 日志中的 `repair blocked` 记录阻止提升的窗口及矩形，供实机区分真实应用约束与辅助窗口误判。旧日志没有矩形，不能仅凭 `Internet Explorer_Hidden` 类名认定它就是零面积窗口。
+
+屏幕外辅助窗口同样不作为应用边界：矩形查询成功后，用 MonitorFromRect / MONITOR_DEFAULTTONULL 检查与实际显示器的交集，避免 NarratorHelperWindow 的非零矩形（日志中为 -48000,-48000 至 -47976,-47976）阻止恢复。不能简单排除负坐标，负坐标显示器和部分可见窗口仍必须受保护。host_round_trip_crosses_offscreen_helper_without_covering_restored_apps 覆盖连续三次宿主往返、屏幕外辅助窗口、恢复应用覆盖面板、焦点与非置顶状态不变，以及部分屏幕外窗口仍构成边界。
+
+宿主上移恢复、下移归位均沿 GetTopWindow / GetWindow 收集实际 Z 顺序，用已访问句柄集合检测环，不再以 512 个窗口截断；遍历期间不调整层级，检测到环或目标不存在则保持现状。crowded_desktop_recovers_and_lowers_without_crossing_apps 创建 520 个隐藏辅助窗口，验证跨越旧上限的恢复和归位、间隔内真实应用仍阻止提升、焦点与置顶状态不变。此修复仍由既有 WinEvent 和有限重试触发，不增加周期轮询。
+
+宿主实际变化成功后以及显式显示面板后，额外请求内容重绘；宿主未变化的同步不产生重绘请求。回归测试验证失效区域和已有层级约束。此举用于处理窗口关系恢复后没有新帧的问题，仍需 Win10 验证，不能将 HWND 可见、合成透明度为 1 或失效区域存在视为屏幕像素已经恢复的证据。
+
+Win10 显示桌面期间，单纯的图标宿主切换只更新宿主参照并按需向上恢复。已在新宿主上方的面板保持当前位置，避免首次 Win+D 时先下移再抬回。普通应用恢复后，待归位的面板从后向前紧靠宿主排列，保留搜索 EDIT 与所属面板的相对位置。`desktop_return_keeps_peer_order_across_settle_retries` 验证后续重试不会反转面板顺序。Win11 归位到仍位于面板下方的普通应用后方，避开桌面图标窗口组。隐藏、最小化及永久置顶面板不参与归位。普通稳定状态的同步保留显式“显示所有面板”的结果。`returning_host_lowers_pane_below_restored_apps_without_changing_focus` 验证 Win10 式的归位和焦点行为。
+
+Win11 面板或其搜索 EDIT 持有焦点时，Win+D 钩子核实面板仍由当前 Shell 拥有，先标记同一 Shell 拥有的可见、未置顶面板，再请求将焦点交回 Shell 并继续传递快捷键。从普通应用快速连按时，第二次按键也会标记面板，但不会主动转移应用焦点。标记保留到已有的有限重试结束，以覆盖 Explorer 异步调整层级的阶段。Win11 保留原有窗口归属，搜索布局不进入 Win10 的延迟流程。
+
+### 显示所有面板
+
+托盘“显示所有面板”只逐个执行不激活的临时抬高，不调用 `SetForegroundWindow` 激活桌面面板。托盘菜单选中命令时不先调用 `NIM_SETFOCUS` 把焦点交回 Explorer；仅取消菜单时返回托盘焦点。临时显示测试同时断言面板确实超过普通窗口，以及之后普通窗口仍能覆盖面板；显示全部的回归测试检查前台窗口不变。Win10 实机需检查 `show_all no-activate` 和 `reveal-before/after`，并验证随后 Win+D 能恢复其他应用窗口，不能把 `SetWindowPos` 成功当成层级已改变的证明。
+
+Win10 上，前台应用和面板使用不同输入队列时，`SetWindowPos(HWND_TOP)` 可能返回成功但仍让面板排在应用后面。显式“显示所有面板”对 Win10 的普通层面板和 Win11 由 Shell 拥有的普通层面板依次同步请求 `HWND_TOPMOST` 和 `HWND_NOTOPMOST`，两次都保留 `SWP_NOACTIVATE`。第二步失败时去掉 `SWP_NOOWNERZORDER` 再尝试取消置顶。这段操作仅用于显式前置。Win+D 期间仍按桌面宿主的位置恢复顺序。`explicit_reveal_crosses_a_foreign_input_queue_without_activation` 核对两条输入队列的实际窗口顺序、前台窗口和置顶状态。
+
 ### 截图退出时的任务栏重排
 
 退出 `Win + Shift + S` 时，任务栏可能短暂降到桌面附近，随后重新置顶。`desktop_boundary` 在寻找需要压住普通面板的应用时排除 `Shell_TrayWnd` 和 `Shell_SecondaryTrayWnd`。该过滤只用于普通面板归位，不改变前台判断和显式置顶。
@@ -91,9 +114,11 @@ Win10 的普通面板和搜索面板平时没有原生 owner。除上述 Win+D �
 
 `create_view` 的关闭回调在淡出禁用窗口之前，检查关闭面板是否为前台窗口或前台窗口的根 owner。若设置窗口已显示且未最小化，先将其激活，再开始关闭。原生激活可能同步重入消息处理，因此取出 HWND 后必须释放 `PaneApp` 借用。后台关闭不改变其他应用的焦点，也不恢复已最小化的设置。
 
-设置窗口使用 `WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP`，在任务栏和 Alt+Tab 中可见；关闭设置仍只销毁设置窗口，不退出程序。回归测试 `closing_search_preserves_open_settings_window` 覆盖菜单关闭路径；`closing_search_returns_focus_to_settings` 需要交互桌面，使用 `--ignored --test-threads=1` 单独运行。
+全局设置、单面板设置与分类窗口创建时均指定 `WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE`。`window_host.rs` 负责首帧显示和后续激活。关闭设置只销毁设置窗口，不退出程序。回归测试 `closing_search_preserves_open_settings_window` 覆盖菜单关闭路径；`closing_search_returns_focus_to_settings` 需要交互桌面，使用 `--ignored --test-threads=1` 单独运行。
 
 ## 搜索输入框的跟随规则
+
+托盘的“搜索”入口由 `search::activate` 处理。启用 Everything 搜索后，找不到现有搜索窗口时会尝试创建。`desktop_toggle::show_explicitly` 可以只显示搜索框，随后请求前台并投递 `FOCUS_INPUT`，让 EDIT 获得焦点并全选现有文字。此路径不调用 `quick_reveal::show_all`。
 
 搜索 EDIT 的点击不会经过面板 subclass，因此输入框处理器主动调用所属面板的 `raise_among_peers`。即使输入框已经有焦点，后续点击也需要正确处理重叠面板顺序。
 
@@ -137,23 +162,7 @@ cargo test -p luciddesk --bin luciddesk unpinning_from_the_real_menu_only_change
 
 Windows 11 x64 是主要验证平台。自动发送消息不能完全覆盖真实鼠标、焦点切换及 Shell 的窗口重排，Windows 10、混合 DPI 和不同 Shell 环境仍需实机验证，见[验证与兼容边界](validation.md)。
 
-桌面宿主恢复的应用边界检查忽略矩形面积为零的辅助窗口，即使它带有 `WS_VISIBLE`；尺寸查询失败时仍保守保留边界。`host_repair_crosses_zero_area_helpers_but_keeps_apps_above` 覆盖辅助窗口夹在宿主与面板之间、真实应用仍位于面板上方的情况。INFO 日志中的 `repair blocked` 记录阻止提升的窗口及矩形，供实机区分真实应用约束与辅助窗口误判。旧日志没有矩形，不能仅凭 `Internet Explorer_Hidden` 类名认定它就是零面积窗口。
-
-托盘“显示所有面板”只逐个执行不激活的临时抬高，不调用 `SetForegroundWindow` 激活桌面面板。托盘菜单选中命令时不先调用 `NIM_SETFOCUS` 把焦点交回 Explorer；仅取消菜单时返回托盘焦点。临时显示测试同时断言面板确实超过普通窗口，以及之后普通窗口仍能覆盖面板；显示全部的回归测试检查前台窗口不变。Win10 实机需检查 `show_all no-activate` 和 `reveal-before/after`，并验证随后 Win+D 能恢复其他应用窗口，不能把 `SetWindowPos` 成功当成层级已改变的证明。
-
-宿主实际变化成功后以及显式显示面板后，额外请求内容重绘；宿主未变化的同步不产生重绘请求。回归测试验证失效区域和已有层级约束。此举用于处理窗口关系恢复后没有新帧的问题，仍需 Win10 验证，不能将 HWND 可见、合成透明度为 1 或失效区域存在视为屏幕像素已经恢复的证据。
-
-标题栏、缩放边缘和内容区保留正常鼠标激活，不再靠禁止标题栏激活绕过 Win+D 问题。`desktop_frame_and_content_preserve_normal_mouse_activation` 验证原生消息路由；真实长拖、内容区键盘交互后连续两次 Win+D 恢复其他应用仍需 Win10 实机验证。
-
-Win10 显示桌面期间，单纯的图标宿主切换只更新宿主参照并按需向上恢复。已在新宿主上方的面板保持当前位置，避免首次 Win+D 时先下移再抬回。普通应用恢复后，待归位的面板从后向前紧靠宿主排列，保留搜索 EDIT 与所属面板的相对位置。`desktop_return_keeps_peer_order_across_settle_retries` 验证后续重试不会反转面板顺序。Win11 归位到仍位于面板下方的普通应用后方，避开桌面图标窗口组。隐藏、最小化及永久置顶面板不参与归位。普通稳定状态的同步保留显式“显示所有面板”的结果。`returning_host_lowers_pane_below_restored_apps_without_changing_focus` 验证 Win10 式的归位和焦点行为。
-
-屏幕外辅助窗口同样不作为应用边界：矩形查询成功后，用 MonitorFromRect / MONITOR_DEFAULTTONULL 检查与实际显示器的交集，避免 NarratorHelperWindow 的非零矩形（日志中为 -48000,-48000 至 -47976,-47976）阻止恢复。不能简单排除负坐标，负坐标显示器和部分可见窗口仍必须受保护。host_round_trip_crosses_offscreen_helper_without_covering_restored_apps 覆盖连续三次宿主往返、屏幕外辅助窗口、恢复应用覆盖面板、焦点与非置顶状态不变，以及部分屏幕外窗口仍构成边界。
-
-宿主上移恢复、下移归位均沿 GetTopWindow / GetWindow 收集实际 Z 顺序，用已访问句柄集合检测环，不再以 512 个窗口截断；遍历期间不调整层级，检测到环或目标不存在则保持现状。crowded_desktop_recovers_and_lowers_without_crossing_apps 创建 520 个隐藏辅助窗口，验证跨越旧上限的恢复和归位、间隔内真实应用仍阻止提升、焦点与置顶状态不变。此修复仍由既有 WinEvent 和有限重试触发，不增加周期轮询。
-
-Win11 面板或其搜索 EDIT 持有焦点时，Win+D 钩子核实面板仍由当前 Shell 拥有，先标记同一 Shell 拥有的可见、未置顶面板，再请求将焦点交回 Shell 并继续传递快捷键。从普通应用快速连按时，第二次按键也会标记面板，但不会主动转移应用焦点。标记保留到已有的有限重试结束，以覆盖 Explorer 异步调整层级的阶段。Win11 保留原有窗口归属，搜索布局不进入 Win10 的延迟流程。
-
-Win10 上，前台应用和面板使用不同输入队列时，`SetWindowPos(HWND_TOP)` 可能返回成功但仍让面板排在应用后面。显式“显示所有面板”对 Win10 的普通层面板和 Win11 的 Shell 自有面板依次同步请求 `HWND_TOPMOST` 和 `HWND_NOTOPMOST`，两次都保留 `SWP_NOACTIVATE`。这段操作仅用于显式前置。Win+D 期间仍按桌面宿主的位置恢复顺序。`explicit_reveal_crosses_a_foreign_input_queue_without_activation` 核对两条输入队列的实际窗口顺序、前台窗口和置顶状态。
+### 实机测试与历史试验
 
 桌面子窗口试验已撤回。Win11 探针中，设为 `WS_CHILD` 后 DWM 启用原生背景画刷返回 `0x80070006`。Hyper-V 的 Win10 试验还在 Progman 和 WorkerW 切换期间观察到闪烁。
 

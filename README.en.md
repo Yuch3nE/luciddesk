@@ -46,23 +46,21 @@
 
 <br />
 
-**LucidDesk** is built natively with **Rust, Win32, and Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to inspect and preview layout changes before applying them safely.
+**LucidDesk** is built natively with **Rust, Win32, and Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to preview layout changes and apply them safely.
 
 > [!NOTE]
 > **Original files stay untouched on disk.** Desktop panels and automatic classification only store icon references—drag icons back to the desktop anytime, and closing a panel never deletes files. Only explicit file-menu actions (Delete, Rename, Cut) or dropping/pasting into a folder panel act on real files.
 
-<a id="whats-new-in-0330"></a>
-
 ## What’s new in 0.34.0
 
-- **Organize desktop icons.** Manage rules in Settings, test them against your icons, then preview the whole batch with **Organize now**. New icons are picked up sooner after Explorer refreshes the desktop.
-- **Return icons to their original spots.** With Windows auto arrange off, LucidDesk remembers positions across restarts and display layouts. Occupied spots stay untouched. Drag an icon out of a panel to choose a new spot.
-- **Customize each panel.** Override individual settings such as icon size, shortcut arrows, theme and material. Other options can still follow the global defaults. Hover over a collapsed panel to peek inside.
-- **Rearrange tabs.** Press and hold a tab to lift it, then reorder it, move it to another panel or drop it on the desktop to create a separate panel.
-- **Windows 11 file menus.** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
-- **Liquid Glass and wallpaper themes.** Refract static or live wallpaper along panel edges. Text can change color across a single filename to stay readable.
-- **Show desktop.** Fixes address a crash when minimizing Settings and panels appearing above restored apps after pressing `Win + D` twice.
-- **Standalone updates.** LucidDesk checks GitHub and CNB in parallel and prefers the newer stable release. You can also choose either source manually.
+- **Organize desktop icons:** Manage rules in Settings, test them against your icons, then preview the whole batch with **Organize now**. New icons match rules sooner after Explorer refreshes the desktop in batches.
+- **Return icons to their original spots:** With Windows auto arrange off, LucidDesk remembers icon positions for each display layout across restarts and restores icons to their original spots when available. When you drag icons out of a panel, it tries to place them where you drop them without moving other desktop icons.
+- **Customize each panel:** Override individual settings such as icon size, shortcut arrows, theme and material. Other options can still follow the global defaults. Hover over a collapsed panel to peek inside.
+- **Rearrange tabs:** Press and hold a tab to lift it, then reorder it, move it to another panel or drop it on the desktop to create a separate panel.
+- **Windows 11 file context menus:** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
+- **Liquid Glass and wallpaper themes:** Refract static or live wallpaper along panel edges. Text can change color across a single filename to stay readable.
+- **Show desktop:** Fixes a crash when `Win + D` minimizes Settings, and an issue where panels appeared above restored apps after `Win + D` was pressed twice in quick succession.
+- **Standalone updates:** LucidDesk checks GitHub and CNB in parallel and prefers the newer stable release. You can also choose either source manually.
 
 [Read the full 0.34.0 changelog](CHANGELOG.en.md#0340--2026-12-31)
 
@@ -99,7 +97,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Desktop panels & auto-classification
 - **Panels & tabs:** Group icons by project, merge or detach tabs freely, and choose **Tab** or **Button** styles with **Fill** or **Left aligned** placement.
-- **Automatic classification** groups new icons by extension, keyword, regex or icon type. Start with one of seven templates and select **Test rule** to see examples before saving. Use **Organize now** to preview proposed changes for existing icons and undo the last batch.
+- **Automatic classification:** Group new icons by extension, keyword, regex or icon type. Start with one of seven templates and select **Test rule** to see examples before saving. Preview existing icons with **Organize now** before applying, and undo the last organization if needed.
 - **Flexible views & sorting:** Switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** views with auto-arrange, grid snap, free placement, and sorting.
 
 ### Folders, search & quick preview
@@ -109,8 +107,8 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Native materials & focus
 - **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom Solid colors—overridable per panel.
-- **Adaptive text** uses wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
-- **Focus & Windows integration:** Double-click to hide icons and panels, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11 menus, GPU acceleration, and startup management.
+- **Adaptive text:** Use wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
+- **Focus & Windows integration:** Double-click to hide icons and panels, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11-style context menus, GPU acceleration, and startup management.
 
 ### Backups & lightweight design
 - **Automatic & manual backups:** Snapshot settings and layouts on change, export copies, restore from history, and **Undo this restore** anytime.
@@ -149,9 +147,9 @@ Use the terminal to list panels or preview a change.
 .\luciddesk-cli.exe pane create --title "Work" --agent
 ```
 
-- **Find commands.** Run `pane` to browse commands or `pane update --help` for arguments and examples.
-- **Preview changes.** `--agent` returns JSON with compact lists and stops at preview for shortcuts. Review the diff and follow the [CLI guide](docs/cli.md#english-quick-start) to submit. Scripts can still use `--json` for full output. Include `--dry-run` with `--json` to preview a shortcut without submitting it.
-- **Updating & manual setup** — Use **Copy prompt** again after upgrading, or preview the update offline with `skill install --dest <skills-parent> --agent`. Compare and back up copies with local edits or no manifest first. See the [installation guide](skills/luciddesk-control/references/installation.md).
+- **Find commands:** Run `pane` to browse commands or `pane update --help` for arguments and examples.
+- **Preview changes:** `--agent` returns JSON with compact lists and stops at preview for shortcuts. Review the diff and follow the [CLI guide](docs/cli.md#english-quick-start) to submit. Scripts can still use `--json` for full output. Include `--dry-run` with `--json` to preview a shortcut without submitting it.
+- **Updating & manual setup:** Use **Copy prompt** again after upgrading, or preview the update offline with `skill install --dest <skills-parent> --agent`. Compare and back up copies with local edits or no manifest first. See the [Skill installation and CLI toggle guide](docs/cli.md#cli-控制开关与-skill-安装).
 - **Docs & privacy:** See the [CLI quick start](docs/cli.md#english-quick-start) and [bundled skill](skills/luciddesk-control/SKILL.md). External agents may send queried filenames and paths to their provider; see the [privacy policy](PRIVACY.en.md).
 
 <a id="screenshots"></a>
@@ -258,7 +256,7 @@ All screenshots automatically adapt to your GitHub light/dark theme. Click **Lig
 | Environment | Support |
 | :--- | :--- |
 | **Windows 11 x64** | Full support (all five materials: Liquid Glass, Acrylic, Mica, Mica Alt, Solid) |
-| **Windows 10 1809+ x64** | Supported (community-verified) with Liquid Glass, Acrylic, and Solid |
+| **Windows 10 1809+ x64** | Supported (verified on real hardware) with Liquid Glass, Acrylic, and Solid |
 | **ARM64 / Remote Desktop** | Not fully validated |
 
 Includes **7 built-in UI languages** (简体中文, 繁體中文, English, 日本語, 한국어, Deutsch, Русский), following your Windows display language by default and switching live in **Settings → General → Language**.
@@ -291,14 +289,14 @@ Click the tray icon to show all panels. If **Double-click to hide icons and pane
 <details>
 <summary>Desktop panels cannot connect</summary>
 
-Check **Desktop connection** in **Settings → About** and click **Reconnect**, and make sure no other desktop organizer is running. If it stays disconnected, click **Copy diagnostics** to include with your report.
+Check **Desktop connection** in **Settings → About** and click **Reconnect**; avoid running another desktop organizer at the same time. If it stays disconnected, click **Copy diagnostics** to include with your report.
 
 </details>
 
 <details>
 <summary>How do I report a problem?</summary>
 
-Open an [issue](https://github.com/Yuch3nE/luciddesk/issues) with steps to reproduce, expected vs. actual behavior, and diagnostics from **Settings → About → Copy diagnostics** (include a screenshot and display scaling for UI issues, and remove personal paths or sensitive filenames before sharing).
+Open an [issue](https://github.com/Yuch3nE/luciddesk/issues) with steps to reproduce, expected and actual behavior, and diagnostics from **Settings → About → Copy diagnostics** (include a screenshot and display scaling for UI issues, and remove personal paths or sensitive filenames before sharing).
 
 </details>
 

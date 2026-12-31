@@ -103,14 +103,29 @@ CI 的 `tools/validation/test-control-ci.py` 按精确名称运行覆盖排列�
 | `pane::render::tests::horizontal_scroll_bounds_gpu_cache_for_wide_rows` | WARP 下固定网格与自由摆放两种模式的 1000 项宽行横向滚动（固定 1.0 缩放）：GPU 图标缓存上限不超过 6 张（视口加两侧各一列缓冲）、单次绘制上传增量不超过 4（隐藏列不上传），且仅保留当前可见或此前已上传的相邻列图标 |
 | `pane::render::tests::scrolling_releases_offscreen_icon_textures` | 纵向滚动后纹理不持续累积，滚回后重新显示 |
 
-先运行定向回归，再串行运行应用完整默认测试集，以发现共享字体、COM 和图形缓存状态的跨用例影响：
+先运行定向回归，再串行运行主程序完整默认测试集，以发现共享字体、COM 和图形缓存状态的跨用例影响。
 
 ```powershell
 cargo test -p luciddesk --locked --offline --bin luciddesk -- 'pane::model::performance_tests::' 'pane::sorting::tests::' 'pane::label::cache_tests::' 'horizontal_scroll_bounds' --test-threads=1
 cargo test -p luciddesk --locked --offline --bin luciddesk -- --test-threads=1
 ```
 
-纹理上传计数仅在 `cfg(test)` 中启用；不进入正式构建。取消测试验证停止后续读取，不声称能打断已经阻塞的系统文件调用。混合 DPI 跨屏、真实驱动及网络文件系统阻塞仍需实机验收。
+纹理上传计数只在 `cfg(test)` 中启用。取消测试验证停止后续读取，不能据此推断已经阻塞的系统文件调用会立即返回。混合 DPI 跨屏、真实驱动及网络文件系统阻塞仍需实机验收。
+
+### 字体与多语言布局回归
+
+验证字体切换后的多语言布局时，将以下五项放在同一进程串行执行。`FAMILY` 中的空字符串表示跟随语言自动选字。测试退出时应恢复原始值，直接保存 `fonts::family()` 的返回值会把当前语言解析出的字体固定下来，影响后续语言的文字测量。
+
+```powershell
+cargo test -p luciddesk --bin luciddesk --locked --offline -- --test-threads=1 `
+  font_switch_updates_live_layout_persists_and_missing_fonts_fall_back `
+  folder_and_search_pages_offer_only_applicable_overrides_and_fit_all_locales `
+  general_settings_fit_the_minimum_window_in_every_language `
+  layout_offers_only_the_controls_that_apply_to_the_current_view `
+  panel_long_labels_scroll_only_inside_their_text_bounds
+```
+
+如果布局断言失败，去掉第一项字体切换测试，再将失败项逐个放入新进程对照。只有组合运行失败时，优先查找前序用例遗留的全局状态。单独运行也失败时，记录语言、视图、`scroll_max`、`description_tips` 和 `scroll_labels`，检查[单面板布局与文本测量](settings-components.md#布局与文本测量)及最近修改的译文。
 
 ## 实机验收流程
 
@@ -128,8 +143,10 @@ cargo test -p luciddesk --locked --offline --bin luciddesk -- --test-threads=1
 
 | 包类型 | 部署与运行 | 更新与清理 |
 | --- | --- | --- |
+| 普通 ZIP | 无安装或便携标记，确认默认用户数据目录及环境变量覆盖 | 使用 `-standard.zip` 原位更新，验证冲突提示、自建文件保留和中断恢复 |
 | 便携版 | `portable` 标记、程序旁 `data`、中文或空格路径、移动目录后运行 | 退出后覆盖真实新版、数据保留、DLL 释放 |
-| 安装版 | `installed` 标记、当前用户/所有用户范围、开始菜单快捷方式、卸载记录 | 运行中安装处理、版本替换、修复、卸载清理及数据保留 |
+| EXE 安装版 | `installed` 标记、安装范围、开始菜单和可选桌面快捷方式、Inno Setup 安装记录 | 应用内升级、运行中安装预检、卸载时保留或清理当前账户的默认数据 |
+| MSI 安装版 | `installed` 标记、安装范围、开始菜单快捷方式、Windows Installer 产品注册 | 同范围 MSI 升级、修复、卸载清理及数据保留，验证不能与 EXE 版互相覆盖 |
 | MSIX | `msix` 标记和真实包身份、WindowsApps 内主程序、缓存 DLL 实际加载路径 | 停止及运行中更新、缓存修复、旧组件占用和卸载清理 |
 
 `tools/validation/test-installer.ps1` 使用随机产品名称和 UpgradeCode 验证 MSI 生命周期；`-AllUsers` 需要管理员会话。夹具不检查真实 Explorer 组件，不代表正式产品的完整桌面生命周期通过。
@@ -138,7 +155,7 @@ cargo test -p luciddesk --locked --offline --bin luciddesk -- --test-threads=1
 
 ### 便携版跨版本更新
 
-退出正在运行的 LucidDesk，在交互桌面使用两份已校验的便携 ZIP。目标包版本须与当前源码版本相同。测试从临时目录启动旧版，使用当前源码中的更新逻辑验证退出、替换、重启和清理。新版首次启动前，测试会逐字节比对四个必需的 EXE 和 DLL 与解压文件，并检查配置和工作区数据库是否保持原样。下载、用户确认和旧版随包更新器仍需单独验证。
+退出正在运行的 LucidDesk，在交互桌面使用两份已校验的便携 ZIP。目标包版本须与当前源码版本相同。测试从临时目录启动旧版，使用当前源码中的更新逻辑验证退出、替换、重启和清理。新旧进程都显式设置 `LUCIDDESK_DATA_DIR`，还需在未设置该变量时单独验证便携标记选址。新版首次启动前，测试会逐字节比对四个必需的 EXE 和 DLL 与解压文件，并检查配置和工作区数据库是否保持原样。下载、用户确认和旧版随包更新器仍需单独验证。
 
 ```powershell
 $env:LUCIDDESK_TEST_PORTABLE = 'true'
@@ -150,9 +167,9 @@ cargo test -p luciddesk --bin updater --locked --offline -- lifecycle_tests::rea
 
 ### MSIX 的必要前提
 
-从普通生产包生成 MSIX，不使用便携包作为输入。安装测试使用受信任签名、实际部署到 WindowsApps 的包；未签名产物只适合相应打包检查，展开目录注册不能代替 WindowsApps 安装验证。构建、身份与签名方法见 [MSIX 打包与运行](../msix.md)。
+从不带插件的普通生产包生成 MSIX，不使用便携包作为输入。安装测试使用受信任签名、实际部署到 WindowsApps 的包；未签名产物只适合相应打包检查，展开目录注册不能代替 WindowsApps 安装验证。构建、身份与签名方法见 [MSIX 打包与运行](../msix.md)。
 
-模式分流需覆盖：标记与包身份同时满足时走包缓存；没有包身份但存在标记时按普通运行方式处理。检查 Explorer 实际加载的 DLL 路径与内容哈希，不能只以应用窗口成功出现判断部署正确。
+模式分流需覆盖：标记与包身份同时满足时从包缓存加载 DLL。只有合法标记、系统明确返回无包身份时，从程序目录加载 DLL。更新入口仍受标记限制，此时不启用独立更新器。检查 Explorer 实际加载的 DLL 路径与内容哈希，不能只以应用窗口成功出现判断部署正确。
 
 ### 更新场景
 
@@ -174,10 +191,10 @@ PowerShell 侧载更新与 App Installer、Microsoft Store 自动更新分开记
 
 ## 平台与兼容边界
 
-- Windows 11 x64 为主要验证和维护平台；其他 Windows 版本的反馈不能代替本次构建在相应版本上的验收。
+- 最低系统要求为 Windows 10 1809（Build 17763）x64。Windows 11 x64 为主要验证和维护平台，其他 Windows 版本的反馈不能代替本次构建在相应版本上的验收。
 - 桌面过滤依赖运行期探测的 Shell 视图接口。系统更新后需分别验证过滤、精简菜单的扩展命令与经典菜单交接。
 - ARM64、远程桌面、多显示器热插拔和混合 DPI 需要对应环境，不能由单机启动成功推断完整支持。
-- 多语言自动检查覆盖资源与部分布局，译文仍需母语审校；离屏渲染不代表输入法、改名或系统菜单已经验收。
+- 多语言自动检查覆盖资源与部分布局。译文审校情况按实际记录报告，自动检查无法判断用词是否自然。输入法、改名和系统菜单仍需实机验证。
 - 第三方 Shell 扩展可能阻塞或改变菜单行为，应记录扩展、目标文件类型及最终命令结果。
 - 图形测试需区分硬件路径与 WARP；软件路径通过不能替代目标驱动上的合成、首帧和动画检查。
 

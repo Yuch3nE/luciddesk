@@ -3,7 +3,8 @@
 # 修改后在“设置 → 备份与恢复”重新加载配置，或重启程序；不会自动监听文件。
 # 编辑已有配置时只修改所需字段，不必用整个示例覆盖，以免重置其他设置。
 # 面板位置、标签、文件夹映射、字体和备份策略等不由本文件完整表示。
-# 更多说明：usage.md 的“数据与备份”和 development/storage.md。
+# 插件启停策略在数据目录的 plugins/config.toml，各插件的设置另存于 plugins/<插件 ID>/。
+# 更多说明见 usage.md 的“数据与备份”和 development/storage.md。
 
 # 配置格式版本，不是应用版本；当前必须保留整数 1。
 config_version = 1
@@ -100,7 +101,7 @@ enabled = false
 shortcut = "Ctrl+Shift+D"
 
 [search]
-# 启用 Everything 搜索面板；Everything 需另行安装并运行。
+# 启用 Everything 搜索面板，Everything 需另行安装并运行。
 enabled = false
 
 [preview]
@@ -110,4 +111,4 @@ enabled = false
 provider = "peek"
 # 可不带修饰键，但不能与文件操作或多选快捷键冲突。
 shortcut = "Space"
-# PowerToys Peek 与 QuickLook 需另行安装并在后台运行。
+# 请安装并运行所选的预览程序。

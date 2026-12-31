@@ -26,7 +26,7 @@ LucidDesk 提供桌面分组、文件夹面板和 Everything 搜索入口。开�
 | `updater.exe` | 独立更新程序，由“设置 → 关于”启动 |
 | `luciddesk.exe` | 主程序 |
 | `luciddesk_explorer.dll` | 配套 Explorer 桌面组件 |
-| `luciddesk-cli.exe`、`cli.md`、`skills/` | 命令行及配套 Agent 指引 |
+| `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json`、`skills/` | 命令行、协议定义及配套 Agent 指引 |
 | `build.json` | 版本、Git 修订、构建环境及二进制校验值 |
 | `README.md` | 本说明 |
 | `usage.md`、`usage.en.md` | 中英文使用手册 |
@@ -81,7 +81,7 @@ ZIP 旁的 `.sha256` 记录压缩包哈希，可在 PowerShell 中计算并与�
 Get-FileHash -LiteralPath '<下载的 ZIP 完整路径>' -Algorithm SHA256
 ```
 
-`build.json` 另行记录主程序和桌面 DLL 的 SHA256，以及版本、Git 修订、未提交修改状态、构建时间和环境。ZIP 校验与包内二进制校验作用不同：前者核对下载文件，后者用于确认解压后的程序配对。哈希一致不等于来源可信，仍应从项目发布渠道获取文件。
+`build.json` 记录版本、Git 修订、已跟踪文件的修改状态、构建时间和环境。`files` 列出除清单自身外的发行文件及各自的 SHA-256，涵盖主程序、桌面 DLL、CLI、更新器和配套文档。ZIP 校验与包内二进制校验作用不同：前者核对下载文件，后者用于确认解压后的程序配对。哈希一致不等于来源可信，仍应从项目发布渠道获取文件。
 
 ## 兼容性与常见问题
 
@@ -101,11 +101,11 @@ Windows 10 的用户反馈不等于每个构建均完成验收；ARM64 和远程
 
 ## CLI 与 Agent Skill
 
-主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。使用同一版本的主程序、CLI 和 Skill；更新时一起替换，不要混用。
+主程序旁附带 `luciddesk-cli.exe` 和完整的 `skills/luciddesk-control` 文件夹。主程序和 CLI 使用同一应用版本，Skill 单独编号。更新时请使用同一发行包中的配套文件。
 
-不使用 Agent 或脚本时，无需配置 CLI。需要连接 Agent 时，在“设置 → 通用 → 自动化”复制 Skill 安装提示词，交给你使用的 Agent；复制不会自动安装或授权整理。安装器不会修改 Agent 的目录或系统 PATH。
+不使用 Agent 或脚本时，无需配置 CLI。需要连接 Agent 时，在“设置 → 通用 → 自动化”复制 Skill 安装提示词，交给你使用的 Agent；复制不会自动安装或授权整理。解压 ZIP 不会修改 Agent 的目录或系统 PATH。
 
-在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 `cli.md` 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。
+在程序目录打开 PowerShell，运行 `.\luciddesk-cli.exe status --json` 可检查连接，`help` 可查看命令。详细用法见随包 [CLI 指南](cli.md) 或[在线 Agent 指南](https://luciddesk.bbkingdom365.com/agent/)。CLI 支持备份、导出与恢复；使用前通过 `capabilities --json` 检查正在运行的程序支持哪些操作。
 
 
 ## 可选插件

@@ -8,6 +8,8 @@
 | --- | --- |
 | `app/src/pane/shell_menu.rs` | 自绘菜单、经典菜单与命令结果 |
 | `app/src/pane/rename.rs` | 原生 EDIT、输入法、文本选择、提交及销毁 |
+| `app/src/pane/native_editor.rs`、`crates/luciddesk-window/src/interop/native_edit.rs` | EDIT 配色、字体、文本测量与输入辅助 |
+| `app/src/pane/render/chrome.rs` | 标题、标签和列表编辑框的背景与描边 |
 | `app/src/pane/hybrid/rename_transaction.rs` | 托管桌面成员的身份交接与失败补偿 |
 | `crates/luciddesk-shell/src/rename.rs` | `IFileOperation` 与 Shell 返回的新项目 |
 | `crates/luciddesk-shell/src/modern_menu.rs` | 精简菜单模型和 Shell 命令执行 |
@@ -25,13 +27,15 @@
 
 ## Pane 编辑器
 
-菜单返回重命名结果后，为当初选中的身份打开编辑器；F2 使用同一编辑入口。编辑器是 Pane 拥有的 `WS_POPUP | WS_EX_TOOLWINDOW` 原生 EDIT 窗口，独立合成、不显示任务栏按钮，以屏幕坐标覆盖图标标签并跟随 Pane 移动。编辑期间隐藏原标签并阻止自动收起。
+菜单返回重命名结果后，为当初选中的身份打开编辑器；F2 使用同一编辑入口。编辑器是由面板拥有的原生 `EDIT` 弹出窗口，使用 `WS_POPUP` 窗口样式和 `WS_EX_TOOLWINDOW` 扩展样式，不显示任务栏按钮。它以屏幕坐标覆盖当前名称，随面板移动。编辑期间隐藏原标签并阻止自动收起。
 
 编辑框以系统桌面字体参数为基础，并应用界面字体选择；标题编辑另外采用标题字号。尺寸随文本换行、网格缩放、滚动位置和 DPI 调整。隐藏扩展名的快捷方式只编辑显示名称并保留原扩展名；显示扩展名的文件预选扩展名前的部分。Enter 确认、Esc 取消，失焦确认；输入法组词期间不把 Enter 当作提交。
 
+面板标题、标签名称和列表文件名使用 `WS_EX_LAYERED` 色键叠加层。原生编辑框负责输入、选择和输入法，面板的 `input_chrome` 用 Direct2D 绘制背景和整圈描边。圆角采用共享控件的 `RADIUS`（4 DIP，上限为宽高较小值的一半），不跟随面板外框圆角，也不绘制焦点下划线。空白标题提交后，描边切换为错误色，约 900 毫秒后恢复。图标网格中的文件名编辑框保留原生 `WS_BORDER` 和换行测量。
+
 ### 输入与编辑器生命周期
 
-- 空白名称不会提交，编辑器保留并重新获得焦点；名称未改变时直接结束编辑，避免重复 Shell 操作。
+- 编辑器通过 `EM_LIMITTEXT` 设置 255 个 UTF-16 代码单元的输入上限。空白名称不会提交，编辑器保留并重新获得焦点。文件名未改变时直接结束编辑，避免重复 Shell 操作。
 - 文件名禁止空名称、NUL 和路径分隔符；其他文件系统规则、重名冲突及用户取消由 Shell 处理。
 - Shell 取消返回未完成状态，编辑器保留供用户继续操作；提交错误显示错误并恢复编辑状态。
 - 提交使用 `finishing` 状态防止重复进入。Shell 可能泵送消息并关闭所属面板，返回后先核对编辑器是否仍属于该 owner，再访问窗口状态。
@@ -48,7 +52,7 @@
 3. 更新模型、标签和快照，保留分组位置，并尝试保存工作区。
 4. 交接 Hook 中的身份与恢复信息，以 `set_hidden` 同步发布完整过滤名单，再释放更新事务。
 
-这里使用事务内的同步确认，与普通成员更新的 `submit_hidden` / `poll_hidden` 调度不同。IPC 可能处理窗口消息，保存模型后先释放应用借用，再调用这些原生入口。
+这里使用事务内的同步确认，与普通成员更新的 `submit_hidden_with_origins` / `poll_hidden` 调度不同。IPC 可能处理窗口消息，保存模型后先释放应用借用，再调用这些原生入口。
 
 Shell 改名成功后，即使保存或 IPC 失败，也保留已提交的新身份，继续尝试过滤修复与事务释放；后续同步重试待保存的工作区。不会把旧路径重新当成可改名目标。后台审计的修订键同时包含解析名，防止旧结果覆盖新身份。
 
@@ -85,6 +89,7 @@ cargo test -p luciddesk-shell --lib shell_rename_keeps_the_same_file_identity --
 原生编辑器测试在交互桌面单独运行：
 
 ```powershell
+cargo test -p luciddesk --bin luciddesk title_and_list_editors_use_layered_overlay_without_gdi_region_clipping --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk inline_editor_tracks_label_and_escape_cleans_up_without_a_dialog --locked --offline -- --test-threads=1
 ```
 

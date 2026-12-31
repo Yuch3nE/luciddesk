@@ -4,7 +4,7 @@
 
 ## 输入与产物
 
-在 Windows 上使用 `tools/package-msix.ps1`，输入由 `tools/package.ps1` 生成的普通生产包解压目录。脚本读取 `build.json`，拒绝便携包和渲染诊断包，并核对 `luciddesk.exe`、`luciddesk_explorer.dll` 与构建记录中的 SHA256；校验失败时先修复输入，不要手动修改哈希绕过检查。
+在 Windows 上使用 `tools/package-msix.ps1`，输入由 `tools/package.ps1` 生成的无插件普通生产包解压目录。脚本读取 `build.json`，拒绝便携包和渲染诊断包，并核对主程序、桌面 DLL、CLI、`cli.md`、`protocol.schema.json` 和 `skills/luciddesk-control/SKILL.md` 的 SHA-256。脚本不复制 `plugins/`，带插件的输入会导致暂存目录与清单不符。请用 `tools/package.ps1 -NoPlugins` 准备输入。
 
 脚本通过 `tools/use-windows-toolchain.ps1` 定位 Windows SDK，使用 MakePri 生成资源索引，再用 MakeAppx 打包。签名时还使用 SignTool。不会重新编译 EXE 或 DLL。
 
@@ -14,13 +14,13 @@
 
 | 产物 | 用途 |
 | --- | --- |
-| `stage/` | EXE、DLL、构建信息、LICENSE、`msix` 标记、图标、`resources.pri` 及生成清单 |
+| `stage/` | 主程序、桌面 DLL、CLI 和配套文档、协议与 Skill、构建信息、LICENSE、`msix` 标记、图标、`resources.pri` 及生成清单 |
 | `LucidDesk-<包版本>-windows-x64-unsigned.msix` | 未指定证书时的包 |
 | `LucidDesk-<包版本>-windows-x64.msix` | 指定证书并完成签名的包 |
 | 对应 `.sha256` | 最终包文件的 SHA256 |
 | `README.md` | 本说明的副本 |
 
-清单当前声明 x64、`Windows.FullTrustApplication` 和 `runFullTrust`。清单最低系统版本为 `10.0.17763.0`，这是部署声明，不代表所有满足版本号的系统都完成了桌面组件验收。包内资源由脚本明确挑选，不会直接复制输入目录中的所有文件。
+清单当前声明 x64、`Windows.FullTrustApplication` 和 `runFullTrust`。清单最低系统版本为 `10.0.17763.0`，这是部署声明，不代表所有满足版本号的系统都完成了桌面组件验收。包内保留普通包的 `build.json` 作为构建记录。它描述输入包，包含未复制到 MSIX 的 `updater.exe` 等文件，不能作为 MSIX 的完整文件清单。
 
 ## 桌面组件加载
 
@@ -71,9 +71,9 @@ MSIX 打包脚本会在 EXE 同目录生成空文件 `msix`；普通安装包和
 .\tools\package-msix.ps1 -SourcePath '<普通包解压目录>' -Publisher 'CN=Your Publisher' -CertificateThumbprint '<证书指纹>'
 ```
 
-脚本要求签名证书具有私钥，并在签名后运行 `signtool verify /pa`；签名完成但信任验证失败仍视为失败。脚本不会生成证书或修改证书信任。侧载安装要求签名证书被目标设备信任；自签名证书仅适合测试。Microsoft Store 发布需要将 `IdentityName`、`Publisher`、`PublisherDisplayName` 替换为 Partner Center 分配的身份。
+脚本要求签名证书具有私钥，并在签名后运行 `signtool verify /pa`；签名完成但信任验证失败仍视为失败。脚本不会生成证书或修改证书信任。侧载安装要求签名证书被目标设备信任；自签名证书仅适合测试。向 Microsoft Store 提交前，应核对 `IdentityName`、`Publisher`、`PublisherDisplayName` 与 Partner Center 分配的身份一致。
 
-默认使用配置的 Partner Center 身份：包名 `Yuchen95.LucidDesk`，发布者 `CN=407B0E68-BE57-40C1-908A-6AD24F037975`，显示名称 `Yuchen95`。Store 提交包可以保持未签名，由 Microsoft Store 在发布时签名；未签名包不能直接双击安装。应用以 full-trust Win32 方式运行。包清单验证不等于安装及运行测试通过；尤其需要验证 Explorer 桌面 DLL 的加载、退出释放，以及 MSIX 升级、卸载和用户数据行为。商店分发和目标系统的验收要求见[验证与兼容边界](development/validation.md)。
+默认使用配置的 Partner Center 身份：包名 `Yuchen95.LucidDesk`，发布者 `CN=407B0E68-BE57-40C1-908A-6AD24F037975`，显示名称 `Yuchen95`。Store 提交包可以保持未签名，由 Microsoft Store 在发布时签名；未签名包不能直接双击安装。应用以 full-trust Win32 方式运行。包清单验证不等于安装及运行测试通过；尤其需要验证 Explorer 桌面 DLL 的加载、退出释放，以及 MSIX 升级、卸载和用户数据行为。商店分发和目标系统的验收要求见[验证与兼容边界](https://github.com/Yuch3nE/luciddesk/blob/main/docs/development/validation.md)。
 
 参考：[MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool)、[MSIX 签名](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview)。
 
@@ -91,7 +91,7 @@ Get-AppxPackage -Name 'Yuchen95.LucidDesk' |
 
 ## 更新与卸载
 
-带 `msix` 标记的应用不通过 GitHub 自动或手动检查更新，也不启动独立更新器。仅当 Windows 通过 `GetStagedPackageOrigin` 确认当前包来自 Microsoft Store 时，“设置 → 关于”才显示商店按钮。点击后打开 `ms-windows-store://pdp/?productid=9P8KDKPVHG9J`，无法启动协议时尝试[网页详情](https://apps.microsoft.com/detail/9P8KDKPVHG9J)。按钮不表示已检查更新或已有新版。侧载包或无法确认来源时，页面提示通过原安装来源更新。各渠道共用配置时，MSIX 不修改普通版的自动检查偏好。
+带 `msix` 标记的应用不通过 CNB 或 GitHub 自动或手动检查更新，也不启动独立更新器。仅当 Windows 通过 `GetStagedPackageOrigin` 确认当前包来自 Microsoft Store 时，“设置 → 关于”才显示商店按钮。点击后打开 `ms-windows-store://pdp/?productid=9P8KDKPVHG9J`，无法启动协议时尝试[网页详情](https://apps.microsoft.com/detail/9P8KDKPVHG9J)。按钮不表示已检查更新或已有新版。侧载包或无法确认来源时，页面提示通过原安装来源更新。各渠道共用配置时，MSIX 不修改普通版的自动检查偏好。
 
 更新由 Windows 的包部署机制处理。旧主程序退出并释放 Explorer 中的桌面组件后，新版启动时根据包内 DLL 的哈希准备匹配副本；相同内容复用同一目录，不覆盖正在使用的不同版本。主程序保留旧组件占用检查，组件尚未释放时等待重连。
 
@@ -109,7 +109,7 @@ Add-AppxPackage -Path '<新版已签名包>' -ForceTargetApplicationShutdown
 
 只提高包版本而保持相同 EXE/DLL，只能验证部署流程及缓存复用。要验证组件切换，使用 DLL 内容确实不同的新包，并核对新加载路径、哈希及旧组件释放情况。
 
-卸载由 Windows 清理包注册及 LocalState 中的组件缓存。应用配置与工作区的数据规则见[存储说明](development/storage.md)，不要把 DLL 缓存等同于全部用户数据。
+卸载由 Windows 清理包注册及 LocalState 中的组件缓存。应用配置与工作区的数据规则见[存储说明](https://github.com/Yuch3nE/luciddesk/blob/main/docs/development/storage.md)，不要把 DLL 缓存等同于全部用户数据。
 
 ## 验证
 
@@ -121,7 +121,7 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 覆盖普通包不查询身份、标记存在但无身份时的回退、查询错误不回退、SHA256、损坏修复、占用副本保留和并发部署。这些测试不能证明真实包身份、签名信任或 WindowsApps 内运行已通过。
 
-安装验证必须使用实际部署到 WindowsApps 的可信签名包，检查 Explorer 加载路径、退出释放、运行中更新、损坏缓存修复和卸载清理。仅注册展开目录不能替代安装验证。平台与商店分发的限制见[验证与兼容边界](development/validation.md)。
+安装验证必须使用实际部署到 WindowsApps 的可信签名包，检查 Explorer 加载路径、退出释放、运行中更新、损坏缓存修复和卸载清理。仅注册展开目录不能替代安装验证。平台与商店分发的限制见[验证与兼容边界](https://github.com/Yuch3nE/luciddesk/blob/main/docs/development/validation.md)。
 
 ### CLI 别名实机验收
 
@@ -157,6 +157,6 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 ## CLI 与 Agent Skill
 
-包内包含同版本的 `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json` 和 `skills/luciddesk-control/SKILL.md`。清单为 CLI 注册单独的执行别名，开始菜单仍使用主程序入口。启动主程序后，从任意目录执行 `luciddesk-cli.exe status --json` 验证连接；如果打包时指定了 `-CliAlias`，使用对应名称。`luciddesk-cli.exe skill show` 可以离线显示配套 Skill。
+包内包含配套的 `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json` 和 `skills/luciddesk-control/SKILL.md`。清单为 CLI 注册单独的执行别名，开始菜单仍使用主程序入口。启动主程序后，从任意目录执行 `luciddesk-cli.exe status --json` 验证连接；如果打包时指定了 `-CliAlias`，使用对应名称。`luciddesk-cli.exe skill show` 可以离线显示配套 Skill。
 
 需要让 Agent 自动发现 Skill 时，将完整 `skills/luciddesk-control` 文件夹复制到该 Agent 配置的技能目录；若已有同名技能，先比较内容，保留本地定制。安装程序不会修改 Agent 的配置、技能目录或系统 PATH。MSIX 更新后执行别名保持稳定，Agent 可以用同一名称直接无窗口启动 CLI。调用方式见配套 Skill 的 `references/cli-launch.md`，命令和恢复规则见 `cli.md`。

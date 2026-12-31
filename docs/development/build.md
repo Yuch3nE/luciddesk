@@ -6,7 +6,7 @@
 
 ## 应用内更新校验
 
-三个 Windows 发行包都包含独立的 `updater.exe`。应用将更新器复制到临时目录并启动。更新器下载发行包并校验 SHA-256，经用户确认后等待原进程结束，更新原目录并重启。客户端更新不需要 PowerShell。
+默认发布的 EXE 安装版、普通 ZIP 和便携 ZIP 都包含独立的 `updater.exe`。MSI 沿用 Windows Installer 升级流程，MSIX 由安装来源管理更新。应用将更新器复制到临时目录并启动。更新器下载发行包并校验 SHA-256，经用户确认后等待原进程结束，更新原目录并重启。客户端更新不需要 PowerShell。
 
 客户端通过 HTTPS 从 CNB 或 GitHub 查询目标版本和匹配的包型，核对文件名、大小与 `.sha256`。自动模式还会核对同版本的官网清单。完整性校验依赖发布渠道可信，排查冲突时参见[应用更新检查](#应用更新检查)。
 
@@ -26,14 +26,14 @@
 
 ```powershell
 .\tools\use-windows-toolchain.ps1
-cargo build -p luciddesk -p luciddesk-explorer --locked --offline
+cargo build -p luciddesk -p luciddesk-explorer -p luciddesk-cli --locked --offline --target-dir target
 $env:LUCIDDESK_DATA_DIR = Join-Path $PWD 'target\dev-data'
 & .\target\debug\luciddesk.exe
 ```
 
-主程序与 Hook DLL 必须来自同次构建，位于同一目录。当前应用使用视图过滤协议 v1，数据库为 `workspace.db`，全局设置为 `config.toml`。启动参数见下文；数据库结构不兼容时保留原文件并报告错误。
+命令显式指定 `--target-dir target`，使启动路径与下方的插件部署路径一致。主程序与 Hook DLL 必须来自同次构建，位于同一目录。当前应用使用视图过滤协议 v1，数据库为 `workspace.db`，全局设置为 `config.toml`。启动参数见下文；数据库结构不兼容时保留原文件并报告错误。
 
-主程序未定义可选 Cargo feature（默认 feature 集为空），桌面过滤使用 `FilterSession`，精简菜单由主程序绘制。发布构建由 `tools/package.ps1` 显式传入 `--no-default-features`；诊断日志级别是运行时配置而非 Cargo feature，仓库中仅监控插件定义了 `test-diagnostics` feature，且仅用于插件验收。
+主程序未定义可选 Cargo feature（默认 feature 集为空），桌面过滤使用 `FilterSession`，精简菜单由主程序绘制。发布构建由 `tools/package.ps1` 显式传入 `--no-default-features`；诊断日志级别是运行时配置而非 Cargo feature，监控插件定义的 `test-diagnostics` 仅用于插件验收。`luciddesk-winapi-sys` 另有 `std` feature。
 
 Release 在工作区 `Cargo.toml` 中统一启用 Thin LTO 和 `codegen-units = 1`，本地、安装包与 CI 共用，优化级别仍为默认的 3。此配置减少发布二进制体积，但会增加优化与链接时间；Debug 配置不受影响。PDB 是独立调试符号，不随安装包分发，不能将其大小计入 EXE。
 
@@ -58,7 +58,7 @@ Remove-Item Env:LUCIDDESK_DATA_DIR -ErrorAction SilentlyContinue
 ./tools/validation/test-monitor-process.ps1 -Offline
 ```
 
-插件无需额外 helper EXE；主程序使用同一构建的私有 `--monitor-child` 入口承载监控。SDK 与 DLL 的 `0.1.0` 包版本独立于应用版本，C ABI 和 JSON 协议当前均为 1。接口和部署约束见[插件开发指南](plugins.md)。
+插件无需额外 helper EXE；主程序使用同一构建的私有 `--monitor-child` 入口承载监控。SDK `luciddesk-plugin-api` 和宿主库 `luciddesk-plugin-host` 继承工作区版本。监控 DLL 的 crate 独立编号为 `0.1.0`，C ABI 和 JSON 协议当前均为 1。接口和部署约束见[插件开发指南](plugins.md)。
 
 `tools/package.ps1` 在 `target\production` 构建并取件，显式禁用默认 feature。插件的 `test-diagnostics` 仅用于验收。
 
@@ -88,7 +88,7 @@ cargo build -p luciddesk -p luciddesk-explorer --locked --offline --target-dir t
 .\tools\package.ps1 -Offline
 ```
 
-普通 ZIP 输出到 `target\packages\版本-修订-时间戳`，文件名为 `LucidDesk-<版本>-windows-x64-standard.zip`。配置默认保存在 LocalAppData。未提交改动由输出目录中的 `dirty` 和 `build.json` 的 `uncommittedChanges` 标识。GitHub Actions 的 Build CI 工作流执行未被测试覆盖的目标编译、核心与存储、多语言、更新检查、框选规则、拖动图像透明度、WARP 彩色 emoji 与 Canvas 兼容测试，以及工作区文档示例。完成检查和打包后，同时上传 EXE 安装包、普通 ZIP、便携 ZIP 及 SHA256 校验文件；需要窗口、焦点或 Explorer 的桌面 UI 测试仍在交互会话运行。
+普通 ZIP 输出到 `target\packages\版本-修订-时间戳`，文件名为 `LucidDesk-<版本>-windows-x64-standard.zip`。配置默认保存在 LocalAppData。输出目录中的 `dirty` 和 `build.json` 的 `uncommittedChanges` 只反映已跟踪文件的改动。GitHub Actions 的 Build CI 工作流执行未被测试覆盖的目标编译、核心与存储、多语言、更新检查、框选规则、拖动图像透明度、WARP 彩色 emoji 与 Canvas 兼容测试，以及工作区文档示例。打包任务成功后上传 EXE 安装包、普通 ZIP、便携 ZIP 及 SHA256 校验文件；需要窗口、焦点或 Explorer 的桌面 UI 测试仍在交互会话运行。
 
 ### EXE 与 MSI 安装包
 
@@ -120,7 +120,7 @@ CI 的 `test_installer_payload.py` 将 EXE 清单与技能源目录比较，新�
 
 CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与发布打包放在两个独立 runner 上并行执行，分别使用 `target/ci-tests` 和 `target/production` 缓存。需要原生状态隔离的测试仍单独运行。发布任务必须等待 metadata、build 和 package 全部成功，手动替换 Release 仍要求整个源工作流成功。并行打包可能在测试失败时产生供排查的构建附件，但不会因此发布。
 
-拆分主要缩短总等待时间，不保证减少 runner 总分钟数；冷缓存时两个任务需要各自准备依赖。首次运行会建立新的测试/发布缓存。优化前最近成功运行（40012158503）总耗时约 12 分 44 秒，其中发布构建与打包约 4 分 08 秒；实际收益应比较后续同等缓存状态的 Actions 步骤耗时，不能以本地打包速度代替。
+两个任务分别准备依赖，首次运行分别建立缓存。比较 CI 耗时时，应对照相同缓存状态下的 Actions 步骤。
 
 默认 CI 不准备 WiX、不生成或安装 MSI，只检查 WiX 文件清单；需要验证真实 MSI 安装时手动运行下方安装器测试命令。MSI 构建在 `target/msi-cache` 中复用 WiX CAB 压缩缓存和安装检查 DLL；DLL 按源码、构建脚本、工具链及测试模式隔离，并校验文件哈希。MSI 仍执行默认校验，不生成未发布的 `.wixpdb`。
 
@@ -149,9 +149,9 @@ CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与�
 
 ```powershell
 cargo test -p luciddesk --bin luciddesk updates::tests --locked --offline
-.\tools\validation\test-installer.ps1 -SourcePath <普通ZIP解压目录>
+.\tools\validation\test-installer.ps1 -SourcePath '<普通 ZIP 解压目录>'
 # 在管理员 PowerShell 中验证 Program Files 安装、升级和卸载
-.\tools\validation\test-installer.ps1 -AllUsers -SourcePath <普通ZIP解压目录>
+.\tools\validation\test-installer.ps1 -AllUsers -SourcePath '<普通 ZIP 解压目录>'
 # 可选。测试进程通过 WinHTTP 访问 GitHub 和 CNB，Cargo 仍使用离线依赖。
 cargo test -p luciddesk --bin luciddesk --locked --offline -- updates::tests::live_route_latency --ignored --exact --nocapture
 ```
@@ -174,13 +174,13 @@ cargo test -p luciddesk --bin luciddesk --locked --offline -- updates::tests::li
 
 ### MSIX
 
-MSIX 从普通生产包生成，不使用便携包作为输入；包身份、签名和缓存行为见[MSIX 打包](../msix.md)。当前 Build CI 不自动生成 MSIX。
+MSIX 从不带插件的普通生产包生成，不使用便携包作为输入；包身份、签名和缓存行为见[MSIX 打包](../msix.md)。当前 Build CI 不自动生成 MSIX。
 
 ## 自动检查
 
 Build CI 在恢复 Cargo 缓存后统一执行 `cargo fetch --locked --target x86_64-pc-windows-msvc`，后续 Rust 检查、测试与生产打包均离线执行。元数据任务单独验证 CLI JSON Schema、发布清单、多语言与测试筛选规则；Schema 验证依赖固定在 `tools/validation/requirements-ci.txt`，安装到临时虚拟环境，不进入应用或安装包。
 
-同一非标签引用的新运行会取消旧工作流；标签构建不会自动取消。任务和关键步骤设置超时，Release 摘要列出主程序、CLI 和桌面 DLL 的体积，Actions 构建附件保留 14 天。发布仍只生成 EXE、普通 ZIP、便携 ZIP 及校验文件。
+同一非标签引用的新运行会取消旧工作流；标签构建不会自动取消。任务和关键步骤设置超时，打包任务摘要列出主程序、CLI、更新器和桌面 DLL 的体积，Actions 构建附件保留 14 天。发布仍只生成 EXE、普通 ZIP、便携 ZIP 及校验文件。
 
 先执行与修改相关的检查，再按风险补充 Windows 实机验证。以下命令不包含默认跳过的交互测试：
 
@@ -220,7 +220,7 @@ cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml
 cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml -- --check
 ```
 
-先获取并校验固定版本的 Windows SDK 元数据，随后可离线生成 `crates/luciddesk-winapi*` 和 `app/src/pane/native_graphics/bindings/` 下的源码。`--check` 生成到临时目录并逐字节核对，Windows CI 也运行此检查。修改 API 筛选清单时，同时提交筛选文件、工具锁文件和生成结果。边界说明见[绘图与绑定](rendering.md)。
+首次运行还需执行 `cargo fetch --locked --manifest-path tools/windows-bindings/Cargo.toml --target x86_64-pc-windows-msvc` 下载独立工具的依赖。获取并校验固定版本的 Windows SDK 元数据后，可离线生成 `crates/luciddesk-winapi*` 和 `app/src/pane/native_graphics/bindings/` 下的源码。`--check` 生成到临时目录并逐字节核对，Windows CI 也运行此检查。修改 API 筛选清单时，同时提交筛选文件、工具锁文件和生成结果。边界说明见[绘图与绑定](rendering.md)。
 
 ## 真实桌面验证
 
@@ -236,7 +236,7 @@ CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `
 
 `tools/release/release-notes.py` 读取已发布的正式版列表，跳过草稿、预发布版和当前或更高版本。正文先说明各文件用途，再列出上一正式版至当前标签的变更和完整差异链接。两份 Changelog 在该范围内的版本列表必须一致，且都要能找到上一正式版。各版本按中文、英文顺序呈现，保留主题分组和升级提示，相对链接指向当前标签。编写和验证步骤见[用户更新日志规范](changelog-authoring.md)。
 
-推送到 `main` 的更新记录或生成器改动会触发 `Sync release notes`，只同步当前应用版本已存在的 Release 正文，支持带或不带 `v` 的标签。这个任务不编译程序，不创建或移动标签，也不替换附件；修改旧版本说明时需同步对应版本的 Release 正文。
+推送到 `main` 的双语更新记录、发布说明生成器及测试、工作流自身或其 `paths` 列出的 Cargo 清单和锁文件改动会触发 `Sync release notes`，只同步当前应用版本已存在的 Release 正文，支持带或不带 `v` 的标签。这个任务不编译程序，不创建或移动标签，也不替换附件；修改旧版本说明时需同步对应版本的 Release 正文。
 
 已被 WinGet 清单引用的 EXE 不得用以下流程替换，应发布新版本并提交新清单，以保持已提交 SHA256 有效。其他情况下，需要用已验证的 CI 包替换现有 Release 附件时，手动运行 `Refresh release packages`，填写现有版本标签、成功的 Build CI 运行 ID 和完整源码提交 SHA。流程核对构建来源、包内版本与提交、各个包及二进制的校验值，再上传对应附件（当前 CI 为三包六附件；校验器也兼容带 MSI 的四包八附件）并核对 GitHub 返回的摘要；上传成功后清理旧名称的普通 ZIP，在正文注明实际构建提交。它不重新编译，也不移动标签。
 
@@ -251,9 +251,9 @@ CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `
 
 ## WinGet 分发
 
-Windows x64 MSVC 构建通过 `.cargo/config.toml` 的 `target-feature=+crt-static` 静态链接 C 运行库，覆盖 GUI、CLI 和 Explorer DLL（包括 bundled SQLite）。安装前检查从临时目录直接启动 GUI，不能依赖已安装目录中的 DLL 或用户预装的 VC++ Redistributable。
+Windows x64 MSVC 构建通过 `.cargo/config.toml` 的 `target-feature=+crt-static` 静态链接 C 运行库，覆盖主程序、CLI、更新器和 Explorer DLL（包括 bundled SQLite）。Inno Setup 安装前从临时目录执行 `updater.exe --wait-desktop-component`，不能依赖已安装目录中的 DLL 或用户预装的 VC++ Redistributable。
 
-`test-agent-package.ps1` 在执行 CLI 前调用 `test-runtime-dependencies.ps1`，用 MSVC `dumpbin /DEPENDENTS` 检查三个二进制的普通及延迟加载导入；若仍依赖 VCRUNTIME、MSVCP 等可再分发运行库，打包立即失败。EXE、MSI、MSIX 和 ZIP 共用此入口，CI 打包也执行检查。环境中的 `RUSTFLAGS` 覆盖可能使静态链接配置失效，因此以最终 PE 导入检查为准。系统自带的 Windows DLL 不受此限制。
+`test-agent-package.ps1` 在执行 CLI 前调用 `test-runtime-dependencies.ps1`，用 MSVC `dumpbin /DEPENDENTS` 检查主程序、CLI、Explorer DLL 的普通及延迟加载导入。非 MSIX 目录还检查 `updater.exe`，有 `plugins/` 时同时检查其中的 DLL；若仍依赖 VCRUNTIME、MSVCP 等可再分发运行库，打包立即失败。EXE、MSI、MSIX 和 ZIP 共用此入口，CI 打包也执行检查。环境中的 `RUSTFLAGS` 覆盖可能使静态链接配置失效，因此以最终 PE 导入检查为准。系统自带的 Windows DLL 不受此限制。
 
 此检查验证直接导入依赖，不替代干净 Windows 的首次安装、升级、卸载和桌面组件运行验收。已发布的 0.20.1 仍使用动态运行库，WinGet 清单必须保留其 VC++ 依赖；源代码修复不会改变旧附件，不得覆盖已发布版本的 EXE。
 
@@ -267,7 +267,7 @@ Windows x64 MSVC 构建通过 `.cargo/config.toml` 的 `target-feature=+crt-stat
 
 项目在 `0.x` 阶段采用以下约定：新增功能递增次版本并将修订号归零；只有兼容修复时递增修订号。破坏兼容性的变更在 `0.x` 阶段递增次版本并明确记录迁移要求；稳定的兼容性承诺从 `1.0.0` 开始。进入 `1.x` 后，破坏兼容的变更递增主版本。参见 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。
 
-已有版本记录和 Git 标签不追溯重编号。尚未发布的变更先记录在双语 Changelog 的“未发布 / Unreleased”章节，确定版本后移入对应版本章节。修改根目录工作区版本后，运行 `cargo metadata --format-version 1` 更新 `Cargo.lock`，同步 `version.json`、双语 README 的徽章和亮点、双语 Changelog、使用手册及网站文档的版本标记。开发更新日志按上一个正式发布点汇总，未单独发布的中间构建并入本次记录。打包和构建 CI 使用 Cargo metadata 解析版本，发布说明工作流读取根目录版本。CI 校验内部包继承关系与锁文件版本，发布标签必须为 `<应用版本>` 或 `v<应用版本>`。
+已有版本记录和 Git 标签不追溯重编号。尚未发布的变更先记录在双语 Changelog 的“未发布 / Unreleased”章节，确定版本后移入对应版本章节。修改根目录工作区版本后，运行 `cargo metadata --format-version 1` 更新 `Cargo.lock`，同步 `version.json`、双语 README 的徽章和亮点、双语 Changelog、`docs/README.md`、双语使用手册的 `manual-version` 和正文版本号，并更新双语隐私说明、CLI 指南和三份分发指南（`installer.md`、`package.md`、`portable.md`）的 `release-doc-version`。开发更新日志按上一个正式发布点汇总，未单独发布的中间构建并入本次记录。打包和构建 CI 使用 Cargo metadata 解析版本，发布说明工作流读取根目录版本。CI 校验内部包继承关系与锁文件版本，发布标签必须为 `<应用版本>` 或 `v<应用版本>`。
 
 `plugins/` 下的插件保留独立包版本，例如系统监控插件；插件 SDK 和宿主库作为内部 crate 继承工作区版本，但其包版本不等于兼容协议版本。插件的 `ABI_VERSION`、`PROTOCOL_VERSION`、CLI 通信协议及其他数据格式版本按各自兼容性规则维护，不随应用版本自动递增。独立工具 workspace 也不受此次统一管理影响。
 
@@ -277,7 +277,7 @@ Windows 依赖版本在工作区统一管理，API 特性由各 crate 按需声�
 
 ## CLI 与布局 CI 回归
 
-CI 运行 `cargo test -p luciddesk-cli -p luciddesk-api --locked -- --test-threads=1`，覆盖 CLI 参数、离线技能与协议，以及通信契约。元数据任务核对 `version.json` 与 Cargo 工作区版本，检查 GUI、CLI、内部 crates 的版本继承关系、锁文件版本和插件的独立版本声明。Windows 构建和打包任务在编译前分别运行 `tools/validation/check-release-version.ps1`，核对 `version.json` 与应用版本。标签构建还会检查标签是否与版本一致。
+CI 合并运行 `cargo test -p luciddesk-cli -p luciddesk-api -p luciddesk-core -p luciddesk-storage -p luciddesk-diagnostics --lib --bins --tests --locked --offline -- --test-threads=1`，覆盖 CLI 参数、离线技能与协议，以及通信契约。元数据任务核对 `version.json` 与 Cargo 工作区版本，检查 GUI、CLI、内部 crates 的版本继承关系、锁文件版本和插件的独立版本声明。Windows 构建和打包任务在编译前分别运行 `tools/validation/check-release-version.ps1`，核对 `version.json` 与应用版本。标签构建还会检查标签是否与版本一致。
 
 `python tools/validation/test-control-ci.py` 覆盖布局计划、内容适配、显示器几何、排序、缓存和任务调度，也检查桌面项目清单、快捷方式保留、分类、整理和帧调度。脚本先构建测试程序，按精确名称将适合批量运行的测试合并到一个串行进程。其余测试每项启动独立进程，隔离原生窗口状态。每项保留 60 秒预算，批次按项数累加。实际通过数必须与选中项数一致，忽略、崩溃、失败和零项匹配均不能通过。本地可加 `--offline --target-dir target/cli-layout-build`，CI 沿用 `CARGO_TARGET_DIR` 缓存目录。该检查不启动真实用户的主程序，不替代多显示器和 MSIX 实机验收。
 

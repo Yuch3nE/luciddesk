@@ -5,9 +5,9 @@
 ## 从右键到命令
 
 1. [面板](../app/src/pane/window/context_menu.rs)在收到 `WM_CONTEXTMENU` 时记录窗口、标签页、目录、命中区域和选择。[搜索结果](../app/src/pane/search/context_menu.rs)的右键和行尾按钮共用文件菜单，修改搜索词或选择会使旧请求失效。窗口释放模型借用后再进入菜单循环。`item_kind` 根据设置、Shift 状态和选择决定菜单类型。跨目录多选使用批量命令，Shift 右键直达扩展经典菜单。
-2. [按下鼠标右键](../app/src/pane/shell_menu/press.rs)时最多预备一个菜单。松开时，[`Pending::claim`](../app/src/pane/shell_menu/session.rs)核对窗口、选择及顺序、菜单类型、修饰键和重命名权限。超过 2 秒或条件变化时丢弃预备结果。键盘请求直接构建。
-3. 普通文档可在本地单线程单元（STA）查询默认处理程序。涉及完整扩展枚举时，[宿主客户端](../app/src/pane/shell_menu/session/host.rs)启动同一程序的 `--shell-menu-host` 入口。[宿主](../app/src/pane/shell_menu/session/host/server.rs)通过标准输入、输出交换[带长度的消息](../app/src/pane/shell_menu/session/host/protocol.rs)。COM 对象和命令绑定始终留在创建它们的 STA。
-4. 精简菜单把可显示的数据一次交给[弹窗](../app/src/pane/menu/popup.rs)。松开后 2.5 秒仍未收到结果时，先取消请求，再显示基本操作。经典菜单在准备完成后等待面板确认窗口和最终坐标。两条路径在等待后都复核目标，单次请求最多答复一次。撤销会唤醒工作线程，不能触发弹窗或执行命令。
+2. [按下鼠标右键](../app/src/pane/shell_menu/press.rs)时最多预备一个菜单。松开时，[`Pending::claim`](../app/src/pane/shell_menu/session.rs)核对窗口、选择及顺序、菜单类型、修饰键和重命名权限。达到 2 秒或条件变化时丢弃预备结果。键盘请求直接构建。
+3. 普通文档可在本地单线程单元（STA）查询默认处理程序。涉及完整扩展枚举时，[宿主客户端](../app/src/pane/shell_menu/session/host.rs)启动同一程序的 `--shell-menu-host` 入口。[宿主](../app/src/pane/shell_menu/session/host/server.rs)通过标准输入、输出交换[菜单请求与结果](../app/src/pane/shell_menu/session/host/protocol.rs)。[管道读写](../app/src/pane/shell_menu/session/host/pipe.rs)使用 4 字节小端长度前缀和 UTF-8 JSON，每帧正文最多 16 MiB，接收端拒绝空帧。COM 对象和命令绑定始终留在创建它们的 STA。
+4. 精简菜单把可显示的数据一次交给[弹窗](../app/src/pane/menu/popup.rs)。松开后 2.5 秒仍未收到结果时，先取消请求，再显示基本操作。宿主客户端等待首个构建结果（`View`、`Prepared` 或 `Finished`）的上限是 15 秒，精简菜单的 2.5 秒等待可提前取消请求。经典菜单准备完成后，宿主客户端另外给面板最多 15 秒确认窗口和最终坐标。两条路径在等待后都复核目标，单次请求最多答复一次。撤销会唤醒工作线程，不能触发弹窗或执行命令。
 5. [`invoke_item`](../crates/luciddesk-shell/src/native_menu/commands.rs)在原始 `IContextMenu` 上按偏移量执行命令。两种菜单都通过 `ItemMenuAction` 返回结果。复制、剪切交给长期存活的面板线程，内联重命名须再次核对原选择。用户选择或命令对话框没有构建超时，通信失败也不会重放命令。
 
 ## 应用内菜单
@@ -18,7 +18,7 @@
 
 ## 两种菜单如何分配扩展
 
-系统基础操作和 LucidDesk 自带命令在两种菜单中都可用。第三方扩展按[注册方式](../crates/luciddesk-shell/src/modern_menu/registrations.rs)和 Windows 针对当前选择提供的命令分配。
+菜单内容取决于选择项、处理程序和调用场景。例如搜索结果禁用内联重命名，跨目录多选只保留共同支持的批量操作。第三方扩展按[注册方式](../crates/luciddesk-shell/src/modern_menu/registrations.rs)和 Windows 针对当前选择提供的命令分配。
 
 | 当前可用的扩展 | 经典菜单 | Windows 11 风格菜单 |
 |---|---|---|

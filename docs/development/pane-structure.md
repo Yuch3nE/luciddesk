@@ -1,6 +1,6 @@
 # Pane 模块边界
 
-`pane` 目前仍是桌面 UI 的组合入口。优先按状态所有权和副作用拆分，暂不移动设置、搜索、控制协议的公共模块路径。
+`app/src/pane/` 组合桌面 UI、窗口状态与事件处理。下表中的模块路径均相对于该目录。
 
 | 入口 / 子模块 | 职责 |
 | --- | --- |
@@ -39,16 +39,18 @@
 | `canvas/color_text.rs` | 管理彩色文字和混排 emoji 的字形对齐，保留 DirectWrite 分行与裁剪结果 |
 | `canvas/svg.rs` | 通过 Direct2D 解析和绘制菜单 SVG，复用同源同尺寸的文档 |
 | `diagnostics/render.rs` | 显式启用的渲染日志 |
-| `settings/` | 设置窗口、操作、外观转换、字体编辑框与生命周期 |
+| `settings/` | 主设置与单面板设置、自动分类编辑和预览、插件设置页及窗口生命周期 |
+| `native_editor.rs` | 面板重命名和设置输入框共用的 Win32 编辑辅助 |
+| `hybrid/classification.rs`、`hybrid/organize.rs` | 新增图标的自动分类、规则试匹配、一键整理预览和撤销 |
 
 ## 目录约定
 
-窗口和业务模块包含多个实现文件时使用 `<module>/mod.rs` 作为入口，入口与子模块放在同一目录，不使用 `#[path]` 维持分散的文件布局。`canvas.rs` 与 `composition.rs` 保留共享图形入口，专用的绘图和恢复模块放在同名目录内。画布离屏测试位于 `canvas/tests.rs`，交换链回读、测试像素上传和窗口合成回归位于 `composition/animation_tests.rs`。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
+`window/`、`control/`、`settings/` 等使用目录内的 `mod.rs` 作为入口。`tabs.rs`、`shell_menu.rs` 等使用同名目录组织子模块。`canvas.rs` 与 `composition.rs` 保留共享图形入口，专用的绘图和恢复模块放在同名目录内。画布离屏测试位于 `canvas/tests.rs`，交换链回读、测试像素上传和窗口合成回归位于 `composition/animation_tests.rs`。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
 
 ```text
 pane/
 ├── mod.rs              # 组合入口与共享状态
-├── acrylic/mod.rs      # 材质入口，与 effects、host、runtime 等实现相邻
+├── acrylic/mod.rs      # 材质入口，与 effects、material、runtime 等实现相邻
 ├── control/mod.rs      # CLI 控制入口，与计划及布局实现相邻
 ├── events/mod.rs       # UI 事件分发
 ├── folder/
@@ -66,7 +68,7 @@ pane/
 └── window/mod.rs       # 原生窗口入口
 ```
 
-上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选。
+共享的合成宿主在 `crates/luciddesk-window/src/composition/host.rs`。上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选。
 
 ## 所有权约束
 
@@ -92,6 +94,13 @@ pane/
 
 超过 500 行的文件或超过 100 行的函数值得人工检查。拆分时按职责划分，保持消息顺序、帧状态和资源释放顺序可验证。原生消息协调见 `window/mod.rs`，搜索窗口入口见 `search/mod.rs`。
 
-涉及窗口层级、焦点和桌面全局状态的测试应关闭运行中的 Debug 后串行运行，完成后恢复应用。只读数据及纯布局测试可并行。专门标记为 ignored 的交互 / GDI 测试按各自说明单独执行，不能把未运行项计为通过。
+## 验证控制层
 
-控制层原生窗口测试还存在同进程顺序依赖：当前环境中整组串行执行在 `presentation_removes_windows_without_resetting_transient_collapse` 发生访问冲突，布局拆分前的二进制也能复现。单独执行该测试和按测试逐个启动独立进程均通过；需要完整验证控制层时，使用独立进程隔离，并记录整组运行失败，不能把它当作整组通过。
+```powershell
+cargo test -p luciddesk --bin luciddesk --locked --offline pane::control:: -- --test-threads=1
+python tools/validation/test-control-ci.py --offline
+```
+
+第一条命令在同一进程内串行运行控制层默认测试。第二条按脚本定义的前缀筛选多组用例，纯逻辑用例中的一部分合并执行，其余逐项启动独立进程。它不覆盖全部 `pane::control::`，例如 `pane::control::integration_tests::` 不在脚本的 `FILTERS` 中。
+
+涉及窗口层级、焦点或桌面全局状态的测试应按[验证指南](validation.md)中的条件单独运行。明确标为 `ignored` 的项目需另行验证。若遇到依赖执行顺序的失败，记录整组结果，再用完整测试名配合 `--exact` 独立复测。以往的访问冲突和复测范围见[控制层串行测试记录](validation-history.md#控制层串行测试记录)。

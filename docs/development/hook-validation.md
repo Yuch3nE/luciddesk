@@ -5,9 +5,9 @@
 ## 当前行为
 
 - 在 Explorer 桌面线程现有的 `WH_GETMESSAGE` hook 中识别空白处双击，不安装全局低级鼠标 hook。图标命中、修饰键、拖动及中间输入会影响配对；没有待配对按下时，鼠标移动直接返回。
-- 识别成功后通知主程序；请求携带消息时间戳。主程序丢弃超过 1 秒的旧请求，并在执行前再次检查，避免桌面忙碌后重放旧手势。时钟差使用回绕安全的毫秒计数。
-- 隐藏时暂时隐藏原生 ListView，面板执行淡出；恢复时在 Explorer 内合并 ListView 显示与绘制，再通知面板淡入。不修改持久化的“显示桌面图标”选项，也不以刷新整个 Shell 代替显隐。
-- 面板复用现有 160 ms 动画，淡出途中恢复可反向；系统关闭动画时直接切换。原本隐藏、最小化和隐藏期间新建的窗口按既有状态恢复。
+- 识别成功后通知主程序；请求携带消息时间戳。主程序丢弃超过 1 秒的旧请求，并在执行前再次检查，避免桌面忙碌后重放旧手势。时钟差使用回绕安全的毫秒计数。两次有效请求若在同一次处理前到达，会相互抵消。
+- 隐藏时记录原生 ListView 的可见性，暂时隐藏列表并让面板淡出。恢复时重新读取 Shell 的图标显示选项，只有原来可见且目前仍允许显示图标时，才合并列表显示与绘制。主程序随后恢复面板。不修改持久化的“显示桌面图标”选项，也不以刷新整个 Shell 代替显隐。
+- 面板复用现有 160 ms 动画，淡出途中恢复可反向；系统关闭动画时直接切换。原本隐藏的面板保持隐藏，已最小化的面板恢复到最小化状态。隐藏期间新建且被拦截显示的窗口在恢复时显示。
 - 图标恢复请求完成只说明原生调用和绘制已执行，不保证 DWM、背景材质与另一进程在同一个刷新帧完成合成。
 
 源码入口：`crates/luciddesk-explorer/src/filter.rs`、`filter/engine.rs`、`filter/desktop_visibility.rs`、`app/src/pane/desktop_toggle.rs` 和 `app/src/pane/visibility.rs`。
@@ -31,25 +31,25 @@ cargo test -p luciddesk-explorer --lib --locked filter::desktop_visibility::test
 确认旧实例已正常退出，再构建并运行桌面端到端测试。主程序、CLI 与 hook DLL 必须来自同次构建：
 
 ```powershell
-cargo build -p luciddesk -p luciddesk-cli -p luciddesk-explorer --locked
+cargo build -p luciddesk -p luciddesk-cli -p luciddesk-explorer --locked --target-dir target
 python tools/validation/test-desktop-toggle.py --executable target/debug/luciddesk.exe --cli target/debug/luciddesk-cli.exe --expect-consumed-double-clicks
 ```
 
-`--expect-consumed-double-clicks` 使用 Debug 计数器，Release 测试应省略。脚本向实际桌面窗口发送合成的 `DOWN/UP/DBLCLK/UP` 消息，经实际 hook 处理；这不是物理鼠标验收。覆盖过期请求、原先隐藏状态、新窗口、功能关闭、托盘、连续切换及正常/异常退出后的恢复。淡出需要等待完成，不能在期望状态刚改变时断言 HWND 已隐藏。
+`--expect-consumed-double-clicks` 使用 Debug 计数器，Release 测试应省略。脚本在 `target/desktop-toggle-tests/<UUID>/` 下准备独立配置和数据库，向实际桌面窗口投递合成的 `DOWN/UP/DBLCLK/UP` 消息，经实际 hook 处理；这不是物理鼠标验收。覆盖过期请求、原先隐藏状态、新窗口、功能关闭、托盘、连续切换及正常/异常退出后的恢复。淡出需要等待完成，不能在期望状态刚改变时断言 HWND 已隐藏。
 
 如需覆盖可选监控面板，先构建并放入测试程序的插件目录，再在上面的 Python 命令末尾加 `--with-monitor`：
 
 ```powershell
-cargo build -p luciddesk-monitor --locked
+cargo build -p luciddesk-monitor --locked --target-dir target
 New-Item -ItemType Directory -Force target/debug/plugins | Out-Null
 Copy-Item target/debug/luciddesk_monitor.dll target/debug/plugins/luciddesk_monitor.dll -Force
 ```
 
-普通发布包不包含监控插件。测试目录缺少插件导致的“找不到监控窗口”不应被解释为显隐回归。使用自定义 `--target-dir` 时，上述所有路径应一并调整。
+普通发布包不包含监控插件。测试目录缺少插件导致的“找不到监控窗口”不应被解释为显隐回归。改用其他 `--target-dir` 时一并调整程序和插件路径。脚本的测试数据仍写在仓库 `target/desktop-toggle-tests/` 下。
 
 ## 逐帧检查恢复
 
-同时拍到面板和原生图标，至少覆盖云母、亚克力、纯色及深浅主题。记录隐藏参考图、每帧时间、最终稳定参考图和 `LUCIDDESK_RENDER_TRACE` 日志；保留普通显示淡入作为阳性对照，确认采样确实能捕获动画。
+同时拍到面板和原生图标，至少覆盖 Mica、亚克力、液态玻璃、纯色及深浅主题。启动前将 `LUCIDDESK_RENDER_TRACE` 设为可写的日志文件路径，单次跟踪最多写入 4,000 条记录。保留隐藏参考图、每帧时间、最终稳定参考图和日志。用普通显示淡入作为阳性对照，确认采样确实能捕获动画。
 
 | 指标 | 能说明什么 | 不能据此推断什么 |
 | --- | --- | --- |

@@ -10,11 +10,12 @@
 | `luciddesk-storage` | 配置、数据库、事务与备份 | 输入校验、提交范围、恢复失败及错误传播 |
 | `luciddesk-shell` | Shell 操作和 OLE apartment 守卫 | 线程要求、取消语义、COM 与原生对象所有权 |
 | `app/src/pane` | UI 状态、窗口与后台结果协调 | 重入、窗口销毁、异步结果是否仍适用 |
-| `app/src/pane/native_graphics/` | 绑定互操作与图形资源 | 引用计数、设备身份、释放顺序 |
+| `app/src/pane/native_graphics/`、`luciddesk-window::composition` | 应用合成层与共享图形设备 | 接口借用、设备身份、线程缓存与释放顺序 |
+| `luciddesk-plugin-api`、`luciddesk-plugin-host` | DLL 边界、宿主运行时与同步回调 | 线程归属、缓冲区借用、插件配置与显式关闭 |
 
 模块入口负责声明与重导出，具体实现放在所属模块。身份、模型校验和持久化规则应通过所属模块复用，避免在多个 UI 入口各自实现。
 
-`Panel` 用私有 `PanelSource` 表示桌面、文件夹和搜索三种互斥来源。`Panel::new` 与 `set_rect` 都经过尺寸约束；来源切换由方法维护相关状态。新增接口应延续这些约束，不以多个可随意组合的公开字段表达互斥状态。锁定、置顶等独立偏好仍可分别保存，不必合并成互斥枚举。
+`Panel` 用私有 `PanelSource` 表示桌面、文件夹和搜索三种互斥来源。`Panel::new` 经 `RectDip::new` 将新面板的初始尺寸限制为至少 260 × 160 DIP。`Panel::set_rect` 使用 `RectDip::from_bounds` 保留测量或恢复后的尺寸，宽高各至少为 1 DIP。交互时的内容最小尺寸由视图计算。来源切换由方法维护相关状态。新增接口应延续这些约束，不以多个可随意组合的公开字段表达互斥状态。锁定、置顶等独立偏好仍可分别保存，不必合并成互斥枚举。
 
 ## 所有权与线程归属
 
@@ -23,7 +24,7 @@
 | 对象 | 当前实现与约束 |
 | --- | --- |
 | `ShellApartment` | 由 `initialize_sta` 创建，不可直接构造、克隆、Send 或 Sync；每次成功初始化对应一次 `OleUninitialize` |
-| COM 接口 | 使用所属绑定的拥有型接口管理引用；跨绑定转换通过 QueryInterface 取得独立引用 |
+| COM 接口 | 借用现有接口时保留其所有者。通过 `Interface::cast` 查询其他 COM 接口会取得独立引用，不能把借用指针当作新增引用释放 |
 | HWND 与回调数据 | 核对窗口何时销毁、回调数据何时释放，以及失败分支是否撤销注册或归还所有权 |
 | 窗口、菜单及 GDI 资源 | `Owned<T>` 持有需要释放的句柄。窗口借用的图标、字体和画刷要保留到控件替换或销毁之后，系统库存对象由系统管理 |
 | 剪贴板、拖放和裁剪区域 | `windows::checked` 在接收方成功接管资源后调用 `Owned::into_raw`，失败时由原持有者释放 |
@@ -71,7 +72,9 @@ API 应区分“操作失败”“用户取消”和“成功但无变化”，�
 
 ## Windows 绑定与 unsafe 边界
 
-Shell 菜单和弹窗通过 `windows-registry` 读取注册表，保留原始值类型和路径中的环境变量。系统版本通过 `windows-version` 查询。独立 STA 使用 `windows_core::init_sta` 配对释放。进程级 `init_mta` 用于维持缓存工厂的生命周期，需要 OLE 或线程级 COM 初始化的路径仍由所属线程管理。
+Shell 菜单注册信息、登录启动项和壁纸等路径通过 `windows-registry` 读取注册表。检查时区分原始值类型、是否展开环境变量和读取失败。系统报告使用 `windows-version` 查询系统版本。
+
+`luciddesk_window::composition::ComApartment::enter` 用 `OnceLock` 触发一次进程级 `init_mta`，在调用线程执行 `CoInitializeEx`。返回 `S_OK` 或 `S_FALSE` 时都配对 `CoUninitialize`，只有当前守卫首次初始化该线程（`S_OK`）时，才由它在释放前清理合成缓存。需要 OLE 的路径仍使用 `ShellApartment`。
 
 应用和 Canvas 共用同一版 `windows-core`，错误直接通过 `?` 传播。读取同一接口时借用 `raw()`，需要其他 COM 接口时使用 `Interface::cast` 获取独立引用。`app/src/pane/native_graphics/` 的 `create_layer` 借用调用方接口，调用方保留所有权。
 

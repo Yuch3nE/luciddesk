@@ -52,7 +52,7 @@
 ui-file-operation-failed = { "未能完成文件操作。\u000A\u000A错误详情：\u000A" }{ $error }
 
 # en-US.ftl
-ui-file-operation-failed = { "File operation failed: " }{ $error }
+ui-file-operation-failed = { "Could not complete the file operation.\u000A\u000AError details:\u000A" }{ $error }
 ```
 
 ```rust
@@ -64,7 +64,11 @@ let message = crate::i18n::format(
 
 使用完整句子的模板，避免拼接多个翻译片段。变量当前以字符串传入，不能据此假定数字、日期或复数会自动按地区格式化。文件路径中的花括号只是变量内容，不会再次作为 Fluent 语法解析。
 
-错误弹窗通过 `show_message_with_details` 传入的 `details` **只用于“复制”按钮写入剪贴板，不在弹窗屏幕上显示**；屏幕上可见的是 `title` 和 `message`。因此面向用户的原因必须写在 `message`（`reason_in` / `user_reason_and_detail` 按当前界面语言生成），英文或原始技术原因放进 `detail` 供复制与日志使用。`error_in` 与 `defer_error` 会通过 `user_reason_and_detail` 正向识别 `StoreError` 字符串、已知启动项英文错误和插件协议英文串并映射为本地化原因；已本地化的 FTL 文本和未识别的文本保持原样。更新说明窗口的正文来自 `CHANGELOG.md`（zh-CN/zh-TW）或 `CHANGELOG.en.md`（其余语言），窗口内的摘要、角标和兜底标题全部走当前界面语言的 FTL，不能用 `chinese` 布尔值混管正文与标签语言。
+错误弹窗的 `show_message_with_details` 只在屏幕上显示 `title` 和 `message`。`details` 供“复制”按钮写入剪贴板。调用 `reason_in` 时，调用者应传入已本地化的原因和单独的技术详情。后者用于复制和日志。
+
+`error_in` 和 `defer_error` 通过 `user_reason_and_detail` 识别已知的存储、启动项和插件错误，并生成当前界面语言的提示。无法识别的文本会原样保留，因此不要依赖它翻译任意错误字符串。
+
+更新说明的正文和界面标签分别选择语言。`zh-CN` 和 `zh-TW` 优先使用 `CHANGELOG.md`，其他语言只使用 `CHANGELOG.en.md`。查看当前版本时，中文内嵌内容不可用会尝试英文。在线获取新版说明时，每条线路先尝试 `v<版本>` 再尝试不带 `v` 的标签。中文文件不存在或没有可用章节时尝试同一标签的英文文件。请求出错会结束该线路的尝试，自动模式可继续尝试另一条线路。摘要、角标和兜底标题始终读取当前界面语言的 FTL。
 
 | API | 用途 | 注意事项 |
 | --- | --- | --- |
@@ -82,14 +86,16 @@ let message = crate::i18n::format(
 
 ## 热切换与状态保留
 
-设置保存后由 `pane/runtime.rs` 的通知窗口读取有效语言。语言实际变化时重新检查已保存字体是否适用，在释放 `PaneApp` 借用后向同一 UI 线程的顶层窗口投递 `i18n::CHANGED` 并请求重绘。重复选择同一有效语言不重新广播。手动编辑配置文件仍需执行“重新加载配置”或重启，不监听配置文件变化。
+在设置页切换语言时，`pane/runtime.rs` 的通知窗口读取保存后的有效语言。语言实际变化时重新检查已保存字体是否适用，在释放 `PaneApp` 借用后向同一 UI 线程的顶层窗口投递 `i18n::CHANGED` 并请求重绘。重复选择同一有效语言不重新广播。
+
+手动编辑 `config.toml` 后需执行“重新加载配置”或重启，应用不监听配置文件变化。“重新加载配置”会调用 `runtime::reload`，关闭并重建面板窗口。以下状态保留说明仅适用于语言热切换。
 
 - 普通、文件夹和搜索面板沿用现有窗口及绘制表面，仅刷新语言相关文本格式；不重建面板或重新获取项目，不主动取消重命名，也不重置选择与滚动位置。
 - 设置页保留当前页面、字体搜索词和滚动偏移，清除旧布局的悬停、按下和滚动条拖动状态。布局改变后的有效滚动范围仍由页面布局计算。
 - 设置绘制器同时检查字体和语言；创建失败时保留已有绘制器，下次绘制重试。字体偏好读取失败会记录错误，但不能阻止已改变语言的通知。
 - 搜索面板标题、设置标题与托盘响应通知；用户标题和文件名保持原样。已经打开的系统菜单及系统错误文字不由应用重新翻译。
 
-`i18n::CHANGED` 使用 `WM_APP + 200`，与面板恢复、关闭完成、关闭请求的 `WM_APP + 196..=198` 分离。新增线程级广播消息时必须检查所有接收窗口的消息编号；关闭动画还须验证 `request_close` 设置的状态，不能把任意消息当作删除面板的请求。
+语言通知 `i18n::CHANGED` 使用 `WM_APP + 200`。面板恢复、关闭完成和关闭请求分别使用 `WM_APP + 196`、`+197` 和 `+198`。设置窗口的测试专用消息使用 `WM_APP + 0x1000` 至 `WM_APP + 0x1004`。新增广播时也要检查 `#[cfg(test)]` 分支，避免测试消息截获语言通知。关闭动画还须验证 `request_close` 设置的状态。
 
 ## 修改文案
 
@@ -99,23 +105,27 @@ let message = crate::i18n::format(
 - 窗口标题和原生对话框使用 `i18n::wide`，其缓冲区随资源缓存存活，避免临时 UTF-16 指针失效。
 - 资源中的简体中文注释供 7 种语言对照，注释行位置在 7 个主程序资源文件中保持一致。修改或新增注释时 7 个文件同步修改（增删行会影响行位置一致性检查），文件首行可用作文件说明。其余注释块应紧接对应的键，不能用空行隔开，也不能单独留在文件末尾。译文欢迎母语使用者校对。不要把同一用户输入当作资源键再翻译。
 
-设置使用 DirectWrite 实际文本测量调整侧栏、卡片高度和选项排列，超宽的选项改为整行。默认字体按语言选择；自定义字体筛选按当前语言的代表字符核验，缺失字形通过 DirectWrite 优先回退到当前语言默认字体，再使用系统回退。字体列表仅绘制名称，不创建候选字体预览。首次进入字体页时后台枚举并筛选，窗口关闭后释放候选列表；切换语言时取消旧任务，清理轮询定时器，按需启动新语言的任务并重新应用保留的搜索词。
+设置使用 DirectWrite 实际文本测量调整侧栏、卡片高度和选项排列，超宽的选项改为整行。默认字体按语言选择。自定义字体按当前语言的代表字符筛选，缺字时 DirectWrite 优先回退到当前语言的默认字体，再使用系统回退。
+
+字体列表显示字体名称。行尾可用宽度至少为 88 DIP 且候选字体格式创建成功时，还会用该字体绘制当前语言的 `font-preview` 精简样文。预览宽度最多为 188 DIP。`settings/painter.rs` 按字体家族缓存最多 128 个预览格式。
+
+首次进入字体页时后台枚举并筛选字体，关闭窗口后释放候选列表。切换语言时取消旧任务并清理轮询定时器，按需启动新语言的任务，再应用保留的搜索词。
 
 ## 新增一种语言
 
 新增 `.ftl` 文件不会自动出现在设置中，需要同步以下位置：
 
-1. **资源**：以现有文件为模板创建 `app/locales/<代码>.ftl`，保留全部键、顺序和变量，并完成译文。
-2. **注册与索引** 在 `app/build/locales.rs` 登记新语言，并更新 `app/src/i18n.rs` 的 `LANGUAGES`、`SOURCES` 及数组长度。`LANGUAGES` 的首项是 `system`，资源索引与其后各项一一对应。英文回退固定为索引 `2`，调整排序时要同步所有相关索引。
-3. **匹配**：扩展 `resolve` 及 `system_locale_matching`，覆盖语言代码、地区或脚本变体与未知语言回退。系统标签匹配与配置允许值是两套规则，不能用前者替代配置验证。
-4. **配置**：更新 `crates/luciddesk-storage/src/store/config.rs` 的 `validate_language` 白名单，以及 `config_tests.rs` 中的语言往返测试。确认旧配置缺少 `language` 时仍默认 `system`。
-5. **字体**：更新 `default_font` 和 `font_sample`。代表字符应包含目标语言特有字形，并验证系统默认字体、自定义字体筛选和缺字回退。
-6. **检查与界面**：更新 `tools/validation/check-locales.py` 的 `LANGUAGES`，检查设置页测试中的固定语言数量和索引范围，扩展新语言布局覆盖。最后同步本指南及用户文档中的语言清单。
+1. **资源** 在 `app/locales/` 和 `plugins/system-monitor/locales/` 中分别创建 `<代码>.ftl`，以各自的现有文件为模板，保留键、行位置和变量。系统监控插件只支持纯文本。
+2. **注册与索引** 在 `app/build/locales.rs` 登记新语言，更新 `app/src/i18n.rs` 的 `LANGUAGES`、`SOURCES` 和数组长度。`LANGUAGES` 的首项是 `system`，其后各项与资源索引一一对应。在 `plugins/system-monitor/src/i18n.rs` 同步更新 `SOURCES` 及 `set` 中的语言列表。主程序和插件的英文索引均为 `2`，调整排序时要同步相关索引。
+3. **匹配** 扩展 `resolve` 及 `system_locale_matching`，覆盖语言代码、地区或脚本变体与未知语言回退。系统标签匹配与配置允许值是两套规则，不能用前者替代配置验证。
+4. **配置** 更新 `crates/luciddesk-storage/src/store/config.rs` 的 `validate_language` 白名单，以及 `config_tests.rs` 中的语言往返测试。确认旧配置缺少 `language` 时仍默认 `system`。
+5. **字体** 更新 `default_font` 和 `font_sample`。代表字符应包含目标语言特有字形，并验证系统默认字体、自定义字体筛选和缺字回退。
+6. **检查与界面** 更新 `tools/validation/check-locales.py` 的 `LANGUAGES`，脚本会读取两个项目的全部语言文件。为 `app/src/i18n.rs` 的 `FAILURE_STEMS` 添加对应语言的失败提示词干，检查设置页、错误提示和更新说明等测试中的固定语言数量与索引。扩展新语言布局覆盖，并同步本指南和用户文档中的语言清单。
 
 定位注册点和固定范围：
 
 ```powershell
-rg -n 'LANGUAGES|SOURCES|CATALOGS|validate_language|font_sample|default_font|0\.\.7' app/src crates/luciddesk-storage/src tools/validation/check-locales.py
+rg -n 'LANGUAGES|SOURCES|CATALOGS|FAILURE_STEMS|validate_language|font_sample|default_font|0\.\.7|zh-TW' app/build/locales.rs app/src plugins/system-monitor/src crates/luciddesk-storage/src tools/validation/check-locales.py
 ```
 
 当前布局没有承诺支持从右向左书写。添加此类语言时，还需验证阅读方向、文本对齐、混排、光标和布局镜像，不能仅凭资源检查通过就宣布支持。
@@ -132,6 +142,8 @@ cargo test -p luciddesk-storage --lib language_round_trip_and_legacy_default --l
 cargo test -p luciddesk --bin luciddesk all_languages_layout_and_render_without_control_overflow --locked -- --test-threads=1
 ```
 
+上面的多语言布局测试覆盖主设置页。改动单面板设置的标签、说明或共用按钮后，还要运行[字体与多语言布局回归](validation.md#字体与多语言布局回归)，检查 800 × 560 DIP 下的常规页、文字页、桌面面板布局、文件夹和搜索面板。单面板设置的恢复按钮和卡片单行说明支持[局部横向滚动](settings-components.md#布局与文本测量)。保留完整译文，检查鼠标悬停和键盘聚焦时能否看到句尾。
+
 热切换回归在 Windows 上运行：
 
 ```powershell
@@ -140,7 +152,7 @@ cargo test -p luciddesk --release --target-dir target/production --locked --bin 
 cargo test -p luciddesk --release --target-dir target/production --locked --bin luciddesk native_font_search_tracks_window_and_handles_clear_and_page_leave -- --ignored --test-threads=1
 ```
 
-后两项创建原生合成窗口，必须各自独立运行以隔离 STA 图形生命周期。检查要求与平台限制见[验证与兼容边界](validation.md)。
+第一条命令会运行 `settings_language_change_updates_title_independently_of_snapshot_probe`，验证读取快照计数不会切换标题，而语言通知会更新标题。后两项创建原生合成窗口，需分别运行以隔离 STA 图形生命周期。检查要求与平台限制见[验证与兼容边界](validation.md)。
 
 资源验证命令的前四项检查资源键、变量、Fluent 解析、语言匹配和配置白名单兼容（配置白名单是第 4 条 `luciddesk-storage` 测试）。CI 会执行 `check-locales.py`、其资源检查单元测试（`test_check_locales.py`）以及包含 Fluent 测试（`i18n::tests`）在内的 cargo 测试。第 5 项（最后一项）在 Windows 中按 7 个语言索引离屏绘制设置页面：13 个页面 ID 加 4 个备份/主题变体（每语言 17 组），固定 800 DIP 宽度、100% 缩放（`scale = 1.0`）与浅色绘制参数（`paint` 的 `dark = false`），检查文字、图标、卡片和控件的横向边界、导航标签宽度是否容纳以及相邻导航项纵向间距（不重叠）。深浅主题与 100%、150%、200% 缩放（`scale` 1.0/1.5/2.0）下的布局渲染覆盖由 `settings_layout_and_rendering_at_multiple_scales` 测试承担。可设置 `LUCIDDESK_TEST_EXPORT_SNAPSHOTS=1` 导出 `target/i18n-语言索引-页面ID.bmp`（4 个变体分别追加 `-maintenance`、`-panels`、`-app`、`-custom` 后缀），检查后移除环境变量。离屏检查不代替母语审校、实际多显示器操作或 Windows Shell 界面验证。
 

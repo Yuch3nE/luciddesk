@@ -25,9 +25,9 @@
 
 后台只返回清单数据，UI 接收时核对窗口、父窗口、进程、线程及当前托管身份，再连接 Explorer。运行时窗口绑定时主动唤醒，处理绑定前已经送达的结果。空桌面和隐藏图标都是有效状态。
 
-同一时刻只保留一个采集任务，结果通过 `Wake` 唤醒 UI。接口未就绪（`Stale`）时按 250 ms、500 ms、1 秒、2 秒退避，上限 2 秒，前 30 秒对自动告警静默（手动重连豁免，静默不抑制 ERROR 诊断日志）；非 `Stale`（组件连接失败、占用或连接期同步失败等）从 250 ms 起步，在 2 秒后继续按 4、8 秒增长，最高 10 秒。诊断级别为 INFO 时，采集探测 `desktop.readiness` 成功（`outcome=ready`）或失败（`outcome=waiting`）都记录 INFO 日志与 `elapsed_ms`；组件准备耗时（`desktop.component.prepare` 的 `elapsed_ms`）和模块检查/握手耗时（`desktop.hook.attach` 的 `elapsed_ms`、`module_check_ms`、`handshake_ms`）只在对应阶段成功后记录。单个 COM 调用没有硬超时保证。若工作线程卡住，不并行创建替代线程，主界面保持可响应。
+同一时刻只保留一个采集任务，结果通过 `Wake` 唤醒 UI。接口未就绪（`Stale`）时按 250 ms、500 ms、1 秒、2 秒退避，上限 2 秒，从运行时初始化或 `suspend` 拆除会话起 30 秒内抑制自动弹窗（手动重连豁免，静默不抑制 ERROR 诊断日志）；非 `Stale`（组件连接失败、占用或连接期同步失败等）从 250 ms 起步，在 2 秒后继续按 4、8 秒增长，最高 10 秒。诊断级别为 INFO 时，采集探测 `desktop.readiness` 成功（`outcome=ready`）或失败（`outcome=waiting`）都记录 INFO 日志与 `elapsed_ms`；组件准备耗时（`desktop.component.prepare` 的 `elapsed_ms`）和模块检查/握手耗时（`desktop.hook.attach` 的 `elapsed_ms`、`module_check_ms`、`handshake_ms`）只在对应阶段成功后记录。单个 COM 调用没有硬超时保证。若工作线程卡住，不并行创建替代线程，主界面保持可响应。
 
-自动连接时检查目标视图的所有者、恢复状态和 LucidDesk 自身组件是否已释放。其他软件的进程名或扩展模块不参与准入判断。遇到占用、组件连接失败或同步中断时立即提示，并继续自动恢复。连接或同步失败后，若当前 Explorer 加载了 `DesktopDock64.dll`，提示中列出 Stardock Fences，日志标明 `attribution=unknown`，保留真实失败阶段、错误码及视图属性。
+自动连接时检查目标视图的所有者、恢复状态和 LucidDesk 自身组件是否已释放。其他软件的进程名或扩展模块不参与准入判断。首次遇到占用、组件连接失败或同步中断时即可排队提示，并继续自动恢复。同一故障已显示过的告警不会因原因变化反复弹出，详见[调度与告警](event-driven-runtime.md#各类工作的触发方式)。连接或同步失败后，若当前 Explorer 加载了 `DesktopDock64.dll`，提示中列出 Stardock Fences，日志标明 `attribution=unknown`，保留真实失败阶段、错误码及视图属性。
 
 启动时最多用 4 个 STA 预热 64 个已托管文件图标。所有线程共用 150 毫秒预算，到期后不再开始下一项。UI 在清单确认时只取已送达且仍与当前文件和图标尺寸匹配的结果，取消后续预热，无需等待正在执行的 Shell 调用。
 
@@ -35,10 +35,10 @@
 | --- | --- | --- |
 | 定位与初始清单 | UI：`runtime::reconnect → hybrid::start_connection`；后台 STA：`inventory::capture_for_view` | `reconnecting` 阻止启动或握手期间重入，`Probe` 持有采集结果与通知窗口。托管身份按值交给后台线程。 |
 | 注入与握手 | UI：`FilterSession::connect → wait_for_attach`；Explorer：Hook 安装 Subclass | 验证窗口、PID、线程及旧 DLL 释放状态。握手泵送 UI 消息并检查视图是否替换；这一步不持有应用状态借用。 |
-| 首次发布 | UI：`reconcile_inventory → flush_workspace → sync → submit_hidden_with_drops` | 首次保存成功后立即提交已就绪的成员，不等下一轮调度。保存失败时先保留原生图标并按期重试。初始化失败时先从应用取出会话、释放借用，再销毁会话，避免 DETACH 回调重入被借用的应用。 |
+| 首次发布 | UI：`reconcile_inventory → flush_workspace → sync → submit_hidden_with_origins` | 首次保存成功后立即提交已就绪的成员，不等下一轮调度。保存失败时先保留原生图标并按期重试。初始化失败时先从应用取出会话、释放借用，再销毁会话，避免 DETACH 回调重入被借用的应用。 |
 | 请求与确认 | UI：`transmit/send`；Explorer：`WM_COPYDATA → pending → work_message → apply_request → ACK` | 接收只复制请求，实际 Shell 操作排队执行。单个会话只有一个 ACK 槽；发送及同步等待全程持有请求保护，回调中的嵌套请求在分配序号、创建更新令牌或发送前被拒绝。异步提交返回后由 `pending_hidden` 接续保护，直到 `poll_hidden` 消费确认。 |
 | 选择与预览 | UI：焦点 `post_action → PaneItemFocus → clear_selection`；虚拟桌面项目的 Peek 预览 `activate_with → PAUSE → Peek → RESUME` | 焦点同步必须先返回 Explorer 的同步通知；代次校验丢弃旧任务。普通 ACK 等待只服务 sent messages，不分派排队应用动作。预览在排队动作实际执行时检查会话的改名/预览占用；占用中直接跳过，不发送 PAUSE/RESUME，也不释放他人的占用。暂停与恢复期间仍可能接收同步窗口回调。 |
-| 文件菜单与重命名 | UI 线程与主程序文件菜单 STA | 精简菜单独立于桌面过滤。桌面改名先保存文件操作结果，再同步身份与完整名单，最后释放更新令牌。 |
+| 文件菜单与重命名 | UI 线程、菜单 STA 与独立 Shell 菜单宿主 | 精简菜单独立于桌面过滤。桌面改名先保存文件操作结果，再同步身份与完整名单，最后释放更新令牌。 |
 | OLE 拖放 | Explorer → `drag_drop::target::Drop → hybrid::register_drop` | 完成拖动辅助对象和描述清理后才排队成员变化；Drop 返回前不等待 Explorer 的过滤工作。拖出和文件夹复制也在释放借用后执行 Shell 操作。 |
 | 审计、断开与恢复 | 后台 STA：`DesktopAudit`；UI：`hybrid::tick → runtime::maintain/suspend/reconnect` | 后台结果通过通道回传，带成员身份版本校验。异常会话取出后在借用外销毁；正常退出及初始化回滚遵守同一规则。Explorer 恢复验证完成前保留组件引用；DLL 释放由独立生命周期机制处理，不在桌面 STA 上 join。 |
 
@@ -58,11 +58,11 @@
 
 实际链路为 `WM_SETFOCUS → post_action → events.try_borrow_mut → PaneItemFocus → clear_desktop_selection`。成功的普通 ACK 等待只服务 sent messages；普通物理键盘输入是排队消息，不能仅凭“Windows/COM 会重入”断定方向键会在这里执行。窗口回调中的焦点通知已排队，激活/位置通知的自动隐藏处理也延后到定时器；尚未确认成功等待分支中自然触发同一借用 panic 的系统消息序列。
 
-但请求错误会返回 `create_view` 的事件回调；它仍持有 `events` 的可变借用，并曾直接调用 `window::error → MessageBoxW(NULL, MB_OK | MB_ICONWARNING)`。MessageBox 使用完整模态消息循环；该无 owner、未设置 `MB_TASKMODAL` 的对话框不会禁用分组窗口。用户点击原分组、按键或已有自动隐藏定时器均可回到事件入口。这是正常错误处理加正常 Windows 消息分派可达的分支，不需要 Shell 扩展同步发送键盘消息。
+旧实现曾在 `create_view` 的事件回调内同步显示无 owner 的 `MessageBoxW`。这时仍持有 `events` 的可变借用，模态循环可能派发新的面板输入或定时器消息，导致重入。
 
-最小修复只把 `create_view` 的错误框通过已有 `defer_action` 延后显示，让事件回调及其借用先结束；错误日志仍立即记录。调度失败时保留日志，不回退为同步弹框。没有新增通用事件队列、重试，也不以 `try_borrow_mut` 静默丢弃用户操作。该修复不承诺支持任意外部同步注入输入消息。
+当前 `create_view` 按事件目标查找面板窗口作为 owner，找不到时使用 `0`。`window::defer_error` 先记录错误，再通过 `defer_action` 延后调用 `error_report::show_recorded`，让当前事件借用先结束。调度失败时保留日志。即使能找到 owner，模态循环也可能处理其他面板或 Shell 的回调，因此仍要延后显示。对话框的绘制路径见[绘图与绑定](rendering.md#绘制边界)。
 
-`pane::window::error_tests` 使用真实 MessageBox 的定时器分派，比较直接显示和生产 `defer_error` 路径：确认模态期间分组仍启用，旧路径借用不可用，新路径回调能成功执行。测试自动关闭自己的错误框，不同步注入键盘/焦点消息，也不强制真实 Explorer 超时。它验证错误提示处的重入条件与修复，不是历史转储首次故障的自然复现。
+`pane::window::error_tests` 以无 owner 的真实模态对话框对比同步显示和 `defer_error` 两条路径。测试通过定时器检查借用状态，并自动关闭本线程的错误框。它验证错误提示时的重入条件，不要求真实 Explorer 超时，也不能证明历史故障会由普通按键触发。
 
 参考：[MessageBox 的 owner 与模态范围](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-messageboxw)、[PeekMessage 的分派范围](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-peekmessagew)。
 
@@ -96,13 +96,13 @@ cargo test --locked -p luciddesk-explorer --lib live_filter_snapshot_reads_witho
 
 原生回归测试使用临时文件夹和隐藏的 `IExplorerBrowser`，覆盖 1,000 个项目的升降序和批量换位、自动排列与网格同时开启、跨进程还原、刷新后回弹、旁观图标占位，以及归还后立即删除和批量删除。快照检查只读当前桌面，核对项目身份和缓存复用。
 
-`tools/validation/test-hook-membership.ps1` 在运行中的应用里创建唯一命名的测试文件与临时面板，验证反复收纳、刷新与恢复。最后一次移出后批量删除测试文件，在发送任何清理通知前核对磁盘、Explorer 和应用清单。它使用独立的 `desktop_snapshot` 工具检查可见性和坐标。以下命令把工具放到脚本默认读取的位置。
+`tools/validation/test-hook-membership.ps1` 在运行中的应用里创建唯一命名的测试文件与临时面板，验证反复收纳、刷新与恢复。最后一次移出后批量删除测试文件，在发送任何清理通知前核对磁盘、Explorer 和应用清单。默认运行 5 轮，每轮操作 20 个测试项目。脚本默认使用本地安装目录中的 CLI，可用 `-CliPath` 和 `-DataDirectory` 指向隔离测试实例。独立的 `desktop_snapshot` 工具用于检查可见性和坐标。以下命令把工具放到脚本默认读取的位置。
 
 ```powershell
 cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target
 ```
 
-验证控制进程退出后的恢复时，先关闭 LucidDesk，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性和源文件内容。每次移出及退出后都会延迟两次复核图标身份和坐标，最后等待测试文件从 Explorer 消失。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
+验证控制进程退出后的恢复时，先关闭 LucidDesk，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。默认读取仓库 `target/debug/`，其他构建目录用 `-BuildDirectory` 指定。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性和源文件内容。每次移出及退出后都会延迟两次复核图标身份和坐标，最后等待测试文件从 Explorer 消失。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
 
 ## 收纳与显示
 
@@ -124,7 +124,7 @@ cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --t
 | 过滤名单 | 当前应从原生视图移除的完整 Shell 解析名集合 | 控制端发布，Hook 保留并应用 |
 | 原生视图成员 | Explorer 当前可见的桌面项目 | Explorer；可能因刷新短暂变化 |
 
-工作区成员不会立即全部进入过滤名单：只有图像已就绪的成员参与过滤，初次图标加载失败时保留原生图标，避免两边都没有可用显示。原生视图中缺少某项目，也不等于该文件已删除。
+工作区成员不会立即全部进入过滤名单。只有图像已就绪且无需等待改名身份解析的成员参与过滤，初次图标加载失败时保留原生图标，避免两边都没有可用显示。原生视图中缺少某项目，也不等于该文件已删除。
 
 ### 一次收纳的同步顺序
 
@@ -134,8 +134,8 @@ sequenceDiagram
     participant Session as FilterSession
     participant Shell as Explorer 桌面 STA
     UI->>UI: 保存归属并刷新面板
-    UI->>UI: 按已就绪图像构造完整过滤名单
-    UI->>Session: submit_hidden(names)
+    UI->>UI: 按图像和身份就绪状态构造完整过滤名单
+    UI->>Session: submit_hidden_with_origins(names, drops, icon_size, origins)
     Session->>Shell: 提交带序号的请求
     Session-->>UI: 请求已接收
     Shell->>Shell: 枚举并应用视图成员变化
@@ -146,7 +146,7 @@ sequenceDiagram
     UI->>UI: 消费确认并继续审计与同步
 ```
 
-`submit_hidden` 不等待 Shell 完成整批枚举与更新；`poll_hidden` 根据对应请求序号检查完成结果。前一请求未完成时不提交另一事务，成员同步在途期间暂缓清单消费、桌面选择清除和身份更新。
+`submit_hidden_with_origins` 不等待 Shell 完成整批枚举与更新。`poll_hidden` 根据对应请求序号检查完成结果。前一请求未完成时不提交另一事务，成员同步在途期间暂缓清单消费、桌面选择清除和身份更新。
 
 Shell/COM 嵌套消息循环可能在过滤状态被外层回调借用时取走工作消息。Subclass 遇到这类重入时设置 25ms 恢复定时器，待状态释放后继续处理，不立即重投消息造成嵌套循环空转；待确认的请求也参与恢复定时器调度。
 
@@ -160,7 +160,7 @@ Shell/COM 嵌套消息循环可能在过滤状态被外层回调借用时取走�
 
 再次复现时，在重启前保存数据目录下的 `logs/diagnostic.log` 和 `logs/diagnostic.previous.log`（若存在），在“设置 → 关于”页点击“复制诊断信息”，并执行 `luciddesk-cli status --json` 保存当前连接状态。记录触发操作及时间、持续运行时长、是否刚使用预览或右键菜单。可提前在“设置 → 通用 → 诊断日志”选择 INFO 以记录连接恢复；新增超时详情在默认 ERROR 级别也会记录，无需开启渲染跟踪。日志不足以确认历史现场是否与丢失唤醒为同一原因，仍需用修复版本观察是否复发。
 
-名单排序、去重后与发布缓存比较，只在变化时提交；Hook 自行保留成功应用的过滤状态。发送前先使发布缓存失效：IPC 错误不能证明 Explorer 未执行请求，错误或部分更新后必须重新发布权威名单，不能因名单“看起来没变”跳过补偿。收到失败确认时清除在途状态、标记待同步并由运行时重试。
+名单排序、去重后与发布缓存比较。名单变化、非空名单的稳定布局键首次可用或变化、仍有显式拖放位置需要发送、发布缓存失效，均可触发提交。Hook 保留成功应用的过滤状态。发送前先使发布缓存失效，因为 IPC 报错时 Explorer 仍可能已接收请求。收到失败确认后清除在途状态和待确认的原位信息，标记待同步并由运行时重试。
 
 桌面到分组的 OLE Drop 先完成 Shell 拖动辅助对象和临时描述清理，再通过排队动作提交收纳，避免双方 STA 相互等待。文件夹面板的文件复制和移动不使用这套收纳协议。
 
@@ -176,7 +176,7 @@ Shell/COM 嵌套消息循环可能在过滤状态被外层回调借用时取走�
 
 ### 通知、后台审计与过时结果
 
-常驻 STA 检查原生视图修订和独立来源 PIDL 集合；连续无变化时，检查间隔按 2、4、8、16、30 秒退避，上限为 30 秒。变化通知触发优先核对，读取期间的新通知保留到下一次强制读取；仅在修订、成员或通知变化时解析完整元数据。后台结果携带请求时的分组成员键，丢弃已过期的结果。图标通知和回收站空满变化继续使用单独刷新路径；通知缺失时，清单变化可能等到 30 秒审计期限才被发现，另加实际处理时间。
+常驻 STA 在定时审计时先比较独立桌面来源中受管项目的 `ShellEntry`，没有受管项目时跳过这一步。来源未变时再核对原生视图修订。连续无变化时，检查间隔按 2、4、8、16、30 秒退避，上限为 30 秒。变化通知触发优先核对，读取期间的新通知保留到下一次强制读取；首次读取、受管身份或来源变化、视图修订变化及强制读取都会获取完整快照。后台结果携带请求时的分组成员键，丢弃已过期的结果。图标通知和回收站空满变化继续使用单独刷新路径；通知缺失时，清单变化可能等到 30 秒审计期限才被发现，另加实际处理时间。
 
 自动分类开启时，若整桌刷新后的首次读取未变，调度器会[提前补查一次](event-driven-runtime.md#各类工作的触发方式)，以覆盖通知早于视图更新的情况。
 
@@ -196,7 +196,7 @@ Shell/COM 嵌套消息循环可能在过滤状态被外层回调借用时取走�
 
 “显示桌面图标”关闭时不再提前拒绝连接，连接仍须通过窗口定位、完整清单读取和 Shell 接口校验。整体隐藏是用户的显示偏好，LucidDesk 不主动开启该选项。此行为已有窗口级显示切换回归测试；真实 Explorer 隐藏状态下的全链路兼容性仍需实机验证。
 
-DLL 在列表变化后排队重新过滤；只在排队唤醒失败、读取重试或事务释放等待期间设置恢复定时器，常驻生命周期定时器不枚举成员。自发的 RemoveObject 不递归触发自身过滤。刷新期间仍可能短暂重新出现项目，目前不承诺完全消除闪现。
+DLL 在列表变化后排队重新过滤。`OwnerWatch` 监听控制进程退出和所有者窗口销毁，60 秒常驻定时器只兜底检查生命周期，空闲时不枚举成员。独立恢复定时器按需处理待执行工作、分批归还、定位复核、读取与恢复重试、身份更新事务释放。自身调用 `RemoveObject` 不会递归触发过滤。刷新期间仍可能短暂重新出现项目，目前不承诺完全消除闪现。
 
 列表变化同时监听子窗口的 `LVM_*` 消息和父窗口的 `LVN_INSERTITEM`、`LVN_DELETEITEM`、`LVN_DELETEALLITEMS` 通知。只要过滤名单非空，`WM_PAINT` 和 `WM_PRINTCLIENT` 前都会核对成员，不再以“已收到变化通知”为前提；Peek、改名事务和已失败会话仍遵守各自的暂停边界。首次核验通过后缓存按顺序排列的 PIDL 字节。仅移除成员的批次还会保留已验证的其余项目身份，立即退出时可直接用于识别未收纳项目。后续绘制仍逐项核对身份并在枚举前后检查数量，即使数量相同也能发现替换和重排。命中缓存时无需解析名称或读取位置。名单变化、改名、完整过滤事务和读取失败会使缓存失效。没有变化时不额外发起重绘或启动定时巡检。父窗口通知内仅排队，不直接修改正在被通知的列表。
 
@@ -213,7 +213,8 @@ DLL 在列表变化后排队重新过滤；只在排队唤醒失败、读取重�
 | 操作 | 原生成员与重绘处理 | 身份及结束处理 |
 | --- | --- | --- |
 | 文件菜单 | 保持过滤，独立宿主拥有自己的选择 | 准备时校验身份；普通命令交给 Shell，`rename` 返回面板 |
-| Peek 预览 | 调用作用域内暂时恢复成员并暂停原生列表重绘 | 结束后重新过滤并恢复重绘 |
+| 按路径预览 | 直接提交路径，不改变原生列表 | 不占用过滤会话 |
+| 无文件系统路径的桌面 Shell 项目通过 Peek 预览 | 调用作用域内暂时恢复成员并暂停原生列表重绘 | 结束后重新过滤并恢复重绘 |
 | 托管成员改名 | 暂停绘制但保持过滤 | 保存新身份、交接过滤身份、发布完整名单后结束事务 |
 | 退出或控制端消失 | 恢复仍存在的原生成员，解除重绘暂停 | 用户的新布局操作优先于旧坐标基线 |
 
@@ -255,5 +256,5 @@ DLL 在列表变化后排队重新过滤；只在排队唤醒失败、读取重�
 
 - 恢复成员直接核验保留的 PIDL，不先读取整个桌面的名称或坐标。未知存在性、添加失败和添加后核验失败均保留恢复记录；逐项清除已确认恢复或已删除的记录，单项失败不阻挡其他项目。成员确认可见后，布局读取或定位失败作为警告记录，立即完成清理，不触发全量刷新。
 - 回收站通知是可选订阅。失败不拆除桌面连接，每 30 秒重试一次，并触发回收站图标刷新补偿通知缺口；订阅成功后停止定时重试。
-- 首次清单同步只标记工作区待保存。会话保留，保存失败独立按 5 秒间隔重试；图标刷新和已提交请求的确认继续执行。保存成功前不发布新的过滤名单、不合并新清单覆盖待保存修改，成功后唤醒同步。CLI status 的 `workspace_save_pending` 表示保存尚未完成，与 `desktop_connected` 分开报告。
+- 首次清单同步如有待保存修改，`reconcile_inventory` 会立即调用 `flush_workspace` 尝试写入。保存失败时保留会话，按 5 秒间隔重试。图标刷新和已提交请求的确认继续执行。保存成功前不发布新的过滤名单、不合并新清单覆盖待保存修改，成功后唤醒同步。CLI status 的 `workspace_save_pending` 表示保存尚未完成，与 `desktop_connected` 分开报告。
 - 故障测试覆盖不可读布局下恢复、空恢复清单清理、添加后核验失败保留记录、可选订阅退避与恢复，以及保存失败期间保留已发布名单。

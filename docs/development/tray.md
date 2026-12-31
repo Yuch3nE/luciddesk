@@ -30,8 +30,8 @@
 | `新建桌面面板`（`ui-new-group-panel`） | 始终显示 | `Action::New`：发送 `Event::New` 交给面板事件处理创建桌面面板 |
 | `新建文件夹面板…`（`ui-new-folder-panel`） | 始终显示 | `Action::NewFolder`：发送 `Event::NewFolder` 交给现有文件夹面板流程 |
 | *分隔线* | 始终存在 | 分隔设置/更新区与上方新建项 |
-| `有可用更新（v…）`（`tray-update-available`） | 仅 `available_update` 有非空可用版本时显示（版本号先去掉首尾空白和前导 `v`/`V`，再由 FTL 的 `v{ $version }` 拼出 `v` 前缀） | `Action::Update`：调用 `settings::show_updates(&state, tray_hwnd)` 打开设置窗口第 5 页（`ui-about`“关于”页，含更新入口） |
-| `设置`（`ui-settings`） | 始终显示 | `Action::Settings`：调用 `settings::show_home(&state, Some(tray_hwnd))` 打开设置窗口常规页（`GENERAL_PAGE`） |
+| `有可用更新（v…）`（`tray-update-available`） | 仅 `available_update` 有非空可用版本时显示（版本号先去掉首尾空白和前导 `v`/`V`，再由 FTL 的 `v{ $version }` 拼出 `v` 前缀） | `Action::Update`：调用 `settings::show_updates(&state, tray_hwnd)` 打开设置窗口的“关于”页（内部页面 ID 为 `5`，含更新入口） |
+| `设置`（`ui-settings`） | 始终显示 | `Action::Settings`：调用 `settings::show_home(&state, Some(tray_hwnd))` 打开设置窗口的“通用”页（`GENERAL_PAGE`） |
 | *分隔线* | 始终存在 | 分隔设置区与退出项 |
 | `退出 LucidDesk`（`ui-exit-luciddesk`） | 始终显示 | `Action::Exit`：调用 `windows_window::quit()` 请求 UI 消息循环退出，随后执行正常清理 |
 
@@ -39,10 +39,10 @@
 
 ## 回调与延迟执行
 
-Shell 可在同步 Hook IPC 内重入托盘窗口，此时应用状态可能仍被借用。`CALLBACK` 分支只校验并记录输入，不访问应用状态，也不直接打开菜单。
+Shell 可在同步 Hook IPC 内重入托盘窗口，此时应用状态可能仍被借用。`CALLBACK`（`WM_APP + 80`）分支只校验并记录输入，不访问应用状态，也不直接打开菜单。
 
 1. 从版本 4 回调的 `lParam` 高位检查图标 ID，忽略其他图标的消息。
-2. 接收 `NIN_SELECT`、`NIN_KEYSELECT` 或 `WM_CONTEXTMENU`，投递内部 `DISPATCH` 消息。
+2. 接收 `NIN_SELECT`、`NIN_KEYSELECT` 或 `WM_CONTEXTMENU`，投递内部 `DISPATCH`（`WM_APP + 81`）消息。
 3. 只有投递成功且没有待处理事件时才记录事件与锚点；已有事件等待执行期间，后续受支持的回调被合并。
 4. `DISPATCH` 取出待处理事件，执行显示操作，或读取当前设置并打开菜单。
 
@@ -52,7 +52,7 @@ Shell 可在同步 Hook IPC 内重入托盘窗口，此时应用状态可能仍�
 
 ## 菜单外观、定位与焦点
 
-菜单复用面板的 Composition 浮层、圆角、Fluent 图标及淡入和悬停效果。每次打开时通过 `workspace.appearance_or_default()` 读取当前全局外观；未设置全局外观时，主题和材质分别回退到第一个继承该项设置的面板（`inherits_theme` / `inherits_backdrop` 为真的第一个面板），仍没有则分别回退到系统主题（`PanelTheme::System`）和 `Acrylic`（`Backdrop::DEFAULT`）。菜单使用材质的默认属性，不照搬面板的自定义强度；纯色与半透明背景也由菜单的默认材质规则处理。
+`show_tray_entries` 始终使用 `FlyoutMaterial::Standard` 和 `popup::Style::Standard`。托盘菜单复用面板的 Composition 浮层、圆角、Fluent 图标及淡入和悬停效果，面板的沉浸式右键菜单选项不影响托盘。每次打开时通过 `workspace.appearance_or_default()` 读取当前全局外观；未设置全局外观时，主题和材质分别回退到第一个继承该项设置的面板（`inherits_theme` / `inherits_backdrop` 为真的第一个面板），仍没有则分别回退到系统主题（`PanelTheme::System`）和 `Acrylic`（`Backdrop::DEFAULT`）。菜单使用材质的默认属性，不照搬面板的自定义强度；纯色与半透明背景也由菜单的默认材质规则处理。
 
 版本 4 回调在 `wParam` 中携带有符号屏幕坐标，负坐标不能按无符号位置使用。键盘菜单锚点为 `(-1, -1)` 时，先查询通知图标矩形，失败后回退到鼠标位置。
 
@@ -75,7 +75,7 @@ Shell 可在同步 Hook IPC 内重入托盘窗口，此时应用状态可能仍�
 菜单条目测试不需要操作真实通知区域：
 
 ```powershell
-cargo test -p luciddesk --bin luciddesk common_actions_follow_search_setting_and_exit_is_separate --locked --offline
+cargo test -p luciddesk --bin luciddesk --locked --offline tray::tests:: -- --test-threads=1
 ```
 
 交互式 Windows 会话中的托盘测试默认忽略，应单独串行执行：
@@ -87,10 +87,11 @@ cargo test -p luciddesk --bin luciddesk tray::tests --locked --offline -- --igno
 | 测试 | 覆盖内容 |
 | --- | --- |
 | `common_actions_follow_search_setting_and_exit_is_separate` | 搜索条件、各操作唯一性及退出分区 |
+| `conditional_statuses_appear_only_when_active_with_distinct_icons` | 断开重连、隐藏后恢复和可用更新的标签、图标与命令映射 |
 | `tray_registers_handles_keyboard_selection_readds_and_removes` | 注册、键盘回调、错误图标 ID、模拟任务栏重建及释放 |
 | `sent_clicks_defer_until_state_is_released_and_coalesce` | 状态被借用期间同步连续点击，延迟执行与合并 |
 | `native_close_requests_normal_exit_without_destroying_tray_early` | 原生关闭请求触发正常退出，托盘不提前销毁 |
 
-这些测试使用独立托盘图标，以消息模拟任务栏重建，不会重启 Explorer，也不覆盖真实菜单所有操作的最终效果。
+后三项交互测试使用独立托盘图标，以消息模拟任务栏重建，不会重启 Explorer，也不覆盖真实菜单所有操作的最终效果。
 
 实机检查左键和键盘激活、右键菜单取消、搜索开关变化、刷新、设置入口、语言切换及退出。多显示器场景检查不同 DPI、负坐标与任务栏折叠菜单中的定位和焦点；验证重建行为时区分模拟消息与真正的 Explorer 重启。构建环境与完整验收要求见[构建与验证](build.md)和[验证与兼容边界](validation.md)。

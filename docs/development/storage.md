@@ -20,7 +20,7 @@ MSIX 桌面 DLL 的 `LocalState\DesktopComponent` 缓存由独立部署逻辑管
 
 ## 全局配置
 
-纯色默认值由 `luciddesk_core::Backdrop::solid_default` 统一提供：深色 `#202020`、浅色 `#E9EDF2`、不透明度 0.85。新配置创建时省略 `appearance.solid.color`，在界面首次选择纯色时按当前主题解析并保存实际颜色；显式保存的颜色始终保留，不能将旧默认值误当作未选择状态。恢复默认会按当前主题重新取值，普通主题切换不改写自定义颜色。手动把缺少颜色的配置改为 `material="solid"` 时，存储层仅能根据配置主题确定默认值（`light` 用浅色，`dark/system` 用深色），不查询 Windows 系统主题。
+纯色默认值由 `luciddesk_core::Backdrop::solid_default` 统一提供：深色 `#202020`、浅色 `#E9EDF2`、不透明度 0.85。新配置创建时省略 `appearance.solid.color`，在界面首次选择纯色时按当前主题解析并保存实际颜色；显式保存的颜色始终保留，不能将旧默认值误当作未选择状态。恢复默认会按当前主题重新取值，普通主题切换不改写自定义颜色。手动把缺少颜色的配置改为 `material="solid"` 时，存储层仅能根据配置主题确定默认值（`light` 用浅色，`dark`、`system` 和 `wallpaper` 用深色），不查询 Windows 系统主题。
 
 CLI 设置接口显式写入缺省的纯色值时也要保存这个选择；之后相同值的重复写入仍不产生 I/O。相关回归位于 `config_tests::initial_solid_color_is_unselected_and_explicit_colors_are_preserved` 与设置侧的 `solid_defaults_follow_theme_until_a_color_is_saved`。
 
@@ -43,7 +43,7 @@ CLI 设置接口显式写入缺省的纯色值时也要保存这个选择；之�
 
 颜色使用 `#RRGGBB`，不透明度使用 0–1，材质强度使用整数 0–100（50 对应界面的默认，界面显示值为该值减 50）。旧配置中的搜索快捷键以及搜索和预览程序路径会被忽略。快捷键支持 Ctrl、Shift、Alt 与空格、字母、数字、F1–F24，保留文件操作和系统组合不能使用。显示面板的全局快捷键额外要求包含 Ctrl 或 Alt 且不支持 F12（见 `app/src/pane/show_hotkey.rs` 的 `valid`），与预览快捷键规则区分。
 
-首次创建使用默认配置，不从旧数据库导入。缺失字段使用默认值。错误类型、非法数值和未知配置版本会报告错误，不覆盖原文件。配置通过同目录临时文件、同步写入和原子替换保存，没有变化时不写入。
+新建工作区时使用默认配置。有旧数据库而缺少配置文件时，按[兼容规则](#兼容性与限定升级)补建，不从数据库导入整套偏好。错误类型、非法数值和未知配置版本会报告错误，不覆盖原文件。配置通过同目录临时文件、同步写入和原子替换保存，没有变化时不写入。
 
 实际修改并保存全局配置时，会一并清理废弃的 `search.shortcut`、`search.everything_path`、`preview.peek_path` 和 `preview.quicklook_path`。旧版 `plugins.disabled` 仅在字符串为空或全为空白时清理。因清理而变空的配置节会移除，附在已删除项上的注释移至文件末尾。未知字段和非空插件禁用名单保留。启动、重新加载、导出和恢复备份均不触发清理。
 
@@ -116,11 +116,11 @@ CLI 几何 schema 仅要求宽高为正数，实际最小尺寸由主程序根�
 
 首次创建工作区和配置文件时，`appearance` 下的 `theme` 和 `accent` 均为 `system`，`panel_theme` 为 `app`，`material` 为 `acrylic`。已有配置保留原值。旧配置或备份缺少 `panel_theme` 或 `material` 时，分别沿用 `app` 和 `mica`。已有数据库补建配置文件时也沿用这两个兼容值。
 
-设置页根据这两个原始值显示主题和壁纸作用范围。选择预设会一起保存这两项。面板显式指定与应用相同的主题时，界面显示对应的统一主题，保留原有的显式选择。其他无法匹配预设的组合显示为「自定义」。展开自定义选项只改变当前窗口的显示状态。
+设置页根据 `theme` 和 `panel_theme` 两个原始值显示主题和壁纸作用范围。选择预设会一起保存这两项。面板显式指定与应用相同的主题时，界面显示对应的统一主题，保留原有的显式选择。其他无法匹配预设的组合显示为「自定义」。展开自定义选项只改变当前窗口的显示状态。
 
-数据库 v1 的 `panels.theme` 仅允许 `system`、`light` 和 `dark`。跟随壁纸的面板将该列存为 `system`，并在同一事务内保存 `metadata.panel_wallpaper_theme:<id>=1`。切换到其他主题或删除面板时清除标记。
+数据库的 `panels.theme` 仅允许 `system`、`light` 和 `dark`。跟随壁纸的面板将该列存为 `system`，并在同一事务内保存 `metadata.panel_wallpaper_theme:<id>=1`。切换到其他主题或删除面板时清除标记。
 
-打开已有数据库时，`schema::validate_and_upgrade` 将必需表和索引的 SQL 定义与当前结构比较，忽略空白和大小写。它不是通用迁移框架，也不是任意旧结构的兼容承诺。
+打开尚未标记为当前 `user_version` 的受支持工作库或校验外部备份副本时，`schema::validate_and_upgrade` 将必需表和索引的 SQL 定义与当前结构比较，忽略空白和大小写。它不是通用迁移框架，也不是任意旧结构的兼容承诺。
 
 已知升级包括将 `panel_folder_settings.sort_column` 的 `0..2` 约束扩展到 `0..3`、补齐 `desktop_items` 的自由坐标约束，以及补建缺失的 `monitor_layouts_panel` 索引和 `panel_folder_view` 表。所有必需结构通过校验后，在同一事务中保留既有数据并吸收旧列设置。其他不匹配结构报告错误。
 
@@ -196,8 +196,7 @@ cargo test -p luciddesk-storage --lib --locked --offline -- --test-threads=1
 
 面板在收起时和展开动画结束前都使用临时窗口高度。保存面板位置、采集显示器布局或计算合并后的窗口尺寸时，保留完整展开高度。这样在一个面板展开的同时移动另一个面板，也不会把标题栏高度或动画中间帧写入布局。
 
-窗口几何与显示器布局通过 `save_workspace_with_layout` 在同一个 SQLite 事务提交。无变化的行使用有条件 UPDATE/UPSERT 跳过；测试通过第二连接的 `PRAGMA data_version` 验证合并保存只提交一次，重复保存不修改数据库文件。SQLite 恢复不保留 JSON v2 的 UUID / revision 格式；后续 CLI 协议需独立设计。
-
+窗口几何与显示器布局通过 `save_workspace_with_layout` 在同一个 SQLite 事务提交。无变化的行使用有条件 UPDATE/UPSERT 跳过；测试通过第二连接的 `PRAGMA data_version` 验证合并保存只提交一次，重复保存不修改数据库文件。当前 CLI 通过[控制协议](cli-agent.md)访问正在运行的应用，调用方无需直接读写数据库。
 
 ## 数据库写入优化
 
@@ -211,7 +210,6 @@ SQLite 工作库在创建或完成完整校验与旧结构迁移时，在同一�
 
 文件工作库使用 WAL，并在启用 WAL 时设置 `synchronous=NORMAL`。正常提交由检查点同步到磁盘，系统掉电时可能丢失最近的提交。涉及同时替换 `config.toml` 的恢复使用 `FULL` 同步，确保先持久化数据库里的待恢复配置。导出的备份仍为可单独复制的 `.db` 文件。
 
-
 ### 交互保存与备份变更计数
 
 重置全局面板布局时，`view_defaults::reset_layout` 批量保存快捷方式箭头、标题加粗、标题分隔线等默认值。若跟随全局的面板需要转换排列方式，`save_state` 在同一数据库事务中保存新布局和默认值，失败时还原内存中的工作区。没有面板需要转换时，`save_metadata_preferences` 只更新元数据，拒绝 TOML 和文件夹排序键。显式设置的单面板偏好保持不变。全局面板选项仍独立保存到 TOML，数据库与 TOML 不构成跨文件原子事务。
@@ -220,49 +218,9 @@ SQLite 工作库在创建或完成完整校验与旧结构迁移时，在同一�
 
 `change_count()` 是存储 API 成功变更的进程内计数，不再直接暴露 SQLite 累计写入数。写入前后差值仅在成功提交后计入；回滚以及其后的无变化保存均不使备份重新变脏。数据库恢复成功显式增加计数，保证纯数据库恢复也能被备份调度识别。该计数不是持久化版本号，也不追踪外部进程直接修改数据库。
 
-
 ### 桌面组件连接诊断
 
-桌面尚未就绪（`ConnectError::Stale`）时自动重试，自动探测的告警弹窗有 30 秒静默期（静默只抑制自动弹窗，不抑制 ERROR 诊断记录）。非 `Stale` 的占用、连接失败或同步中断立即安排独立警告，手动重连豁免静默并会根据新结果再次提示。告警已进入 `Showing`/`Shown` 后，在未恢复前即使故障原因变化也只更新记录与诊断 ID，不再自动弹第二个警告窗（`Shown` 状态下只有手动重连失败才再次提示）；仍处于 `Pending` 排队态的旧弹窗回调在恢复或原因变化时失效。同一原因正常写入成功时沿用诊断 ID，不重复写文件；若上次写文件失败，间隔满 5 秒后的下一次故障通知会重新尝试记录并生成新 ID（没有后台定时器自动重试）。原因变化会触发新记录并生成新诊断 ID。首次成员同步确认（`sync_confirmed`）才结束本次故障，并以 INFO 级别写 `desktop.connection.recovered` 恢复摘要（默认 ERROR 级别不落盘）：消息记录本机恢复时间戳、当前 `issue.report.id()`（若经历过写失败重试替换则是替换后的当前 ID）、尝试次数 `attempts`、故障持续毫秒数 `elapsed_ms`（自 `started` 起算）和当前告警状态 `notice`。
-
-`crates/luciddesk-diagnostics` 将主程序日志写入数据目录的 `logs/diagnostic.log`。每个文件上限 256 KiB，保留一份轮转文件 `diagnostic.previous.log`。更新器使用同一目录下的 `updater.log` 及 `updater.previous.log`。可在“设置 → 通用 → 诊断日志”选择 ERROR、WARN、INFO、DEBUG 或 TRACE，立即生效并保存到 `config.toml` 的 `[diagnostics].level`。默认级别为 ERROR。配置值无效时拒绝加载。启动、重载及恢复备份时同步级别。被级别过滤的事件不会触发文件访问。
-
-程序生成的日志字段、错误说明、诊断报告和错误弹窗的复制内容统一使用英文。界面提示和操作按钮使用当前界面语言。写入日志时保留原始文件名、路径、用户数据、外部组件提供的上下文和系统错误码。完整报告附带原始日志，旧版记录可能包含其他语言。提供给他人前请检查个人信息。
-
-诊断 ID 由进程号和序号组成（`pid-序号`），对应 `FailureReport` 所引用记录的 `event_id`。仅当事件被合并（`Coalesced`）时，`Diagnostic ID` 和复制行引用此前已写入文件的首次记录，本次触发时间只在 `Log status` 的 `last seen` 中体现；当事件被文件限流（`RateLimited`）、级别过滤（`Filtered`）或写入失败（`Err`）时，`Diagnostic ID` 取本次内存记录的序号生成 `pid-序号`，该 `event_id` 不会出现在 `diagnostic.log` 文件中，原因见 `Log status`。内存摘要中的 `first_event_id` 指向内存合并项首次观察到的事件序号（摘要主体行是最近一次记录行）。弹窗的复制内容是 `FailureReport::details()` 生成的英文诊断文本，包括 `Diagnostic ID`、日志文件位置（`Log file`）、写入状态（`Log status`）及格式化后的记录行 `Record.line`（经转义与长度截断、系统错误说明英文化替换的 v2 行，不是未加工的原始消息）。另外，写入日志失败后桌面连接提示正文也会用界面语言提示写入失败，复制文本里仍可看到诊断信息。合并、文件限流、级别过滤和写入失败在 `Log status` 中分别标记。文件不可写时，仍可复制诊断。
-
-`luciddesk-log-v2` 使用本机时间和时区偏移，每条事件占一行。
-
-```text
-# format=luciddesk-log-v2 written_at="2026-12-31 02:30:36.912 +08:00" time=computer-local report="LucidDesk ...\r\nWindows ..."
-[2026-12-31 02:30:36.912 +08:00] level=ERROR component="desktop.hook.attach" message="Desktop filter connection failed (0x80070005)" | source="app\\src\\pane\\runtime\\connection.rs:32:9" | sequence=5 elapsed_ms=426 pid=1234 thread=ThreadId(1) thread_name="main" | version="0.33.0" build="example" | event_id=1234-5
-```
-
-文本字段转义后写入。版本、构建和组件各最多截取 128 个 Unicode 字符，报告头正文和单条消息各最多截取 16384 个 Unicode 字符；超限时在截断结果末尾追加 ` [truncated; omitted_bytes=N]`（`N` 为省略部分的字节数，该后缀在长度限制之外追加，因此超限字段字符串总长会略超过 128/16384 字符）。`suppressed`、`rate_limited` 仅在非零时追加。旧文件原有字节保持原样，新记录按当前格式追加；轮转或新进程首次向已有非空日志文件追加写入时，会写入本会话缓存的同一份文件头（`written_at` 和报告正文在进程内首次生成后不再重算，轮转不刷新时间戳或报告内容）。读取工具需要兼容旧记录或多次会话文件头。
-
-渲染支持日志通过诊断库 `TraceFile` 写入，使用相同的 v2 行格式（行内 `sequence` 后已有进程级起点的 `elapsed_ms`），并在行尾 `event_id` 之后再附加一个以本次 `TraceFile` 创建为起点的 `elapsed_ms`（因此一行会有两个同名 `elapsed_ms` 字段，末尾这个相对跟踪启动计时）。`TraceFile` 的 `version`/`build` 只做 128 字符截断，不附 `omitted_bytes` 后缀。它仍由 `LUCIDDESK_RENDER_TRACE` 显式启用，独立于普通日志等级，每次启动覆盖指定文件，最多 4000 条事件（另有一行报告头）；默认不创建、不写入。没有后台刷新。
-
-主程序和库的运行日志统一接入诊断库，渲染支持日志也由诊断库负责写入。测试与桌面快照的控制台输出、构建脚本的 Cargo 指令及 CLI 协议输出各自保留原有通道。QuickLook 通过管道进行进程间通信。
-
-经 `log()`（含 `emit!` 走 `log` 路径）写出的日志在写入失败时，按全局最多每 5 秒一次的频率向 stderr 输出兜底记录；`capture_failure()` 写失败不写 stderr，只把写失败原因记入 `FailureReport`（体现在 `Log status` 的 `File write failed` 中，桌面连接提示正文也会用界面语言提示写入失败）。诊断不修改数据库或 TOML。默认级别下，正常连接、普通查询和 INFO 恢复事件不会创建日志。旧版的 `desktop-component.log` 继续保留。
-
-
-#### 默认 ERROR 级别的交互测量
-
-2026-10-04 在独立测试进程、临时数据目录运行真实面板和设置窗口，测量 35005 ms、677 次采样、68 次自动收起/展开，并投递鼠标移动与滚轮消息。测量前主动写入一条 ERROR 标记，日志由始至终为 298 字节，文件内容和修改时间均不变。
-
-统一日志格式后复测：35025 ms、684 次采样、69 次自动收起/展开，日志保持 320 字节，文件内容和修改时间均不变。
-
-这是隔离 UI 路径的文件测量，不包含完整 Explorer 会话、真实错误场景或系统级磁盘跟踪。真实 ERROR 仍会写入；同一错误的限流策略也不意味着错误期间完全不写日志。
-
-复现命令：
-
-```powershell
-cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_do_not_write_diagnostic_log -- --ignored --nocapture --test-threads=1
-```
-
-该测试默认忽略，应单独运行，避免其他测试的全局日志状态干扰结果。
-
+`config.toml` 的 `[diagnostics].level` 只控制诊断级别。运行日志位于数据目录的 `logs` 子目录，不写入工作区数据库。连接告警、轮转限制、诊断 ID、渲染跟踪及历史测量见[日志与诊断](logging.md)。
 
 ## 文件夹与搜索面板的局部保存
 
@@ -270,17 +228,6 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 - 已有列设置 metadata 在已验证的结构升级事务中转换；创建面板时尚无父行的默认值会在工作区保存事务中归入专用表。无效旧值保持原样，沿用 UI 默认值回退，不静默删除。重复的有效设置只比较数值，不因字符串格式差异重复写入。
 - 普通、文件夹、搜索面板的移动/缩放结束共用 `save_panel_geometry`，只更新面板矩形与显示器布局，以一个事务提交；无变化不产生行更新，不遍历桌面项目、不读写 TOML。失败回滚数据库及本次内存工作区修改。
 - 搜索面板继续使用 `panels.kind=search` 保存外观和布局；搜索词、分页结果、选择、滚动均为临时内存状态，不新增历史或结果表。文件夹导航和枚举结果同样不持久化。
-
-桌面同步和调试菜单诊断写入 `logs/diagnostic.log`。级别、组件、调用位置和消息相同的记录按固定窗口合并：以上一次实际写入文件的时间为起点，30 秒窗口内的重复命中只累加 `suppressed` 计数、不延长窗口；窗口满后下一次写入附带 `suppressed` 并开启新窗口。去重缓存上限为 64 条或 256 KiB。ERROR、WARN 和其余级别共用的第三组各有独立限额，每组每 30 秒最多写入 64 条。下次写入时用 `rate_limited` 报告超限数量。日志目录不可写时退避 5 秒，由后续事件触发重试。首次写入时缓存日志头的系统信息。没有后台定时落盘任务。
-
-
-### 独立诊断接口
-
-`crates/luciddesk-diagnostics` 为不依赖数据库、GUI 或 Shell crate 的独立日志核心（本机时间转换等平台调用使用 `windows-sys`/`libc`）。主程序在确定数据目录后调用 `initialize`，注入应用版本、构建标识和惰性报告函数。初始化本身不创建日志文件。`app/src/system_info.rs` 提供系统报告，设置页通过 `copy_setting` 辅助函数调用 `windows::checked::copy_text` 将报告复制到剪贴板。指定 `LUCIDDESK_RENDER_TRACE` 后，`app/src/pane/diagnostics/render.rs` 通过 `TraceFile` 记录渲染日志。桌面连接告警状态机、提示与诊断记录归属 `app/src/pane/runtime/connection.rs`，重连调度与退避间隔归属 `app/src/pane/runtime.rs`。
-
-主程序和静态链接的底层库共用同一个进程级日志实例。底层库不得自行初始化或选择文件路径；通过 `luciddesk_diagnostics::emit!(Level::Trace, "shell.menu", "...", ...)` 发出事件，等级过滤发生在格式化参数求值之前。设置中的等级修改即时作用于所有接入模块。未初始化时仅允许 Error 走不抛出 panic 的 stderr 兜底，不自行创建默认目录。不同进程/DLL 不假定共享 Rust 静态变量；Explorer 内当前没有正式运行的直接日志出口，其测试输出不接入应用文件日志。
-
-菜单构建超时使用 Warn，扩展激活失败的细节使用 Debug。菜单和图标诊断遵循设置中的日志等级，不单独写入日志文件。CLI 协议输出保持独立。
 
 ### 普通面板排序状态
 
@@ -298,7 +245,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 
 备份 `Policy::load` 区分未配置与读取失败/无效配置：仅未配置使用默认值。错误阻止自动备份和清理，设置界面保留已有显示值；不得将失败转换成默认保留数量后执行删除。
 
-插件配置由各插件自行保存到数据目录的 `plugins/<plugin-id>/`。系统监控使用 `plugins/system-monitor/config.toml`，不创建工作区面板记录。主 `config.toml` 只记录插件激活状态；工作区 `.db` 备份不含插件配置，需另行复制该目录。
+宿主将插件启停策略保存在数据目录的 `plugins/config.toml`。各插件自行管理 `plugins/<plugin-id>/` 下的业务配置，例如系统监控使用 `plugins/system-monitor/config.toml`，不创建工作区面板记录。工作区 `.db` 备份只嵌入主 `config.toml`，不包含上述插件文件。要迁移插件设置，请另行复制数据目录中的 `plugins` 子目录。插件 DLL 的安装位置见[插件开发指南](plugins.md)。
 
 ## 0.22.2 的配置变化
 

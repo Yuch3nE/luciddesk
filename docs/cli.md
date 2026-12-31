@@ -192,11 +192,11 @@ Agent 可直接使用 `--agent`，在 stdout 读取一份 JSON。离线入口 `h
 
 `request get` 本身失败时，错误码和退出码描述查询失败的原因。原提交结果仍为 `unknown`。保留原提交 ID，核对实际效果，避免重新提交。设置保存成功且 `data.cli_enabled` 为 `false` 时，请在应用设置中核验。旧版可能缺少该字段，需结合已审核的计划和提交状态判断。恢复备份前也应检查 `data.diff.restored_cli_enabled`，为 `false` 时恢复成功会关闭 CLI，可能无法读取最终回执。若恢复结果为 `commit_status:committed` 且 `operation_status:failed`，配置已替换，后续清理失败。保留 `rollback_path` 并核验设置和工作区，避免重复恢复。
 
-`--data-dir <现有目录>` 只核对主程序的数据目录，不切换或创建工作区。`--timeout-ms` 范围 1–60000，默认 10000；服务端查询等待 UI 最多 5 秒，整个连接 I/O 最多 10 秒。只有一个服务端连接同时执行，繁忙时客户端在自己的超时期限内等待。
+`--data-dir <现有目录>` 只核对主程序的数据目录，不切换或创建工作区。`--timeout-ms` 范围 1–60000，默认 10000；服务端查询等待 UI 最多 5 秒，每个请求的 I/O 期限为 10 秒。每条连接最多处理 8 次请求，等待下一帧头的上限为 1 秒。服务端一次只处理一条连接，繁忙时客户端在自己的超时期限内等待。
 
 ## 响应与范围
 
-响应包含 `protocol_version/request_id/ok/context/data/error`。退出码：0 成功，2 输入错误，3 应用未运行，4 面板不存在，5 版本冲突/锁定/过期计划/重复请求冲突/数据目录不匹配，6 响应过大/忙碌/桌面组件不可用，7 保存失败，8 超时或结果未知，9 权限拒绝，10 协议不兼容，1 其他错误。
+在线命令的 `--json` 响应包含 `protocol_version/request_id/ok/context/data/error`。`schema --json` 直接输出协议定义。退出码：0 成功，2 输入错误，3 应用未运行，4 目标不存在，5 版本冲突/锁定/过期计划/重复请求冲突/数据目录不匹配，6 响应过大/忙碌/桌面组件不可用，7 保存失败，8 超时或结果未知，9 权限拒绝，10 协议不兼容，1 其他错误。
 
 `workspace get` 返回当前应用的面板、桌面项目、标签组快照，不强制重新扫描磁盘。面板明确区分 `manual_collapsed` 与 `effective_collapsed`；没有对应窗口时后者为 null。项目 ID 是当前应用实例内的不透明 token，不要解析或跨重启复用。项目清单不包含文件夹面板内文件或搜索结果。
 
@@ -210,9 +210,9 @@ CLI 只连接本机当前用户会话中的应用。查询不会修改工作区�
 
 先运行 `pane list --json` 查找目标桌面面板，再从 `settings get --json` 取得 `data.values` 中的 `desktop.classification`。该值是一个 JSON 字符串，含全局的 `enabled` 和按优先级排列的 `rules`。编辑时保留未涉及的规则和顺序，并将目标面板 ID 写为数字。全局开关只控制新增图标的自动整理。
 
-可通过 `help settings update --json` 读取 `data.classification_input_example`。将完整规则对象序列化为字符串，写入 UTF-8 JSON 文件的 `desktop.classification` 键。用 `settings update --input classification.json --dry-run --json` 预览，再检查 diff 和提交参数。具体匹配规则见 [自动分类](desktop-classification.md#规则与匹配机制)。
+可通过 `help settings update --json` 读取 `data.classification_input_example`。将完整规则对象序列化为字符串，写入 UTF-8 JSON 文件的 `desktop.classification` 键。用 `settings update --input classification.json --dry-run --json` 预览，再检查 diff 和提交参数。具体匹配规则见 [自动分类](https://github.com/Yuch3nE/luciddesk/blob/main/docs/desktop-classification.md#规则与匹配机制)。
 
-如果 `capabilities --json` 的 `commands` 包含 `organize.preview`，运行 `organize preview --json` 可按已保存的规则查看当前桌面快照的一键整理结果。`groups` 按目标面板列出图标及从 1 开始的规则编号，`skipped` 列出跳过项和机器可读的 `reason`。预览只读，无提交令牌，全局自动整理关闭时也可使用。要测试尚未保存的单条规则，可在桌面整理窗口使用[试匹配](desktop-classification.md#保存前试匹配)。
+如果 `capabilities --json` 的 `commands` 包含 `organize.preview`，运行 `organize preview --json` 可按已保存的规则查看当前桌面快照的一键整理结果。`groups` 按目标面板列出图标及从 1 开始的规则编号，`skipped` 列出跳过项和机器可读的 `reason`。预览只读，无提交令牌，全局自动整理关闭时也可使用。要测试尚未保存的单条规则，可在“设置 → 自动分类”的规则编辑页使用[试匹配](https://github.com/Yuch3nE/luciddesk/blob/main/docs/desktop-classification.md#保存前试匹配)。
 
 ## 面板显示
 
@@ -224,7 +224,7 @@ luciddesk-cli pane update --id 1 --list-view false --icon-only true --icon-size 
 
 `--list-view true` 切换为列表；`false` 切换为图标。`--icon-only` 控制是否隐藏文件名，`--icon-size` 接受 `small`、`medium`、`large`。这些设置只影响指定普通面板或文件夹面板，包括未激活的标签。列表视图保留图标偏好，切回图标时生效；省略的字段保持不变。锁定只限制面板的位置、大小和名称，不影响图标显示及整理设置。修改名称须先解锁，或显式传入 `--locked false`。
 
-`--dry-run` 仅预览，确认后按返回的 `next_step.args` 提交。使用 `settings update` 修改 `panel_defaults.icon_only` 或 `panel_defaults.icon_size` 会同步更新仍跟随该项的面板。单独指定 `icon_size` 只固定图标大小。需要适配大小时，可在同一计划中先更新显示方式，再执行 `pane.fit` 或 `folder.fit`。
+`--dry-run` 仅预览。当 `data.next_step.action` 为 `review_then_apply` 时，核对差异后按返回的 `data.next_step.args` 提交。`settings get` 在 `workspace_values` 中返回 `panel_defaults.icon_only` 和 `panel_defaults.icon_size`。通过 `settings update --input FILE` 修改时，将字段名直接写在输入对象的顶层。修改会同步到仍跟随该项的面板。单独指定 `icon_size` 只固定图标大小。需要适配大小时，可在同一计划中先更新显示方式，再执行 `pane.fit` 或 `folder.fit`。
 
 面板的 `view_inheritance` 分别记录 `mode`、`icon_size` 和 `arrangement` 是否跟随全局。文件夹显示列的跟随状态见 `folder get` 的 `preferences.inherit_columns`。显式指定与当前全局值相同的值也会固定该项，预览会显示跟随状态的变化。
 
@@ -234,7 +234,7 @@ Agent 可用 `--agent` 或 `--dry-run --json` 检查差异，再执行返回的 
 
 `pane.create` 继承“设置 → 面板布局”中的排列方式，并随全局设置更新。在计划中显式设置 `auto_compact` 或 `align_icons_to_grid` 会固定该面板的排列方式。
 
-所有写入通过 `plan preview` / `plan apply` 执行。计划包含协议版本、查询返回的完整 `context` 和有序操作列表。下表列出整理、文件夹和备份常用操作。完整字段以 `help RESOURCE COMMAND --json` 返回的协议为准。
+所有在线修改都通过 `plan preview` / `plan apply` 执行。离线 Skill 安装另有[预览和安装步骤](#cli-控制开关与-skill-安装)。计划包含协议版本、查询返回的完整 `context` 和有序操作列表。下表列出整理、文件夹和备份常用操作。完整字段以 `help RESOURCE COMMAND --json` 返回的协议为准。
 
 | op | 参数 | 行为 |
 | --- | --- | --- |
@@ -252,7 +252,7 @@ Agent 可用 `--agent` 或 `--dry-run --json` 检查差异，再执行返回的 
 | `folder.fit` / `folder.refresh` | `pane_id`。适配可选 `icon_columns`、`max_rows` | 适配已加载内容，或重新扫描当前目录 |
 | `backup.create` / `backup.export` / `backup.restore` | 导出、恢复需 `path`，导出还可选 `source` | 各自单独预览与提交。用只读的 `backup list --json` 查看现有备份 |
 
-`pane_ref` 引用同一计划中此前创建的面板。ID 均为字符串；项目 ID 必须取自当前实例的查询结果。锁定源/目标面板仍允许图标分配、释放和排序；修改分组位置、大小或名称前，使用 `pane.update` 显式设置 `locked:false`。不移动或删除真实文件。标题最多 256 个字符，计划最多 256 个操作，每个项目列表最多 10000 项，输入及 IPC 消息上限 4 MiB。
+`pane_ref` 引用同一计划中此前创建的面板。ID 均为字符串；项目 ID 必须取自当前实例的查询结果。锁定源/目标面板仍允许图标分配、释放和排序；修改分组位置、大小或名称前，使用 `pane.update` 显式设置 `locked:false`。不移动或删除真实文件。标题最多 256 个字符，计划包含 1～256 个操作，每个项目列表最多 10000 项，输入及 IPC 消息上限 4 MiB。
 
 PowerShell 7 交互示例用于创建空面板。普通版从安装目录运行。MSIX 版将 `$cli` 设为已注册的执行别名，默认是 `luciddesk-cli.exe`。Agent 自动调用时，请使用配套技能中 `references/cli-launch.md` 的无窗口启动方式。
 
@@ -413,6 +413,8 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 
 | 字段 | 类型与取值 |
 | --- | --- |
+| `panel_defaults.icon_only` | 布尔，面板默认是否仅显示图标 |
+| `panel_defaults.icon_size` | `small`、`medium` 或 `large`，面板默认图标大小 |
 | `font.family` | 字符串；空字符串跟随语言默认字体，否则须为支持当前语言的已安装字体 |
 | `interface.title_emoji_color` | 布尔，标题彩色表情 |
 | `interface.shortcut_arrows` | 布尔，在快捷方式图标左下角显示箭头，默认关闭 |
@@ -515,19 +517,25 @@ Agent 用 `--agent` 预览单项修改。核对差异和授权范围后，若 `d
 
 程序退出时 CLI 返回 APP_NOT_RUNNING。重启后实例 ID 改变，旧计划 token 返回 PLAN_EXPIRED、旧请求回执返回 RESULT_UNKNOWN；持久化面板仍可查询。旧令牌失效不能证明之前的提交失败。CLI 会提示 `inspect_state`，应先核对实际结果，仍不确定时停止。
 
-开发验收命令：先构建 `cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target/cli-plan-build`，再运行 `tools/validation/test-cli-plan.ps1 -LiveDesktopItems -RestartRecovery`。它要求没有其他主程序运行，使用独立数据目录，并只创建/整理/清理唯一命名的桌面测试文件；测试包含独立 Explorer 可见性及位置探针。
+从源码进行实机验收时，请先退出已有 LucidDesk 实例，确认 Everything 正在运行且 IPC 可用，能搜到仓库的 `app/src` 文件。脚本在独立数据目录中启动 Debug 程序。`-LiveDesktopItems` 会在真实桌面创建、整理和清理唯一命名的测试文件，并通过 Explorer 检查可见性和位置。以下命令从仓库根目录运行。
+
+```powershell
+cargo build -p luciddesk -p luciddesk-cli -p luciddesk-explorer --locked --offline --target-dir target/cli-plan-build
+cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target/cli-plan-build
+./tools/validation/test-cli-plan.ps1 -LiveDesktopItems -RestartRecovery
+```
 
 持续查询验证可使用 `tools/validation/test-cli-plan.ps1 -IdleSeconds 30`：先查询保存与备份忙碌状态，并等待整个数据目录连续 12 秒稳定（最多等待 60 秒），再采集基线、比较整个测试数据目录的文件哈希、大小及写入时间，并记录 GUI CPU/内存。保持默认 error 日志，不禁用自动备份。正常自动备份是预期写入，不应误归因于只读查询。准备阶段观察保存在数据目录外的 `.idle-settle.jsonl`；正式测量仍检查所有文件，包括备份文件。
 
 
-启动 Debug 前确认同一输出目录包含 `luciddesk.exe`、`luciddesk-cli.exe` 和 `luciddesk_explorer.dll`。仅构建主程序和 CLI 不会生成独立桌面组件 DLL；缺失时桌面收纳不可用。
+脚本默认检查 `target/cli-plan-build/debug`，缺少主程序、CLI 或 `luciddesk_explorer.dll` 时会在启动前报错。使用其他输出目录时，请通过 `-BuildDirectory` 指定对应的 `debug` 目录。
 
 ### 内容适配与右侧吸附排列
 
 `pane get/list` 返回 `content_layout`：支持范围、项目数、图标列数、单元格 DIP、内容所需高度与物理吸附间距。Agent 无需读取源码计算布局。
 
 - `pane fit --id ID --icon-columns 6 --dry-run --json`：按完整图标行适配，尽量保留原位置，必要时向工作区内移动。标签组按各页所需的最大宽度和高度适配。从列表页发起时也会为其他图标页留足宽度。自由摆放时，`content_layout.content_rows` 计入图标之间的空行。
-- `pane arrange --input FILE|- --dry-run --json`：输入 `{"monitor_id":"查询所得 ID","columns":[["左上面板ID","左下面板ID"],["右上面板ID"]],"icon_columns":6}`。自动适配后靠右上排列；每列从上到下、列从左到右，保持 GUI 标准物理吸附间距。
+- `pane arrange --input FILE|- --dry-run --json`：输入 `{"monitor_id":"查询所得 ID","columns":[["1","2"],["3"]],"icon_columns":6}`。将示例中的 `"1"`、`"2"` 和 `"3"` 换成实际面板 ID。自动适配后靠右上排列；每列从上到下、列从左到右，保持 GUI 标准物理吸附间距。
 
 两者支持常规 preview/apply、原子保存、版本冲突及回执。icon_columns 范围 1..64，面板列 1..16，总面板最多 256。支持普通桌面面板及已加载的文件夹面板；锁定或手动折叠需先处理，同一标签窗口不可重复选择。空间不足或排列会覆盖未选面板时拒绝，不会偷偷缩放图标、截断内容或覆盖其他窗口。排列不是永久绑定；后续拖动吸附由 panel_defaults.snap 设置控制。
 
@@ -553,7 +561,7 @@ luciddesk-cli pane snap --id 7 --target 4 --side bottom --align start --dry-run 
 
 ### 普通面板图标排序
 
-`pane sort --id ID --dry-run --json` 按显示名称自然升序预览，例如“文件2”在“文件10”之前；`--descending true` 为降序。对应操作为 `{"op":"pane.sort","pane_id":"ID","descending":false}`，方向默认为升序。同名项使用稳定身份消除歧义。
+`pane sort --id ID --dry-run --json` 按显示名称自然升序预览，例如“文件2”在“文件10”之前；`--descending true` 为降序。对应操作为 `{"op":"pane.sort","pane_id":"1","descending":false}`（将 `"1"` 换成实际面板 ID），方向默认为升序。同名项使用稳定身份消除歧义。
 
 取消勾选普通面板菜单中的“自动排列图标”即可进入手动网格排列模式，`pane get/list` 与 `content_layout` 返回 `fixed_icon_positions`（为 true 表示自动排列图标已关闭）。此时 item.assign 填空位、item.release 留空位，pane.fit/snap/arrange 保留坐标和空行，并将实际宽度至少保留到最右侧已占用列；请求的 icon_columns 可能因此被提高。主动 pane.sort 和 item.reorder 会重新紧凑排列，不能用它们作为无副作用的刷新。取消“对齐到网格”后为自由排列，`align_icons_to_grid=false`；图标查询的 `placement.position_dip` 返回相对面板内容区的坐标（若为空则按 column/row 推算）。CLI 适配尺寸会包含自由位置的实际内容范围，不移动图标；自由内容的宽度不再向上取整到整列，请求的 icon_columns 仍作为宽度下限。
 

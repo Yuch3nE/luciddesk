@@ -25,9 +25,10 @@
 在仓库根目录运行：
 
 ```powershell
-# 默认发行包，不包含监控插件
+# 准备 Inno Setup，构建不含监控插件的默认发行包
+./tools/ensure-inno.ps1
 ./tools/package.ps1 -Installer
-# 显式加入监控插件的开发预览包
+# 显式加入监控插件的开发预览 ZIP，另加 -Installer 可同时生成安装包
 ./tools/package.ps1 -Plugins system-monitor
 # 单独构建插件，部署到 target/production/release/plugins
 ./tools/build-plugins.ps1 -Release -TargetDirectory target/production
@@ -87,6 +88,8 @@ GPU 使用物理设备 PnP 实例作为稳定身份，合并虚拟显示驱动�
 
 系统监控仅有一个功能窗口，启用期间对应一个监控子进程。图表借用子进程宿主的 Direct2D factory，不另建 GPU 设备；绘图目标及相关图形缓存随该子进程退出回收。
 
+绘制器保留最多 64 种纯色画刷，重复帧复用相同颜色的资源；设备上下文改变时清空并重建，主题颜色按实际颜色区分。缓存仅属于当前绘制器，不跨插件边界、不缓存业务状态。仍在绘制中的画刷用 `Rc` 保持有效，容量清理不会使本帧引用失效。回归使用真实 WARP 渲染目标检查资源复用、容量上限、上下文切换和像素颜色；紧凑仪表盘继续覆盖明暗主题及 100%/150%/200% 缩放。此优化减少资源创建，不代表已测得特定帧率提升。
+
 进程隔离使 PDH 名称表和图形驱动的进程级保留随子进程退出回收。正常关闭优先通过 EOF 让子进程自行退出，超过等待期限时再终止进程。主进程仍可能保留线程创建、设置页和分配器的少量可复用容量。
 
 ## 保存和兼容
@@ -98,9 +101,9 @@ GPU 使用物理设备 PnP 实例作为稳定身份，合并虚拟显示驱动�
 ## 验证
 
 ```powershell
-# 插件、SDK、宿主设置与绘图回归，分别覆盖有/无插件
+# 插件、SDK、宿主设置与绘图回归，分别覆盖有、无监控 DLL 的情况
 ./tools/validation/test-plugins.ps1 -TargetDirectory target/review-validation -Offline
-# 当前生产路径：实际 EXE 子进程、原生窗口、PDH 与关闭后的内存
+# 交互桌面验证，使用 Debug EXE 和带诊断功能的 DLL
 ./tools/validation/test-monitor-process.ps1 -Offline
 # 快速生命周期及故障复测
 ./tools/validation/test-monitor-process.ps1 -Offline -Cycles 2 -FirstSampleMilliseconds 2500
@@ -108,11 +111,11 @@ GPU 使用物理设备 PnP 实例作为稳定身份，合并虚拟显示驱动�
 cargo test -p luciddesk-monitor --lib --locked --offline native_sampling_cadence -- --ignored --nocapture --test-threads=1
 ```
 
-子进程测试 `isolated_monitor_closes_process_and_keeps_host_sampling_empty` 需要交互桌面，不进入普通无界面测试。默认先暖机普通宿主窗口与插件设置描述，再开关一个监控面板 10 次：首次采样 63 秒，其余每轮 2.2 秒。覆盖关闭按钮、设置禁用、紧凑布局尺寸回传、管道断开、无效输入及重新启用。
+`test-monitor-process.ps1` 需要交互桌面。它先运行 `monitor_and_host_snap_to_each_others_live_windows` 检查监控窗口和宿主窗口相互吸附，再运行 `isolated_monitor_closes_process_and_keeps_host_sampling_empty` 检查生命周期与内存。后者默认先暖机普通宿主窗口与插件设置描述，再开关一个监控面板 10 次：首次采样 63 秒，其余每轮 2.2 秒。覆盖关闭按钮、设置禁用、紧凑布局尺寸回传、管道断开、无效输入及重新启用。
 
 测试检查子进程正常退出、HWND 失效、主进程没有监控客户端/绘图实例/采样服务，同时记录 Private Bytes、Working Set、句柄与 GDI/USER 数量。输出位于 `target/review-validation/monitor-process-memory.log`。内存数值用于观察趋势，不采用固定阈值或强制清空工作集来制造通过结果。
 
-脚本构建实际 EXE 与带 `test-diagnostics` 的 DLL，结束时恢复普通 DLL。诊断功能仅查询资源状态，不主动释放资源；测试使用独立内存工作区，不改已安装程序的布局。原有进程内窗口测试仍用于检查组件释放，不替代上述子进程验收。
+脚本构建 Debug EXE 与带 `test-diagnostics` 的 DLL，结束时尝试重新构建并部署普通 DLL。诊断功能仅查询资源状态，不主动释放资源；测试使用独立内存工作区，不改已安装程序的布局。原有进程内窗口测试仍用于检查组件释放，不替代上述子进程验收。
 
 ## PDH 子进程实现实测（2026-10-19）
 
@@ -128,9 +131,4 @@ cargo test -p luciddesk-monitor --lib --locked --offline native_sampling_cadence
 
 两轮故障回归的关闭后私有内存比该次基线高 88 KiB；最终构建的两轮复测为 +204 KiB，第二轮均不再增长。已验证：窗口关闭、设置禁用、紧凑布局尺寸回传、主进程管道断开、无效管道输入后的面板禁用与重新启用。原插件测试 15 项、SDK 6 项、核心 11 项，以及有插件/无插件的宿主测试 8/6 项通过。历史 9 MiB 增量不再留在主进程，但不承诺所有机器上的工作集或分配器容量逐字节回归。
 
-完整 10 轮记录：`target/process-memory-10-cycles.log`。故障验证记录：`target/process-fault-validation.log`、`target/process-final-validation.log`。本轮仅构建和测试工作区 EXE，没有替换当前安装程序。
-
-
-系统监控通过设置开关显示或关闭，保留指标和窗口配置；不提供普通分组的新建入口。
-
-绘制器保留最多 64 种纯色画刷，重复帧复用相同颜色的资源；设备上下文改变时清空并重建，主题颜色按实际颜色区分。缓存仅属于当前绘制器，不跨插件边界、不缓存业务状态。仍在绘制中的画刷用 `Rc` 保持有效，容量清理不会使本帧引用失效。回归使用真实 WARP 渲染目标检查资源复用、容量上限、上下文切换和像素颜色；紧凑仪表盘继续覆盖明暗主题及 100%/150%/200% 缩放。此优化减少资源创建，不代表已测得特定帧率提升。
+当次的本地日志名为 `target/process-memory-10-cycles.log`、`target/process-fault-validation.log` 和 `target/process-final-validation.log`，未随文档提供。上表是历史实测值，当前脚本的输出位置见[验证](#验证)。

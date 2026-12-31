@@ -2,7 +2,7 @@
 
 LucidDesk 由主程序 `luciddesk.exe` 和桌面组件 `luciddesk_explorer.dll` 协作完成桌面整理。主程序维护面板、配置与交互；桌面组件在 Explorer 内过滤已收纳项目，并提供桌面集成能力。收纳只改变项目的显示归属，不移动文件，也不切换系统自动排列设置。
 
-本文说明当前运行架构与关键约束。完整文件清单见[目录结构](structure.md)，构建入口见[构建与验证](build.md)。
+本文说明当前运行架构与关键约束。主要文件与入口见[目录结构](structure.md)，构建入口见[构建与验证](build.md)。
 
 ## 进程与线程分工
 
@@ -14,9 +14,12 @@ flowchart LR
         Session["FilterSession 控制端"]
         UI <-->|"请求与结果通知"| Workers
         UI --> Session
-        UI <-->|"菜单模型与命令"| Menu["文件菜单 STA"]
+        UI <-->|"预备与选择"| Menu["文件菜单工作线程 STA"]
+    Pipe["本地管道服务"] <-->|"控制窗口消息与结果"| UI
     end
-    Monitor["可选监控子进程：窗口、绘图、PDH 采样"]
+    Menu <-->|"请求、菜单模型与命令"| Host["菜单宿主进程 --shell-menu-host"]
+  CLI["luciddesk-cli.exe"] <-->|"在线命令"| Pipe
+  Monitor["可选监控子进程：窗口、绘图、PDH 采样"]
     UI <-->|"配置、设备清单与窗口事件"| Monitor
     Store["config.toml / workspace.db"]
     UI <--> Store
@@ -34,7 +37,10 @@ flowchart LR
 | 可选监控子进程 | 每个启用的监控面板的窗口、绘图与 PDH 采样 | 同一 EXE 的私有入口；关闭面板后正常退出，不负责桌面 Hook 或持久化 |
 | 主程序后台任务 | Shell 清单审计、图标加载、目录与搜索结果 | 通过请求、结果和唤醒通知交接；Shell/COM 对象在所属线程使用，UI 接收前校验结果是否过时 |
 | Explorer 桌面 STA | 原生桌面视图、过滤名单应用、成员恢复与输入通知 | 由桌面组件执行视图操作；不维护完整工作区和应用配置 |
-| 主程序文件菜单 STA | 构建精简菜单模型、持有 Shell 扩展并执行命令 | UI 线程绘制菜单，重命名交给面板编辑器 |
+| 主程序文件菜单 STA | 预备请求、查询部分普通文档命令、与菜单宿主通信 | UI 线程绘制精简菜单，内联重命名交给面板编辑器 |
+| 独立文件菜单宿主 | 枚举和绑定扩展，显示经典菜单，执行绑定的命令 | 同一 EXE 的 `--shell-menu-host` 入口，不初始化工作区、托盘或桌面 Hook |
+| CLI 和主程序管道服务 | `luciddesk-cli.exe` 解析命令，在线请求通过本地管道交给主程序 | 控制窗口在 UI STA 执行操作，离线帮助与协议查询无需主程序 |
+| 独立更新器 | `updater.exe` 处理安装交接、ZIP 文件替换、重启与清理 | 更新期间阻止主程序从正在替换的目录重新启动，见[更新流程](build.md#应用更新检查) |
 
 Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互。桌面组件调用 `IShellFolderView::RemoveObject` 将已收纳项目从视图集合移除；开启系统自动排列时，由 Explorer 补位。主程序使用独立窗口自绘面板内容。
 
@@ -49,7 +55,12 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 | `app/src/main.rs` | 兼容旧版预检参数、DPI/COM、AppUserModelID、单实例、参数与数据路径 |
 | `app/src/desktop_component.rs` | DLL 路径选择、MSIX 缓存部署、校验与旧缓存清理 |
 | `app/src/pane/hybrid/mod.rs` | 应用运行入口、Hook 会话、桌面输入及同步顺序 |
-| `app/src/pane/hybrid/` | 清单审计、身份合并、图标加载、改名事务与缓存回收 |
+| `app/src/pane/hybrid/` | 清单审计、身份合并、图标加载、自动分类、一键整理、改名事务与缓存回收 |
+| `app/src/pane/shell_menu/` | 文件菜单请求、独立宿主通信、预热和回收 |
+| `app/src/pane/control/`、`cli/`、`luciddesk-api` | 应用端分派和计划、命令行入口、协议与传输 |
+| `app/src/updates/`、`app/updater/` | 应用内检查与下载、独立更新器 |
+| `app/src/plugins.rs`、`luciddesk-plugin-host`、`luciddesk-plugin-api` | 应用接入、DLL 运行时、跨 DLL 协议 |
+| `luciddesk-diagnostics` | 诊断记录、日志文件与有界跟踪 |
 | `app/src/pane/mod.rs`、`model.rs`、`events/mod.rs` | 工作区与视图状态、操作分派和保存 |
 | `app/src/pane/runtime.rs`、`display_layout.rs`、`recovery.rs` | 重连、窗口恢复、显示布局、备份与恢复 |
 | `app/src/pane/folder/`、`folder/mod.rs`、`search/` | 文件夹来源、目录监听、Everything 查询 |
@@ -60,8 +71,8 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 | `luciddesk-shell` | Shell 查询、通知、菜单、文件操作和 OLE 能力 |
 | `luciddesk-menu` | 原生菜单主题、边框和菜单消息转发，独立于文件枚举和菜单宿主 |
 | `luciddesk-explorer` | 控制端会话、IPC、DLL 引导、成员过滤与控制端存活监测 |
-| `app/src/pane/native_graphics/` | 图形设备与合成层的生命周期、绑定转换和生成绑定 |
-| `luciddesk-window` | 显示器枚举、原生控件与对话框 |
+| `app/src/pane/native_graphics/` | 应用图形生命周期、合成层和生成绑定 |
+| `luciddesk-window` | 共享图形设备与合成、显示器枚举、控件、对话框和原生互操作 |
 
 表中的 `tray.rs`、`i18n.rs` 位于 `app/src/`。crate 的公共入口与内部目录见 [crates 导航](../../crates/README.md)；新增模块按实际功能归属放置，具体规则见[目录结构](structure.md#新增文件约定)。
 
@@ -69,7 +80,7 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 
 ### 持久状态、窗口状态与桌面状态
 
-- `config.toml` 保存全局偏好，`workspace.db` 保存工作区；它们是重启后恢复配置与布局的依据。
+- `config.toml` 保存映射到 TOML 的偏好。`workspace.db` 保存工作区和字体、备份策略等元数据。插件启停策略与插件配置独立保存在数据目录的 `plugins/` 下，见[存储说明](storage.md)。
 - `PaneApp` 持有当前工作区、存储、窗口、来源与可选 Hook 会话。窗口模型承载选择、滚动、悬停、重命名及绘制所需状态。
 - Explorer 原生快照提供项目身份、位置与视图参数；后台清单同时考虑已被过滤的成员，避免把“不在原生视图中”误判为文件消失。
 - 桌面组件接收有大小边界的 Shell 解析名集合，而不是整个数据库或窗口模型。成员以 Shell 身份和 `DesktopPlacement` 表示，显示名称不作为唯一标识。
@@ -79,7 +90,7 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 ### 收纳与异步确认
 
 1. 桌面项目拖入或拖出时，先持久化归属并刷新面板，再提交成员名单。
-2. `submit_hidden` 等待请求被接收；`poll_hidden` 后续检查应用结果，UI 不同步等待整批桌面更新完成。
+2. `submit_hidden_with_origins` 一并提交名单、拖放位置和可选的桌面原位信息。请求被接收后由 `poll_hidden` 检查应用结果，UI 无需同步等待整批桌面更新。
 3. 请求在途时保护确认编号，并暂缓清单审计、桌面选择清除及桌面身份更新，避免不同操作基于不同成员状态执行。
 4. 成员变化使已派发的旧审计结果失效；请求失败则使发布缓存失效并安排重试。
 
@@ -101,10 +112,10 @@ EXE 安装器在临时目录运行 `updater.exe --wait-desktop-component`，卸�
 
 主程序正常启动时执行以下流程。
 
-1. 设置每显示器 DPI 感知，初始化 COM STA，设置稳定的 `Yuchen95.LucidDesk` AppUserModelID，并解析 `--title`。
-2. 获取当前会话的单实例互斥量；重复启动广播唤起消息后退出。不同打包形式共用这一实例约束。
-3. 选择数据目录，初始化 OLE 和图形生命周期守卫，读取存储、语言、字体、工作区及显示布局。
-4. 开始预热已托管的文件图标，订阅 Explorer 通知并在后台采集桌面清单。与此同时，UI 创建独立来源窗口、托盘和运行时监控，进入消息循环。
+1. 设置每显示器 DPI 感知和深色模式支持，初始化 STA，设置 `Yuchen95.LucidDesk` AppUserModelID。`--monitor-child` 从这里进入监控子进程。`--shell-menu-host` 更早在 `main` 入口分流。
+2. 检查更新器持有的 `Local\LucidDesk.UpdateApplying`，识别登录启动或解析正常启动参数，再尝试获取 `Local\LucidDesk.DesktopSession`。同一会话的不同打包形式共用这个互斥量。手动重复启动会广播 `LucidDesk.ShowExisting`，`--startup` 或包登录启动不会唤起已有实例。
+3. 核对更新和恢复状态，选择数据目录并初始化诊断。在 `hybrid::run` 中建立图形生命周期守卫，读取日志级别、图形偏好、插件策略、语言和字体，并在加载工作区和显示布局时并行预热菜单宿主。
+4. 开始预热已托管的文件图标，订阅 Explorer 通知并在后台采集桌面清单。与此同时，UI 创建独立来源窗口和托盘，安排可选监控恢复，启动运行时协调器和 CLI 控制服务。`updates::notify_ready` 在这些步骤之后、进入消息循环之前执行，无需等待桌面首次连接成功。
 5. 核对桌面视图和托管身份，准备 DLL 并创建 `FilterSession`。合并清单并保存成功后，先提交图标已就绪的成员，让 Explorer 在桌面面板创建期间开始过滤。其余图标加载后再补交。连接失败时记录状态并等待重连，独立来源仍能运行。
 
 数据路径优先级为显式环境变量、`portable` 标记对应的程序旁 `data`，最后是 LocalAppData 默认目录。现有目录复用和存储兼容规则见[存储与版本约定](storage.md)。
@@ -123,13 +134,13 @@ MSIX 每次连接校验缓存内容，使用部署锁和原子替换修复缺失
 
 ### 退出与异常终止
 
-正常退出停止监控和托盘，在不持有 `PaneApp` 可变借用时分离 Hook，再释放窗口与渲染资源。分离恢复原生视图成员、撤销回调和计时器；在用户没有改变布局的前提下，按原视图顺序恢复基线坐标。
+消息循环返回后先尝试恢复被双击隐藏的桌面，再开始关闭监控并依次释放控制服务、运行时协调器和托盘。取出 `FilterSession`，释放 `PaneApp` 可变借用后再分离 Hook，最后等待监控进程退出。分离恢复原生视图成员、撤销回调和计时器；在用户没有改变布局的前提下，按原视图顺序恢复基线坐标。
 
 `filter/library.rs` 等待回调计数清零并确认桌面 STA 离开 DLL 回调栈，再由原生线程释放模块引用。Explorer 无响应时保留引用，避免卸载仍在执行的代码；新连接检查残留组件，安装器也检查占用状态。
 
 主程序异常消失时，Explorer 内的存活监测触发清理；不能依赖被强制终止进程执行 Rust 析构。
 
-主程序正常释放窗口后，`GraphicsLifetime` 清空 WinRT 合成运行时、DirectComposition 设备和 GPU 缓存，最后退出 OLE/COM；正常返回和错误返回均遵循资源析构顺序。资源约束见 [Rust API 与资源约定](rust-api-review.md)。
+主程序正常释放窗口后，`GraphicsLifetime` 清理菜单浮层和插件、文字、材质及合成设备的线程缓存，最后退出 OLE/COM；正常返回和错误返回均遵循资源析构顺序。资源约束见 [Rust API 与资源约定](rust-api-review.md)。
 
 ## 故障与兼容边界
 
