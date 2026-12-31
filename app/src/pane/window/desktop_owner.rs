@@ -1,6 +1,7 @@
 //! Keep top-level panes above the icon desktop and below ordinary applications.
 use super::*;
 use luciddesk_window::composition::windows_before_11;
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -21,6 +22,7 @@ struct DesktopHandoff {
     foreground: usize,
     deadline: Instant,
     settling: bool,
+    first_sync: bool,
 }
 
 impl DesktopHandoff {
@@ -47,8 +49,8 @@ struct Watch {
     shortcut: Option<DesktopHandoff>,
     deferred_search: Option<usize>,
     desktop: [usize; 4],
-    restored: Vec<usize>,
-    minimized: Vec<usize>,
+    restored: HashSet<usize>,
+    minimized: HashSet<usize>,
 }
 
 impl Watch {
@@ -101,7 +103,7 @@ fn register_hooks(flags: u32) -> Vec<HWINEVENTHOOK> {
     for (first, last) in [(EVENT_OBJECT_CREATE, EVENT_OBJECT_REORDER),
         (EVENT_OBJECT_PARENTCHANGE, EVENT_OBJECT_PARENTCHANGE),
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-        (EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND)] {
+        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND)] {
         // Ordinary windows in our own process can also end Show Desktop.
         let hook_flags = if first < EVENT_OBJECT_CREATE {
             flags & !WINEVENT_SKIPOWNPROCESS
@@ -142,12 +144,20 @@ fn has_class(hwnd: HWND, names: &[&str]) -> bool {
 unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
     object: i32, child: i32, _: u32, _: u32) {
     if !WATCH.with_borrow(|watch| watch.hooks.contains(&hook)) { return; }
-    if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
+    if event == EVENT_SYSTEM_MINIMIZESTART && object == OBJID_WINDOW && child == 0 {
+        // The app can minimize between the last posted sync and a second
+        // Win+D. Record only a candidate, never reorder from this callback.
+        WATCH.with_borrow_mut(|watch| {
+            if !hwnd.is_null() && watch.shortcut.is_some_and(|s| !s.first_sync && !s.settling)
+                && watch.has_pending_return()
+            {
+                watch.minimized.insert(hwnd as usize);
+            }
+        });
+    } else if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
         let pending = WATCH.with_borrow_mut(|watch| {
             if !watch.has_pending_return() { return false; }
-            if !watch.restored.contains(&(hwnd as usize)) {
-                watch.restored.push(hwnd as usize);
-            }
+            watch.restored.insert(hwnd as usize);
             true
         });
         if pending { request_sync(); }
@@ -254,6 +264,7 @@ fn follow_shortcut(foreground: HWND) {
             foreground: foreground as usize,
             deadline: Instant::now() + Duration::from_millis(1_250),
             settling: false,
+            first_sync: true,
         });
     });
     request_sync();
@@ -276,18 +287,23 @@ fn sync_shortcut(owner: HWND, foreground: HWND, now: Instant) {
     let waiting = handoff.waiting(foreground, now)
         && (!handoff.settling || handoff.foreground == owner as usize);
     WATCH.with_borrow_mut(|watch| {
+        // An Explorer event can trigger several syncs for one keypress.
+        // Only the next keypress may consume the minimized window snapshot.
+        if handoff.first_sync {
+            handoff.first_sync = false;
+            watch.restored.extend(watch.minimized.drain());
+        }
         watch.shortcut = waiting.then_some(handoff);
-        // Check the previous snapshot only during the next shortcut's
-        // bounded retries. Still-iconic and cloaked windows don't qualify.
-        watch.restored.append(&mut watch.minimized);
     });
     let entering = waiting && (handoff.settling || previous != owner);
     update_shortcut_owners(if entering { owner } else { std::ptr::null_mut() }, pane.is_some());
     if !entering { resume_search_layout(); }
     // Win10 can leave focus on a pane or its EDIT. WorkerW then receives
     // focus on the *return* shortcut, after MINIMIZEEND.
-    if !waiting && !handoff.settling && foreground == previous && pane.is_some() {
-        remember_minimized_apps();
+    if !waiting && !handoff.settling && foreground == previous && pane.is_some()
+        && let Some(order) = window_order()
+    {
+        remember_minimized_apps(&order);
     }
 }
 
@@ -310,14 +326,14 @@ fn resume_search_layout() {
     }
 }
 
-fn remember_minimized_apps() {
-    // Only on a missed handoff, never on the keyboard hook or timer ticks.
-    let Some(order) = window_order() else { return; };
-    let minimized: Vec<_> = order.windows.into_iter()
-        .filter(|&hwnd| unsafe { IsIconic(hwnd) != 0 && IsWindowVisible(hwnd) != 0 })
-        .map(|hwnd| hwnd as usize)
-        .collect();
-    WATCH.with_borrow_mut(|w| w.minimized = minimized);
+fn remember_minimized_apps(order: &WindowOrder) {
+    WATCH.with_borrow_mut(|watch| {
+        for &hwnd in &order.windows {
+            if unsafe { IsIconic(hwnd) != 0 && IsWindowVisible(hwnd) != 0 } {
+                watch.minimized.insert(hwnd as usize);
+            }
+        }
+    });
 }
 
 // On Windows 10 WorkerW can move in front of all unowned windows a frame
@@ -403,7 +419,7 @@ impl DesktopState {
 
     // Focus can stay on the Shell or search EDIT even after applications
     // return. Recheck the HWNDs at each sync and again when retries end.
-    fn with_restored(self, restored: &[usize]) -> Self {
+    fn with_restored(self, restored: &HashSet<usize>) -> Self {
         if self == Self::Returning || restored.iter().any(|&hwnd| application_boundary(hwnd as HWND)) {
             Self::Returning
         } else { self }
@@ -544,6 +560,13 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         order = updated;
     }
     if owner.is_null() { return; }
+    // A second Win+D can arrive before the timeout, with no MINIMIZEEND.
+    // Reuse the posted sync's Z order while the pane or EDIT retains focus.
+    if WATCH.with_borrow(|w| w.shortcut.is_some_and(|s| !s.settling && s.foreground == foreground as usize))
+        && focused_pane(foreground).is_some()
+    {
+        remember_minimized_apps(&order);
+    }
     let state = WATCH.with_borrow(|watch| focus.with_restored(&watch.restored));
     let desktop_is_exposed = state == DesktopState::Exposed;
     // A normal (non-topmost) window can still be above applications. Check
@@ -1379,6 +1402,33 @@ mod tests {
     }
 
     #[test]
+    fn rapid_return_rechecks_a_minimize_between_syncs_without_a_restore_event() {
+        let windows = ReturnWindows::new();
+        let (host, app, hwnd) = windows.handles();
+        windows.reset_order();
+        let hook = WATCH.with_borrow(|w| *w.hooks.last().unwrap());
+        let minimize = || unsafe { changed(hook, EVENT_SYSTEM_MINIMIZESTART, app, OBJID_WINDOW, 0, 0, 0) };
+        minimize();
+        assert!(WATCH.with_borrow(|w| w.minimized.is_empty()));
+        follow_shortcut(hwnd);
+        sync_shortcut(host, hwnd, Instant::now());
+        synchronize_with_foreground(host, hwnd);
+        minimize();
+        minimize();
+        unsafe { ShowWindow(app, SW_SHOWMINNOACTIVE); }
+        assert_ne!(unsafe { IsIconic(app) }, 0);
+        // No intervening desktop sync, so only MINIMIZESTART saw the app.
+        follow_shortcut(hwnd);
+        sync_shortcut(host, host, Instant::now());
+        WATCH.with_borrow(|w| {
+            assert!(w.restored.contains(&(app as usize)));
+            assert!(DesktopState::Exposed.with_restored(&w.restored) == DesktopState::Exposed);
+        });
+        unsafe { ShowWindow(app, SW_SHOWNOACTIVATE); }
+        windows.check_return_order();
+    }
+
+    #[test]
     fn desktop_return_after_pane_kept_focus_does_not_require_app_activation() {
         check_desktop_return(false);
     }
@@ -1395,7 +1445,7 @@ mod tests {
         let focused = editor.as_ref().map_or(hwnd, |w| w.hwnd().cast());
         unsafe {
             let foreground = GetForegroundWindow();
-            for (timeout, notify) in [(false, true), (true, true), (true, false)] {
+            for (timeout, notify) in [(false, true), (true, true), (true, false), (false, false)] {
                 windows.reset_order();
                 // Explorer minimizes the app but leaves the pane in front.
                 follow_shortcut(focused);
@@ -1403,6 +1453,9 @@ mod tests {
                 ShowWindow(app, SW_SHOWMINNOACTIVE);
                 assert_ne!(IsIconic(app), 0);
                 synchronize_with_foreground(host, focused);
+                // Repeat syncs for this keypress must not consume the snapshot.
+                sync_shortcut(host, focused, Instant::now());
+                assert!(WATCH.with_borrow(|w| !w.restored.contains(&(app as usize))));
                 if timeout {
                     let deadline = WATCH.with_borrow(|w| w.shortcut.unwrap().deadline);
                     sync_shortcut(host, focused, deadline);
@@ -1519,7 +1572,7 @@ mod tests {
                 // No Shell foreground sync between minimizing and restoring the app.
                 ShowWindow(app, SW_SHOWNOACTIVATE);
                 windows.notify_restore();
-                WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
+                WATCH.with_borrow(|w| assert_eq!(w.restored, HashSet::from([app as usize])));
                 windows.check_return_order();
                 assert_eq!(GetWindow(hwnd, GW_OWNER), host);
                 assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
@@ -1547,7 +1600,7 @@ mod tests {
             mark_desktop_return(hwnd);
             windows.notify_restore();
             windows.notify_restore();
-            WATCH.with_borrow(|w| assert_eq!(w.restored, [app as usize]));
+            WATCH.with_borrow(|w| assert_eq!(w.restored, HashSet::from([app as usize])));
             synchronize_with_foreground(host, edit);
             assert!(above(app, hwnd) && above(hwnd, host));
             assert_eq!(GetWindow(edit, GW_OWNER), hwnd);
@@ -1955,6 +2008,16 @@ mod tests {
     #[test]
     #[ignore = "Toggles the real Shell desktop; run alone in an interactive session"]
     fn real_shell_show_desktop_preserves_pane_pixels() {
+        check_shell_show_desktop(false);
+    }
+
+    #[test]
+    #[ignore = "Toggles the real Shell desktop; run alone in an interactive session"]
+    fn real_shell_rapid_return_with_pane_and_editor_focus() {
+        check_shell_show_desktop(true);
+    }
+
+    fn check_shell_show_desktop(rapid: bool) {
         use windows_sys::Win32::Graphics::Gdi::*;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
         fn marker_visible(pixel: u32) -> bool {
@@ -2009,6 +2072,14 @@ mod tests {
             id.get()
         }
         const TRANSITION: Duration = Duration::from_millis(1600);
+        let before_return = if rapid { Duration::from_millis(600) } else { TRANSITION };
+        let check_interval = |first: Instant| {
+            if rapid {
+                let elapsed = first.elapsed();
+                eprintln!("Win+D interval: {elapsed:?}");
+                assert!(elapsed < Duration::from_millis(1_250), "missed the rapid return window");
+            }
+        };
         fn pump() {
             unsafe {
                 let mut msg = MSG::default();
@@ -2025,7 +2096,7 @@ mod tests {
         // Two GetPixel calls on a remote desktop can block for several
         // frames. The observer must not stall the UI thread that receives
         // Explorer events. Deliver every sample, including the first one.
-        fn observe<const N: usize>(points: [POINT; N], mut check: impl FnMut([u32; N])) {
+        fn observe<const N: usize>(points: [POINT; N], duration: Duration, mut check: impl FnMut([u32; N])) {
             use std::sync::mpsc::{channel, TryRecvError};
             use windows_sys::Win32::UI::WindowsAndMessaging::{
                 MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT,
@@ -2035,7 +2106,7 @@ mod tests {
                 scope.spawn(move || unsafe {
                     let dc = GetDC(std::ptr::null_mut());
                     assert!(!dc.is_null());
-                    let until = Instant::now() + TRANSITION;
+                    let until = Instant::now() + duration;
                     while Instant::now() < until {
                         let pixels = points.map(|point| GetPixel(dc, point.x, point.y));
                         if send.send(pixels).is_err() { break; }
@@ -2209,6 +2280,7 @@ mod tests {
                 assert!(observer.join().unwrap().is_empty(), "already-visible reveal must not flicker");
             }
             for (reveal, focus_pane, drag) in [(false, false, false), (true, false, false), (false, true, false), (true, true, false), (false, true, true), (true, true, true)] {
+                if rapid && (!focus_pane || drag) { continue; }
                 focus(app.hwnd().cast());
                 // Let Explorer consume the preceding foreground change before
                 // moving focus back to a pane for the next scenario.
@@ -2273,6 +2345,7 @@ mod tests {
                     assert_eq!(IsIconic(app.hwnd()), 0, "drag itself must not minimize the ordinary app");
                     point = POINT { x: bounds.left + (20.0 * scale) as i32, y: bounds.top + (55.0 * scale) as i32 };
                 }
+                let first = Instant::now();
                 toggle();
                 struct Restore(bool);
                 impl Drop for Restore { fn drop(&mut self) { if self.0 { toggle(); } } }
@@ -2281,7 +2354,7 @@ mod tests {
                 let mut missing = Vec::new();
                 let mut search_missing = Vec::new();
                 let mut samples = 0;
-                observe([point, search_point], |[pixel, search_pixel]| {
+                observe([point, search_point], before_return, |[pixel, search_pixel]| {
                     if !marker_visible(search_pixel) {
                         if search_missing.is_empty() {
                             eprintln!("missing search pane={} hit={} foreground={} revealed={} returning={}",
@@ -2310,11 +2383,12 @@ mod tests {
                 assert_ne!(IsIconic(app.hwnd().cast()), 0, "Win+D must actually minimize the ordinary application");
                 assert!(above(hwnd, host));
                 assert!(marker_visible(pixel), "pane content must remain on the desktop: {pixel:#x}");
+                check_interval(first);
                 toggle();
                 restore.0 = false;
                 let mut return_missing = Vec::new();
                 let started = std::time::Instant::now();
-                observe([point, search_point], |[pixel, search_pixel]| {
+                observe([point, search_point], TRANSITION, |[pixel, search_pixel]| {
                     if !marker_visible(search_pixel) {
                         search_missing.push((started.elapsed().as_millis(), search_pixel));
                     }
@@ -2353,11 +2427,14 @@ mod tests {
                 let mut editor_rect = RECT::default();
                 GetWindowRect(search_editor, &raw mut editor_rect);
                 assert!(editor_rect.left >= search_rect.left && editor_rect.right <= search_rect.right);
+                let first = Instant::now();
                 for minimized in [true, false] {
+                    if !minimized { check_interval(first); }
                     let before = std::time::Instant::now();
                     toggle();
                     let mut missing = Vec::new();
-                    observe([search_point], |[pixel]| {
+                    let duration = if minimized { before_return } else { TRANSITION };
+                    observe([search_point], duration, |[pixel]| {
                         if !marker_visible(pixel) {
                             if missing.is_empty() {
                                 eprintln!("missing search reveal={reveal} minimized={minimized} elapsed={:?} pixel={pixel:#x} pane={} hit={} opacity={} app={} foreground={}",
@@ -2373,7 +2450,13 @@ mod tests {
                     });
                     assert!(missing.is_empty(), "focused search vanished during Win+D: {missing:x?}");
                     assert_eq!(IsIconic(app.hwnd()) != 0, minimized, "focused search must preserve Win+D restore");
-                    assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);
+                    if rapid && minimized && !shell_owned {
+                        // Win10 may still be waiting for the editor to lose focus.
+                        let owner = GetWindow(search_hwnd, GW_OWNER);
+                        assert!(owner.is_null() || owner == GetPropW(search_hwnd, SHORTCUT_OWNER));
+                    } else {
+                        assert_eq!(GetWindow(search_hwnd, GW_OWNER), expected_owner);
+                    }
                     assert_eq!(GetWindow(search_editor, GW_OWNER), search_hwnd);
                     if shell_owned { assert_backdrops(); }
                 }

@@ -2517,6 +2517,7 @@ pub mod Windows {
                 pub const EVENT_OBJECT_REORDER: u32 = 32772;
                 pub const EVENT_SYSTEM_FOREGROUND: u32 = 3;
                 pub const EVENT_SYSTEM_MINIMIZEEND: u32 = 23;
+                pub const EVENT_SYSTEM_MINIMIZESTART: u32 = 22;
                 pub const GA_ROOT: GET_ANCESTOR_FLAGS = 2;
                 pub const GA_ROOTOWNER: GET_ANCESTOR_FLAGS = 3;
                 pub const GCL_STYLE: GET_CLASS_LONG_INDEX = -26;

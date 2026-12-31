@@ -788,6 +788,7 @@ Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_PARENTCHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_REORDER
 Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_FOREGROUND
 Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_MINIMIZEEND
+Windows.Win32.UI.WindowsAndMessaging.EVENT_SYSTEM_MINIMIZESTART
 Windows.Win32.UI.WindowsAndMessaging.EndDialog
 Windows.Win32.UI.WindowsAndMessaging.EnumChildWindows
 Windows.Win32.UI.WindowsAndMessaging.EnumThreadWindows
