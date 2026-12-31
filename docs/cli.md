@@ -311,7 +311,7 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 & $cli @retryArgs
 ```
 
-需要值的参数若遇到 `--...` 或 `-h` 会报告缺值，避免将 `--dry-run` 等选项当成标题。字面标题、搜索词等若采用这种形式，请通过 JSON `--input` 提供；负数坐标和 stdin 标记 `-` 仍可正常使用。
+需要值的参数若遇到 `--...` 或 `-h` 会报告缺值，避免将 `--dry-run` 等选项当成标题。字面标题、搜索词等若采用这种形式，请通过 JSON `--input` 提供；负数不会被判为缺值，但 `pane.geometry` 等坐标参数要求非负、负数会在参数校验阶段被拒绝；stdin 标记 `-` 可正常作为 `--input` 的值。
 
 应用时建议显式提供唯一 `--request-id` 并保留 token。相同请求 ID 和相同内容重试，返回原结果，不重复写入；同 ID 不同内容返回 `REQUEST_ID_REUSED`。同一 token 使用另一请求 ID 再应用返回 `PLAN_ALREADY_APPLIED`。
 

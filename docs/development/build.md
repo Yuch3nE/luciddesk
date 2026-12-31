@@ -33,7 +33,7 @@ $env:LUCIDDESK_DATA_DIR = Join-Path $PWD 'target\dev-data'
 
 主程序与 Hook DLL 必须来自同次构建，位于同一目录。当前应用使用视图过滤协议 v1，数据库为 `workspace.db`，全局设置为 `config.toml`。启动参数见下文；数据库结构不兼容时保留原文件并报告错误。
 
-默认 feature 集为空，桌面过滤使用 `FilterSession`，精简菜单由主程序绘制。诊断功能按需启用，发布包使用默认功能集。
+主程序未定义可选 Cargo feature（默认 feature 集为空），桌面过滤使用 `FilterSession`，精简菜单由主程序绘制。发布构建由 `tools/package.ps1` 显式传入 `--no-default-features`；诊断日志级别是运行时配置而非 Cargo feature，仓库中仅监控插件定义了 `test-diagnostics` feature，且仅用于插件验收。
 
 Release 在工作区 `Cargo.toml` 中统一启用 Thin LTO 和 `codegen-units = 1`，本地、安装包与 CI 共用，优化级别仍为默认的 3。此配置减少发布二进制体积，但会增加优化与链接时间；Debug 配置不受影响。PDB 是独立调试符号，不随安装包分发，不能将其大小计入 EXE。
 
@@ -293,7 +293,7 @@ CI 使用滚动更新的 `windows-2025-vs2026` 镜像，MSVC 和 Windows SDK 跟
 
 常规测试和发布构建已编译主程序、CLI、协议、存储、诊断及插件目标，因此不再单独对整个工作区执行 `cargo check --all-targets`。保留两组定向检查：
 
-- app、Shell、Explorer 的诊断 examples；插件 examples 由真实 DLL 验证构建。
+- `luciddesk-shell` 的 `desktop_snapshot` example（供集成测试使用，单独执行 `cargo check -p luciddesk-shell --example desktop_snapshot`）；插件 examples 由真实 DLL 验证构建。
 - Explorer、menu、window 的测试目标。这些库的 `cfg(test)` 代码仍需独立检查。应用图形模块的测试目标随主程序检查。
 
-Rust 文档测试只覆盖实际含代码示例的 core、Shell、plugin-host。plugin-host 的 `compile_fail` 测试已由 `test-plugins.ps1` 中的包测试执行，独立文档步骤只运行 core 与 Shell，插件宿主的单元、真实 DLL 和文档测试统一在测试 DLL 部署后执行一次。缺少监控插件的第二轮只重跑内容、面板生命周期与设置测试；不依赖 DLL 的控制器 IPC／生命周期测试仅在第一轮执行。新增 crate、测试目标或文档代码示例时，需同步复核 CI 清单。诊断 feature 未启用的示例仍按既有 Cargo `required-features` 规则跳过。
+Rust 文档测试只覆盖实际含代码示例的 core、Shell、plugin-host。plugin-host 的 `compile_fail` 测试已由 `test-plugins.ps1` 中的包测试执行，独立文档步骤只运行 core 与 Shell，插件宿主的单元、真实 DLL 和文档测试统一在测试 DLL 部署后执行一次。缺少监控插件的第二轮只重跑内容、面板生命周期与设置测试；不依赖 DLL 的控制器 IPC／生命周期测试仅在第一轮执行。新增 crate、测试目标或文档代码示例时，需同步复核 CI 清单。

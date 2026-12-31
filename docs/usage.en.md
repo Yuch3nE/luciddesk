@@ -11,7 +11,7 @@ Start with your first panel, then look up any task you need below.
 For LucidDesk 0.34.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
-2. Right-click the tray icon and choose **New panel**.
+2. Right-click the tray icon and choose **New desktop panel**.
 3. Drag desktop icons into the panel to organize them by task, study, or project.
 4. Drag the header to move a panel and its edges to resize it. Drag icons back to the desktop to remove them.
 
@@ -54,6 +54,8 @@ Choose **Restore default panel settings** and confirm to restore local layout an
 Search panels put **Show shortcut arrows** under **General** and text settings under **Text readability**. Arrows are off by default. Change the default under **Settings → Panel layout → Icon display and arrangement**. Corner radius and edge snapping apply globally.
 
 - **Expand on hover & auto-collapse:** Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel and collapse it again when the pointer leaves. With **Auto-collapse** enabled, the panel collapses ~600 ms after the pointer leaves and expands ~120 ms after hovering the title bar (if manually collapsed while hovering the title bar, move away and back once to trigger). Turning off auto-collapse restores your last manual choice.
+- **Free placement:** Icons dragged in from the desktop land where you release them. When dragging several icons in at once, the panel keeps their relative spacing if Windows provides positions and otherwise places them in sequence from the drop point. Icons may overlap, the icon you just dragged appears on top, and this stacking order is preserved after a restart.
+- **Drag preview for large or spread-out selections:** When selected icons are far apart or numerous, the drag preview shows only the grabbed icon and the selected count. Releasing the mouse still moves all selected items.
 - **Drag to external apps:** Drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert paths). Dragging an icon across another window and back onto a panel places it where you release it.
 
 > **Safety note:** Collecting icons, removing them from a panel, or closing a panel does not delete files. Context-menu commands such as delete, rename, and cut affect real files, even when the panel is locked.
@@ -68,12 +70,12 @@ Manage classification rules directly under **Settings → Automatic classificati
 
 1. **Manage rules:** First create the desktop panels you want as destinations, then open **Settings → Automatic classification**:
    - The overview shows whether automatic organization is on, how many rules are enabled, and whether any targets are missing. Use **Automatically organize new icons** to change the setting or **Organize now** to preview existing icons.
-   - When the list is empty, choose a **Quick-start template** to prefill a rule for documents, images, videos, audio, archives, apps and installers, or shortcuts. You can also use **Rule templates** or **Add rule** above the list.
+   - When the list is empty, choose a template under **Quick-start templates** to prefill a rule for documents, images, videos, audio, archives, apps and installers, or shortcuts. You can also use **Rule templates** or **Add rule** above the list.
    - Choose a **Target group** and an **Icon type**. You can filter by **Extensions**, a **Keyword**, or a regular expression. Press `Ctrl + A` to select all text in a field. Click **Test rule** to preview matches.
    - Each row shows the target group and conditions. You can enable, disable, edit, or delete the rule there. The first available matching rule wins. Drag the left handle or focus a row and press `Alt + ↑` or `Alt + ↓` to change its priority.
    - Deleting a rule requires confirmation. Click **Undo deletion** below the list to restore one rule or a batch of consecutive deletions.
 2. **Organize existing icons:** Click **Organize now** in **Settings → Automatic classification** or choose **Organize now** from the tray menu to open the dedicated preview window and scan unassigned desktop icons:
-   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (active downloads, files in use, temporary files, virtual system icons, or no matching rule). Use **Manage rules** in the footer to jump back to Settings.
+   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (temporary download or program lock files, .tmp files idle for less than 60 seconds, virtual system icons, or no matching rule). Use **Manage rules** in the footer to jump back to Settings.
    - If you edit rules while a preview is open, a banner prompts you to click **Refresh preview**. If desktop items change before applying, LucidDesk refreshes the preview with a diff and asks you to confirm.
    - After applying, click **Undo last organization** anytime to revert.
 3. **Automatically organize new icons:** Turn on **Automatically organize new icons** to classify newly added desktop icons automatically; existing icons remain managed via **Organize now**.
@@ -109,10 +111,10 @@ On translucent panels, tab highlights and drop indicators adapt to the panel tex
 ## Folder panels
 
 1. Choose **New folder panel…** from the tray menu and select a folder.
-2. Double-click (or press `Enter`) to open a subfolder; press `Alt + ←` to go back.
+2. Double-click (or press `Enter`) to open a subfolder; press `Alt + ←` to go back. The panel restores your previous scroll position and reselects the subfolder you just left (if it was moved or deleted, it keeps the scroll position and selects nothing else).
 3. Under **View** in the panel menu, switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** view. In list view, click column headers to sort or use **Columns** to customize additional columns.
 
-Contents refresh automatically when files change. Press `F5` to refresh manually. Set the default for **Open subfolders in** under **Settings → Folder panels**. To open subfolders in File Explorer for Downloads alone, choose **File Explorer** under **Panel settings → Panel layout → Open subfolders in**. While browsing a subfolder, **General** shows both the current path and the mapped folder. **Bold titles** and **Colored folder icon** under **Title & text** inherit the folder panel defaults.
+Contents refresh automatically when files change. Press `F5` to refresh manually. When folder contents have not changed, the panel keeps its loaded icons and current hover state. Set the default for **Open subfolders in** under **Settings → Folder panels**. To open subfolders in File Explorer for Downloads alone, choose **File Explorer** under **Panel settings → Panel layout → Open subfolders in**. While browsing a subfolder, **General** shows both the current path and the mapped folder. **Bold titles** and **Colored folder icon** under **Title & text** inherit the folder panel defaults.
 
 > **File operation notice:** Dropping files in copies them to the current directory. Delete, cut, rename, and paste modify real files. Closing a folder panel does not delete the directory.
 
@@ -258,9 +260,9 @@ Editing settings while a restore is being prepared cancels that restore; stop ed
 <details>
 <summary>Where are backups saved? How do I export one?</summary>
 
-Choose **Open configuration folder** from the tray menu to open your active directory; backups live in its `backups` subfolder. Installed and standard ZIP builds default to `%LOCALAPPDATA%\LucidDesk`; portable builds default to `data` beside the app.
+Expand **Configuration maintenance** under **Settings → Backup & restore** and click **Open folder** to open your active configuration directory; backups live in its `backups` subfolder. Installed and standard ZIP builds default to `%LOCALAPPDATA%\LucidDesk`; portable builds default to `data` beside the app.
 
-Use **Export** under **Settings → Backup & restore**, or expand **Configuration maintenance** at the bottom to open the configuration folder or reload settings from disk. You can keep 10, 20, or 50 automatic backups. After a successful restore and reload through the app, LucidDesk keeps the new **Pre-restore** snapshot and up to four earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
+Use **Export** in the top overview card under **Settings → Backup & restore**, or reload settings from disk in **Configuration maintenance**. You can keep 10, 20, or 50 automatic backups. After a successful restore and reload through the app, LucidDesk keeps the new **Pre-restore** snapshot and up to four earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
 
 Backup files have no fixed size cap. When creating, exporting, or restoring large backups, keep sufficient free space on the drives holding your system temp folder, backup folder, and workspace. If space runs out or verification fails, LucidDesk reports an error and keeps any existing exported file; if a pre-restore snapshot cannot be created, the restore stops safely.
 
@@ -335,7 +337,7 @@ Click a panel to focus it first. Common shortcuts:
 - While renaming: `Enter` confirms and `Esc` cancels.
 - Folder panels: `Alt + ←` returns to the parent folder.
 - Search panel: `Ctrl + Enter` opens the file location; `Ctrl + Shift + C` copies the full path.
-- Desktop organization window: `Ctrl + Tab` / `Ctrl + Shift + Tab` switches tabs; focus a rule row and press `Alt + ↑` / `Alt + ↓` to reorder priority.
+- Automatic classification rules (Settings → Automatic classification): focus a rule row and press `Alt + ↑` / `Alt + ↓` to adjust priority; press `Esc` while editing a rule to cancel editing.
 
 </details>
 

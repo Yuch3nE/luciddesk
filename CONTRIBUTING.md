@@ -91,7 +91,7 @@ cargo test -p luciddesk --bin luciddesk i18n::tests --locked
 > [!NOTE]
 > - 原生窗口测试需按[验证与兼容边界](docs/development/validation.md)串行或分进程运行；默认忽略的交互测试需显式指定运行。
 > - 使用测试名称过滤时，请确认实际命中并执行了目标用例（运行 0 个用例的成功退出不能作为验证依据）。
-> - GitHub Actions 的 Build CI 不会覆盖全部真实桌面交互，且当前默认仅在发布或特定对比分支触发，请勿将“没有 CI 报错”视为验证通过。
+> - GitHub Actions 的 Build CI 不会覆盖全部真实桌面交互。Build CI 默认仅在推送标签或手动触发（`workflow_dispatch`）时运行，不在 Pull Request 或普通分支推送上自动运行，请勿将“没有 CI 报错”视为验证通过。
 
 提交验证结论时，请如实列出执行的命令、实际结果与未覆盖范围，明确区分环境阻塞、用例失败与未执行项。离屏截图不能代替真实首帧与交互检查，强杀进程也不能代替真实崩溃恢复验证。
 

@@ -13,7 +13,7 @@ When `capabilities --agent` lists `organize.preview`, run `organize preview --ag
 
 ## Change one pane
 
-Find the pane with `pane list --agent`. Use `pane get 1 --agent` for its current options and `help pane update --agent` for the accepted fields. Check `data.pane_display` in capabilities when support is uncertain. Change only the requested fields of the named desktop or folder pane, including an inactive tab. Explicit values pin the view, icon size, arrangement or column selection independently, even when they match the global values. List view stores icon preferences for the next switch back. Adjust global defaults only when requested. Changing display options alone leaves the window size unchanged.
+Find the pane with `pane list --agent`. Use `pane get 1 --agent` for its current options and `help pane update --agent` for the accepted fields. Check `data.pane_display` in capabilities when support is uncertain. Use `pane update` on the named desktop or folder pane, including an inactive tab: `list_view`, `icon_only`, and `icon_size` apply to both kinds and pin those settings independently. On desktop panes only, `auto_compact` and `align_icons_to_grid` pin the arrangement. Use `folder update` for folder sorting and column selection (`visible_columns`, `column_widths`). List view stores icon preferences for the next switch back. Adjust global defaults only when requested. Changing display options alone leaves the window size unchanged.
 
 A locked pane still permits display changes. Position, size and title edits require an unlock within the user's scope. Lock, collapse and topmost settings affect the tab group.
 

@@ -17,18 +17,25 @@
 
 左键或键盘激活执行 `Action::Show`，调用现有的显示面板入口，沿用面板层级设置，不修改置顶偏好。右键菜单按以下顺序组织：
 
-| 操作 | 行为 |
-| --- | --- |
-| 显示面板 | 调用 `quick_reveal::show_all` |
-| 搜索 | 仅 Everything 搜索已启用时显示，复用搜索激活入口 |
-| 刷新全部 | 请求桌面图标、各文件夹来源及现有搜索窗口刷新，并唤醒协调器 |
-| 新建分组 | 交给面板事件处理创建桌面分组 |
-| 新建文件夹面板 | 交给现有文件夹面板流程 |
-| 设置 | 打开设置窗口 |
-| 打开配置目录 | 打开当前数据目录，不等同于重新加载配置 |
-| 退出 | 请求 UI 消息循环退出，随后执行正常清理 |
+下表按 `app/src/tray.rs` 中 `menu_entries` 的实际构建顺序排列（中文标签对应 `app/locales/zh-CN.ftl` 当前值），行为对应 `app/src/pane/hybrid/mod.rs` 中托盘 `match action` 分支：
 
-显示与刷新、新建、设置与配置目录、退出分别用分隔线分区。刷新操作发起已有刷新流程，不承诺菜单关闭前所有后台读取都已完成。搜索项的显示条件取自当前启用设置，不表示 Everything 服务一定可用。
+| 菜单项 | 显示条件 | 行为 |
+| --- | --- | --- |
+| `桌面未连接 · 重新连接`（`tray-desktop-disconnected`） | 仅 `desktop_disconnected`（`s.session.is_none()`，桌面会话未连接）时显示 | `Action::ReconnectDesktop`：发送 `Event::RetryDesktop` 重连桌面会话；该项之后紧跟一条分隔线（仅该项显示时存在） |
+| `显示所有面板`（`ui-show-panels`） | 始终显示 | `Action::Show`：调用 `quick_reveal::show_all(&state)`。当 `panels_hidden`（`desktop_toggle::hidden()`）为真时标签变为 `恢复显示所有面板`（`tray-show-hidden-panels`）；启用显示面板快捷键时右侧显示快捷键（去掉 ` + ` 中的空格） |
+| `搜索文件`（`tray-search`） | 仅搜索设置开启（`search_enabled`，取自 `everything_settings::configured_enabled`）时显示 | `Action::Search`：调用 `search::activate(&state)` 激活搜索 |
+| `一键整理`（`classification-run`） | 始终显示 | `Action::Organize`：调用 `settings::show_organize_preview(&state, tray_hwnd)` 打开一键整理预览 |
+| `刷新所有面板`（`tray-refresh-all`） | 始终显示 | `Action::Refresh`：执行 `refresh_icons` 刷新桌面图标、遍历 `s.folders` 调用 `source.refresh()` 刷新各文件夹来源、对搜索面板调用 `search::refresh` 刷新搜索，最后 `s.wake.notify()` 唤醒协调器 |
+| *分隔线* | 始终存在 | 分隔新建区与上方常用操作 |
+| `新建桌面面板`（`ui-new-group-panel`） | 始终显示 | `Action::New`：发送 `Event::New` 交给面板事件处理创建桌面面板 |
+| `新建文件夹面板…`（`ui-new-folder-panel`） | 始终显示 | `Action::NewFolder`：发送 `Event::NewFolder` 交给现有文件夹面板流程 |
+| *分隔线* | 始终存在 | 分隔设置/更新区与上方新建项 |
+| `有可用更新（v…）`（`tray-update-available`） | 仅 `available_update` 有非空可用版本时显示（版本号先去掉首尾空白和前导 `v`/`V`，再由 FTL 的 `v{ $version }` 拼出 `v` 前缀） | `Action::Update`：调用 `settings::show_updates(&state, tray_hwnd)` 打开设置窗口第 5 页（`ui-about`“关于”页，含更新入口） |
+| `设置`（`ui-settings`） | 始终显示 | `Action::Settings`：调用 `settings::show_home(&state, Some(tray_hwnd))` 打开设置窗口常规页（`GENERAL_PAGE`） |
+| *分隔线* | 始终存在 | 分隔设置区与退出项 |
+| `退出 LucidDesk`（`ui-exit-luciddesk`） | 始终显示 | `Action::Exit`：调用 `windows_window::quit()` 请求 UI 消息循环退出，随后执行正常清理 |
+
+分隔线位置严格对应 `menu_entries`：除上述常规分隔线外，桌面未连接项后面紧跟一条条件分隔线；更新项位于 `新建文件夹面板…` 后的分隔线与 `设置` 之间，自身后面不另加分隔线；`设置` 与 `退出 LucidDesk` 之间固定有一条分隔线。当前菜单没有“打开配置目录”项（命令 ID 8 也未映射到 Action）。刷新操作发起已有刷新流程，不承诺菜单关闭前所有后台读取都已完成。搜索项的显示条件取自当前启用设置，不表示 Everything 服务一定可用。
 
 ## 回调与延迟执行
 
@@ -45,13 +52,13 @@ Shell 可在同步 Hook IPC 内重入托盘窗口，此时应用状态可能仍�
 
 ## 菜单外观、定位与焦点
 
-菜单复用面板的 Composition 浮层、圆角、Fluent 图标及淡入和悬停效果。每次打开时读取当前全局外观；未设置时回退到第一个面板，再回退到系统主题和 Mica。菜单使用材质的默认属性，不照搬面板的自定义强度；纯色与半透明背景也由菜单的默认材质规则处理。
+菜单复用面板的 Composition 浮层、圆角、Fluent 图标及淡入和悬停效果。每次打开时通过 `workspace.appearance_or_default()` 读取当前全局外观；未设置全局外观时，主题和材质分别回退到第一个继承该项设置的面板（`inherits_theme` / `inherits_backdrop` 为真的第一个面板），仍没有则分别回退到系统主题（`PanelTheme::System`）和 `Acrylic`（`Backdrop::DEFAULT`）。菜单使用材质的默认属性，不照搬面板的自定义强度；纯色与半透明背景也由菜单的默认材质规则处理。
 
 版本 4 回调在 `wParam` 中携带有符号屏幕坐标，负坐标不能按无符号位置使用。键盘菜单锚点为 `(-1, -1)` 时，先查询通知图标矩形，失败后回退到鼠标位置。
 
 打开前将隐藏所属窗口移动到锚点所在屏幕，使菜单按该屏幕 DPI 布局；共用菜单再把位置限制在最近显示器的工作区。方向键导航、Enter/Space 选择、Escape 取消和失焦关闭沿用共用菜单实现。
 
-菜单关闭后投递 `WM_NULL`，并通过 `NIM_SETFOCUS` 请求将焦点交还通知区域。取消或未知命令不产生 Action。首帧与动画边界见[绘图与绑定](rendering.md)。
+菜单每次返回后都会投递 `WM_NULL`，但只在未选中命令（`command == 0`）时才发送 `NIM_SETFOCUS` 请求将焦点交还通知区域，避免抢占所选命令需要的窗口前台。取消或未知命令不产生 Action。首帧与动画边界见[绘图与绑定](rendering.md)。
 
 ## 注册、重建与释放
 
@@ -86,4 +93,4 @@ cargo test -p luciddesk --bin luciddesk tray::tests --locked --offline -- --igno
 
 这些测试使用独立托盘图标，以消息模拟任务栏重建，不会重启 Explorer，也不覆盖真实菜单所有操作的最终效果。
 
-实机检查左键和键盘激活、右键菜单取消、搜索开关变化、刷新、打开配置目录、语言切换及退出。多显示器场景检查不同 DPI、负坐标与任务栏折叠菜单中的定位和焦点；验证重建行为时区分模拟消息与真正的 Explorer 重启。构建环境与完整验收要求见[构建与验证](build.md)和[验证与兼容边界](validation.md)。
+实机检查左键和键盘激活、右键菜单取消、搜索开关变化、刷新、设置入口、语言切换及退出。多显示器场景检查不同 DPI、负坐标与任务栏折叠菜单中的定位和焦点；验证重建行为时区分模拟消息与真正的 Explorer 重启。构建环境与完整验收要求见[构建与验证](build.md)和[验证与兼容边界](validation.md)。

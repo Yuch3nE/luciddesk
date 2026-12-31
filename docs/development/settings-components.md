@@ -82,7 +82,7 @@
 
 `SettingsForm` 提供分组、信息卡、开关、选项组、滑块、按钮、路径、快捷键、下拉选择、列表、分页、品牌卡及预览。公共 `Palette` 提供深浅主题颜色，导航选中和悬停颜色另外按材质、主题及强度计算。
 
-`SettingsForm::dropdown` 接收标签、Action 和当前选中状态，自动显示当前值，空选项时禁用。通用页的日志级别使用此组件，提供 ERROR、WARN、INFO、DEBUG、TRACE。弹出菜单在设置窗口回调返回后打开，选中动作经窗口消息统一分派；取消和重复选择当前值不会写入配置。支持鼠标、Enter、空格、F4 和 Alt+下方向键展开，菜单内使用上下方向键选择、Enter 确认、Esc 取消。
+`SettingsForm::dropdown` 接收标题、说明和 `(标签, Action, 当前选中)` 选项列表，自动显示选中项标签（无选中项时回退为首项标签），空选项时禁用。通用页的日志级别使用此组件，简体中文下提供错误（ERROR）、警告（WARN）、信息（INFO）、调试（DEBUG）、跟踪（TRACE）五种本地化选项。弹出菜单在设置窗口回调返回后打开，选中动作经窗口消息统一分派；取消和重复选择当前值不会写入配置。支持鼠标、Enter、空格、F4 和 Alt+下方向键展开，菜单内使用上下方向键选择、Enter 确认、Esc 取消。
 
 下拉交互与绘制集中在内部公共组件 `pane::dropdown`，不依赖设置页的 Action；`pane::menu` 继续提供共用的弹出窗口生命周期、材质、淡入及关闭消息循环。下拉组件使用 14 DIP 字体、32 DIP 行高和独立的当前值标记；输入框展开时改变箭头方向及边框。弹出宽度至少匹配输入框，按文本扩展并受屏幕工作区限制，空间不足时向上展开；最多显示 8 项，支持滚轮、细滚动条拖动及当前项自动定位。长文本省略后使用共享原生 Tooltip 显示全文。
 
@@ -92,7 +92,7 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 下拉框与按钮共用背景、边框、6 DIP 圆角、悬停与焦点绘制，标准高度为 32 DIP、文字为 14 DIP。下拉框文字左对齐，长文本单行省略，右侧保留下拉箭头。展开时使用选中底色，键盘焦点使用强调色边框，禁用时同时弱化背景、边框与文字。
 
-通用页在进入页面及收到外部应用切回的 `WM_ACTIVATEAPP` 时查询自启动状态；同一应用内的 `WM_ACTIVATE` 仅更新窗口交互状态。下拉菜单展开与关闭不会触发自启动查询，避免修改日志等级时刷新无关开关。
+通用页在进入页面及收到外部应用切回的 `WM_ACTIVATEAPP` 时查询自启动状态；同一应用内的 `WM_ACTIVATE` 仅更新窗口交互状态。下拉菜单展开与关闭不会触发自启动查询，避免修改日志级别时刷新无关开关。
 
 通用页和 CLI 共用 `startup::Service`。后台任务串行执行系统检查、写入和结果校验，并在完成时发布带时间戳的状态。CLI 控制窗口在任务完成后更新回执并通知设置页重绘。开关显示 `effective_enabled()`，普通版被 Windows 禁用时单独提供移除注册的按钮。切换安装位置只变更启动路径，保留 Windows 原有的启用或禁用状态。
 
@@ -126,7 +126,7 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 ## 滚动、裁剪与焦点
 
-普通页面固定侧栏和窗口标题栏，内容按共享视口滚动。`Scene::scroll_to` 统一移动内容几何，`ContentClip` 控制绘制裁剪，`accepts_pointer` 限制命中范围。关于页图标和材质预览也参与内容滚动，不能单独留在未滚动的位置。
+普通页面固定侧栏和窗口标题栏，内容按共享视口滚动。`Scene::scroll_to` 统一移动内容几何并维护 `viewport`/`scroll_max`，`painter` 中的 `PaintViewport` 按 `viewport` 控制绘制裁剪，`Scene::accepts_pointer` 限制命中范围。关于页图标和材质预览也参与内容滚动，不能单独留在未滚动的位置。
 
 滚动量限制在实际内容范围内；不溢出时不显示滚动条。窗口事件处理支持滚轮、滚动条拖动、PageUp/PageDown，以及键盘导航时将焦点控件滚入可见区域。页面切换重置滚动位置；视口外的控件不能穿过标题栏响应点击。
 
@@ -166,14 +166,14 @@ cargo test -p luciddesk --bin luciddesk pane::settings --locked --offline -- --t
 | 测试 | 覆盖内容 |
 | --- | --- |
 | `settings_layout_and_rendering_at_multiple_scales` | 包含插件管理的设置页面、深浅主题、100%/150%/200% DPI、800×560 和 940×620 DIP、顶部与底部 |
-| `all_languages_layout_and_render_without_control_overflow` | 当前 7 个语言索引、包含语言页的 12 个页面及多 DPI 布局渲染 |
+| `all_languages_layout_and_render_without_control_overflow` | 7 个语言索引、13 个页面 ID 加 4 个备份/主题变体（每语言 17 组），在固定 800 DIP 宽度、100% 缩放下检查文字/控件横向边界与导航宽度/间距 |
 | `settings_cards_align_and_long_paths_do_not_overlap_actions` | 卡片操作区、长路径及不同宽度 |
 | `setting_cards_scroll_without_moving_navigation_or_hitting_caption` | 滚动、固定导航、可达性和标题栏命中隔离 |
 | `pagination_disables_unavailable_directions_and_short_pages_do_not_scroll` | 分页边界和短页无多余滚动 |
 | `font_list_scroll_keeps_search_and_current_font_fixed` | 字体候选滚动与固定搜索区 |
 | `native_font_search_tracks_window_and_handles_clear_and_page_leave` | 原生搜索框的位置、清空和离页行为 |
-| `diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options` | 日志等级下拉框的当前值、完整选项和空选项禁用 |
-| `native_log_level_dropdown_cancels_and_saves_after_the_popup_returns` | 实际窗口中的键盘展开、取消、保存及日志等级即时生效；需单独使用 `--ignored` 运行 |
+| `diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options` | 日志级别下拉框的当前值、完整选项和空选项禁用 |
+| `native_log_level_dropdown_cancels_and_saves_after_the_popup_returns` | 实际窗口中的键盘展开、取消、保存及日志级别即时生效；需单独使用 `--ignored` 运行 |
 
 测试中的页面及语言集合是显式枚举，新增页面或语言不会自动获得这些测试的完整覆盖。尺寸及命中检查另外覆盖 1440 DIP 宽度。
 
@@ -189,7 +189,7 @@ try {
 }
 ```
 
-导出文件位于仓库 `target/settings-*.bmp`，仅导出该测试的 100% DPI 图像；800 DIP 宽度和底部截图分别带 `-800`、`-bottom` 后缀。其他 DPI 仍参与测试，不由此命令生成对应快照。
+导出文件位于仓库 `target/settings-*.bmp`，仅导出该测试 `scale == 1.0`（100% DPI）的图像。设基础文件名为 `<名称>`（含 `-light`/`-dark` 等后缀），800 DIP 顶部为 `<名称>-800.bmp`、底部为 `<名称>-800-bottom.bmp`；940 DIP 顶部无宽度后缀（`<名称>.bmp`）、底部为 `<名称>-940-bottom.bmp`（宽度按整数格式化）。其他 DPI 仍参与测试，不由此命令生成对应快照。
 
 离屏检查之外，还需实际打开设置验证 Tab 导航、滚轮、滑块、下拉取消、快捷键录入、字体搜索和窗口关闭。验收时区分测试断言、人工快照检查与实际桌面结果，详见[验证与兼容边界](validation.md)。
 

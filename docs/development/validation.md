@@ -87,11 +87,11 @@ cargo test -p luciddesk --bin luciddesk controller_retries_commands --locked --o
 
 覆盖嵌套通知合并、后续通知仍可送达、重复安装与窗口销毁、通道断开后唤醒、加载状态结束、已有结果保留，以及跨窗口借用释放后的命令消费。实机验收另覆盖桌面收纳/释放、搜索、文件夹、CLI 回执与监控子进程；使用临时项目和隔离数据，完成后恢复原实例并核对数据。
 
-CLI 提交至呈现确认的脚本耗时包含进程调用与轮询开销，不能等同于鼠标松开至像素更新的耗时。Shell/COM 长时间阻塞也不属于通知保护能取消的范围。最近结果见[验证历史](validation-history.md)。
+CLI 提交至呈现确认的脚本耗时包含进程调用与轮询开销，不能等同于鼠标松开至像素更新的耗时。Shell/COM 长时间阻塞也不属于通知保护能取消的范围。历史执行结果见[验证历史](validation-history.md#2026-10-31-异步通知与工作线程退出全面排查)。
 
 ### 面板性能优化回归
 
-CI 的 `tools/validation/test-control-ci.py` 将排列默认值、固定网格、自由排列、控制布局、延迟任务、排序、行测量和文字缓存测试逐例放入独立进程执行，限制单例 60 秒，避免原生 UI 状态相互影响。每个筛选组必须命中测试，忽略或零用例不能视为通过；筛选逻辑另有 Python 单元测试。可用 `python tools/validation/test-control-ci.py --offline` 在本地复现，添加 `--release` 使用 Release 测试配置。
+CI 的 `tools/validation/test-control-ci.py` 按精确名称运行覆盖排列、布局、几何、排序、性能与文字缓存等的筛选测试：适合合并的筛选（`BATCHED_FILTERS`，含文字缓存 `pane::label::cache_tests::` 以及 `pane::control::geometry::tests::`、`pane::control::organize::tests::`、`pane::window::scheduling::tests::`）合并为一个串行批次进程运行，其余测试逐例启动独立进程隔离原生 UI 状态。每项测试预算 60 秒，进程超时按批次项数累加（项数 × 60 秒）。每个筛选前缀必须命中测试，失败、忽略或零用例均不能视为通过；筛选逻辑另有 Python 单元测试。可用 `python tools/validation/test-control-ci.py --offline` 在本地复现，添加 `--release` 使用 Release 测试配置。
 
 以下测试验证优化前后的行为约束，不使用耗时阈值判断通过，也不等同于性能基准或全项目覆盖率证明。
 
@@ -100,13 +100,13 @@ CI 的 `tools/validation/test-control-ci.py` 将排列默认值、固定网格�
 | `pane::model::performance_tests` | 滚动及真实图片替换复用缓存；改名、增删、重排、坐标、图标大小、网格缩放和排列模式变化后，热缓存与冷测量一致；字体缓存失效；空面板与越界滚动；稀疏网格八个调整方向、负坐标、100%/125%/150%/200% DPI 下按需行测量与完整行测量一致 |
 | `pane::label::cache_tests` | 相同输入复用原生文字布局；文字、字体、字号、缩放、宽度、DPI、行数区分缓存；容量上限、替换和最近使用淘汰 |
 | `pane::sorting::tests` | 读取前和读取中取消、正常完成及空集合；快照顺序无关但成员变化可检测；已提交的内容或面板变化立即取消任务并释放结果通道；迟到结果不写入；正常排序与重复点击 |
-| `pane::render::tests::horizontal_scroll_keeps_preloaded_texture_and_reveals_its_pixels` | WARP 下固定网格/自由排列、多 DPI；横向隐藏仍预加载、滚动不重复上传、进入视口显示真实图片、滚回后像素恢复 |
+| `pane::render::tests::horizontal_scroll_bounds_gpu_cache_for_wide_rows` | WARP 下固定网格与自由摆放两种模式的 1000 项宽行横向滚动（固定 1.0 缩放）：GPU 图标缓存上限不超过 6 张（视口加两侧各一列缓冲）、单次绘制上传增量不超过 4（隐藏列不上传），且仅保留当前可见或此前已上传的相邻列图标 |
 | `pane::render::tests::scrolling_releases_offscreen_icon_textures` | 纵向滚动后纹理不持续累积，滚回后重新显示 |
 
 先运行定向回归，再串行运行应用完整默认测试集，以发现共享字体、COM 和图形缓存状态的跨用例影响：
 
 ```powershell
-cargo test -p luciddesk --locked --offline --bin luciddesk -- 'pane::model::performance_tests::' 'pane::sorting::tests::' 'pane::label::cache_tests::' 'horizontal_scroll_keeps' --test-threads=1
+cargo test -p luciddesk --locked --offline --bin luciddesk -- 'pane::model::performance_tests::' 'pane::sorting::tests::' 'pane::label::cache_tests::' 'horizontal_scroll_bounds' --test-threads=1
 cargo test -p luciddesk --locked --offline --bin luciddesk -- --test-threads=1
 ```
 

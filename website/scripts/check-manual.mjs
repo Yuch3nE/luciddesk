@@ -22,6 +22,11 @@ for (const [language, source] of [['zh', '../docs/usage.md'], ['en', '../docs/us
   const markdown = await readFile(source, 'utf8');
   const payload = JSON.parse(await readFile(`dist/_languages/${language}/guide/index.json`, 'utf8'));
   const html = payload.body;
+  if (markdown.includes('](cli.md#english-quick-start)')) {
+    const agent = JSON.parse(await readFile(`dist/_languages/${language}/agent/index.json`, 'utf8'));
+    assert.ok(html.includes('href="/agent/#connect"'), `${language}: missing CLI quick-start link`);
+    assert.ok(agent.body.includes('id="connect"'), `${language}: missing Agent connection section`);
+  }
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length, `${language}: duplicate anchors`);
   for (const id of legacy) assert.ok(ids.includes(id), `${language}: missing legacy anchor ${id}`);

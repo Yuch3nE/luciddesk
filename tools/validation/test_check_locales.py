@@ -115,3 +115,7 @@ class RustReferences(unittest.TestCase):
             path.write_text(source.replace('"count"', '"arg0"'), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "incorrect arguments for status"):
                 validator["check"](project)
+
+
+if __name__ == "__main__":
+    unittest.main()

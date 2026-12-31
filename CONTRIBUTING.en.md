@@ -91,7 +91,7 @@ cargo test -p luciddesk --bin luciddesk i18n::tests --locked
 > [!NOTE]
 > - Run native window tests serially or in isolated processes as documented in the [validation guide](docs/development/validation.md); ignored interactive tests must be invoked explicitly.
 > - Always confirm that test filters actually matched and ran tests—a zero-test exit code `0` does not verify behavior.
-> - Build CI does not cover all live desktop interactions and does not run automatically on ordinary pull requests; an absence of CI errors does not mean checks passed.
+> - Build CI does not cover all live desktop interactions. Build CI runs by default only on tag pushes or manual triggers (`workflow_dispatch`), and does not run automatically on pull requests or ordinary branch pushes; an absence of CI errors does not mean checks passed.
 
 When reporting validation results, state the exact commands run, observed outcomes, and uncovered scenarios, separating environment blockers, failures, and skipped checks. Offscreen snapshots do not replace live first-frame and input checks, and killing the main process does not validate a real crash path.
 

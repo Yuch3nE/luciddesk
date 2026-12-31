@@ -114,7 +114,7 @@
 
 ## 验证
 
-菜单状态回归使用 `cargo test -p luciddesk --bin luciddesk tab_menus_follow_count_target_position_and_lock_state`。实机菜单夹具 `tab_menus_interactive_validation` 默认忽略；以 `--ignored --nocapture --test-threads=1` 单独运行，激活测试窗口并按 Enter，依次选择单标签“新建标签页”、首标签“向右移动”、末标签右键菜单“向左移动”、锁定标签右键菜单“下一个标签页”。夹具断言返回的命令，不修改用户工作区；锁定菜单还应检查新建、排序和关闭可用，而分离和重命名不可用。
+菜单状态回归使用 `cargo test -p luciddesk --bin luciddesk tab_menus_follow_count_target_position_and_lock_state`。实机菜单交互另需手动检查：分别打开面板菜单与标签右键菜单，确认标签数量、位置和锁定状态下的菜单项可用性符合上文规则（锁定时新建、排序、关闭和切换可用，分离不可用）。
 
 先准备[构建环境](build.md)，分别检查模型与存储：
 

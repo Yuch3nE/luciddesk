@@ -50,7 +50,9 @@ function enhanceManualHtml(raw: string, english: boolean): string {
 async function manualPage(source: typeof zhManual, english: boolean): Promise<HelpPage> {
   const ref = import.meta.env.RELEASE_TAG || 'main';
   if (ref !== 'main' && !/^v?\d+\.\d+\.\d+$/.test(ref)) throw new Error('Invalid manual release reference');
-  let html = await source.compiledContent();
+  // The site header already renders a language switcher; drop the standalone cross-language paragraph.
+  let html = (await source.compiledContent())
+    .replace(/<p>\s*(?:简体中文\s*·\s*)?<a href="usage(?:\.en)?\.md">[^<]*<\/a>(?:\s*·\s*English)?\s*<\/p>\s*/g, '');
   const headings = source.getHeadings().filter(heading => heading.depth === 2);
   const ids = new Map(headings.map(heading => [heading.slug, anchors[heading.text] ?? heading.slug]));
   // Docs-relative links must resolve from the website, not from /guide/.
@@ -59,7 +61,9 @@ async function manualPage(source: typeof zhManual, english: boolean): Promise<He
     else if (target === 'usage.md' || target === 'usage.en.md') target = '/guide/';
     else if (target.startsWith('../CHANGELOG')) target = '/changelog/';
     else if (['installer.md', 'portable.md', 'package.md', 'msix.md'].includes(target)) target = '/installation/';
-    else if (target === 'cli.md' || target.startsWith('cli.md#')) target = '/agent/';
+    else if (target === 'cli.md') target = '/agent/';
+    else if (target === 'cli.md#english-quick-start') target = '/agent/#connect';
+    else if (target.startsWith('cli.md#')) target = `https://github.com/Yuch3nE/luciddesk/blob/${ref}/docs/${target}`;
     else if (!/^(https?:|mailto:|\/)/.test(target)) {
       const path = new URL(target, `https://github.com/Yuch3nE/luciddesk/blob/${ref}/docs/`);
       target = attribute === 'src'

@@ -60,7 +60,7 @@ Direct `plan apply` and shortcut submissions return `data.recovery`: retain the 
 | `PLAN_ALREADY_APPLIED`, `REQUEST_ID_REUSED` | Inspect the original receipt and current postconditions. |
 | `INVALID_REQUEST` | Follow `read_help` for the closest topic. Use `help RESOURCE COMMAND --agent` for examples or `schema --json` for complete constraints. |
 | `CAPABILITY_UNAVAILABLE` | Check `capabilities --agent` and the relevant backend. Folder and search operations can work without desktop integration. |
-| `BUSY` | If `data.busy.phase` is `preview` with `operation_submitted:false`, follow `wait_for_idle`; otherwise inspect the busy cause and retain mutation identity if apply may have been sent. |
+| `BUSY` | If `data.busy.phase` is `preview` and `data.operation_submitted` is `false`, follow `wait_for_idle`; otherwise inspect the busy cause and retain mutation identity if apply may have been sent. |
 | `SORT_METADATA_PENDING` | Pure preview is still reading file metadata; nothing was saved. CLI polls up to `--timeout-ms` and preserves `pending_preview`; continue with the same preview request ID and never query an apply receipt. |
 | `NOT_FOUND`, `PANE_LOCKED` | Re-query live targets or resolve locks within task scope. |
 | `TIMEOUT`, `RESULT_TOO_LARGE` | Check the phase first. For a read or preview, follow the supplied read, paging or preview step. For a possible submission, look up the original receipt. If the receipt itself is too large, inspect the affected resources and report anything still unverified. |

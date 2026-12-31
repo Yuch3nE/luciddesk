@@ -29,8 +29,8 @@ LucidDesk **无需注册账号，内置无广告、无使用统计，也不会�
 ## 2. 网络访问与第三方工具
 
 - **MSIX 版更新**：应用不向 CNB、GitHub 或官网查询新版本。商店版由 Microsoft Store 管理更新。点击“在 Microsoft Store 中查看”会打开 LucidDesk 的商店详情页，无法启动商店时会尝试打开微软网页。侧载版请通过原安装来源更新。
-- **非 MSIX 版更新**：**自动检查更新** 默认开启，可在 **设置 → 关于** 随时关闭。开启后，应用会在启动后检查新版本，此后每小时检查一次，你也可以点击 **检查更新** 手动触发。自动模式会同时通过 HTTPS 从 CNB 和 GitHub 读取正式版的 `version.json`。如果 GitHub 缺少该文件，会尝试 GitHub Releases API。发现新版后，应用会查询对应安装包和 SHA-256 校验文件，并在检查安装包和下载前请求官网 `https://luciddesk.bbkingdom365.com/release.json` 交叉核对。手动指定 CNB 或 GitHub 时，更新仅使用所选来源。请求头包含应用名称与版本号，不会发送配置、布局、搜索关键词或个人文件内容。版本比较在本地完成。点击 **查看新版本** 会从更新线路读取目标版本的更新说明。点击 **下载更新** 后，应用通过 HTTPS 下载对应发行包，在本地验证 SHA-256，经你确认后才会退出程序并完成更新。
-- **外部网页链接**：点击 **项目资源 → 更新记录** 等外部链接时，会调用你的默认浏览器打开目标网页，该访问受目标网站及浏览器自身隐私设置约束。GitHub 对网络请求的记录见 [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)。
+- **非 MSIX 版更新**：**自动检查更新** 默认开启，可在 **设置 → 关于** 随时关闭。开启后，应用会在启动后检查新版本，此后每小时检查一次，你也可以点击 **检查更新** 手动触发。自动模式会同时通过 HTTPS 从 CNB 和 GitHub 读取正式版的 `version.json`。如果 GitHub 缺少该文件，会尝试 GitHub Releases API。发现新版后，应用会查询对应安装包和 SHA-256 校验文件；自动线路在检查安装包时会并行请求官网 `https://luciddesk.bbkingdom365.com/release.json`。取得下载源的安装包信息和校验文件后，应用最多再等 2 秒接收官网响应。若官网响应可用且版本与目标版本匹配，则交叉核对安装包文件名、大小与 SHA-256，不一致时停止；官网不可用或超时则不影响按下载源校验文件进行验证，下载安装阶段不再请求该文件。手动指定 CNB 或 GitHub 时，更新仅使用所选来源。请求头包含应用名称与版本号，不会发送配置、布局、搜索关键词或个人文件内容。版本比较在本地完成。点击 **查看新版本** 会从更新线路读取目标版本的更新说明。点击 **下载更新** 后，应用通过 HTTPS 下载对应发行包，在本地验证 SHA-256，经你确认后才会退出程序并完成更新。
+- **外部网页链接**：点击 **项目资源 → 更新日志** 等外部链接时，会调用你的默认浏览器打开目标网页，该访问受目标网站及浏览器自身隐私设置约束。GitHub 对网络请求的记录见 [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)。
 - **搜索与预览工具**：启用 Everything 搜索或 PowerToys Peek / QuickLook 文件预览后，LucidDesk 会把你输入的搜索词或选中的文件路径传递给对应的本机程序，由这些程序按各自设置处理。Windows 资源管理器、第三方右键菜单扩展、网络共享目录及云同步文件夹同样受对应系统或服务隐私政策约束。若通过 Microsoft Store 获取或更新应用，相关处理遵循 [Microsoft 隐私声明](https://privacy.microsoft.com/privacystatement)。
 
 ## 3. 命令行（CLI）与外部 AI Agent

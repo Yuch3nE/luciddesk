@@ -4,7 +4,7 @@
 
 1. 解压到一个固定目录。右键 Enable-Crash-Dumps.cmd，选择“以管理员身份运行”。
 2. 保留此目录和生成的 crash-dump-settings-backup.json。正常使用即可，无需反复触发崩溃。
-3. 下次出现问题后，在正常登录用户下运行 Collect-Existing-Dumps.cmd，得到 ZIP。
+3. 下次出现问题后，在正常登录用户下运行 Collect-Existing-Dumps.cmd：找到最近 7 天内符合条件的转储文件时，在脚本所在目录生成时间戳命名的 ZIP（`crash-dumps-….zip`）；未找到时不生成 ZIP，只保留输出目录内的 `collection-status.txt`，并按脚本提示仅发送该文件。
 4. 排查结束，右键 Restore-Crash-Dumps.cmd，以管理员身份运行，恢复之前的设置。
 
 配置仅写入 HKLM 下 LocalDumps 的 explorer.exe 和 luciddesk.exe 子项，使用小型转储、数量上限 5。

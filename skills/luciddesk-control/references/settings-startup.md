@@ -71,7 +71,7 @@ After a restore, keep any `rollback_path` and discard stale plans and resource I
 
 ## Fonts
 
-1. Run `font list --agent`. While `busy:true` (`data.cli.outcome:pending`), follow `next_step` (`poll_resource`) within a deadline. If `error` is set (`FONT_DISCOVERY_FAILED`), inspect the failure (`inspect_state`) rather than reading an empty list.
+1. Run `font list --agent`. While `busy:true` (`data.cli.outcome:pending`), follow `next_step` (`poll_resource`) within a deadline. If `error` is non-null (the CLI reports it as `data.cli.issue.code: "FONT_DISCOVERY_FAILED"` with `data.cli.outcome: "failed"`), follow `inspect_state` and inspect `data.error` rather than treating the empty list as no fonts.
 2. Pick an exact returned family (or `""` for the language default), apply `{"font.family":"EXACT_RETURNED_FAMILY"}` via `settings update` (do not mix with TOML settings in one plan), and verify `data.runtime.font_family`.
 3. Results cache for 60 seconds and invalidate on language sample changes; compare `generation` across polls.
 

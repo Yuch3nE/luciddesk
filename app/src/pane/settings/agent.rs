@@ -39,13 +39,18 @@ mod tests {
     #[test]
     fn prompt_points_to_the_verified_skill_directory() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills/luciddesk-control");
-        let prompt = prompt_for(&path).unwrap();
-        assert!(prompt.contains(&serde_json::to_string(&path).unwrap()));
-        assert!(prompt.contains("SKILL.md"));
-        assert!(prompt.contains("references/installation.md"));
-        assert!(prompt.contains("skill install --source SOURCE_DIRECTORY --dest PARENT --agent"));
-        assert!(prompt.contains("--json"));
-        assert!(!prompt.contains("skill show"));
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                let prompt = prompt_for(&path).unwrap();
+                assert!(prompt.contains(&serde_json::to_string(&path).unwrap()));
+                assert!(prompt.contains("SKILL.md"));
+                assert!(prompt.contains("references/installation.md"));
+                assert!(prompt.contains("skill install --source SOURCE_DIRECTORY --dest PARENT --agent"));
+                assert!(prompt.contains("--json"));
+                assert!(prompt.contains("cleanup_pending"), "missing cleanup guidance for locale {locale}");
+                assert!(!prompt.contains("skill show"));
+            });
+        }
     }
 
     #[test]

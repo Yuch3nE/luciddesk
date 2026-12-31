@@ -12,12 +12,15 @@
 | `luciddesk-storage` | SQLite 工作区与 TOML 配置持久化 | [lib.rs](luciddesk-storage/src/lib.rs) |
 | `luciddesk-shell` | Shell 枚举、通知、文件操作和菜单 | [lib.rs](luciddesk-shell/src/lib.rs) |
 | `luciddesk-explorer` | 过滤控制端、DLL 入口、成员过滤与恢复 | [lib.rs](luciddesk-explorer/src/lib.rs) |
+| `luciddesk-skill` | Skill 版本清单、文件哈希与安装目录安全校验 | [lib.rs](luciddesk-skill/src/lib.rs) |
 | `luciddesk-menu` | 原生菜单外观与 Shell 消息转发 | [lib.rs](luciddesk-menu/src/lib.rs) |
-| `luciddesk-window` | 显示器枚举和启动错误提示 | [lib.rs](luciddesk-window/src/lib.rs) |
+| `luciddesk-window` | 显示器枚举、共享合成与背景材质、控件与动效、图标字体，以及消息、进度和更新说明对话框 | [lib.rs](luciddesk-window/src/lib.rs) |
 | `luciddesk-winapi` | 工作区用到的带类型 Win32、COM、WinRT 绑定 | [lib.rs](luciddesk-winapi/src/lib.rs) |
 | `luciddesk-winapi-sys` | 工作区用到的原始 Win32 绑定 | [lib.rs](luciddesk-winapi-sys/src/lib.rs) |
 
 ## 内部组织
+
+以下目录树仅列各 crate 代表性文件（非完整清单）：
 
 ```text
 luciddesk-core/src/
@@ -54,7 +57,10 @@ luciddesk-menu/src/
   shell.rs                   # IContextMenu 消息转发与子菜单初始化
 
 luciddesk-window/src/
-  lib.rs, monitors.rs
+  lib.rs, monitors.rs, message.rs, icon_font.rs
+  composition.rs, composition/   # 共享合成设备、宿主与背景材质
+  controls.rs, controls/, control_style.rs, control_style/  # 控件、动效与控件样式
+  message/                       # 消息、确认、进度与更新说明对话框
 ```
 
 ## 维护边界
@@ -65,6 +71,6 @@ luciddesk-window/src/
 - `luciddesk-core` 不依赖 Windows 或数据库；当前 `luciddesk-storage`、`luciddesk-shell`、`luciddesk-window` 使用其领域类型。
 - 原生菜单外观通过 `luciddesk-menu` 显式依赖共享，不跨 crate 用 `#[path]` 引入实现。
 - `luciddesk-explorer` 输出 `luciddesk_explorer.dll`；Rust 导入名为 `luciddesk_explorer`，同时包含应用侧客户端与 Explorer 侧实现。
-- 小库无需为了目录对称而继续拆分。`luciddesk-window` 的显示器模块和错误入口已足够清楚。
+- 小库无需为了目录对称而强行拆分；是否拆分模块取决于职责边界与复用需求，而非文件数量。
 
 构建与验证命令见[开发指南](../docs/development/build.md)，整体目录规则见[目录结构](../docs/development/structure.md)。

@@ -33,6 +33,8 @@
   "“把工作文件放在左边，": "“Put work files on the left,",
   "常用工具放在右边。”": "and everyday tools on the right.”",
   "读取工作区": "Inspect the live workspace",
+  "差异预览": "Preview changes",
+  "确认应用": "Confirm & apply",
   "生成计划并预览": "Generate & preview a plan",
   "应用并检查结果": "Apply & verify results",
   "开始使用": "GET STARTED",

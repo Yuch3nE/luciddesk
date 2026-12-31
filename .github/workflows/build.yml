@@ -20,6 +20,8 @@ jobs:
         run: python3 -m unittest discover -s tools/validation -p "test_installer_*.py"
       - name: Check language resources
         run: python3 tools/validation/check-locales.py
+      - name: Test language resource checks
+        run: python3 -m unittest discover -s tools/validation -p "test_check_locales.py"
       - name: Test release assets with optional MSI
         run: python3 -m unittest discover -s tools/validation -p "test_refresh_release.py"
       - name: Test isolated CI test selection

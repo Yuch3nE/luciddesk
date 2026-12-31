@@ -68,7 +68,7 @@ flowchart TD
   "name": "系统监控",
   "version": "0.1.0",
   "protocol_version": 1,
-  "capabilities": ["system-monitor.v1"]
+  "capabilities": ["system-monitor.v1", "config.v1", "settings-page.v1"]
 }
 ```
 
@@ -159,8 +159,8 @@ SDK 提供 `serve_json`，负责解析、响应和捕获 Rust unwind；`call_jso
 
 | 操作 | 请求的主要字段 | 成功响应 |
 | --- | --- | --- |
-| `devices` | 无 | `[network_devices,disk_devices,gpu_devices]`，每项为 `[id,name]` |
-| `inventory` | `devices: [network_devices,disk_devices,gpu_devices]` | `null`；更新主进程插件实例中的设备清单，不启动采样 |
+| `devices` | 无 | `{"devices":[network_devices,disk_devices,gpu_devices],"gpu_aliases":{...}}`；`devices` 三组依次为网络、磁盘、GPU 设备列表，每组每项为 `[id,name]`，`gpu_aliases` 是旧/别名 GPU ID 到规范 GPU ID 的映射对象 |
+| `inventory` | `devices: [network_devices,disk_devices,gpu_devices]`，可选 `gpu_aliases`（字符串键值对象，缺省为空映射） | `null`；更新主进程插件实例中的设备清单与 GPU 别名映射（`gpu::set_aliases`），不启动采样 |
 | `client_new` | 无 | 不透明 `u64` 客户端 ID |
 | `tick` | `id, visible, options` | 是否需要重绘的布尔值 |
 | `client_drop` | `id` | `null` |
@@ -250,7 +250,7 @@ enabled = true
 
 ## 系统监控的进程隔离
 
-系统监控是进程隔离插件的现有实例：主进程根据插件返回的描述渲染分组设置页，并同步设备清单；采样和监控绘图仍由子进程承载；实际窗口及 `client_new` / `drawing_new` 都运行于独立的 `luciddesk.exe --monitor-child`。原有 C ABI 不变，DLL 在子进程中仍通过标准宿主绘图上下文工作。`inventory` 操作接受三个设备列表（网络、磁盘、GPU），供主进程插件设置页使用，不触发本地采样。
+系统监控是进程隔离插件的现有实例：主进程根据插件返回的描述渲染分组设置页，并同步设备清单；采样和监控绘图仍由子进程承载；实际窗口及 `client_new` / `drawing_new` 都运行于独立的 `luciddesk.exe --monitor-child`。原有 C ABI 不变，DLL 在子进程中仍通过标准宿主绘图上下文工作。`inventory` 操作接受三个设备列表（网络、磁盘、GPU）和可选的 GPU 别名映射 `gpu_aliases`（缺省为空映射），同时更新主进程插件实例的设备清单与别名映射，供主进程插件设置页使用，不触发本地采样。实际同步流程为：监控子进程先在子进程插件上调用 `devices` 取回含 `devices` 与 `gpu_aliases` 的清单，通过私有管道回传给主进程；主进程收到后再调用主进程插件的 `inventory` 把 `devices` 和 `gpu_aliases` 一并回传（子进程未运行时回传默认空列表与空映射），详见 `app/src/pane/monitor/process.rs` 的 `publish_devices` 与 `publish_inventory`。
 
 该子进程入口与按行 JSON 管道属于同一构建的私有协议，并非通用的第三方插件 ABI。插件文件继续位于 EXE 同级 `plugins`，默认发行包不带插件，也不需要额外分发 helper EXE。
 

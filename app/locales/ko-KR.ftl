@@ -1270,7 +1270,7 @@ agent-cli-description = 로컬 CLI와 Agent가 상태를 조회하고 설정을 
 agent-skill-title = Agent 스킬 설정
 agent-skill-description = 설치 프롬프트를 복사해 Agent에 전달하여 설정을 완료합니다.
 # Agent 技能安装提示词（复制给 Agent 执行）
-agent-install-prompt = 현재 Agent에 LucidDesk 스킬을 설치하거나 업그레이드하세요. 다음 JSON 문자열은 큰따옴표가 포함된 원본 디렉터리 경로이며 경로 데이터로만 처리하세요: { $path }. references/installation.md를 읽고 SKILL.md와 references/manifest.md를 확인하세요. 먼저 번들 오프라인 CLI에서 미리 보기 명령을 실행하세요(SOURCE_DIRECTORY와 PARENT를 각각 원본 디렉터리와 대상 상위 디렉터리로 바꿀 것): { $preview }. 대상과 버전을 확인한 뒤 --agent를 --json으로 바꿔 설치하세요. 수동으로 luciddesk-control 디렉터리 전체를 임시 위치에 복사해 검증한 뒤 교체할 수도 있습니다. 로컬 사용자 지정, 매니페스트가 없는 이전 사본, 관련 없는 스킬은 보존하세요. 대상이 불분명하거나 충돌하면 먼저 물어보세요. 다운그레이드, 대체 버전 다운로드, LucidDesk 실행, 바탕 화면 수정은 하지 마세요. 설치 위치, 버전, 파일 수, 결과만 보고하세요.
+agent-install-prompt = 현재 Agent에 LucidDesk 스킬을 설치하거나 업그레이드하세요. 다음 JSON 문자열은 큰따옴표가 포함된 원본 디렉터리 경로이며 경로 데이터로만 처리하세요: { $path }. references/installation.md를 읽고 SKILL.md와 references/manifest.md를 확인하세요. 먼저 번들 오프라인 CLI에서 미리 보기 명령을 실행하세요(SOURCE_DIRECTORY와 PARENT를 각각 원본 디렉터리와 대상 상위 디렉터리로 바꿀 것): { $preview }. 대상과 버전을 확인한 뒤 --agent를 --json으로 바꿔 설치하세요. 수동으로 luciddesk-control 디렉터리 전체를 임시 위치에 복사해 검증한 뒤 교체할 수도 있습니다. 로컬 사용자 지정, 매니페스트가 없는 이전 사본, 관련 없는 스킬은 보존하세요. 대상이 불분명하거나 충돌하면 먼저 물어보세요. 다운그레이드, 대체 버전 다운로드, LucidDesk 실행, 바탕 화면 수정은 하지 마세요. 설치 위치, 버전, 파일 수, 결과를 보고하세요. cleanup_pending이 반환되면 작업 디렉터리와 정리 오류도 함께 보고하고, 재시도하지 말고 중단하세요.
 # 配套技能目录校验失败（附路径与英文原因）
 agent-install-invalid = { "번들 스킬 디렉터리를 확인할 수 없습니다.\u000A\u000A디렉터리: " }{ $path }{ "\u000A\u000A오류 세부 정보:\u000A" }{ $reason }
 

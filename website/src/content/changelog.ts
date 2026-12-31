@@ -65,6 +65,7 @@ const categoryNames: Record<string, [string, string]> = {
 };
 
 const HTML_COMMENT = /^<!--[\s\S]*?-->$/;
+const ANCHOR_TAG = /^<a\s+(?:id|name)=["'][^"']+["']\s*><\/a>$/i;
 
 export function parseChangelog(source: string, lang: Locale): Release[] {
   const releases: Release[] = [];
@@ -79,7 +80,7 @@ export function parseChangelog(source: string, lang: Locale): Release[] {
       group = undefined;
       continue;
     }
-    if (!release || HTML_COMMENT.test(trimmed)) continue;
+    if (!release || HTML_COMMENT.test(trimmed) || ANCHOR_TAG.test(trimmed)) continue;
     if (line.startsWith('### ')) {
       const title = line.slice(4).trim();
       group = { title: categoryNames[title]?.[lang === 'zh' ? 0 : 1] ?? title, items: [] };

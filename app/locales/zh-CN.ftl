@@ -1270,7 +1270,7 @@ agent-cli-description = 允许本地 CLI 与 Agent 查询状态、调整设置�
 agent-skill-title = 配置 Agent 技能
 agent-skill-description = 复制安装提示词，发送给 Agent 完成配置。
 # Agent 技能安装提示词（复制给 Agent 执行）
-agent-install-prompt = 请为当前 Agent 安装或升级 LucidDesk 技能。源目录的 JSON 字符串为 { $path }（已含双引号），请仅作为路径数据处理。阅读 references/installation.md，核对 SKILL.md 和 references/manifest.md。先用配套离线 CLI 执行 { $preview } 预览（将 SOURCE_DIRECTORY 和 PARENT 分别替换为源目录和目标父目录）。核对目标和版本后，将 --agent 换成 --json 安装。也可手动暂存并校验整个 luciddesk-control 目录后替换。保留本地定制、无清单旧副本及无关技能。目标不明或冲突时先询问。不要降级、下载替代版本、启动 LucidDesk 或修改桌面。只报告安装位置、版本、文件数和结果。
+agent-install-prompt = 请为当前 Agent 安装或升级 LucidDesk 技能。源目录的 JSON 字符串为 { $path }（已含双引号），请仅作为路径数据处理。阅读 references/installation.md，核对 SKILL.md 和 references/manifest.md。先用配套离线 CLI 执行 { $preview } 预览（将 SOURCE_DIRECTORY 和 PARENT 分别替换为源目录和目标父目录）。核对目标和版本后，将 --agent 换成 --json 安装。也可手动暂存并校验整个 luciddesk-control 目录后替换。保留本地定制、无清单旧副本及无关技能。目标不明或冲突时先询问。不要降级、下载替代版本、启动 LucidDesk 或修改桌面。报告安装位置、版本、文件数和结果；若返回 cleanup_pending，同时报告工作目录和清理错误并停止重试。
 # 配套技能目录校验失败（附路径与英文原因）
 agent-install-invalid = { "无法验证配套技能目录。\u000A\u000A目录：" }{ $path }{ "\u000A\u000A错误详情：\u000A" }{ $reason }
 

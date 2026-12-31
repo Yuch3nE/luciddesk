@@ -23,7 +23,7 @@ Astro 7 + Tailwind CSS 4 + shadcn/ui + Lucide 的静态官网。React 通过 Ast
 
 - `src/pages/index.astro`：首页路由；`src/components/pages/Home.astro` 组合首页与功能、FAQ 数据。
 - `src/layouts/PageLayout.astro`：SEO、主题脚本、页头与页尾。
-- `src/components/widgets/`：HomeHero、FeatureOverview、FAQs，以及 LucidDesk 的 Agent、Downloads、Header、Footer。
+- `src/components/widgets/`：HomeHero、FeatureOverview、HomeFeatures、Screenshots、FAQs，以及 LucidDesk 的 Agent、Downloads、Header、Footer。
 - `src/components/ui/`：shadcn/ui Button、Accordion、Card、Badge 源码，以及项目自有的 Section、SectionHeading 布局组件。
 - `src/components/FAQAccordion.tsx`：FAQ 交互岛屿；`ThemeToggle.tsx` 使用 shadcn Button 图标按钮，默认跟随系统，点击直接切换明暗并保存偏好。按钮、卡片、标签和 Lucide 图标在构建时渲染。
 - `components.json`：shadcn/ui 后续添加组件的配置。

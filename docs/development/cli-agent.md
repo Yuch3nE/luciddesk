@@ -20,7 +20,7 @@ v1 保留原有 `Request` 和 `Response` JSON 结构。App 在权限和版本检
 
 Rust 客户端可通过 `response.context()` 和 `response.preview()` 读取有效上下文及令牌。对 `Client::call_tracked` 返回的本地错误，使用 `stage.failure(&request, &error)` 构造同一格式的响应。随后调用 `response.result_for(&request)` 获取原始回执、执行状态及 `Recovery` 建议。遇到 `QueryReceipt` 时使用返回的 `receipt_id` 查询原提交，不能把回执查询本身的 ID 用于下一轮查询。CLI 保留原 JSON 字段并将建议渲染为参数数组。
 
-修改命令或校验规则后，运行 API 和 CLI 的 Cargo 测试、`pane::control` 测试及 `python tools/validation/test-cli-schema.py`。Rust 和 Python 共用 `tests/fixtures/plan-cases.json` 中的正反例，隔离管道测试覆盖从快捷预览到回执的完整命令链。
+修改命令或校验规则后，运行 API 和 CLI 的 Cargo 测试、`pane::control` 测试及 `python tools/validation/test-cli-schema.py`。Rust 和 Python 共用 `crates/luciddesk-api/tests/fixtures/plan-cases.json` 中的正反例，隔离管道测试覆盖从快捷预览到回执的完整命令链。
 
 ## CLI 控制与 Skill 安装入口
 
@@ -32,7 +32,7 @@ Rust 客户端可通过 `response.context()` 和 `response.preview()` 读取有�
 
 ## 搜索分页与层级呈现
 
-文件夹和搜索查询通过 `control::bounded_page` 按实际 JSON 编码字节和分隔符计费。`search/control.rs` 先预留响应封装和状态字段的空间。请求 `--limit 0` 或在结果替换期间请求分页首屏时，只返回状态。游标绑定结果快照，快照已变或偏移越界时返回 `CONFLICT`。无分页请求超出预算或单条结果无法放入一页时返回 `RESULT_TOO_LARGE`。读取已加载条目不会触发 Everything 查询。
+文件夹和搜索查询通过 `control::bounded_page` 按实际 JSON 编码字节和分隔符计费。`search get` 请求 `--limit 0` 或在结果替换期间请求分页首屏时只返回状态（`pane/search/control.rs` 会先预留响应封装和状态字段的空间）；`folder get` 分页 `--limit` 范围为 1–500（查文件夹首屏状态可用 `--limit 1`）。游标绑定结果快照，快照已变或偏移越界时返回 `CONFLICT`。无分页请求超出预算或单条结果无法放入一页时返回 `RESULT_TOO_LARGE`。读取已加载条目不会触发 Everything 查询。
 
 `pane_fields` 和 `tab_values` 在工作区查询与计划预览之间共享持久字段。预览中的项目位置只使用已分配的对外 token。提交后，`present` 先收集需要改层级的面板，再释放工作区借用。`present_layer` 在调用 `SetWindowPos` 前按活动标签重新解析窗口，避免同步回调重入借用。若回执同时包含 `commit_status: committed` 和 `presentation_status: failed`，应检查 `presentation_error` 并重新查询，避免重复提交。
 
@@ -146,7 +146,7 @@ v1 不提供任意 SQL、离线写库、Shell 任意动词、批量文件删除�
 
 ## 4. 人与 Agent 的输出契约
 
-默认输出缩进 JSON 数据；Agent 必须使用全局 `--json`。全局选项另含 `--timeout-ms`、`--data-dir`、`--protocol-version` 和 `--help`。
+首版设计为默认输出缩进 JSON、Agent 使用全局 `--json`；当前已提供 `--agent` 紧凑视图（见前文），核对完整路径或字段时使用 `--json`。全局选项另含 `--timeout-ms`、`--data-dir`、`--protocol-version` 和 `--help`。
 
 JSON 模式 stdout 只有一个 UTF-8 JSON 对象，成功与失败均使用同一信封；诊断信息写 stderr，不混入进度条、颜色或自然语言提示。`--input -` 从 stdin 读取一份 JSON，不读取无限 JSON 流。拒绝重复字段、非有限数、超限输入。
 
@@ -172,7 +172,7 @@ JSON 模式 stdout 只有一个 UTF-8 JSON 对象，成功与失败均使用同�
 
 所有面板 ID、Shell 项目 ID、版本号均以字符串输出。标题不是标识符；重名不允许自动择一。项目 ID 使用服务端生成的不透明 token，在 `instance_id` 内稳定，与内部 Shell 身份映射；重启或身份发生变化后重新查询，禁止客户端解析 token。文件系统路径只作为展示/匹配信息，命名空间项目允许 path 为 null。
 
-查询返回有限完整快照：v1 暂不分页，超过限制返回 `RESULT_TOO_LARGE`，不得静默截断。计划与资源 schema 随协议发布；实现阶段用同一套 DTO 生成或校验 schema、示例和 CLI 帮助。
+普通桌面/面板查询返回有限完整快照、超限返回 `RESULT_TOO_LARGE`；文件夹与搜索查询后续已支持 `--limit`/`--cursor` 分页（见上文分页章节），均不得静默截断。计划与资源 schema 随协议发布；实现阶段用同一套 DTO 生成或校验 schema、示例和 CLI 帮助。
 
 ## 5. 几何、顺序与身份
 
@@ -242,7 +242,7 @@ UI 线程接收 apply 时再次校验 base、拓扑、锁定、项目身份及�
 
 | 阶段 | 交付 | 验收 |
 | --- | --- | --- |
-| A：协议与只读 CLI | `luciddesk-api` DTO/错误/schema；`luciddesk-cli` 控制台；`app/src/control/` 管道与 UI 队列；status/capabilities/workspace | 未运行无副作用；stdout 可解析；目录/版本不匹配拒绝 |
+| A：协议与只读 CLI | `luciddesk-api` DTO/错误/schema；`luciddesk-cli` 控制台；`app/src/pane/control/` 管道与 UI 队列；status/capabilities/workspace | 未运行无副作用；stdout 可解析；目录/版本不匹配拒绝 |
 | B：领域命令与预览 | 从 UI Event 分支抽出可复用 command service；create/update/assign/release/reorder/tab；plan preview | GUI 与 CLI 规则一致；预览不写 DB/TOML，不分配持久化 ID |
 | C：应用计划 | 版本校验、单事务保存、窗口/Shell 协调、回执缓存 | 批量失败零提交；成功一次提交；超时重试不重复执行 |
 | D：Skills 与打包 | 针对能力发现、分类、预览、应用、核验的 SKILL.md；CLI 随 GUI 同版本发布 | Agent 无需理解 DB；隔离数据目录端到端验证；卸载/便携路径一致 |

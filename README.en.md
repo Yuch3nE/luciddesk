@@ -81,7 +81,7 @@ To pick an install folder, run without installing, or carry settings with you, d
 | **Standard ZIP** (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
 
 1. **Launch:** Open the Store edition from the Start menu, or run the installer / extract the entire ZIP and launch `luciddesk.exe`.
-2. **Create a panel:** Right-click the LucidDesk tray icon near the clock, choose **New panel** (or **New folder panel…**), and drag desktop icons in.
+2. **Create a panel:** Right-click the LucidDesk tray icon near the clock, choose **New desktop panel** (or **New folder panel…**), and drag desktop icons in.
 3. **Customize:** Drag the header to move and edges to resize; click **…** in the header (or right-click empty space) for view, sorting, and per-panel appearance.
 
 > Closing Settings does not quit LucidDesk—use **Exit LucidDesk** in the tray menu. See the [user manual](docs/usage.en.md) and [online installation guide](https://luciddesk.bbkingdom365.com/installation/).
