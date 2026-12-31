@@ -110,7 +110,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 ### Native materials & focus
 - **Five window materials:** Liquid Glass (static/live wallpaper refraction), Acrylic, Mica, Mica Alt, and custom Solid colors—overridable per panel.
 - **Adaptive text** uses wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
-- **Focus & Windows integration:** Double-click to hide desktop, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11 menus, GPU acceleration, and startup management.
+- **Focus & Windows integration:** Double-click to hide icons and panels, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11 menus, GPU acceleration, and startup management.
 
 ### Backups & lightweight design
 - **Automatic & manual backups:** Snapshot settings and layouts on change, export copies, restore from history, and **Undo this restore** anytime.
@@ -284,7 +284,7 @@ Desktop panels only change icon grouping and should update right away, whereas d
 <details>
 <summary>Icons and panels disappeared</summary>
 
-Click the tray icon to show all panels. If **Double-click to hide desktop** is enabled, double-click empty desktop space again to restore them.
+Click the tray icon to show all panels. If **Double-click to hide icons and panels** is enabled, double-click empty desktop space again to restore them.
 
 </details>
 

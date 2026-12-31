@@ -89,7 +89,7 @@ mod tests {
             assert!(info.summary().contains("修订号未确认"));
         });
         crate::i18n::with_locale(2, || {
-            assert!(info.summary().contains("revision unavailable"));
+            assert!(info.summary().contains(crate::i18n::text("system-revision-unconfirmed")));
         });
         assert!(info.report().contains("revision unavailable"));
         assert!(info.report().is_ascii());

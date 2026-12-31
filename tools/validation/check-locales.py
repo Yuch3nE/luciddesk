@@ -1,4 +1,5 @@
 """Check embedded Fluent catalogs and UI resource references without third-party packages."""
+from collections import Counter
 from pathlib import Path
 import re
 
@@ -6,11 +7,11 @@ ROOT = Path(__file__).resolve().parents[2]
 LANGUAGES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "de-DE", "ru-RU")
 
 
-def catalog(project, language):
+def catalog(project, language, lines):
     result = {}
     path = ROOT / project / "locales" / f"{language}.ftl"
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        if not line.strip() or line.startswith("#") or line[0].isspace():
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
             continue
         match = re.fullmatch(r"([a-z][a-z0-9-]*) = (.+)", line)
         if not match:
@@ -18,7 +19,7 @@ def catalog(project, language):
         key, value = match.groups()
         if key in result:
             raise ValueError(f"{path}: duplicate message {key}")
-        result[key] = set(re.findall(r"\$([a-zA-Z][a-zA-Z0-9_-]*)", value))
+        result[key] = value
     return result
 
 
@@ -121,12 +122,116 @@ def strip_test_items(source, masked):
     return "".join(parts)
 
 
-def check(project):
-    baseline = catalog(project, "en-US")
+PLACEABLE = re.compile(r'\{\s*"((?:[^"\\]|\\.)*)"\s*\}|\{\s*\$([A-Za-z_][A-Za-z0-9_-]*)\s*\}')
+ERROR_KEY_HINT = re.compile(r"error|fail|invalid|unavailable|not-found|missing|conflict|busy|denied|cannot")
+
+
+def literal_text(value):
+    """Use a placeholder for each variable when inspecting punctuation."""
+    parts, pos = [], 0
+    for match in PLACEABLE.finditer(value):
+        parts.append(value[pos:match.start()])
+        if match.group(1) is not None:
+            text = match.group(1)
+            parts.append(re.sub(r'\\(u000[Aa]|["\\])', lambda m: "\n" if m[1].startswith("u") else m[1], text))
+        else:
+            parts.append("\uFFFC")
+        pos = match.end()
+    parts.append(value[pos:])
+    return "".join(parts).strip()
+
+
+def check_style(project, raw, messages):
+    zh_lines = raw["zh-CN"]
+
+    def line_kind(line):
+        if line.startswith("#"):
+            return "C"
+        if not line.strip():
+            return "B"
+        return "K"
+
     for language in LANGUAGES:
-        other = catalog(project, language)
-        if other != baseline:
-            raise ValueError(f"{project}/{language}: message IDs or variables differ from en-US")
+        lines = raw[language]
+        if len(lines) != len(zh_lines):
+            raise ValueError(f"{project}/{language}: line count differs from zh-CN ({len(lines)} != {len(zh_lines)})")
+        for index, (line, zh_line) in enumerate(zip(lines, zh_lines)):
+            kind = line_kind(line)
+            if kind != line_kind(zh_line):
+                raise ValueError(f"{project}/{language}:{index + 1}: comment/blank/key position differs from zh-CN")
+            if kind == "K" and line.split(" = ", 1)[0] != zh_line.split(" = ", 1)[0]:
+                raise ValueError(f"{project}/{language}:{index + 1}: key position differs from zh-CN")
+
+    # The first line can be a file header. A message comment must lead to a key.
+    for index, line in enumerate(zh_lines):
+        if not line.startswith("#"):
+            continue
+        at_end = index + 1 == len(zh_lines)
+        if at_end or (index > 0 and not zh_lines[index + 1].strip()):
+            raise ValueError(f"{project}/zh-CN:{index + 1}: orphan comment without a message")
+
+    if project != "app":
+        return
+
+    zh_values = messages["zh-CN"]
+    en_values = messages["en-US"]
+
+    for key, value in zh_values.items():
+        text = literal_text(value)
+        if "「" in text or "」" in text:
+            raise ValueError(f"app/zh-CN/{key}: use curly quotes “…” instead of 「」")
+        if "。 " in text:
+            raise ValueError(f"app/zh-CN/{key}: remove ASCII space after full-width period")
+        if re.search(r"[\u4e00-\u9fff]\(|\)[\u4e00-\u9fff]", text):
+            raise ValueError(f"app/zh-CN/{key}: use full-width parentheses next to Chinese text")
+
+    warnings = []
+    for key, value in zh_values.items():
+        if key.endswith("-description"):
+            text = literal_text(value)
+            if len(text) >= 10 and " · " not in text and not text.endswith(("。", "？", "…", "：", ":")):
+                warnings.append(f"{key} looks like a description sentence without final period")
+
+    duplicates = {}
+    for key, value in zh_values.items():
+        if "$" not in value and ERROR_KEY_HINT.search(key):
+            text = literal_text(value)
+            if len(text) >= 4:
+                duplicates.setdefault(text, []).append(key)
+    for text, keys in sorted(duplicates.items()):
+        if len(keys) < 2:
+            continue
+        en_texts = {literal_text(en_values[k]).strip() for k in keys}
+        if len(en_texts) > 1:
+            warnings.append(f"error-like keys {', '.join(keys)} share zh-CN text {text!r} but different en-US text")
+
+    for warning in warnings:
+        print(f"{project}: warning: {warning}")
+
+
+def check_catalogs(project, raw):
+    messages = {language: catalog(project, language, lines) for language, lines in raw.items()}
+
+    def variables(value):
+        return Counter(m[2] for m in PLACEABLE.finditer(value) if m[2])
+
+    baseline = {key: variables(value) for key, value in messages["en-US"].items()}
+    for language, entries in messages.items():
+        if entries.keys() != baseline.keys():
+            raise ValueError(f"{project}/{language}: message IDs differ from en-US")
+        for key, value in entries.items():
+            if variables(value) != baseline[key]:
+                raise ValueError(f"{project}/{language}/{key}: variables or occurrence counts differ from en-US")
+    check_style(project, raw, messages)
+    return baseline
+
+
+def check(project):
+    raw = {
+        language: (ROOT / project / "locales" / f"{language}.ftl").read_text(encoding="utf-8-sig").splitlines()
+        for language in LANGUAGES
+    }
+    baseline = check_catalogs(project, raw)
     # Keys also appear in lookup tables and match arms, outside direct i18n calls.
     # Test modules and test-only files must not keep dead production messages alive.
     unreferenced = set(baseline)
@@ -144,7 +249,7 @@ def check(project):
         for call in re.finditer(r'i18n::format\(\s*"([^"]+)",\s*&\[(.*?)\]\s*,?\s*\)', source, re.DOTALL):
             key, arguments = call.groups()
             names = set(re.findall(r'\(\s*"([a-zA-Z][a-zA-Z0-9_-]*)"\s*,', arguments))
-            if names != baseline[key]:
+            if names != set(baseline[key]):
                 raise ValueError(f"{path}: incorrect arguments for {key}: {names}")
     if unreferenced:
         print(f"{project}: no literal reference found for {', '.join(sorted(unreferenced))}")

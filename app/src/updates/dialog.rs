@@ -608,23 +608,28 @@ mod tests {
     #[test]
     fn release_note_tags_and_summary_follow_ui_locale_not_body_language() {
         let markdown = "## 1.0.0 · 2026-01-01\n\n### Improvements\n\n- Improve layout.\n- Fix crash.\n";
-        for (locale, improve_tag, fix_tag, meta_fragment) in [
-            (1usize, "優化", "修復", "個主題"),
-            (2, "Improved", "Fixed", "Topics: 1 · Updates: 2"),
-            (3, "改善", "修正", "トピック"),
-            (4, "개선", "수정", "주제"),
-            (5, "Optimiert", "Behoben", "Themen: 1 · Änderungen: 2"),
-            (6, "Улучшено", "Исправлено", "Тем:"),
-        ] {
+        for locale in 0..7 {
             crate::i18n::with_locale(locale, || {
                 let notes = release_section(markdown, "1.0.0").unwrap();
                 let Note::Summary { meta, .. } = &notes[0] else { panic!("expected summary") };
-                assert!(meta.contains(meta_fragment), "locale {locale}: {meta}");
+                let expected_meta = crate::i18n::format(
+                    "update-notes-summary",
+                    &[("topics", "1".into()), ("updates", "2".into())],
+                );
+                assert_eq!(meta, &expected_meta, "locale {locale}");
                 let tags: Vec<&str> = notes.iter().filter_map(|n| match n {
                     Note::TaggedBullet { tag, .. } => Some(tag.as_str()),
                     _ => None,
                 }).collect();
-                assert_eq!(tags, vec![improve_tag, fix_tag], "locale {locale}");
+                let improve = crate::i18n::text("update-note-tone-improvement");
+                let fix = crate::i18n::text("update-note-tone-fix");
+                assert_eq!(tags, vec![improve, fix], "locale {locale}");
+                if locale != 2 {
+                    assert_ne!(improve, "Improved", "non-English locale {locale} fell back to English badge");
+                }
+                if locale == 1 {
+                    assert_eq!((improve, fix), ("優化", "修復"));
+                }
             });
         }
     }

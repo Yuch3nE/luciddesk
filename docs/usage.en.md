@@ -37,12 +37,12 @@ Click **…** in the panel header or right-click empty panel space to open the p
 
 ### Per-panel settings, collapsing, and drag-and-drop
 
-Open **… → Settings for this panel** to customize the current panel. A value you choose stays fixed even if it matches the current global value.
+Open **… → Panel settings** to customize the current panel. A value you choose stays fixed even if it matches the current global value.
 
 - For **dropdowns and segmented buttons**, select **Use global**. The current global value appears next to the setting name.
 - For **switches, sliders, and checkbox groups**, a gray **Use global** label means the setting follows the global value. After you make a change, click the **Use global** button with the reset icon to restore that setting.
 
-Choose **Reset this panel** and confirm to clear local layout and appearance choices. In a tab group, this also restores global values for tab style, tab alignment, and expand on hover.
+Choose **Restore default panel settings** and confirm to restore local layout and appearance settings to defaults. In a tab group, this also restores global values for tab style, tab alignment, and expand on hover.
 
 | Group | Page | Options |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ Manage classification rules directly under **Settings → Automatic classificati
 
 - Click the tray icon or right-click and choose **Show panels** to bring the panels to the front. Under **Settings → General → Desktop actions**, turn on **Enable global shortcut** to use `Ctrl + Shift + D` by default.
   This brings panels forward temporarily. When you switch apps, ordinary panels return to the desktop. To keep a panel above other windows, toggle **Always on top** in that panel’s **…** menu. Tabs in the same window share this setting. Turning it off leaves other windows unchanged. Exiting the Windows snipping overlay (`Win + Shift + S`) also leaves the setting intact.
-- **Double-click to hide desktop:** Enable under **Settings → General → Desktop gestures**. Double-click empty desktop space to hide all icons and panels; double-click again or click the tray icon to restore them.
+- **Double-click to hide icons and panels:** Enable under **Settings → General → Desktop actions**. Double-click empty desktop space to hide all icons and panels; double-click again or click the tray icon to restore them.
 
 ## Tabs
 
@@ -100,7 +100,7 @@ Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default)
 - **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.
 - **Fill:** Keeps the active tab visible on overflow; switch other tabs via the context menu or keyboard shortcuts.
 
-Under **Settings for this panel → Panel layout → Tabs**, you can set either option independently. For example, choose **Button** and leave alignment on **Use global**.
+Under **Panel settings → Panel layout → Tabs**, you can set either option independently. For example, choose **Button** and leave alignment on **Use global**.
 
 > Only desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
 
@@ -112,7 +112,7 @@ On translucent panels, tab highlights and drop indicators adapt to the panel tex
 2. Double-click (or press `Enter`) to open a subfolder; press `Alt + ←` to go back.
 3. Under **View** in the panel menu, switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** view. In list view, click column headers to sort or use **Columns** to customize additional columns.
 
-Contents refresh automatically when files change. Press `F5` to refresh manually. Set the default for **Open subfolders in** under **Settings → Folder panels**. To open subfolders in File Explorer for Downloads alone, choose **File Explorer** under **Settings for this panel → Panel layout → Open subfolders in**. While browsing a subfolder, **General** shows both the current path and the mapped folder. **Bold titles** and **Colored folder icon** under **Title & text** inherit the folder panel defaults.
+Contents refresh automatically when files change. Press `F5` to refresh manually. Set the default for **Open subfolders in** under **Settings → Folder panels**. To open subfolders in File Explorer for Downloads alone, choose **File Explorer** under **Panel settings → Panel layout → Open subfolders in**. While browsing a subfolder, **General** shows both the current path and the mapped folder. **Bold titles** and **Colored folder icon** under **Title & text** inherit the folder panel defaults.
 
 > **File operation notice:** Dropping files in copies them to the current directory. Delete, cut, rename, and paste modify real files. Closing a folder panel does not delete the directory.
 
@@ -161,7 +161,7 @@ With **Follow wallpaper** active, LucidDesk measures the visible primary-display
 
 ### Materials, rendering mode & snapping
 
-- **Solid color:** Pick a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
+- **Solid color:** Pick a preset or fine-tune RGB / HEX values and panel opacity; click **Restore default color** to restore the default color and opacity.
 - **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are saved independently and default to on—live wallpaper takes priority, falling back to static wallpaper if capture cannot start, or keeping the translucent tint and edge highlights if neither is available. Live refraction supports Wallpaper Engine and selected Lively players (the captured layer may include desktop icons or a Windows capture border; turn off **Live wallpaper refraction** to refract static wallpaper only).
 - **Acrylic & Mica:** Adjust **Effect strength** (centered is default); Mica Alt uses a fixed effect. Effect strength applies to panels, the search box, and the material preview, while Settings and dialogs keep their own default strength (or the theme background in solid mode).
 - **Rendering mode:** **Custom rendering** (default) lets you adjust outer corner radius and border visibility (no system shadows). **System rendering** uses native Windows shadows with **Square corners**, **Small corners**, or **Standard corners**.
@@ -187,13 +187,13 @@ Choose **Follow theme** to stop switching text colors with the wallpaper, or sel
 
 With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text gets no white shadow or individual light background. If some file names are hard to read over dark patches, try **Auto · Local** or enable **Text contrast backing**. Select **On** to give dark text a soft light shadow.
 
-Open **Settings for this panel → Title & text** to customize **Text shadow**, **Shadow style**, and **Text contrast backing**. Turning shadows off hides the style selector and keeps your choice. Turning on **Text contrast backing** hides both automatic color options. The panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Set their defaults under **Settings → Theme & materials**.
+Open **Panel settings → Title & text** to customize **Text shadow**, **Shadow style**, and **Text contrast backing**. Turning shadows off hides the style selector and keeps your choice. Turning on **Text contrast backing** hides both automatic color options. The panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Set their defaults under **Settings → Theme & materials**.
 
 Liquid Glass and translucent solid colors sample the wallpaper. Acrylic and Mica sample it when the current theme and material strength allow it to affect readability. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors. Fine patterns, moving content and other windows can cause actual contrast to differ from the estimate.
 
 ### GPU acceleration
 
-In **Settings → General → Graphics**, **GPU acceleration** is on by default. **Rendering GPU** defaults to **Automatic**, so Windows chooses the GPU. You can also select a specific GPU. Turning acceleration off switches panels to CPU rendering (WARP) immediately. Turning it back on restores the previous GPU selection.
+In **Settings → General → Graphics**, **GPU acceleration** is on by default. **Preferred GPU** defaults to **Automatic**, so Windows chooses the GPU. You can also select a specific GPU. Turning acceleration off switches panels to CPU rendering (WARP) immediately. Turning it back on restores the previous GPU selection.
 
 ### Global defaults and individual panels
 
@@ -207,9 +207,9 @@ Use **Settings → Panel layout → Icon display and arrangement** to set the de
 
 The panel context menu still uses **Auto arrange icons** and **Align to grid**. Auto arrange enables grid alignment. Leave only grid alignment on to keep gaps. Turn off grid alignment to place icons freely.
 
-Open **Settings for this panel → Panel layout** and select **Grid** under **Arrangement** to keep this panel on a grid. Icon size can still follow the global value. Select **Use global** in the same row to sync the arrangement again.
+Open **Panel settings → Panel layout** and select **Grid** under **Arrangement** to keep this panel on a grid. Icon size can still follow the global value. Select **Use global** in the same row to sync the arrangement again.
 
-**Settings → Folder panels** controls the default folder view and visible columns. Folder panels also offer **Sort by** and **Sort direction** under **Panel layout**. In list view you can choose which columns to show. Choose **Use global** to resume syncing one setting, or **Reset this panel** to restore all inherited settings together.
+**Settings → Folder panels** controls the default folder view and visible columns. Folder panels also offer **Sort by** and **Sort direction** under **Panel layout**. In list view you can choose which columns to show. Choose **Use global** to resume syncing one setting, or **Restore default panel settings** to restore all inherited settings together.
 
 When you first open an older workspace or backup without inheritance records, LucidDesk compares the view, icon size, arrangement and visible columns with the saved global defaults. Matching settings follow the global values. Other settings keep their values. From then on, choosing a value in the panel settings pins it even if it matches the global value.
 
@@ -230,7 +230,7 @@ A mention of **Stardock Fences** means Explorer has loaded its desktop component
 - **Start at sign-in** is under **Settings → General → Startup**. The switch shows whether Windows allows this copy to start at sign-in. If Windows has disabled it, select **Manage Windows startup apps** to re-enable it. In EXE and ZIP builds, **Remove startup entry** removes this copy’s registration while preserving the Windows disabled state.
   - When switching installations, EXE and ZIP builds only take over entries that use the standard startup command. The Windows enabled or disabled state is preserved. Renamed portable copies must have verifiable version information on a local drive. Custom commands and unrecognized entries are left untouched.
   - If LucidDesk can confirm the startup path but cannot read the Windows startup state, the switch is temporarily unavailable. Check Windows Startup Apps, then return to **General**.
-- **Use Windows 11 context menus** is available on Windows 11 under **Settings → Panel layout**. Desktop panels, folder panels and search results use the same compact menu for items. Choose **Show more options** to open the classic menu, or turn off this setting to open it directly next time.
+- **Windows 11-style context menu** is available on Windows 11 under **Settings → Panel layout**. Desktop panels, folder panels and search results use the same compact menu for items. Choose **Show more options** to open the classic menu, or turn off this setting to open it directly next time.
 - Classic file menus and their submenus use the panel’s theme. When the panel follows the system, the menu uses the Windows app theme. Windows high contrast takes priority.
 - Hold **Shift** and right-click an item to open its classic menu with any available extended commands. For files selected across folders, the menu offers only the Cut, Copy and Delete actions supported by every item.
 
@@ -247,9 +247,9 @@ Open **Settings → Backup & restore** to check backup status. Click **Back up n
 ### Restore a backup
 
 1. In **Recent backups** or **Backup history**, click **Restore…** next to the snapshot you want. For a backup stored elsewhere, click **Restore from file…** and select the file.
-2. Review the integrity check and confirm. LucidDesk automatically saves a **Before restore** snapshot before applying the backup.
+2. Review the integrity check and confirm. LucidDesk automatically saves a **Pre-restore** snapshot before applying the backup.
 3. Verify your panels and folder paths. To use search or file preview, make sure the corresponding app is running.
-4. To revert, click **Undo restore…** near the top of **Backup & restore**, or restore the corresponding **Before restore** snapshot from history.
+4. To revert, click **Undo this restore…** near the top of **Backup & restore**, or restore the corresponding **Pre-restore** snapshot from history.
 
 > **Note:** Restoring replaces current settings and layouts without merging. Backups include settings and panel layouts only—not your original files, individual plugin settings, or external tools.
 
@@ -260,7 +260,7 @@ Editing settings while a restore is being prepared cancels that restore; stop ed
 
 Choose **Open configuration folder** from the tray menu to open your active directory; backups live in its `backups` subfolder. Installed and standard ZIP builds default to `%LOCALAPPDATA%\LucidDesk`; portable builds default to `data` beside the app.
 
-Use **Export** under **Settings → Backup & restore**, or expand **Configuration maintenance** at the bottom to open the configuration folder or reload settings from disk. You can keep 10, 20, or 50 automatic backups. After a successful restore and reload through the app, LucidDesk keeps the new **Before restore** snapshot and up to four earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
+Use **Export** under **Settings → Backup & restore**, or expand **Configuration maintenance** at the bottom to open the configuration folder or reload settings from disk. You can keep 10, 20, or 50 automatic backups. After a successful restore and reload through the app, LucidDesk keeps the new **Pre-restore** snapshot and up to four earlier ones. Manage manual backups, exported copies, renamed snapshots, and legacy unmanaged backups yourself.
 
 Backup files have no fixed size cap. When creating, exporting, or restoring large backups, keep sufficient free space on the drives holding your system temp folder, backup folder, and workspace. If space runs out or verification fails, LucidDesk reports an error and keeps any existing exported file; if a pre-restore snapshot cannot be created, the restore stops safely.
 
@@ -281,7 +281,7 @@ For Microsoft Store installations, go to **Settings → About → View in Micros
 For installed, standard ZIP and portable editions, open **Software updates → Update source**.
 
 - **Auto** (default) checks CNB and GitHub in parallel, preferring the newest stable version received. For the same version, the faster response wins. Only one package downloads at a time. If the transfer fails or stays slow, Auto can restart it from the other source.
-- Choose **CNB** or **GitHub** to use only that source for version checks, new release notes and downloads. Changing the source clears the previous result and check time. Select **Check for updates** to check immediately or **Retry check** after a failure.
+- Choose **CNB** or **GitHub** to use only that source for version checks, new release notes and downloads. Changing the source clears the previous result and check time. Select **Check for updates** to check immediately or **Check again** after a failure.
 
 Auto also compares the package name, size and SHA-256 with the website’s `release.json` for the same release. A mismatch stops the update. If the website is unavailable or lists another version, the source checksum is still required. For manual downloads, expand **SHA-256** on the website to view or copy the full hash.
 
