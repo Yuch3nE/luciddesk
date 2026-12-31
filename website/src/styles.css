@@ -549,7 +549,10 @@
 }
 
 /* Right sticky TOC rail with Fluent vertical active track */
-.help-right-rail { min-width: 0; }
+.help-right-rail {
+  min-width: 0;
+  align-self: stretch; /* Let the sticky child follow the full article height. */
+}
 .help-right-rail-inner {
   position: sticky;
   top: 5.75rem;
