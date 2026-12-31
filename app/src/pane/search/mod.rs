@@ -984,13 +984,14 @@ fn fit_search(work: RECT, current: RECT, scale: f32, state: &mut Search) -> RECT
 }
 
 fn resize(hwnd: HWND, state: &mut Search) {
+    let editor = edit(hwnd);
+    if super::window::defer_search_layout(hwnd, editor) { return; }
     let Some(current) = common::layout_bounds(hwnd) else { return; };
     let Some(screen) = luciddesk_window::PlacementScreen::for_window(hwnd as isize) else { return; };
     let bounds = fit_search(screen.work, current, scale(hwnd), state);
     common::position(hwnd, &bounds, 0);
     // SetWindowPos can reenter a busy owner callback, so do not depend on
     // WM_WINDOWPOSCHANGED to move the owned native editor with the pane.
-    let editor = edit(hwnd);
     if !editor.is_null() {
         let mut bounds = RECT::default();
         unsafe {

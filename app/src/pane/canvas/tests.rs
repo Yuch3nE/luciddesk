@@ -433,6 +433,7 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
             let surface = Offscreen::new(&device, size, size).unwrap();
             for &glyph in style::ICON_GLYPHS {
                 if !embedded && glyph == style::DRAG_HANDLE_ICON { continue; }
+                let glyph = luciddesk_window::icon_font::menu_glyph(family, glyph);
                 let code = glyph.chars().next().unwrap() as u32;
                 let paint = |format, cached| {
                     let render = |frame: &mut DrawPass<'_>| {

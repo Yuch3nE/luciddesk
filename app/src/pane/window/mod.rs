@@ -40,7 +40,9 @@ mod desktop_diagnostics;
 #[cfg(test)]
 mod error_tests;
 pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
-pub(super) use desktop_owner::{attach as attach_desktop, following_desktop, start as start_desktop, window_order};
+pub(super) use desktop_owner::{
+    attach as attach_desktop, defer_search_layout, following_desktop, start as start_desktop, window_order,
+};
 pub(super) use scheduling::{defer_action, post_action, try_defer_action};
 pub(super) use shape::WindowShape;
 pub(super) use input::{Viewport, drop_destination};

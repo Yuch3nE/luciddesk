@@ -10,9 +10,16 @@ static FAMILY: RwLock<String> = RwLock::new(String::new());
 
 pub(super) use luciddesk_window::icon_font::system_family as icon_family;
 pub(super) fn icon_format(size: f32) -> windows::core::Result<windows::canvas::TextFormat> {
+    icon_format_and_family(size).map(|(format, _)| format)
+}
+
+pub(super) fn icon_format_and_family(size: f32) -> windows::core::Result<(windows::canvas::TextFormat, &'static str)> {
     match luciddesk_window::icon_font::native_format(size) {
-        Some(format) => Ok(format.into()),
-        None => super::canvas::glyph_format(icon_family(), size, windows::canvas::TextAlignment::Center),
+        Some(format) => Ok((format.into(), style::ICON_FONT_FAMILY)),
+        None => {
+            let family = icon_family();
+            Ok((super::canvas::glyph_format(family, size, windows::canvas::TextAlignment::Center)?, family))
+        }
     }
 }
 

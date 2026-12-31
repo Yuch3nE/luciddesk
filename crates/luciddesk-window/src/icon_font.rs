@@ -52,6 +52,21 @@ fn choose_icon_family(supports: impl FnOnce(&str) -> bool) -> &'static str {
     if supports(FLUENT_ICON_FONT) { FLUENT_ICON_FONT } else { MDL2_ICON_FONT }
 }
 
+/// Older MDL2 releases lack the zipped folder. Keep the original symbol for
+/// the bundled font and for system fonts that actually contain it.
+pub fn menu_glyph<'a>(family: &str, glyph: &'a str) -> &'a str {
+    if glyph != style::ZIP_ICON || family != style::MDL2_ICON_FONT {
+        return glyph;
+    }
+    static ZIP: std::sync::LazyLock<&str> = std::sync::LazyLock::new(|| {
+        let supported = std::panic::catch_unwind(|| {
+            system_font(style::MDL2_ICON_FONT)?.glyph_index(style::ZIP_ICON.chars().next()?)
+        });
+        if matches!(supported, Ok(Some(_))) { style::ZIP_ICON } else { style::FOLDER }
+    });
+    *ZIP
+}
+
 fn icon_coverage(name: &str) -> windows::core::Result<bool> {
     let Some(font) = system_font(name) else {
         return Ok(false);
@@ -63,7 +78,7 @@ fn icon_coverage(name: &str) -> windows::core::Result<bool> {
         .iter()
         .copied()
         .filter(|&icon| icon != style::DRAG_HANDLE_ICON)
-        .map(|icon| icon.chars().next().unwrap() as u32)
+        .map(|icon| menu_glyph(name, icon).chars().next().unwrap() as u32)
         .chain([0xe921, 0xe922, 0xe923])
         .collect();
     let mut glyphs = vec![0u16; codes.len()];
@@ -76,6 +91,17 @@ fn icon_coverage(name: &str) -> windows::core::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zip_menu_uses_a_present_glyph_without_changing_the_embedded_icon() {
+        let font = system_font(style::MDL2_ICON_FONT).unwrap();
+        let zip = menu_glyph(style::MDL2_ICON_FONT, style::ZIP_ICON);
+        let expected = if font.glyph_index('\u{f012}').is_some() { style::ZIP_ICON } else { style::FOLDER };
+        assert_eq!(zip, expected);
+        assert!(font.glyph_index(zip.chars().next().unwrap()).is_some());
+        assert_eq!(menu_glyph(style::ICON_FONT_FAMILY, style::ZIP_ICON), style::ZIP_ICON);
+        assert_eq!(menu_glyph(style::MDL2_ICON_FONT, style::OPEN_ICON), style::OPEN_ICON);
+    }
 
     #[test]
     fn downlevel_icon_font_covers_all_application_symbols() {

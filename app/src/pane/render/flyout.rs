@@ -26,6 +26,7 @@ struct Formats {
     menu_bold: TextFormat,
     menu_shortcut: TextFormat,
     menu_icons: TextFormat,
+    menu_icon_family: &'static str,
     action_bar_icons: TextFormat,
     win11_menu_label: TextFormat,
     win11_menu_shortcut: TextFormat,
@@ -41,11 +42,13 @@ impl Formats {
             canvas::label_format(family, size, weight, alignment, WordWrapping::NoWrap, None)
         };
         let win11 = fonts::win11_menu_family();
+        let (menu_icons, menu_icon_family) = fonts::icon_format_and_family(12.0)?;
         Ok(Self {
             regular_label: label(&family, size + 1.0, 400, TextAlignment::Leading)?,
             menu_bold: label(&family, size + 1.0, 600, TextAlignment::Leading)?,
             menu_shortcut: label(&family, 12.0, 400, TextAlignment::Trailing)?,
-            menu_icons: fonts::icon_format(12.0)?,
+            menu_icons,
+            menu_icon_family,
             action_bar_icons: fonts::icon_format(16.0)?,
             win11_menu_label: label(win11, 14.0, 400, TextAlignment::Leading)?,
             win11_menu_shortcut: label(win11, 12.0, 400, TextAlignment::Leading)?,

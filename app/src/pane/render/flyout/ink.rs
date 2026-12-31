@@ -102,8 +102,8 @@ impl FlyoutFrame<'_> {
         }
         match row.icon.chars().next() {
             Some('\u{e000}'..='\u{f8ff}') => {
-                // Fluent's dismiss symbol already has an optical inset.
-                target.clipped_icon(row.icon, &fonts.menu_icons, &slot, brush);
+                let glyph = luciddesk_window::icon_font::menu_glyph(fonts.menu_icon_family, row.icon);
+                target.clipped_icon(glyph, &fonts.menu_icons, &slot, brush);
             }
             Some(_) => target.clipped_icon(row.icon, &fonts.regular_label, &slot, brush),
             None => {}
