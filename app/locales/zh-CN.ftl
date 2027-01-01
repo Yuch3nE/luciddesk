@@ -1403,7 +1403,7 @@ ui-rendering-mode = 渲染模式
 ui-system-rendering = 系统渲染
 ui-custom-rendering = 自定义渲染
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = 系统渲染提供原生圆角与窗口阴影；自定义渲染可自由调节圆角，但不显示窗口阴影。
+ui-rendering-mode-description = 自定义可调圆角。仅系统渲染提供原生圆角和阴影。
 
 ui-corner-style = 圆角样式
 ui-corners-standard = 常规圆角
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = 显示快捷方式箭头
 panel-snapping-section = { "移动与吸附" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = 将面板外形、文字、图标、排列和吸附设置恢复为默认值，覆盖当前自定义设置。
+panel-reset-description = 重置文字样式及本页设置，含标签页、悬停展开和新版右键菜单开关。
 
 menu-icons-with-names = 图标与名称
 menu-icons-only = 仅图标

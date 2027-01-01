@@ -1403,7 +1403,7 @@ ui-rendering-mode = 렌더링 모드
 ui-system-rendering = 시스템 렌더링
 ui-custom-rendering = 사용자 지정 렌더링
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = 시스템 렌더링은 Windows 기본 둥근 모서리와 창 그림자를 제공하며, 사용자 지정 렌더링은 모서리를 자유롭게 조정할 수 있지만 창 그림자는 표시되지 않습니다.
+ui-rendering-mode-description = 사용자 지정 모드에서는 모서리를 조절할 수 있습니다. 시스템 모드는 Windows 기본 모서리와 그림자를 사용합니다.
 
 ui-corner-style = 모서리 스타일
 ui-corners-standard = 기본 둥근 모서리
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = 바로 가기 화살표 표시
 panel-snapping-section = { "이동 및 맞춤" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = { "패널 모양, 텍스트, 아이콘, 배치 및 맞춤 설정을 기본값으로 복원하고 현재 사용자 지정 설정을 덮어씁니다." }
+panel-reset-description = { "텍스트 스타일과 이 페이지의 설정을 초기화합니다. 탭, 마우스 오버 시 펼치기, Windows 11 스타일 우클릭 메뉴도 포함됩니다." }
 
 menu-icons-with-names = 아이콘 및 이름
 menu-icons-only = 아이콘만

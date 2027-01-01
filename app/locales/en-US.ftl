@@ -1403,7 +1403,7 @@ ui-rendering-mode = Rendering mode
 ui-system-rendering = System rendering
 ui-custom-rendering = Custom rendering
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = System rendering provides native rounded corners and window shadows; custom rendering lets you adjust corners freely but does not provide window shadows.
+ui-rendering-mode-description = Custom lets you adjust corners. System uses native corners and shadows.
 
 ui-corner-style = Corner style
 ui-corners-standard = Standard corners
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = Show shortcut arrows
 panel-snapping-section = { "Moving and snapping" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = Reset panel shape, text, icon, arrangement, and snapping settings to their defaults, overwriting your current customizations.
+panel-reset-description = Resets panel text styles and all settings on this page, including tabs, Expand on hover and the Windows 11 context menu switch.
 
 menu-icons-with-names = Icons and names
 menu-icons-only = Icons only

@@ -9,6 +9,7 @@ fn card() -> SettingsCard<'static> {
     SettingsCard {
         title: "Theme",
         description: "",
+        wrap_description: false,
         action_width: 200.0,
         badge_width: None,
         activity: false,

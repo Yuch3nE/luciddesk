@@ -83,6 +83,7 @@ pub(super) struct SettingsForm<'a> {
     combo_width: f32,
     in_group: bool,
     scroll_descriptions: bool,
+    wrap_next_description: bool,
     x: f32,
     width: f32,
     y: f32,
@@ -123,6 +124,7 @@ impl<'a> SettingsForm<'a> {
             combo_width: 232.0,
             in_group: false,
             scroll_descriptions: false,
+            wrap_next_description: false,
             x,
             width: (width - x - right_margin).clamp(0.0, Tokens::MAX_WIDTH),
             y,
@@ -322,6 +324,9 @@ impl<'a> SettingsForm<'a> {
             .text(Rect::from_xywh(self.x, self.y, self.width, 22.0), title, Tokens::FORM_SECTION);
         self.y += 28.0;
     }
+    pub fn wrap_next_description(&mut self) {
+        self.wrap_next_description = true;
+    }
     /// Only the space needed by the controls can force a second row.
     fn card(&mut self, title: &str, description: &str, action_width: f32) -> Rect {
         self.card_layout(title, description, action_width, false)
@@ -334,9 +339,11 @@ impl<'a> SettingsForm<'a> {
         activity: bool,
     ) -> Rect {
         let note = self.note.take();
+        let wrap_description = std::mem::take(&mut self.wrap_next_description);
         let layout = SettingsCard {
             title,
             description,
+            wrap_description,
             action_width,
             badge_width: note.as_ref().map(|n| n.width),
             activity,
@@ -354,7 +361,7 @@ impl<'a> SettingsForm<'a> {
             }
         }
         if let Some(bounds) = layout.description {
-            if action_width > 0.0 {
+            if action_width > 0.0 && !wrap_description {
                 self.scene.card_description(bounds, description, Tokens::INLINE_DESCRIPTION, self.scroll_descriptions);
             } else {
                 self.scene.text(bounds, description, Tokens::SUPPORTING_TEXT);

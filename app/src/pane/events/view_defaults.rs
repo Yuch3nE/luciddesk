@@ -124,7 +124,6 @@ pub(super) fn reset_layout(state: &mut PaneApp) -> Result<(), String> {
             ("pane_icon_size", icons.size.name()),
             ("pane_system_corners", "round"),
             ("pane_snap_gap", "5"),
-            ("pane_wallpaper_refraction", "true"),
         ],
     )
 }
@@ -203,6 +202,20 @@ mod tests {
         }
         state.store.save_workspace(&state.workspace).unwrap();
         state
+    }
+
+    #[test]
+    fn layout_reset_preserves_wallpaper_refraction_preferences() {
+        let mut state = test_state();
+        let preferences = [
+            ("pane_wallpaper_refraction", "false"),
+            ("pane_live_refraction", "false"),
+        ];
+        state.store.save_metadata_preferences(&preferences).unwrap();
+        reset_layout(&mut state).unwrap();
+        for (key, value) in preferences {
+            assert_eq!(state.store.preference(key).unwrap().as_deref(), Some(value), "{key}");
+        }
     }
 
     #[test]

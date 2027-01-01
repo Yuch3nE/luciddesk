@@ -1403,7 +1403,7 @@ ui-rendering-mode = Darstellungsmodus
 ui-system-rendering = Systemdarstellung
 ui-custom-rendering = Eigene Darstellung
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = Systemdarstellung nutzt native runde Ecken und Fensterschatten. Eigene Darstellung ermöglicht frei einstellbare Rundungen, zeigt aber keine Fensterschatten.
+ui-rendering-mode-description = Im eigenen Modus ist die Rundung einstellbar. Nur das System bietet Fensterschatten.
 
 ui-corner-style = Eckenstil
 ui-corners-standard = Normale Rundung
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = Verknüpfungspfeile
 panel-snapping-section = { "Verschieben und Einrasten" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = Stellt für Form, Text, Symbole, Anordnung und Einrasten die Standardwerte wieder her und überschreibt dabei die aktuellen benutzerdefinierten Einstellungen.
+panel-reset-description = Setzt Textformat und alle Optionen dieser Seite zurück, auch Tabs, Aufklappen beim Zeigen und den Schalter für das Windows-11-Kontextmenü.
 
 menu-icons-with-names = Symbole und Namen
 menu-icons-only = Nur Symbole

@@ -1403,7 +1403,7 @@ ui-rendering-mode = 描画モード
 ui-system-rendering = システム描画
 ui-custom-rendering = カスタム描画
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = システム描画はネイティブの角丸とウィンドウの影を使用します。カスタム描画は角丸を自由に調整できますが、ウィンドウの影は表示されません。
+ui-rendering-mode-description = カスタムでは角丸を調整できます。標準の角丸と影はシステム描画のみです。
 
 ui-corner-style = 角丸のスタイル
 ui-corners-standard = 標準の角丸
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = ショートカットの矢印を表示
 panel-snapping-section = { "移動とスナップ" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = パネルの形状、文字、アイコン、配置、スナップの設定を既定値に戻し、現在のカスタム設定を上書きします。
+panel-reset-description = 文字設定とこのページの設定（タブ、ホバーで展開、Windows 11 スタイルの右クリックメニューを含む）を既定値に戻します。
 
 menu-icons-with-names = アイコンと名前
 menu-icons-only = アイコンのみ

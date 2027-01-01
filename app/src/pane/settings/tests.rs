@@ -1565,6 +1565,32 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
 }
 
 #[test]
+fn rendering_and_reset_descriptions_fit_without_truncation() {
+    let _sta = crate::pane::test_support::apartment();
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            for (page, key) in [
+                (APPEARANCE_PAGE, "ui-rendering-mode-description"),
+                (PANEL_LAYOUT_PAGE, "panel-reset-description"),
+            ] {
+                let text = crate::i18n::text(key);
+                for width in [800.0, DEFAULT_WIDTH as f32] {
+                    let scene = layout::scene_with_mica(
+                        width, MIN_HEIGHT - TITLE_HEIGHT, page, false,
+                        (PanelTheme::System, Backdrop::Acrylic), Default::default(),
+                        layout::SceneOptions { show_mica: true, ..Default::default() },
+                    );
+                    let (bounds, _, style) = scene.text.iter().find(|(_, s, _)| s == text).unwrap();
+                    assert_eq!(*style, Tokens::SUPPORTING_TEXT);
+                    assert!(components::text_height(text, 12.0, bounds.width()) <= bounds.height(),
+                        "{} {width} {key}", crate::i18n::language());
+                }
+            }
+        });
+    }
+}
+
+#[test]
 fn panel_options_text_fits_default_and_minimum_window() {
     for (width, height) in [(800.0, MIN_HEIGHT), (900.0, DEFAULT_HEIGHT as f32)] {
         let s = with_titlebar(

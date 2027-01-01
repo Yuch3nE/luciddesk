@@ -6,6 +6,7 @@ use windows::canvas::Rect;
 pub struct SettingsCard<'a> {
     pub title: &'a str,
     pub description: &'a str,
+    pub wrap_description: bool,
     pub badge_width: Option<f32>,
     pub action_width: f32,
     pub activity: bool,
@@ -55,6 +56,7 @@ impl SettingsCard<'_> {
         let Self {
             title,
             description,
+            wrap_description,
             badge_width,
             action_width,
             activity,
@@ -79,7 +81,7 @@ impl SettingsCard<'_> {
             };
         let description_height = if description.is_empty() {
             0.0
-        } else if action_width > 0.0 {
+        } else if action_width > 0.0 && !wrap_description {
             Self::DESCRIPTION_HEIGHT
         } else {
             measure_height(description, 12.0, text_width).max(Self::DESCRIPTION_HEIGHT)

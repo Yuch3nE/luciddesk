@@ -999,6 +999,7 @@ pub(super) fn theme_materials(
     let mut form = if panel.is_some() { SettingsForm::panel(s, width) } else { SettingsForm::new(s, width, "") };
     // Rendering mode controls the window manager for every panel.
     if show_mica && panel.is_none() {
+        form.wrap_next_description();
         form.choices(
             crate::i18n::text("ui-rendering-mode"),
             crate::i18n::text("ui-rendering-mode-description"),
@@ -1865,6 +1866,7 @@ fn panel_layout(
         );
     });
 
+    form.wrap_next_description();
     form.button(
         text("ui-reset-panel-layout"),
         text("panel-reset-description"),

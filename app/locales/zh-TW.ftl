@@ -1403,7 +1403,7 @@ ui-rendering-mode = 算繪模式
 ui-system-rendering = 系統算繪
 ui-custom-rendering = 自訂算繪
 # 渲染模式说明（自定义渲染无窗口阴影）
-ui-rendering-mode-description = { "系統算繪提供原生圓角與視窗陰影；自訂算繪可自由調整圓角，但不顯示視窗陰影。" }
+ui-rendering-mode-description = { "自訂模式可調整圓角。僅系統算繪提供原生圓角與陰影。" }
 
 ui-corner-style = 圓角樣式
 ui-corners-standard = 一般圓角
@@ -1436,7 +1436,7 @@ shortcut-arrows-title = 顯示捷徑箭頭
 panel-snapping-section = { "移動與吸附" }
 
 # 重置布局与外观设置的后果说明
-panel-reset-description = { "將面板外形、文字、圖示、排列與吸附設定恢復為預設值，並覆蓋目前的自訂設定。" }
+panel-reset-description = { "重設本頁和文字樣式，包括分頁、滑鼠移入時展開及新版右鍵選單。" }
 
 menu-icons-with-names = 圖示與名稱
 menu-icons-only = 僅圖示
