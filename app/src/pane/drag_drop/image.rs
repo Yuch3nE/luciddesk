@@ -38,7 +38,7 @@ pub fn add_shortcut_arrow(
     preview: &mut Pixels, image: &Pixels, grid: crate::pane::layout::Grid, scale: f32, list: bool,
 ) {
     let (x, y, w, h) = icon_bounds(image, grid, scale, list);
-    if let Some(badge) = crate::pane::shortcut::pixels(w.min(h)) {
+    if let Some(badge) = crate::pane::shortcut::pixels_for_icon(w.min(h), scale) {
         overlay(preview, &badge, x, y + h - badge.height);
     }
 }
@@ -370,7 +370,8 @@ mod tests {
                     .filter_map(|(i, p)| (p[3] != 0).then_some(i as u32));
                 let left = visible.next().unwrap() % cell.width;
                 let bottom = visible.next_back().unwrap() / cell.width + 1;
-                let badge = crate::pane::shortcut::pixels((grid.icon_size * scale).round() as u32).unwrap();
+                let cell_dip = if list { grid.icon_size } else { 32.0 };
+                let badge = crate::pane::shortcut::pixels((cell_dip * scale).round() as u32).unwrap();
                 let mut expected = cell.clone();
                 overlay(&mut expected, &badge, left, bottom - badge.height);
                 add_shortcut_arrow(&mut cell, &source, grid, scale, list);

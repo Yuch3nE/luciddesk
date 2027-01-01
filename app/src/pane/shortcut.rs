@@ -163,6 +163,15 @@ pub(super) fn sync(app: &PaneApp) {
     }
 }
 
+// Limit the source cell to the desktop's large-icon size at the current DPI.
+// At 150% a 72px icon uses the native arrow from the 48px cell. Selecting
+// the cell before resampling preserves its thinner strokes and border.
+pub(super) fn pixels_for_icon(icon_px: u32, scale: f32) -> Option<Arc<Pixels>> {
+    const LARGE_ICON_DIP: f32 = 32.0;
+    let large_cell = (LARGE_ICON_DIP * scale).round() as u32;
+    pixels(icon_px.min(large_cell))
+}
+
 pub(super) fn pixels(extent: u32) -> Option<Arc<Pixels>> {
     if extent == 0 {
         return None;
@@ -208,7 +217,7 @@ impl Arrow {
         hidden: bool,
     ) -> windows::core::Result<()> {
         let extent = (slot.width().min(slot.height()) * scale).round() as u32;
-        let Some(image) = pixels(extent) else {
+        let Some(image) = pixels_for_icon(extent, scale) else {
             return Ok(());
         };
         let bitmap = match &mut self.0 {
@@ -272,7 +281,15 @@ mod tests {
             let edge = base.width;
             let offscreen = canvas::Offscreen::new(&device, edge, edge).unwrap();
             let mut arrow = Arrow::default();
-            for scale in [1.0, 1.25, 1.5, 2.0] {
+            for (scale, large_cell) in [(1.0, 32), (1.25, 40), (1.5, 48), (1.75, 56), (2.0, 64)] {
+                // Desktop icons can be larger than the Shell cell used for their link overlay.
+                let desktop = (edge > large_cell).then(|| {
+                    let mut icon = base.clone();
+                    let badge = pixels(large_cell).unwrap();
+                    image::overlay(&mut icon, &badge, 0, edge - badge.height);
+                    icon
+                });
+                let expected = desktop.as_ref().unwrap_or(&reference);
                 canvas::draw(&offscreen.target, scale, |frame| {
                     frame.clear(ColorF::new(0., 0., 0., 0.));
                     let bitmap = frame.create_bitmap(&base.data, edge, edge)?;
@@ -285,7 +302,7 @@ mod tests {
                 let actual = offscreen.pixels().unwrap();
                 let delta = actual
                     .iter()
-                    .zip(&reference.data)
+                    .zip(&expected.data)
                     .map(|(a, b)| a.abs_diff(*b))
                     .max()
                     .unwrap();
