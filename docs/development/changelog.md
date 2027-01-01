@@ -67,7 +67,12 @@
 
 ### 依赖与构建
 
-- `windows-bindgen` 升至 0.104.0，重新生成三套绑定。DComp 显式筛选 `SetOpacity2`。主程序和监控插件直接使用 `windows-text` 0.102.0，字体查询失败时沿用原有回退逻辑。
+- 共享控件、样式、基础动效和 Fluent 图标字体从 `luciddesk-window` 迁入 `luciddesk-ui`。控件按文件拆分，由 `controls` 统一导出，共用布局、交互状态和图标动效。主程序和对话框分别实现 `luciddesk_ui::controls::Canvas`，CI 单独运行共享控件测试。
+- `luciddesk-ui` 统一计算分段布局和像素对齐、滑杆轨道与键盘步进、滚动条命中及导航指示条动画。分段选中块与静止选项共用取整后的内边距，修复分数缩放下的偏心。
+- `luciddesk-ui` 收纳原生 EDIT 辅助、工具提示与输入处理。主设置、面板设置和分类窗口共用焦点遍历、滚动条拖动和鼠标捕获释放逻辑，搜索与字体搜索共用弹出式编辑框的创建和定位。
+- 消息、确认、进度和更新说明对话框迁入 `luciddesk_ui::dialogs`，底层合成与窗口互操作留在 `luciddesk-window`。`luciddesk_ui::components` 统一设置卡片、按钮组、分页器、滑杆读数和自适应网格的布局计算。
+- 设置页与重命名编辑框共用控件表面颜色，分段控件统一绘制分隔线与选中块。新增 Direct2D 离屏像素测试，覆盖深浅主题和五档缩放下的分段控件、按钮、输入框、开关与进度条。
+- `windows-bindgen` 升至 0.104.0，重新生成三套绑定。DComp 显式筛选 `SetOpacity2`。主程序、`luciddesk-ui` 和监控插件直接使用 `windows-text` 0.102.0，字体查询失败时沿用原有回退逻辑。
 - `rusqlite` 升至 0.44.0，`quick-xml` 升至 0.43.0，应用包清单按字符串读取元素名、属性和文本。更新 `zip`、`flate2` 和 `zlib-rs`，保留更新器原有的解压与校验流程。
 - 官网升级至 Astro 7.5.3 和 Wrangler 4.177.0。类型检查仍使用 `@astrojs/check` 支持的 TypeScript 6。
 - CI 与本地构建使用 Rust `1.101.0`，EXE 打包和安装语言测试使用 Inno Setup `7.1.1` x64。官网构建切换至 Node.js 26 LTS。

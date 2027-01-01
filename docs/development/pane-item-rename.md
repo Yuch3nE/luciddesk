@@ -8,7 +8,7 @@
 | --- | --- |
 | `app/src/pane/shell_menu.rs` | 自绘菜单、经典菜单与命令结果 |
 | `app/src/pane/rename.rs` | 原生 EDIT、输入法、文本选择、提交及销毁 |
-| `app/src/pane/native_editor.rs`、`crates/luciddesk-window/src/interop/native_edit.rs` | EDIT 配色、字体、文本测量与输入辅助 |
+| `crates/luciddesk-ui/src/native_edit.rs` | EDIT 配色、字体、文本测量、输入辅助与弹出式编辑框定位 |
 | `app/src/pane/render/chrome.rs` | 标题、标签和列表编辑框的背景与描边 |
 | `app/src/pane/hybrid/rename_transaction.rs` | 托管桌面成员的身份交接与失败补偿 |
 | `crates/luciddesk-shell/src/rename.rs` | `IFileOperation` 与 Shell 返回的新项目 |

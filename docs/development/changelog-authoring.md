@@ -118,7 +118,7 @@ LucidDesk 的 **GitHub Release 正文**、**官网更新日志页（`/changelog/
 3. 运行本地验证命令：
    ```powershell
    python -m unittest discover -s tools/validation -p test_release_notes.py
-   cargo test -p luciddesk-window --lib --locked notes::tests -- --test-threads=1
+   cargo test -p luciddesk-ui --lib --locked dialogs::host::notes::tests -- --test-threads=1
    cargo test -p luciddesk --bin luciddesk --locked updates::dialog::tests -- --test-threads=1
    Push-Location website
    try {

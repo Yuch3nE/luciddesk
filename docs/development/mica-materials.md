@@ -16,7 +16,7 @@
 | `crates/luciddesk-window/src/composition.rs` | 线程内合成器、调度队列与图形设备缓存 |
 | `crates/luciddesk-window/src/composition/host.rs` | HostBackdrop 能力探测、兼容入口及释放 |
 | `crates/luciddesk-window/src/composition/materials.rs` | 亮度与染色混合、主题配方、共享效果工厂与画刷构造 |
-| `crates/luciddesk-window/src/message/dialog/backdrop.rs` | 消息和更新对话框的独立背景窗口与合成画刷 |
+| `crates/luciddesk-ui/src/dialogs/host/backdrop.rs` | 消息和更新对话框的独立背景窗口与合成画刷 |
 | `acrylic/tests.rs` | 材质回退回归测试与视觉树断言 |
 | `composition.rs` | 内容交换链、材质状态缓存、窗口透明度与圆角裁剪 |
 | `theme.rs` | 面板边框、标签及卡片的局部配色 |

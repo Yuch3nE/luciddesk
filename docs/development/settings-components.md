@@ -6,16 +6,21 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `app/src/pane/settings/mod.rs` | 共享的 Scene、Action、窗口消息与滑块键盘步进 |
+| `app/src/pane/settings/mod.rs` | 共享的 Scene、Action、窗口消息与滑块取值范围和步长 |
 | `app/src/pane/settings/host.rs`、`panel_window.rs`、`classification/host.rs` | 主设置、面板设置、分类窗口各自的场景与业务操作 |
 | `app/src/pane/settings/window_host.rs` | 首帧显示、字体及语言变化、窗口合成与绘制失败重试 |
-| `app/src/pane/settings/interaction.rs` | 命中、焦点遍历、鼠标捕获、滚动和拖动结束原因 |
-| `app/src/pane/settings/motions.rs` | 每个窗口的动画定时器、开关轨迹及控件动画 |
+| `app/src/pane/settings/interaction.rs` | 场景命中、焦点候选过滤、滚动状态和下拉框锚点 |
+| `crates/luciddesk-ui/src/input.rs` | 焦点遍历、焦点滚动目标、鼠标离开跟踪、滚动条拖动与手势结束原因 |
+| `crates/luciddesk-ui/src/native_edit.rs`、`tooltip.rs` | 原生编辑框字体、定位、读取与配色，工具提示窗口和字体管理 |
+| `app/src/pane/settings/motions.rs` | 每个窗口的动画定时器、控件身份与动画状态、页面切换 |
 | `app/src/pane/settings/lifecycle.rs` | 待保存的全局样式、关闭清理与延迟错误报告 |
 | `app/src/pane/settings/layout.rs` | 导航与各页布局，将当前值绑定为组件和 Action |
 | `app/src/pane/settings/components.rs` | Tokens、SettingsForm、文字测量、视口与裁剪，复用公共 Palette |
-| `app/src/pane/settings/controls.rs` | 控件种类、Scene 控件构造、滑块几何与公共选项菜单 |
-| `crates/luciddesk-window/src/control_style.rs`、`controls.rs` | 公共调色板、尺寸、控件几何和状态绘制 |
+| `crates/luciddesk-ui/src/components.rs`、`components/` | 设置卡片、按钮组与分页、滑杆读数、复选框组、开关组和资源入口网格 |
+| `crates/luciddesk-ui/src/dialogs.rs`、`dialogs/host.rs`、`dialogs/host/` | 消息、确认、进度与更新说明对话框的入口、窗口过程和绘制 |
+| `app/src/pane/settings/controls.rs` | 控件种类、Scene 控件构造、滑块读数布局与公共选项菜单 |
+| `crates/luciddesk-ui/src/control_style.rs`、`controls.rs`、`controls/` | 公共调色板、尺寸、控件几何、像素对齐、交互计算和绘制 |
+| `crates/luciddesk-ui/src/controls/motion.rs`、`motion/` | 缓动曲线、控件反馈、导航指示条与分段滑块动画 |
 | `app/src/pane/settings/painter.rs` | 按 Scene 绘制文字、卡片、控件和状态 |
 | `app/src/pane/settings/plugin_content.rs` | 根据插件 ID 渲染统一页面描述，原样路由设置动作 |
 | `app/src/pane/settings/plugin_page.rs` | 插件整体启停和设置页切换入口 |
@@ -30,7 +35,11 @@
 
 交互状态属于当前窗口。`ToggleMotions` 按开关在页面中的顺序保存动画轨迹，复用前检查位置和操作标识，切页时清理旧轨迹。插入或移除重置按钮不会改变开关顺序。下拉框按所属 HWND 查询展开状态，动画和绘制共用同一帧的结果。需要区分同类控件时，要检查业务标识和位置，不能仅按控件数组的索引匹配。
 
+`ControlAnimator` 根据 `ControlTargets` 计算悬停、按压、展开、勾选、选中和滑杆反馈。调用方按控件身份保存动画状态，用返回的布尔值判断是否还需下一帧。`NavigationMotion` 在内容坐标中计算指示条，滚动只改变绘制位置。快速反向切换时，从当前可见的两条边和拖尾继续过渡。
+
 `InterfaceMotion` 根据导航选中项和标题、当前标签或规则编辑状态识别切页。首次构建只记录当前页。启用动画时，新页面在 135 毫秒内从下方 8 DIP 移到原位，不透明度从 0.55 升到 1。自动分类的规则列表和编辑器共用导航项，编辑器单独标记为 `PageSlot::RuleEditor`。扩展名和关键字的原生输入框通过 `Editor::sync` 同步位移和透明度。切换正则表达式不会重启动画，关闭系统动画后直接显示最终状态。
+
+`SliderControl::fraction_at` 与绘制共用轨道端点，`key_step` 按宿主提供的范围和步长处理键盘输入。`Scrollbar::hit_test` 判断指针是否落在滚动条操作区，窗口把内容区与导航区的滚动条按固定顺序交给 `ScrollDrag`，拖动期间保持最初的滚动条索引。取消时只释放当前窗口仍持有的鼠标捕获。
 
 面板设置的滑块预览只修改实时视图，松开鼠标后才写入面板配置。滚轮、失焦、失去捕获、取消或关闭都会丢弃该次预览，后续的鼠标松开消息不能再提交它。主设置保留已有的全局样式提交策略。分类窗口单独处理规则重排和原生输入框。窗口关闭时先解除应用状态借用，再释放捕获与窗口资源。
 
@@ -43,6 +52,8 @@
 `Scene::caption_icon` 独立于内容区的 `app_icon`，不参与页面滚动或内容裁剪；二者复用同一 GPU 位图缓存。拖动区域、缩放边缘和按钮命中仍由自定义窗口框架处理。涉及标题栏高度的内容采样测试应使用相对 `TITLE_HEIGHT` 的坐标。
 
 ## 布局与文本测量
+
+设置页测量每个分段选项的文字宽度，`SegmentLayout::fit` 先尝试等宽布局，行内空间不足时按各自文字宽度收紧，整组仍超出卡片内容区时返回 `None`。设置页据此改用下拉框。`SegmentedTrack::paint` 统一绘制轨道、分隔线和选中块，滑动时隐藏选中块经过的分隔线。`Segment::paint` 再绘制各项的标签和焦点框。`SegmentMotion` 同时过渡选中块的位置和宽度，选项数量改变时直接对齐新选项。`SegmentedTrack::snapped_item` 将 3 DIP 内边距统一换算成整数像素，静止选项与滑动中的选中块共用该计算，避免 150% 缩放时两侧相差一个像素。
 
 全局“面板布局”和单面板“面板布局”共用 `layout::arrangement`。全局用分段按钮选择自动排列、网格对齐或自由摆放。单面板在同组按钮前增加“跟随全局”。整组按钮放不下时改用下拉框。`Event::PanelArrangement` 的 `None` 表示恢复跟随，`Some(mode)` 表示固定，即使当前模式相同也会记录选择。右键菜单仍保留“对齐到网格”和“自动排列图标”两个开关。
 
@@ -159,13 +170,21 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 ## 共享控件与原生输入
 
-`luciddesk-window::controls` 提供按钮、输入框、下拉框、复选框、开关和滚动条等组件。窗口负责动作分派、焦点和编辑交互。设置和桌面整理复用滚动范围及拖动算法。消息对话框保留原生文本选择和滚动交互，由共用组件绘制滚动条滑块，正文不溢出时隐藏滚动条外观。
+`luciddesk_ui::controls` 提供按钮、输入框、下拉框、复选框、开关和滚动条等组件。每个控件在 [`controls/`](../../crates/luciddesk-ui/src/controls/) 下单独实现，由 [`controls.rs`](../../crates/luciddesk-ui/src/controls.rs) 统一导出。`Bounds` 负责文字、图标和选中标记的布局，`State` 处理悬停、禁用和焦点样式，`LinkIcon` 复用箭头、外链和重置图标的动效。
 
-客户端和更新器的消息对话框使用 Direct2D 和 DirectWrite。`message/dialog/render.rs` 使用软件渲染目标，将绘制结果输出到 Win32 设备上下文。标题、正文标签和按钮使用相同的 DirectWrite 布局进行测量和绘制。标题栏应用图标由 WIC 转为位图后交给 Direct2D 绘制。绘制失败时重建一次目标，仍失败则普通消息回退到系统消息框，进度窗口向调用方报告失败。确认框的主操作位于右侧，默认焦点在取消按钮。
+搜索窗口和字体搜索共用 `native_edit::create_search_popup`。自动分类使用原生子窗口，重命名保留多行编辑。宿主决定输入法策略、文字长度上限和提交时机。`app/src/pane/tooltip.rs` 为共享工具提示提供当前字体和系统主题回退。
 
-勾选标记、排序箭头、材质选中标记和对话框状态图标共用[内置 Fluent 图标字体](../../app/assets/README.md#界面图标)。客户端和对话框通过 `luciddesk-window::icon_font` 复用进程内的 DirectWrite 字体集合。窗口控制按钮和字体加载失败时的回退使用 Segoe Fluent Icons 或 Segoe MDL2 Assets。
+[`luciddesk_ui::components`](../../crates/luciddesk-ui/src/components/) 按组件拆分布局。设置页负责测量本地化文字、绑定动作并把结果写入 `Scene`。`SettingsCard` 根据可用宽度决定操作区是否下移，徽标放不下时移到标题下方。`ButtonGroup` 为同组按钮分配相同宽度，整组放不下时由设置页切换为逐项显示。分页器复用双按钮布局。`SliderRow` 为本地化读数预留空间。复选框组、开关组和资源入口共用内部网格，根据最宽标签计算列数，开关组最多两列，资源入口最多三列。
 
-可选择的长文本和发行说明保留原生编辑控件，`message/dialog/material.rs` 负责其位图合成。原生 EDIT 的字体、行高、换行和颜色由 `luciddesk-window::interop::native_edit` 统一处理，确保选区、光标和输入法使用控件实际的字形度量。窗口裁剪由 `interop::region` 管理。拖拽预览和弹窗圆角共用 `interop::bitmap` 提交分层窗口位图。两者与 Shell 拖拽共用 `windows::checked::DibSection` 管理位图生命周期，只有 Shell 成功接管位图时才转移所有权。
+`Tone::rgba` 根据主题和背景材质解析控件颜色，`Tone::blend` 同时插值颜色和透明度。设置页和重命名编辑框共用 `Tone::Surface`。开关直接读取画布的调色板，单个开关与开关组共用 `Toggle::hit_bounds`。
+
+设置页的 `WidgetCanvas` 和消息对话框的 `Frame` 分别实现 `Canvas`，将共享控件的绘制请求交给各自的渲染目标。窗口负责动作分派、焦点和编辑交互。设置和桌面整理复用滚动范围及拖动算法。消息对话框保留原生文本选择和滚动交互，由共用组件绘制滚动条滑块，正文不溢出时隐藏滚动条外观。
+
+客户端和更新器通过 `luciddesk_ui::dialogs` 调用通用对话框。对话框使用 Direct2D 和 DirectWrite，通过 `luciddesk_window` 完成显示器定位、背景合成和位图提交。`crates/luciddesk-ui/src/dialogs/host/render.rs` 使用软件渲染目标，将绘制结果输出到 Win32 设备上下文。标题、正文标签和按钮使用相同的 DirectWrite 布局进行测量和绘制。标题栏应用图标由 WIC 转为位图后交给 Direct2D 绘制。绘制失败时重建一次目标，仍失败则普通消息回退到系统消息框，进度窗口向调用方报告失败。确认框的主操作位于右侧，默认焦点在取消按钮。
+
+勾选标记、排序箭头、材质选中标记和对话框状态图标共用[内置 Fluent 图标字体](../../app/assets/README.md#界面图标)。客户端和对话框通过 `luciddesk_ui::icon_font` 复用进程内的 DirectWrite 字体集合。窗口控制按钮和字体加载失败时的回退使用 Segoe Fluent Icons 或 Segoe MDL2 Assets。
+
+可选择的长文本和发行说明保留原生编辑控件，`crates/luciddesk-ui/src/dialogs/host/material.rs` 负责其位图合成。原生 EDIT 的字体、行高、换行和颜色由 `luciddesk_ui::native_edit` 统一处理，确保选区、光标和输入法使用控件实际的字形度量。窗口裁剪由 `interop::region` 管理。拖拽预览和弹窗圆角共用 `interop::bitmap` 提交分层窗口位图。两者与 Shell 拖拽共用 `windows::checked::DibSection` 管理位图生命周期，只有 Shell 成功接管位图时才转移所有权。
 
 普通菜单支持 Home 和 End，方向键跳过禁用项与分隔线并循环。搜索结果在 Ctrl 导航到未选中行时显示焦点轮廓，焦点离开结果列表时隐藏轮廓，选择集合不变。滑块、搜索双行结果和监控信息卡保留各自的内容布局。RGB 滑块复用绘制器调色板，主题切换时更新颜色。
 
@@ -180,9 +199,14 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 ## 验证
 
-先按[构建与验证](build.md)准备环境。设置测试包含 Windows 图形和原生窗口操作，应串行执行：
+先按[构建与验证](build.md)准备环境。共享控件和设置页测试涉及 Windows 图形和原生窗口，应串行执行。
+
+- [控件测试](../../crates/luciddesk-ui/src/controls/tests/)用记录画布检查绘制指令、状态优先级和图标与文字的间距。[组合布局测试](../../crates/luciddesk-ui/src/components/tests.rs)检查卡片、按钮组和自适应网格的边界条件。
+- [离屏像素测试](../../crates/luciddesk-ui/src/dialogs/host/render/pixels.rs)复用弹窗的 Direct2D 软件渲染目标，在浅色与深色主题下覆盖 100%、125%、150%、175%、200% 缩放。测试比较选中块边距、按钮与输入框焦点、开关滑块和进度条填充。文字检查绘制范围，避免依赖特定系统字体的逐像素快照。
+- CI 运行整个 UI 库的常规测试。单独诊断像素差异时，可在 UI 库测试命令的 `--` 后加上 `render::pixels::`。设置页测试继续覆盖应用画布、完整译文与交互。
 
 ```powershell
+cargo test -p luciddesk-ui --lib --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk pane::settings --locked --offline -- --test-threads=1
 ```
 

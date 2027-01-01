@@ -14,7 +14,8 @@
 | `luciddesk-explorer` | 过滤控制端、DLL 入口、成员过滤与恢复 | [lib.rs](luciddesk-explorer/src/lib.rs) |
 | `luciddesk-skill` | Skill 版本清单、文件哈希与安装目录安全校验 | [lib.rs](luciddesk-skill/src/lib.rs) |
 | `luciddesk-menu` | 原生菜单外观与 Shell 消息转发 | [lib.rs](luciddesk-menu/src/lib.rs) |
-| `luciddesk-window` | 显示器枚举、共享合成与背景材质、控件与动效、图标字体，以及消息、进度和更新说明对话框 | [lib.rs](luciddesk-window/src/lib.rs) |
+| `luciddesk-ui` | 共享控件与组合布局、通用对话框、样式、动效、图标字体、输入处理、原生编辑框和工具提示 | [lib.rs](luciddesk-ui/src/lib.rs) |
+| `luciddesk-window` | 显示器枚举、共享合成与背景材质、分层窗口位图和裁剪区域 | [lib.rs](luciddesk-window/src/lib.rs) |
 | `luciddesk-winapi` | 工作区用到的带类型 Win32、COM、WinRT 绑定 | [lib.rs](luciddesk-winapi/src/lib.rs) |
 | `luciddesk-winapi-sys` | 工作区用到的原始 Win32 绑定 | [lib.rs](luciddesk-winapi-sys/src/lib.rs) |
 
@@ -56,11 +57,29 @@ luciddesk-menu/src/
   lib.rs, theme.rs, frame.rs # 原生菜单外观
   shell.rs                   # IContextMenu 消息转发与子菜单初始化
 
+luciddesk-ui/
+  assets/                        # Fluent 图标字体和许可证
+  src/lib.rs, src/icon_font.rs
+  src/input.rs                   # 焦点循环、鼠标捕获和滚动条拖动
+  src/native_edit.rs, src/tooltip.rs  # 原生编辑控件和工具提示
+  src/controls.rs                # 声明模块并统一导出控件
+  src/controls/
+    bounds.rs, state.rs, canvas.rs   # 几何、状态与画布接口
+    tone.rs                          # 语义颜色、材质透明度与颜色插值
+    motion.rs, motion/               # 控件反馈、分段滑块、导航指示条和缓动曲线
+    link_icon.rs                     # 链接图标动效
+    button.rs, text_field.rs, …      # 每个控件单独一个文件
+    tests.rs, tests/                 # 记录画布与分组控件测试
+  src/control_style.rs, src/control_style/  # 样式与图标表
+  src/components.rs, src/components/  # 设置卡片、按钮组、滑杆读数和自适应网格
+  src/dialogs.rs                  # 消息、确认、进度与更新说明对话框的公共入口
+  src/dialogs/host.rs, src/dialogs/host/  # 窗口过程、绘制、材质、滚动和发行说明排版
+  src/dialogs/host/render/pixels.rs       # Direct2D 离屏控件像素测试
+
 luciddesk-window/src/
-  lib.rs, monitors.rs, message.rs, icon_font.rs
+  lib.rs, monitors.rs
   composition.rs, composition/   # 共享合成设备、宿主与背景材质
-  controls.rs, controls/, control_style.rs, control_style/  # 控件、动效与控件样式
-  message/                       # 消息、确认、进度与更新说明对话框
+  interop.rs, interop/           # 分层窗口位图与裁剪区域
 ```
 
 ## 维护边界
@@ -68,7 +87,10 @@ luciddesk-window/src/
 - 公共导入路径保持 `luciddesk_storage::WorkspaceStore`、`luciddesk_shell::ShellApartment` 等形式；内部模块不作为新的公共 API。
 - 存储实现放在 `store/`，配置和恢复作为其子模块共享私有状态，避免把连接字段公开到 crate 外部。
 - Shell 内部的身份／PIDL 帮助函数通过明确的 `namespace` 路径复用，不塞回根入口。
-- `luciddesk-core` 不依赖 Windows 或数据库；当前 `luciddesk-storage`、`luciddesk-shell`、`luciddesk-window` 使用其领域类型。
+- `luciddesk-core` 不依赖 Windows 或数据库；当前 `luciddesk-storage`、`luciddesk-shell`、`luciddesk-ui`、`luciddesk-window` 使用其领域类型。
+- 新增通用控件时，在 `luciddesk-ui/src/controls/` 下按控件命名文件，由 `controls.rs` 统一导出。多个控件复用的布局和交互状态计算分别放入 `Bounds` 和 `State`，单个控件独有的规则留在该控件内。控件的动画状态由宿主按控件身份保存，`controls::motion` 按给定时间计算当前帧。
+- 主程序直接使用 `luciddesk-ui` 和 `luciddesk-window`。`luciddesk-ui` 调用 `luciddesk-window` 的显示器定位、合成和位图接口，窗口库不依赖 UI 库。
+- 主程序的设置页和 UI 库的对话框各自实现 `luciddesk_ui::controls::Canvas`。宿主管理窗口生命周期、消息分派和业务状态。原生编辑框由宿主负责销毁，工具提示通过 `Tooltip` 管理原生窗口和字体。
 - 原生菜单外观通过 `luciddesk-menu` 显式依赖共享，不跨 crate 用 `#[path]` 引入实现。
 - `luciddesk-explorer` 输出 `luciddesk_explorer.dll`；Rust 导入名为 `luciddesk_explorer`，同时包含应用侧客户端与 Explorer 侧实现。
 - 小库无需为了目录对称而强行拆分；是否拆分模块取决于职责边界与复用需求，而非文件数量。

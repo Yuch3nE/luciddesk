@@ -32,9 +32,9 @@ ICO 包含 16、20、24、30、32、36、40、48、60、64、72、80、96、128�
 
 ## 界面图标
 
-面板、设置、搜索、菜单、规则拖动手柄与消息对话框共用 [LucidDesk Fluent](../../crates/luciddesk-window/assets/fluent-icons.ttf)。字形取自 [Fluent UI System Icons 1.1.347](https://github.com/microsoft/fluentui-system-icons/tree/1.1.347/fonts) 的 Regular 版。[MIT 许可证](../../crates/luciddesk-window/assets/fluent-icons.LICENSE.txt) 也写入字体命名表。
+面板、设置、搜索、菜单、规则拖动手柄与消息对话框共用 [LucidDesk Fluent](../../crates/luciddesk-ui/assets/fluent-icons.ttf)。字形取自 [Fluent UI System Icons 1.1.347](https://github.com/microsoft/fluentui-system-icons/tree/1.1.347/fonts) 的 Regular 版。[MIT 许可证](../../crates/luciddesk-ui/assets/fluent-icons.LICENSE.txt) 也写入字体命名表。
 
-[图标表](../../crates/luciddesk-window/src/control_style/icons.rs) 定义常量、应用码点与上游字形名。客户端和更新器通过 DirectWrite 从内存加载字体。每个图标使用单个 BMP 私用区码点，便于菜单识别和 Segoe 回退。六点拖动手柄有独立的回退符号。窗口控制按钮继续使用系统字体，Shell 菜单仍优先使用系统提供的位图和 SVG。
+[图标表](../../crates/luciddesk-ui/src/control_style/icons.rs) 定义常量、应用码点与上游字形名。客户端和更新器通过 DirectWrite 从内存加载字体。每个图标使用单个 BMP 私用区码点，便于菜单识别和 Segoe 回退。六点拖动手柄有独立的回退符号。窗口控制按钮继续使用系统字体，Shell 菜单仍优先使用系统提供的位图和 SVG。
 
 更新图标表后，从上述版本的 `fonts/` 目录取得原始 TTF 和 JSON，在仓库根目录重新生成字体。脚本校验输入文件的 SHA-256，常规构建直接使用已提交的字体。
 

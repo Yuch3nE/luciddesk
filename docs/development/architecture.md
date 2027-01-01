@@ -72,7 +72,8 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 | `luciddesk-menu` | 原生菜单主题、边框和菜单消息转发，独立于文件枚举和菜单宿主 |
 | `luciddesk-explorer` | 控制端会话、IPC、DLL 引导、成员过滤与控制端存活监测 |
 | `app/src/pane/native_graphics/` | 应用图形生命周期、合成层和生成绑定 |
-| `luciddesk-window` | 共享图形设备与合成、显示器枚举、控件、对话框和原生互操作 |
+| `luciddesk-ui` | 共享控件、组合布局、通用对话框、画布接口、样式、动效、图标字体、焦点与指针交互、原生编辑框和工具提示 |
+| `luciddesk-window` | 共享图形设备与合成、显示器枚举、位图和区域操作 |
 
 表中的 `tray.rs`、`i18n.rs` 位于 `app/src/`。crate 的公共入口与内部目录见 [crates 导航](../../crates/README.md)；新增模块按实际功能归属放置，具体规则见[目录结构](structure.md#新增文件约定)。
 

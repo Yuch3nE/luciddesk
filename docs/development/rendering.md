@@ -23,7 +23,7 @@
 | `app/src/pane/native_graphics/layer.rs` | DirectComposition 设备缓存与内容层 |
 | `app/src/pane/acrylic/mod.rs` | WinRT 材质视觉树及合成提交 |
 | `app/src/pane/settings/host.rs`、`settings/window_host.rs`、`settings/painter.rs` | 设置窗口消息、首帧、最小化恢复、绘制及材质编辑 |
-| `crates/luciddesk-window/src/message/dialog/` | 消息与更新对话框的前景绘制、背景窗口和圆角处理 |
+| `crates/luciddesk-ui/src/dialogs/host/` | 消息与更新对话框的前景绘制、背景窗口和圆角处理 |
 | `app/src/pane/scaled_icons.rs` | 复用 WIC 缩放工厂，在同一线程共享缩放后的 CPU 像素 |
 
 ## 绘制边界
@@ -46,7 +46,7 @@ Win11 文件菜单加载系统浅色 SVG 时，在内存中将 `#FAFAFA` 的底�
 
 `composition::Surface` 管理交换链与内容呈现。Windows 10 的桌面面板使用分离的合成树，Windows 11 优先让内容与背景共享 WinRT 视觉树。共享树创建失败时可回退到独立内容层。面板、搜索、菜单和设置共用 Surface 接口，按客户区尺寸创建交换链。
 
-消息和更新对话框保留 Win32 窗口与原生子控件。`crates/luciddesk-window/src/message/dialog/render.rs` 使用软件 Direct2D 渲染目标绑定 Win32 提供的设备上下文（HDC），用 DirectWrite 排版并绘制自绘区域。可选择文字的 `EDIT` 和更新说明的 RichEdit 保留原生文本交互，仍有字体、控件背景画刷等 GDI 资源。独立材质背景见[背景材质与主题](mica-materials.md#主题局部控件与预览)。
+消息和更新对话框保留 Win32 窗口与原生子控件。`crates/luciddesk-ui/src/dialogs/host/render.rs` 使用软件 Direct2D 渲染目标绑定 Win32 提供的设备上下文（HDC），用 DirectWrite 排版并绘制自绘区域。可选择文字的 `EDIT` 和更新说明的 RichEdit 保留原生文本交互，仍有字体、控件背景画刷等 GDI 资源。独立材质背景见[背景材质与主题](mica-materials.md#主题局部控件与预览)。
 
 ## 一帧的绘制与提交
 
@@ -120,7 +120,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 绑定互操作
 
-应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。面板、搜索和下拉勾选图标优先通过 `fonts.rs` 和 `luciddesk_window::icon_font` 使用内嵌的 LucidDesk Fluent 字体。回退到系统图标字体时共用 `windows-text` 格式创建入口，生成的格式交给现有 DirectWrite 布局。格式创建发生 panic 时重试 DirectWrite 以保留 HRESULT 错误，彩色文件夹图标失败时沿用单色图标。分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引继续使用 DirectWrite。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
+应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。面板、搜索和下拉勾选图标优先通过 `fonts.rs` 和 `luciddesk_ui::icon_font` 使用内嵌的 LucidDesk Fluent 字体。回退到系统图标字体时共用 `windows-text` 格式创建入口，生成的格式交给现有 DirectWrite 布局。格式创建发生 panic 时重试 DirectWrite 以保留 HRESULT 错误，彩色文件夹图标失败时沿用单色图标。分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引继续使用 DirectWrite。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
 
 系统字体查询和拖动手柄的内嵌字体由 `windows-text` 的 `FontCollection` 管理。内嵌字体集合按需加载一次，设置窗口持有各自的布局。图标字体选择仍通过 DirectWrite 批量检查应用用到的私用区字形，避免逐字查询。
 

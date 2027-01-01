@@ -77,7 +77,7 @@ app/
         ├── native_graphics/  # 图形绑定转换、合成层及 bindings/ 下的生成文件
         ├── scaled_icons.rs    # CPU 缩放图像缓存
         ├── assets.rs          # 图像资源入口
-        ├── native_editor.rs   # 编辑框输入、焦点与 Win32 互操作
+        ├── tooltip.rs         # 为共享工具提示提供字体和主题回退
         ├── shell_menu.rs      # 文件菜单分派，shell_menu/ 管理请求与宿主进程
         ├── acrylic/           # mod.rs 材质入口；运行时、画刷回退与兼容层
         └── tests.rs           # 面板集成回归
@@ -117,7 +117,8 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | `luciddesk-shell` | `src/` 按身份、桌面查询、通知、激活、COM/OLE、文件操作和菜单划分 |
 | `luciddesk-explorer` | `src/discovery.rs` 负责发现与冲突检测；`filter.rs`、`filter/` 包含控制端、IPC 和 Explorer 端实现 |
 | `luciddesk-menu` | `theme.rs`、`frame.rs` 提供原生菜单外观，`shell.rs` 处理菜单消息转发 |
-| `luciddesk-window` | `src/monitors.rs` 提供显示器枚举；`composition`、`controls`、`control_style`、`icon_font` 提供共享合成与背景材质、控件与动效、图标字体；`src/message.rs`（含 `message/`）提供消息、确认、进度与更新说明对话框 |
+| `luciddesk-ui` | `controls` 提供共享控件、画布接口和基础动效，`components` 计算组合布局，`dialogs` 提供消息、确认、进度与更新说明对话框，`control_style` 管理样式和图标表，`icon_font` 加载内嵌图标字体，`input`、`native_edit`、`tooltip` 提供交互、原生编辑框和工具提示支持 |
+| `luciddesk-window` | `src/monitors.rs` 提供显示器枚举，`composition` 管理共享合成与背景材质，`interop` 封装位图和区域操作 |
 
 各库公共入口与依赖边界见 [crates 导航](../../crates/README.md)。`luciddesk-explorer` 同时包含控制端和 DLL 侧代码，定位问题时应先确认执行进程与线程，不能只按 crate 名判断运行位置。
 
