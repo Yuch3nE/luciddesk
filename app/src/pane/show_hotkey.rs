@@ -48,7 +48,10 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     #[test]
     fn disabled_does_nothing_and_enabled_reveals_every_panel_type() {
+        use std::cell::Cell;
         let mut app = super::super::tests::test_state();
+        let ready = Rc::new(Cell::new(false));
+        let activated = Rc::new(Cell::new(false));
         for n in 10..13 {
             let id = PanelId::new(n);
             let mut panel = Panel::new(id, format!("Panel {n}"), RectDip::default());
@@ -57,30 +60,42 @@ mod tests {
             panel.set_always_on_top(n == 11);
             app.workspace.add_panel(panel).unwrap();
             let model = Rc::new(RefCell::new(create_model(&app, id).unwrap()));
+            let prepared = Rc::clone(&ready);
+            let observed = Rc::clone(&activated);
             let window = windows_window::Window::new("Reveal shortcut test")
-                .style(WS_POPUP).size(100, 100).create().unwrap();
+                .style(WS_POPUP).size(100, 100)
+                .on_message(move |_, msg, wp, lp| {
+                    if unsafe { luciddesk_window::visibility::defer_show(msg, lp, prepared.get()) } {
+                        return Some(0);
+                    }
+                    if msg == WM_SETFOCUS || (msg == WM_ACTIVATE && wp & 0xffff != WA_INACTIVE as usize) {
+                        observed.set(true);
+                    }
+                    None
+                })
+                .create().unwrap();
             super::super::window::set_layer(window.hwnd().cast(), n == 11);
-            unsafe { ShowWindow(window.hwnd().cast(), SW_HIDE); }
             app.views.push(View { id, target: Rc::new(std::cell::Cell::new(id)), window, model });
         }
+        ready.set(true);
         let state = Rc::new(RefCell::new(app));
         activate(&state);
         for view in &state.borrow().views { assert_eq!(unsafe { IsWindowVisible(view.window.hwnd().cast()) }, 0); }
         state.borrow().store.save_preference("show_panels_enabled", "1").unwrap();
         let other = windows_window::Window::new("Reveal foreground regression")
             .style(WS_POPUP).size(100, 100).create().unwrap();
-        unsafe {
-            ShowWindow(other.hwnd().cast(), SW_SHOW);
-            SetForegroundWindow(other.hwnd().cast());
-        }
-        let foreground = unsafe { GetForegroundWindow() };
-        assert!(!foreground.is_null());
-        assert!(state.borrow().views.iter().all(|view| view.window.hwnd().cast() != foreground),
-            "the pre-existing foreground must not be a pane");
+        // Check the test queue's active window and any transient pane activation.
+        // The global foreground may change independently while the user works.
+        let previous = other.hwnd().cast();
+        unsafe { SetActiveWindow(previous); }
+        assert_eq!(unsafe { GetActiveWindow() }, previous);
+        activated.set(false);
         activate(&state);
-        assert_eq!(unsafe { GetForegroundWindow() }, foreground,
-            "show all must preserve foreground instead of activating a desktop pane");
+        assert!(!activated.get(), "revealing a pane must never activate or focus it");
+        assert_eq!(unsafe { GetActiveWindow() }, previous, "reveal must preserve local activation");
+        let foreground = unsafe { GetForegroundWindow() };
         for (i, view) in state.borrow().views.iter().enumerate() {
+            assert_ne!(view.window.hwnd().cast(), foreground, "a pane took the foreground");
             assert_ne!(unsafe { IsWindowVisible(view.window.hwnd().cast()) }, 0);
             assert_eq!(window::native_topmost(view.window.hwnd().cast()), i == 1);
             assert_eq!(window::is_pinned(view.window.hwnd().cast()), i == 1);

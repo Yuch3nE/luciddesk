@@ -1,7 +1,8 @@
 //! Transparent content surface over the system-owned backdrop; no whole-window alpha.
 #![allow(clippy::wildcard_imports)]
-use super::{canvas::SwapTarget, native_graphics::*};
+use super::{backdrop::{MaterialChange, PaneBackdrop}, native_graphics::*};
 use luciddesk_core::Backdrop;
+use luciddesk_window::composition::SwapTarget;
 use windows::Win32::Foundation::HWND;
 
 use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
@@ -32,18 +33,18 @@ pub struct Surface {
     partial_present: std::cell::Cell<bool>,
     rounded_backdrop: Option<HWND>,
     settings_region: Option<super::window::WindowShape>,
-    floating_glass: Option<super::acrylic::FloatingGlass>,
+    floating_glass: Option<super::backdrop::FloatingGlass>,
     disable_live_backdrop: bool,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub(super) auto_ink: bool,
     pub(super) host_contrast: bool,
     pub(super) protect_text: bool,
-    ink_source: Option<std::cell::RefCell<super::acrylic::refraction::Refraction>>,
+    ink_source: Option<std::cell::RefCell<super::wallpaper::Refraction>>,
     pub pane_corner_radius: f32,
     dark: bool,
     opacity: std::cell::Cell<f32>,
-    acrylic: Option<super::acrylic::Acrylic>,
+    backdrop_host: Option<PaneBackdrop>,
     device: GpuDevice,
     layer: Option<Layer>,
     target: SwapTarget,
@@ -68,7 +69,7 @@ impl Surface {
 
     pub(super) fn retire(self) {
         if let Some(layer) = &self.layer { let _ = layer.detach(); }
-        if let Some(acrylic) = &self.acrylic { let _ = acrylic.detach(); }
+        if let Some(backdrop_host) = &self.backdrop_host { let _ = backdrop_host.tree.detach(); }
         let immediate = self.immediate_context();
         drop(self);
         if let Ok(immediate) = immediate {
@@ -95,8 +96,8 @@ impl Surface {
         if let Some(layer) = &self.layer {
             layer.opacity(opacity)?;
         }
-        if let Some(acrylic) = &self.acrylic {
-            acrylic.opacity(opacity)?;
+        if let Some(backdrop_host) = &self.backdrop_host {
+            backdrop_host.opacity(opacity)?;
         }
         if let Some(layer) = &self.layer {
             layer.commit()?;
@@ -105,8 +106,8 @@ impl Surface {
         Ok(())
     }
     pub fn commit_ready(&self) -> Result<Box<dyn Fn() -> bool>> {
-        if let Some(acrylic) = &self.acrylic {
-            acrylic.commit_ready()
+        if let Some(backdrop_host) = &self.backdrop_host {
+            backdrop_host.tree.commit_ready()
         } else {
             Ok(Box::new(|| true))
         }
@@ -116,8 +117,8 @@ impl Surface {
         // Keep native inline text fields above the settings visuals.
         Self::disable_window_shadow(hwnd)?;
         let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
-        surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
-        surface.floating_glass = Some(super::acrylic::FloatingGlass::Window);
+        surface.disable_live_backdrop = !luciddesk_window::materials::transient_backdrop_enabled();
+        surface.floating_glass = Some(super::backdrop::FloatingGlass::Window);
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = 0.0;
         surface.settings_region = Some(if surface.layer.is_some() {
@@ -134,18 +135,18 @@ impl Surface {
 
     #[cfg(test)]
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
-        Self::new_flyout_with_glass(hwnd, initial_opacity, super::acrylic::FloatingGlass::Menu)
+        Self::new_flyout_with_glass(hwnd, initial_opacity, super::backdrop::FloatingGlass::Menu)
     }
 
     pub(super) fn new_flyout_with_glass(
         hwnd: HWND,
         initial_opacity: f32,
-        glass: super::acrylic::FloatingGlass,
+        glass: super::backdrop::FloatingGlass,
     ) -> Result<Self> {
         luciddesk_window::composition::disable_window_transitions(hwnd.0);
         let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_DONOTROUND)?;
         Self::disable_system_frame(hwnd)?;
-        surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
+        surface.disable_live_backdrop = !luciddesk_window::materials::transient_backdrop_enabled();
         surface.floating_glass = Some(glass);
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
@@ -154,7 +155,7 @@ impl Surface {
 
     /// Each popup has fixed bounds. Install the clip once, before its first presentation.
     pub(super) fn inset_file_menu_material(&self, width: u32, height: u32, scale: f32) {
-        if let Some(tree) = &self.acrylic
+        if let Some(tree) = &self.backdrop_host
             && let Err(error) = tree.inset_file_menu_material(width, height, scale)
         {
             // Keep the full material and draw the rim over it if geometric clips fail.
@@ -165,7 +166,7 @@ impl Surface {
     /// Attach after the first paint so the shadow uses the final rounded mask.
     pub(super) fn show_file_menu_shadow(&mut self) -> Result<()> {
         if self.layer.is_none()
-            && let Some(tree) = &mut self.acrylic
+            && let Some(tree) = &mut self.backdrop_host
             && tree.show_menu_shadow().is_ok()
         {
             return Ok(());
@@ -174,7 +175,7 @@ impl Surface {
     }
 
     pub(super) fn slide_file_menu(&mut self, from_y: i32, duration: std::time::Duration) -> bool {
-        self.layer.is_none() && self.acrylic.as_mut().is_some_and(|tree| {
+        self.layer.is_none() && self.backdrop_host.as_mut().is_some_and(|tree| {
             tree.slide_in(from_y, duration).is_ok()
         })
     }
@@ -183,7 +184,7 @@ impl Surface {
         // Keep the same shadow at rest. Switching to DWM would darken it on
         // the last frame. A split tree or an unavailable shadow uses DWM.
         if self.layer.is_none()
-            && let Some(tree) = &mut self.acrylic
+            && let Some(tree) = &mut self.backdrop_host
             && tree.finish_slide().unwrap_or(false)
         {
             return Ok(());
@@ -215,9 +216,9 @@ impl Surface {
     pub fn fade_in(&self) -> Result<()> {
         // Only a shared tree can animate content and material atomically.
         if self.layer.is_none()
-            && let Some(acrylic) = &self.acrylic
+            && let Some(backdrop_host) = &self.backdrop_host
         {
-            acrylic.fade_in()?;
+            backdrop_host.fade_in()?;
             self.opacity.set(1.0);
         }
         Ok(())
@@ -230,9 +231,9 @@ impl Surface {
         duration: std::time::Duration,
     ) -> Result<()> {
         if self.layer.is_none()
-            && let Some(acrylic) = &self.acrylic
+            && let Some(backdrop_host) = &self.backdrop_host
         {
-            acrylic.animate_opacity(from, to, duration)?;
+            backdrop_host.tree.animate_opacity(from, to, duration)?;
             self.opacity.set(to);
             return Ok(());
         }
@@ -326,8 +327,8 @@ impl Surface {
             let target = SwapTarget::new(
                 &device, bounds.right.max(1) as u32, bounds.bottom.max(1) as u32,
             )?;
-            let acrylic = if shared_tree {
-                match super::acrylic::Acrylic::new_with_content(hwnd, initial_opacity, &target.swap, above_children)
+            let backdrop_host = if shared_tree {
+                match PaneBackdrop::new_with_content(hwnd, initial_opacity, target.swap(), above_children)
                 {
                     Ok(material) => Some(material),
                     Err(error) => {
@@ -339,15 +340,15 @@ impl Surface {
             } else {
                 None
             };
-            let layer = if acrylic.is_some() {
+            let layer = if backdrop_host.is_some() {
                 None
             } else {
                 // Split trees need both HWND targets. Reserve the lower slot for
-                // Acrylic::new_with_opacity, or the first material fails with
+                // PaneBackdrop::new_with_opacity, or the first material fails with
                 // DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED.
-                Some(create_layer(hwnd, &dxgi, &target.swap, initial_opacity, true)?)
+                Some(Layer::new(hwnd, &dxgi, target.swap(), initial_opacity, true)?)
             };
-            crate::pane::render_trace(format_args!("hwnd={hwnd:?} surface created shared={} opacity={initial_opacity}", acrylic.is_some()));
+            crate::pane::render_trace(format_args!("hwnd={hwnd:?} surface created shared={} opacity={initial_opacity}", backdrop_host.is_some()));
             let margins = MARGINS {
                 cxLeftWidth: -1,
                 cxRightWidth: -1,
@@ -381,7 +382,7 @@ impl Surface {
                 dark: true,
                 opacity: std::cell::Cell::new(initial_opacity),
                 effects_enabled: None,
-                acrylic,
+                backdrop_host,
                 device,
                 layer,
                 target,
@@ -429,7 +430,7 @@ impl Surface {
         let sample = show_background && (adaptive || protected)
             && self.ink_material().is_some_and(|material| {
                 let light = super::theme::text_polarity(material, dark, text, true);
-                super::acrylic::tone::MaterialTone::new(material, dark).needs_wallpaper(light)
+                super::theme::MaterialTone::new(material, dark).needs_wallpaper(light)
             });
         // A topmost host brush can show an application instead of wallpaper.
         // Use the brush bound, without capturing another window's contents.
@@ -464,30 +465,30 @@ impl Surface {
     }
 
     pub(super) fn effects_changed(&self) {
-        if let Some(acrylic) = &self.acrylic {
-            acrylic.effects_changed();
+        if let Some(backdrop_host) = &self.backdrop_host {
+            backdrop_host.effects_changed();
         }
     }
 
     pub(super) fn ink_material(&self) -> Option<Backdrop> {
         if !self.native { return None; }
-        Some(self.acrylic.as_ref()?.ink_material(self.material?, self.dark))
+        Some(self.backdrop_host.as_ref()?.ink_material(self.material?, self.dark))
     }
 
-    fn material_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+    fn material_sample(&self) -> Option<super::theme::Sample> {
         let source = if self.uses_glass() {
-            self.acrylic.as_ref()?.glass_sample()?
+            self.backdrop_host.as_ref()?.glass_sample()?
         } else {
             self.ink_source.as_ref()?.borrow().sample()?
         };
         Some(source.through(self.ink_material()?, self.dark))
     }
 
-    pub(super) fn ink_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+    pub(super) fn ink_sample(&self) -> Option<super::theme::Sample> {
         if self.auto_ink { self.material_sample() } else { None }
     }
 
-    pub(super) fn protection_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+    pub(super) fn protection_sample(&self) -> Option<super::theme::Sample> {
         if self.protect_text { self.material_sample() } else { None }
     }
 
@@ -504,20 +505,20 @@ impl Surface {
     /// Position changes can also switch ink when the wallpaper contrast changes.
     pub(super) fn refresh_refraction(&self, enabled: bool) -> Result<bool> {
         if self.pane_shadow.is_none() { return Ok(false); }
-        let Some(acrylic) = &self.acrylic else { return Ok(false) };
-        let (w, h) = self.target.size;
+        let Some(backdrop_host) = &self.backdrop_host else { return Ok(false) };
+        let (w, h) = self.target.size();
         if !self.uses_glass() {
             if let Some(source) = &self.ink_source {
                 // Mica samples Windows wallpaper, not a running desktop player.
-                let live = enabled && acrylic.effect_uses_wallpaper() != Some(true);
+                let live = enabled && backdrop_host.effect_uses_wallpaper() != Some(true);
                 let _ = source.borrow_mut().update(None, self.hwnd, w, h, 0., 1., self.dark, live);
             }
             return Ok(false);
         }
         let radius = (self.glass_corner_radius() * super::window::common::scale(self.hwnd.0))
             .clamp(0., w.min(h) as f32 * 0.5);
-        acrylic.resize_glass(w, h, radius)?;
-        acrylic.update_refraction(enabled, self.auto_ink || self.protect_text, w, h, radius)
+        backdrop_host.resize_glass(w, h, radius)?;
+        backdrop_host.update_refraction(enabled, self.auto_ink || self.protect_text, w, h, radius)
     }
 
     pub(super) fn uses_glass(&self) -> bool {
@@ -525,13 +526,13 @@ impl Surface {
     }
 
     pub(super) fn has_host_backdrop(&self) -> bool {
-        self.acrylic
+        self.backdrop_host
             .as_ref()
-            .is_some_and(super::acrylic::Acrylic::has_host_backdrop)
+            .is_some_and(PaneBackdrop::has_host_backdrop)
     }
 
     pub(super) fn has_live_backdrop(&self) -> bool {
-        self.acrylic.as_ref().is_some_and(|tree| {
+        self.backdrop_host.as_ref().is_some_and(|tree| {
             tree.has_host_backdrop() || tree.effect_uses_wallpaper() == Some(true)
         })
     }
@@ -541,7 +542,7 @@ impl Surface {
     }
 
     pub(super) fn set_material(&mut self, hwnd: HWND, material: Backdrop, preview: bool) -> Result<()> {
-        let effects_enabled = self.acrylic.as_ref().is_none_or(|acrylic| acrylic.effects_enabled());
+        let effects_enabled = self.backdrop_host.as_ref().is_none_or(PaneBackdrop::effects_enabled);
         if !preview && self.material == Some(material) && self.effects_enabled == Some(effects_enabled) {
             return Ok(());
         }
@@ -554,23 +555,21 @@ impl Surface {
             self.backdrop_policy_cleared = true;
         }
         self.native = false;
-        if matches!(
-            material.base(),
-            Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
-        ) {
-            if self.acrylic.is_none() {
-                self.acrylic = Some(super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?);
+        if luciddesk_window::materials::is_live_material(material.kind())
+            || matches!(material, Backdrop::Solid { .. })
+        {
+            if self.backdrop_host.is_none() {
+                self.backdrop_host = Some(PaneBackdrop::new_with_opacity(hwnd, self.opacity.get())?);
             }
-            let acrylic = self.acrylic.as_mut().unwrap();
+            let backdrop_host = self.backdrop_host.as_mut().unwrap();
             // Split composition trees create the backdrop lazily. Apply the
             // window's role for both eager and deferred creation.
-            acrylic.floating_glass = self.floating_glass;
+            backdrop_host.floating_glass = self.floating_glass;
             if self.disable_live_backdrop {
                 // The pre-Win11 host accent can repaint the desktop whenever
                 // a transient window attaches or releases its live backdrop.
-                acrylic.disable_live_backdrop();
+                backdrop_host.disable_live_backdrop();
             }
-            use super::acrylic::MaterialChange;
             let change = if preview {
                 MaterialChange::Preview
             } else if self.pane_shadow.is_some()
@@ -581,10 +580,10 @@ impl Surface {
             } else {
                 MaterialChange::Apply
             };
-            acrylic.set_material(material, self.dark, change)?;
+            backdrop_host.set_material(material, self.dark, change)?;
             self.native = true;
-        } else if let Some(acrylic) = &self.acrylic {
-            acrylic.visible(false)?;
+        } else if let Some(backdrop_host) = &self.backdrop_host {
+            backdrop_host.visible(false)?;
         }
         self.effects_enabled = Some(effects_enabled);
         self.material = Some(material);
@@ -600,7 +599,7 @@ impl Surface {
         }
         self.target.resize(width, height)?;
         let uses_glass = self.uses_glass();
-        if let (Some(hwnd), Some(acrylic)) = (self.rounded_backdrop, &mut self.acrylic) {
+        if let (Some(hwnd), Some(backdrop_host)) = (self.rounded_backdrop, &mut self.backdrop_host) {
             let scale = super::window::common::scale(hwnd.0);
             let radius = if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled)
                 || self.pane_corner_radius == 0.0
@@ -609,14 +608,14 @@ impl Surface {
             } else {
                 self.pane_corner_radius * scale
             };
-            acrylic.round_corners(width, height, radius)?;
+            backdrop_host.round_corners(width, height, radius)?;
             if self.pane_shadow.is_some() {
                 self.refresh_refraction(super::interface_flags::refract_wallpaper())?;
             } else if uses_glass {
                 // Floating Liquid Glass (Settings, Flyouts) uses HostBackdrop
                 // rather than wallpaper refraction; keep its 20 DIP optical
                 // bevel rim synced to the live window dimensions and radius.
-                acrylic.resize_glass(width, height, radius)?;
+                backdrop_host.resize_glass(width, height, radius)?;
             }
         }
         Ok(())
@@ -624,7 +623,7 @@ impl Surface {
 
     pub fn begin_frame(&mut self, width: u32, height: u32) -> Result<ID2D1DeviceContext> {
         self.resize(width, height)?;
-        Ok(self.target.drawing.clone())
+        Ok(self.target.drawing().clone())
     }
 
     /// Backpressure before rasterization, rather than drawing frames a full
@@ -655,18 +654,18 @@ impl Surface {
 
     pub(super) fn awaiting_first_glass(&self) -> bool {
         self.pane_shadow.is_some() && self.uses_glass()
-            && self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::awaiting_first_glass)
+            && self.backdrop_host.as_ref().is_some_and(PaneBackdrop::awaiting_first_glass)
     }
 
     pub(super) fn awaiting_glass_switch(&self) -> bool {
         self.pane_shadow.is_some() && self.uses_glass()
-            && self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::awaiting_glass_switch)
+            && self.backdrop_host.as_ref().is_some_and(PaneBackdrop::awaiting_glass_switch)
     }
 
     #[cfg(test)]
     pub(super) fn set_animations_for_test(&self, enabled: bool) {
-        if let Some(acrylic) = &self.acrylic {
-            acrylic.set_animations_for_test(enabled);
+        if let Some(backdrop_host) = &self.backdrop_host {
+            backdrop_host.set_animations_for_test(enabled);
         }
     }
 
@@ -690,19 +689,19 @@ impl Surface {
 
     /// WinUI SplitOpen reveal applied to the whole material and content tree.
     pub(super) fn reveal(&mut self, band: &std::ops::Range<i32>) -> Result<()> {
-        if let Some(acrylic) = self.acrylic.as_mut() {
-            let (w, h) = self.target.size;
-            acrylic.reveal(w, h, band)?;
+        if let Some(backdrop_host) = self.backdrop_host.as_mut() {
+            let (w, h) = self.target.size();
+            backdrop_host.tree.reveal(w, h, band)?;
         }
         Ok(())
     }
 
     pub(super) fn has_composition_clip(&self) -> bool {
-        self.layer.is_none() && self.acrylic.is_some()
+        self.layer.is_none() && self.backdrop_host.is_some()
     }
 
     pub(super) fn fallback_corner_radius(&self, radius: f32) -> f32 {
-        // Both shared-tree composition surfaces and split-tree D2D+Acrylic
+        // Both shared-tree composition surfaces and split-tree D2D + backdrop
         // surfaces clip their own anti-aliased corners without GDI regions.
         if self.has_composition_clip() || self.layer.is_some() {
             0.0
@@ -721,7 +720,7 @@ impl Surface {
     }
 
     pub(super) fn end_pane_frame(&self, dirty: Option<windows_sys::Win32::Foundation::RECT>) -> Result<bool> {
-        self.submit(&self.target.swap, dirty, false)
+        self.submit(self.target.swap(), dirty, false)
     }
 
     pub(super) fn text_target(
@@ -730,20 +729,20 @@ impl Surface {
         scale: f32,
     ) -> Result<Option<ID2D1DeviceContext>> {
         let enabled = enabled && self.has_composition_clip() && !self.text_failed;
-        let Some(acrylic) = self.acrylic.as_ref() else {
+        let Some(backdrop_host) = self.backdrop_host.as_ref() else {
             return Ok(None);
         };
-        let (w, h) = self.target.size;
+        let (w, h) = self.target.size();
         let radius = if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) {
             0.0
         } else {
             self.pane_corner_radius * scale
         };
         if let Some(text) = &self.text {
-            if enabled && (text.target.size, text.radius) == ((w, h), radius) {
-                return Ok(Some(text.target.drawing.clone()));
+            if enabled && (text.target.size(), text.radius) == ((w, h), radius) {
+                return Ok(Some(text.target.drawing().clone()));
             }
-            acrylic.remove_text_visual(&text.visual)?;
+            backdrop_host.tree.remove_overlay(&text.visual)?;
             self.text = None;
         }
         if !enabled {
@@ -751,7 +750,7 @@ impl Surface {
         }
         let create = || -> Result<TextSurface> {
             let target = SwapTarget::new(&self.device, w, h)?;
-            let visual = acrylic.add_text_visual(&target.swap)?;
+            let visual = backdrop_host.tree.add_overlay(target.swap())?;
             Ok(TextSurface {
                 visual,
                 target,
@@ -761,7 +760,7 @@ impl Surface {
         };
         match create() {
             Ok(text) => {
-                let target = text.target.drawing.clone();
+                let target = text.target.drawing().clone();
                 self.text = Some(text);
                 Ok(Some(target))
             }
@@ -783,7 +782,7 @@ impl Surface {
         let Some(text) = &self.text else {
             return Ok(false);
         };
-        let accepted = self.submit(&text.target.swap, dirty, ink_retry)?;
+        let accepted = self.submit(text.target.swap(), dirty, ink_retry)?;
         if accepted && !text.shown.get() {
             text.visual.SetOpacity(1.)?;
             text.shown.set(true);

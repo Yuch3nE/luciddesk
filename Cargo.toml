@@ -31,6 +31,7 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
+hashlink = "0.12.3"
 luciddesk-skill = { path = "crates/luciddesk-skill" }
 luciddesk-diagnostics = { path = "crates/luciddesk-diagnostics" }
 luciddesk-menu = { path = "crates/luciddesk-menu" }

@@ -248,7 +248,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut glass_warmup = None;
     let mut scroll_hover = None;
     let prepared = Rc::clone(&host.prepared);
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         crate::i18n::text("ui-luciddesk-settings"), (DEFAULT_WIDTH, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
@@ -618,6 +618,9 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 || unsafe { IsIconic(hwnd) != 0 })
             {
                 if msg == WM_SIZE {
+                    // A focused EDIT is a separate popup. Hide it before skipping
+                    // layout, which normally synchronizes its visibility.
+                    font_editor.set_visible(false);
                     timer.sync(hwnd, false);
                     hover = None;
                     scroll_hover = None;
@@ -889,7 +892,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 }
                 WM_PAINT => {
                     if page == 0 {
-                        glass_warmup.get_or_insert_with(super::acrylic::refraction::warm_for_theme_page);
+                        glass_warmup.get_or_insert_with(super::wallpaper::warm_for_theme_page);
                     } else {
                         glass_warmup = None;
                     }

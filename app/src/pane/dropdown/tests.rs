@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 use crate::pane::native_graphics::GpuDevice;
 use windows_sys::Win32::{
     Graphics::Gdi::ClientToScreen,
@@ -108,67 +109,6 @@ fn full_short_list_shifts_only_as_far_as_the_screen_edge_requires() {
 }
 
 #[test]
-fn current_selection_is_visible_keyboard_skips_disabled_and_wheel_never_commits() {
-    let mut rows = rows(100);
-    rows[98].enabled = false;
-    let mut model = Model::new(&rows, Some(95), 8);
-    assert_eq!(model.focus, Some(95));
-    assert!(model.range().contains(&95));
-    model.step(1);
-    assert_eq!(model.focus, Some(96));
-    model.edge(true);
-    assert_eq!(model.focus, Some(99));
-    model.step(-1);
-    assert_eq!(model.focus, Some(97));
-    model.step(-7);
-    assert!(model.range().contains(&model.focus.unwrap()));
-    model.wheel(120 * 100);
-    assert_eq!(model.first, 0);
-    model.wheel(-120 * 100);
-    assert_eq!(model.first, 92);
-    assert_eq!(model.current, Some(95));
-    assert!(model.hit(20.0, 3.0, 232.0).is_none());
-    assert!(model.hit(230.0, 20.0, 232.0).is_none());
-    assert_eq!(model.hit(20.0, 5.0, 232.0), Some(92));
-    let (top, _) = model.scrollbar(264.0).unwrap();
-    model.drag_scrollbar(top + 4.0, 4.0, 264.0);
-    assert_eq!(model.first, 92, "grabbing the thumb must not jump");
-    model.drag_scrollbar(-100.0, 4.0, 264.0);
-    assert_eq!(model.first, 0);
-    model.drag_scrollbar(1000.0, 4.0, 264.0);
-    assert_eq!(model.first, 92);
-    assert_eq!(model.current, Some(95));
-}
-
-#[test]
-fn type_ahead_matches_prefix_cycles_and_expires_without_changing_value() {
-    let rows = ["AMD", "NVIDIA", "Network", "Intel", "日本語"]
-        .into_iter()
-        .enumerate()
-        .map(|(i, label)| super::super::menu::entry(i as i32 + 1, label, "", ""))
-        .collect::<Vec<_>>();
-    let mut model = Model::new(&rows, Some(0), 2);
-    let now = Instant::now();
-    model.type_char('n', now);
-    assert_eq!(model.focus, Some(1));
-    model.type_char('n', now);
-    assert_eq!(model.focus, Some(2));
-    model.type_char('e', now);
-    assert_eq!(model.focus, Some(2));
-    model.type_char('i', now + Duration::from_secs(2));
-    assert_eq!(model.focus, Some(3));
-    model.type_char('日', now + Duration::from_secs(4));
-    assert_eq!(model.focus, Some(4));
-    assert!(model.range().contains(&4));
-    assert_eq!(model.current, Some(0));
-    let mut empty = Model::new(&[], None, 8);
-    empty.type_char('n', now);
-    empty.step(1);
-    empty.edge(true);
-    assert!(empty.focus.is_none());
-}
-
-#[test]
 fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
@@ -248,24 +188,6 @@ fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
 }
 
 #[test]
-fn scrollbar_expands_smoothly_and_stays_open_during_capture() {
-    let mut scroll = Scrollbar::default();
-    let now = Instant::now();
-    assert_eq!(scroll.width(), 3.0);
-    scroll.hovered = true;
-    assert!(scroll.frame(now, true));
-    assert!(scroll.frame(now + Duration::from_millis(15), true));
-    assert!(scroll.width() > 3.0 && scroll.width() < 6.0);
-    scroll.hovered = false;
-    scroll.grab = Some(4.0);
-    assert!(!scroll.frame(now + Duration::from_secs(1), true));
-    assert_eq!(scroll.width(), 6.0);
-    scroll.grab = None;
-    assert!(!scroll.frame(now + Duration::from_secs(1), false));
-    assert_eq!(scroll.width(), 3.0);
-}
-
-#[test]
 fn selection_hover_and_scrollbar_drag_have_distinct_contrast() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
@@ -276,8 +198,8 @@ fn selection_hover_and_scrollbar_drag_have_distinct_contrast() {
     let width = (popup.bounds.right - popup.bounds.left) as usize;
     let height = (popup.bounds.bottom - popup.bounds.top) as usize;
     let bitmap = crate::pane::canvas::Offscreen::new(&device, width as u32, height as u32).unwrap();
-    let (top, thumb) = popup.model.scrollbar(height as f32).unwrap();
-    let bar_y = (top + thumb * 0.5) as usize;
+    let track = popup.model.scrollbar(height as f32).unwrap();
+    let bar_y = (track.thumb_start + track.thumb_length * 0.5) as usize;
     let selected_y = (PADDING + (18 - popup.model.first) as f32 * ROW_HEIGHT + ROW_HEIGHT * 0.5) as usize;
     for dark in [false, true] {
         let mut render = |hovered: bool, grab: Option<f32>, focus: usize| {
@@ -474,27 +396,7 @@ fn native_popup_selects_current_navigates_scrolls_searches_and_cancels() {
                     }
                     if message == WM_TIMER {
                         let hwnd: HWND = raw.cast();
-                        unsafe extern "system" fn find_popup(window: HWND, data: isize) -> i32 {
-                            unsafe {
-                                let pair = &mut *(data as *mut (HWND, HWND));
-                                if GetWindow(window, GW_OWNER) == pair.0
-                                    && IsWindowVisible(window) != 0
-                                {
-                                    pair.1 = window;
-                                }
-                            }
-                            1
-                        }
-                        let mut pair = (hwnd, std::ptr::null_mut::<std::ffi::c_void>());
-                        unsafe {
-                            EnumThreadWindows(
-                                windows_sys::Win32::System::Threading::GetCurrentThreadId(),
-                                Some(find_popup),
-                                (&raw mut pair) as isize,
-                            );
-                        }
-                        let popup = pair.1;
-                        if !popup.is_null() {
+                        if let Some(popup) = crate::pane::test_support::interactive_popup(hwnd) {
                             if sent.get().is_none() {
                                 let client = common::client(popup);
                                 let scale = common::scale(hwnd);
@@ -550,10 +452,10 @@ fn native_popup_selects_current_navigates_scrolls_searches_and_cancels() {
                                         SendMessageW(popup, super::super::menu::POPUP_FINISH_REVEAL, 0, 0);
                                         windows_sys::Win32::Graphics::Gdi::UpdateWindow(popup);
                                     }
-                                    let mut model = Model::new(&rows(100), Some(40), visible);
+                                    let mut model = selection_model(&rows(100), Some(40), visible);
                                     model.first = first;
-                                    let (top, thumb) = model.scrollbar(height).unwrap();
-                                    drag_start = ((top + thumb / 2.0) * scale).round() as i32;
+                                    let track = model.scrollbar(height).unwrap();
+                                    drag_start = ((track.thumb_start + track.thumb_length / 2.0) * scale).round() as i32;
                                 }
                                 for &(message, wp, lp) in &commands {
                                     unsafe {

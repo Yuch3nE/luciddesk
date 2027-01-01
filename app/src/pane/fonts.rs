@@ -1,7 +1,7 @@
 //! DirectWrite font selection for the active interface language.
 use luciddesk_ui::control_style as style;
 use std::sync::RwLock;
-mod catalog;
+use luciddesk_ui::font_catalog as catalog;
 use catalog::enumerate_candidates;
 const KEY: &str = "ui_font_family";
 static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

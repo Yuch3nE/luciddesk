@@ -86,7 +86,7 @@ mod tests {
             recovery.paint(hwnd.0, &mut surface, "test.material", |slot| -> windows::core::Result<bool> {
                 *slot = Some(Surface::new_settings(hwnd)?);
                 let surface = slot.as_mut().unwrap();
-                surface.acrylic.as_ref().unwrap().fail_material_once.set(true);
+                surface.backdrop_host.as_ref().unwrap().fail_material_once.set(true);
                 surface.material(hwnd, material)?;
                 panic!("material failure must prevent a successful frame");
             });

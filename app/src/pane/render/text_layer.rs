@@ -59,7 +59,7 @@ impl Run {
                     target.text_edge_fade(layout, rect, clear, opaque)
                 });
                 ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
-                    target.draw_color_layout(layout, rect.left, rect.top, color);
+                    target.draw_color_layout(layout, rect.left, rect.top, color, crate::pane::interface_flags::TITLE_EMOJI.get());
                 })
             }
             Glyphs::Button {

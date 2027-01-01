@@ -11,7 +11,7 @@ fn native_other_windows_memory_lifecycle() {
     let _sta = crate::pane::test_support::apartment();
     // The tray keeps a hidden top-level window on the UI thread throughout a
     // session. Destroying the last window each cycle also restarts IME services.
-    let _tray_host = crate::window_visibility::HiddenWindow::create(
+    let _tray_host = luciddesk_window::visibility::HiddenWindow::create(
         "LucidDesk test host", (1, 1), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         std::ptr::null_mut(), |_, _, _, _| None,
     ).unwrap();
@@ -1562,7 +1562,7 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
             }
             let bar = super::scrollbar::Bar::for_model(&model.borrow(), width, height).unwrap();
             let x = bar.left + super::scrollbar::Bar::WIDTH / 2.0;
-            let y = bar.thumb_top + 5.0;
+            let y = bar.track.thumb_start + 5.0;
             let mut point = windows_sys::Win32::Foundation::POINT {
                 x: (x * dpi).round() as i32, y: (y * dpi).round() as i32,
             };
@@ -1577,15 +1577,15 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
             assert_eq!(model.borrow().hovered_item, None);
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, position(x, y));
             assert!(model.borrow().scrollbar.dragging);
-            SendMessageW(hwnd, WM_MOUSEMOVE, 1, position(x, bar.top + bar.height + 100.0));
+            SendMessageW(hwnd, WM_MOUSEMOVE, 1, position(x, bar.track.start + bar.track.length + 100.0));
             assert_eq!(model.borrow().scroll, bar.max);
-            SendMessageW(hwnd, WM_MOUSEMOVE, 1, position(x, bar.top - 50.0));
+            SendMessageW(hwnd, WM_MOUSEMOVE, 1, position(x, bar.track.start - 50.0));
             assert_eq!(model.borrow().scroll, 0);
             SendMessageW(hwnd, WM_LBUTTONUP, 0, position(x, y));
             assert!(!model.borrow().scrollbar.dragging);
             assert_ne!(windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture(), hwnd);
-            SendMessageW(hwnd, WM_LBUTTONDOWN, 0, position(x, bar.top + bar.height - 1.0));
-            SendMessageW(hwnd, WM_LBUTTONUP, 0, position(x, bar.top + bar.height - 1.0));
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 0, position(x, bar.track.start + bar.track.length - 1.0));
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, position(x, bar.track.start + bar.track.length - 1.0));
             assert_eq!(model.borrow().scroll, bar.page.min(bar.max));
             assert_eq!(model.borrow().selected, Some(0));
             assert!(keyboard_events.borrow().is_empty());

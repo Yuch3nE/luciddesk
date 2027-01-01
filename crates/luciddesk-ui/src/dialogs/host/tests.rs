@@ -532,7 +532,7 @@ fn liquid_glass_dialog_maintains_contrast_across_content_card_footer_and_buttons
             button_motion: RefCell::default(),
             button_press: RefCell::default(),
         };
-        let veil = luciddesk_window::composition::materials::window_glass_veil(dark);
+        let veil = luciddesk_window::materials::glass::window_glass_veil(dark);
         let glass_rgba = [
             f32::from(veil.R) / 255.0,
             f32::from(veil.G) / 255.0,
@@ -1142,10 +1142,9 @@ fn dialog_corners_blend_with_the_desktop_without_an_opaque_square() {
         ShowWindow(owner, SW_SHOW);
         UpdateWindow(owner);
         let prior_theme = THEME.load(Ordering::Relaxed);
+        let settings = windows::UI::ViewManagement::UISettings::new().ok();
         let effects_enabled = backdrop::Backdrop::requested(BackdropKind::Acrylic)
-            && windows::UI::ViewManagement::UISettings::new()
-                .and_then(|settings| settings.AdvancedEffectsEnabled())
-                .unwrap_or(true);
+            && luciddesk_window::materials::effects_enabled(settings.as_ref());
         let mut acrylic_sample = None;
         for (dark, backdrop) in [
             (false, BackdropKind::Mica),
@@ -1154,6 +1153,8 @@ fn dialog_corners_blend_with_the_desktop_without_an_opaque_square() {
             (true, BackdropKind::Acrylic),
             (true, BackdropKind::Mica),
             (true, BackdropKind::MicaAlt),
+            (false, BackdropKind::LiquidGlass),
+            (true, BackdropKind::LiquidGlass),
         ] {
             set_message_theme(Some(dark));
             set_message_backdrop(backdrop);
@@ -1190,7 +1191,7 @@ fn dialog_corners_blend_with_the_desktop_without_an_opaque_square() {
             assert_eq!(
                 pixels.live_material,
                 effects_enabled && backdrop != BackdropKind::Solid,
-                "expected a live material for {backdrop:?} when transparency effects are enabled"
+                "unexpected live material state for {backdrop:?}, effects enabled={effects_enabled}"
             );
             assert!(
                 pixels

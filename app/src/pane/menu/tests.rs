@@ -6,7 +6,7 @@ use crate::pane::{
     render::{FlyoutFrame, FlyoutRenderer, FlyoutShadow},
 };
 use crate::pane::{dropdown, fonts, layout, tabs, test_support::apartment, tests::test_model};
-use crate::window_visibility::HiddenWindow;
+use luciddesk_window::visibility::HiddenWindow;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -145,7 +145,7 @@ fn immersive_material_preserves_panel_values_and_respects_text_overrides() {
         let policy = FlyoutMaterial::immersive(&model, source);
         assert_eq!(policy.resolve(true), material);
         assert_eq!(policy.resolve(false), material);
-        assert_eq!(policy.floating_glass(), crate::pane::acrylic::FloatingGlass::Immersive);
+        assert_eq!(policy.floating_glass(), crate::pane::backdrop::FloatingGlass::Immersive);
         let ink = policy.immersive_ink().unwrap();
         assert!(ink.light_text);
         assert_eq!(ink.scrim, 0.);
@@ -235,7 +235,7 @@ fn immersive_win11_uses_panel_ink_for_actions_rows_and_svg_and_draws_protection(
 
 #[test]
 fn standard_menus_ignore_panel_strength_and_remain_readable_over_extreme_backgrounds() {
-    use crate::pane::acrylic::{glass_menu_veil, material_colors};
+    use luciddesk_window::materials::{glass::menu_veil, material_colors};
     use luciddesk_ui::control_style::{Palette, relative_luminance, relative_luminance_f32};
 
     for dark in [false, true] {
@@ -264,7 +264,7 @@ fn standard_menus_ignore_panel_strength_and_remain_readable_over_extreme_backgro
                 assert_eq!(menu.shadow_opacity(), panel_material(base, TextShadow::Auto).shadow_opacity());
             }
             if base == Backdrop::LiquidGlass {
-                let veil = glass_menu_veil(dark);
+                let veil = menu_veil(dark);
                 assert_eq!(veil.A, if dark { 222 } else { 204 });
                 check([veil.R, veil.G, veil.B], f32::from(veil.A) / 255.);
             } else {
@@ -285,7 +285,7 @@ fn standard_menus_ignore_panel_strength_and_remain_readable_over_extreme_backgro
 
 #[test]
 fn menus_keep_manual_shadows_and_window_defaults() {
-    use crate::pane::acrylic::FloatingGlass;
+    use crate::pane::backdrop::FloatingGlass;
     for base in [Backdrop::Mica, Backdrop::MicaAlt, Backdrop::Acrylic, Backdrop::LiquidGlass] {
         let tuned = base.with_strength(0);
         for policy in [FlyoutMaterial::Standard(tuned), FlyoutMaterial::Picker(tuned)] {

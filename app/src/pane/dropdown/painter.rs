@@ -139,7 +139,7 @@ impl Painter {
                 );
             }
             drop(rows);
-            if let Some((y, thumb)) = bar {
+            if let Some(track) = bar {
                 let thickness = model.scroll.width();
                 let mut color = colors[3];
                 if model.scroll.grab.is_some() {
@@ -148,7 +148,7 @@ impl Painter {
                 scrollbar.set_color(color);
                 target.fill_rounded_rect(
                     &RoundedRect::uniform(
-                        Rect::from_xywh(width - 3.0 - thickness, y, thickness, thumb),
+                        Rect::from_xywh(width - 3.0 - thickness, track.thumb_start, thickness, track.thumb_length),
                         thickness / 2.0,
                     ),
                     scrollbar,

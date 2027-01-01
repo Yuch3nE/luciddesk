@@ -61,6 +61,7 @@ impl Canvas for RecordingCanvas {
 }
 
 mod buttons_and_fields;
+mod dropdown;
 mod links_and_rows;
 mod scrollbar;
 mod segmented_track;

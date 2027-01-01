@@ -1,14 +1,15 @@
 //! Reusable single-selection flyout. Business actions stay with the caller;
 //! the shared menu host owns window lifetime, composition and dismissal.
 use super::menu::Entry;
-use std::time::{Duration, Instant};
+use luciddesk_ui::controls::DropdownModel as Model;
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 
 mod painter;
-pub(super) const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
-pub(super) const PADDING: f32 = 4.0;
-pub(super) const SCROLL_HIT_WIDTH: f32 = 10.0;
+pub(super) const ROW_HEIGHT: f32 = Model::ROW_HEIGHT;
+pub(super) const PADDING: f32 = Model::PADDING;
+pub(super) const SCROLL_HIT_WIDTH: f32 = Model::SCROLL_HIT_WIDTH;
 /// ComboBoxPopupMaxNumberOfItems with MaxDropDownHeight 504.
 const MAX_ROWS: usize = 15;
 
@@ -104,192 +105,8 @@ pub(super) fn placement(
     )
 }
 
-#[derive(Default)]
-pub(super) struct Scrollbar {
-    pub hovered: bool,
-    pub grab: Option<f32>,
-    motion: luciddesk_ui::controls::motion::PointerMotion,
-    expansion: f32,
-}
-
-impl Scrollbar {
-    pub fn frame(&mut self, now: Instant, animate: bool) -> bool {
-        let (amount, moving) = self.motion.frame(self.hovered || self.grab.is_some(), false, now, animate);
-        self.expansion = amount;
-        moving
-    }
-
-    fn width(&self) -> f32 {
-        3.0 + 3.0 * self.expansion
-    }
-}
-
-pub(super) struct Model {
-    pub current: Option<usize>,
-    pub focus: Option<usize>,
-    pub first: usize,
-    pub visible: usize,
-    pub scroll: Scrollbar,
-    enabled: Vec<usize>,
-    labels: Vec<String>,
-    search: String,
-    typed_at: Option<Instant>,
-    wheel_remainder: i32,
-}
-impl Model {
-    pub fn new(rows: &[Entry], current: Option<usize>, visible: usize) -> Self {
-        let enabled: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| row.enabled.then_some(i))
-            .collect();
-        let current = current.filter(|&i| rows.get(i).is_some_and(|row| row.enabled));
-        let mut value = Self {
-            current,
-            focus: current.or_else(|| enabled.first().copied()),
-            first: current.unwrap_or(0).saturating_sub(visible / 2),
-            visible: visible.max(1),
-            scroll: Scrollbar::default(),
-            enabled,
-            labels: rows
-                .iter()
-                .map(|row| row.label.trim().to_lowercase())
-                .collect(),
-            search: String::new(),
-            typed_at: None,
-            wheel_remainder: 0,
-        };
-        value.reveal();
-        value
-    }
-    pub fn range(&self) -> std::ops::Range<usize> {
-        self.first..(self.first + self.visible).min(self.labels.len())
-    }
-    fn reveal(&mut self) {
-        if let Some(index) = self.focus {
-            if index < self.first {
-                self.first = index;
-            } else if index >= self.first + self.visible {
-                self.first = index + 1 - self.visible;
-            }
-        }
-        self.first = self
-            .first
-            .min(self.labels.len().saturating_sub(self.visible));
-    }
-    pub fn step(&mut self, delta: i32) {
-        if self.enabled.is_empty() {
-            return;
-        }
-        let index = self
-            .focus
-            .and_then(|i| self.enabled.binary_search(&i).ok());
-        let next = index.map_or_else(
-            || {
-                if delta < 0 {
-                    self.enabled.len() - 1
-                } else {
-                    let first = self.enabled.partition_point(|&i| i < self.first);
-                    if first == self.enabled.len() { 0 } else { first }
-                }
-            },
-            |i| {
-                i.saturating_add_signed(delta as isize)
-                    .min(self.enabled.len() - 1)
-            },
-        );
-        self.focus = Some(self.enabled[next]);
-        self.reveal();
-    }
-    pub fn edge(&mut self, end: bool) {
-        self.focus = if end {
-            self.enabled.last()
-        } else {
-            self.enabled.first()
-        }
-        .copied();
-        self.reveal();
-    }
-    pub fn wheel(&mut self, delta: i32) -> bool {
-        self.wheel_remainder += delta;
-        let rows = self.wheel_remainder / 120 * 3;
-        self.wheel_remainder %= 120;
-        let old = self.first;
-        self.first = self
-            .first
-            .saturating_add_signed(-(rows as isize))
-            .min(self.labels.len().saturating_sub(self.visible));
-        old != self.first
-    }
-    pub fn scrollbar(&self, height: f32) -> Option<(f32, f32)> {
-        if self.labels.len() <= self.visible {
-            return None;
-        }
-        let track = (height - 16.0).max(1.0);
-        let thumb = (track * self.visible as f32 / self.labels.len() as f32)
-            .max(18.0)
-            .min(track);
-        let top = 8.0
-            + (track - thumb) * self.first as f32
-                / self.labels.len().saturating_sub(self.visible).max(1) as f32;
-        Some((top, thumb))
-    }
-    pub fn drag_scrollbar(&mut self, y: f32, grab: f32, height: f32) {
-        if let Some((_, thumb)) = self.scrollbar(height) {
-            let fraction = ((y - 8.0 - grab) / (height - 16.0 - thumb).max(1.0)).clamp(0.0, 1.0);
-            self.first =
-                (fraction * self.labels.len().saturating_sub(self.visible) as f32).round() as usize;
-        }
-    }
-    pub fn type_char(&mut self, ch: char, now: Instant) {
-        if ch.is_control() || self.labels.is_empty() {
-            return;
-        }
-        if self
-            .typed_at
-            .is_none_or(|at| now.saturating_duration_since(at) > Duration::from_millis(900))
-        {
-            self.search.clear();
-        }
-        self.typed_at = Some(now);
-        let text = ch.to_lowercase().collect::<String>();
-        let cycling = self.search == text;
-        if !cycling && self.search.len() < 128 {
-            self.search.push_str(&text);
-        }
-        let start = self.focus.unwrap_or(0);
-        let find = |prefix: &str, skip_current: bool| {
-            (0..self.labels.len())
-                .map(|step| (start + step + usize::from(skip_current)) % self.labels.len())
-                .find(|i| {
-                    self.enabled.binary_search(i).is_ok() && self.labels[*i].starts_with(prefix)
-                })
-        };
-        let matched = find(&self.search, cycling).or_else(|| find(&text, true));
-        if let Some(index) = matched {
-            if !self.labels[index].starts_with(&self.search) {
-                self.search = text;
-            }
-            self.focus = Some(index);
-            self.reveal();
-        }
-    }
-    pub fn hit(&self, x: f32, y: f32, width: f32) -> Option<usize> {
-        let trailing = if self.labels.len() > self.visible {
-            SCROLL_HIT_WIDTH
-        } else {
-            PADDING
-        };
-        if x < PADDING
-            || x >= width - trailing
-            || y < PADDING
-            || y >= PADDING + self.visible as f32 * ROW_HEIGHT
-        {
-            return None;
-        }
-        let index = self.first + ((y - PADDING) / ROW_HEIGHT) as usize;
-        self.enabled.binary_search(&index).is_ok().then_some(index)
-    }
+fn selection_model(rows: &[Entry], current: Option<usize>, visible: usize) -> Model {
+    Model::new(rows.iter().map(|row| (row.label.as_ref(), row.enabled)), current, visible)
 }
 
 pub(super) const CANCEL_DROPDOWN: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 107;
@@ -376,7 +193,7 @@ impl Popup {
             .or_else(|| rows.iter().position(|row| row.enabled)).unwrap_or(0);
         let (bounds, visible, first) = placement(options.anchor, work, scale, painter.width, rows.len(), current);
         painter.fit((bounds.right - bounds.left) as f32 / scale, rows.len() > visible)?;
-        let mut model = Model::new(rows, options.current, visible);
+        let mut model = selection_model(rows, options.current, visible);
         model.first = first;
         Ok(Self {
             bounds,

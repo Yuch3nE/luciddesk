@@ -1,7 +1,6 @@
 //! Pointer and keyboard navigation share a single focus and activation path.
 use super::{Input, Window};
 use crate::pane::{
-    dropdown,
     menu::{
         MenuTarget, SubmenuHover, action_button_rect, closes_menu, keyboard_focus,
         pointer_hit_styled, pointer_row_styled,
@@ -227,8 +226,7 @@ impl Window {
         let height_dip = height as f32 / scale;
         let x = point.x as f32 / scale;
         let y = point.y as f32 / scale;
-        let over_scrollbar = self.level.entries.rows().len() > popup.model.visible
-            && (width_dip - dropdown::SCROLL_HIT_WIDTH..width_dip).contains(&x)
+        let over_scrollbar = popup.model.over_scrollbar(x, width_dip)
             && self.visual.painted_band.contains(&point.y);
         if popup.model.scroll.hovered != over_scrollbar {
             popup.model.scroll.hovered = over_scrollbar;
@@ -250,13 +248,9 @@ impl Window {
         }
         if message == WM_LBUTTONDOWN
             && over_scrollbar
-            && let Some((top, thumb)) = popup.model.scrollbar(height_dip)
+            && let Some(track) = popup.model.scrollbar(height_dip)
         {
-            popup.model.scroll.grab = Some(if y >= top && y <= top + thumb {
-                y - top
-            } else {
-                thumb / 2.0
-            });
+            popup.model.scroll.grab = Some(track.grab(y));
             unsafe {
                 SetCapture(hwnd);
             }

@@ -1,5 +1,6 @@
 //! Deterministic wallpaper study; illustrative, not a capture of the DWM backdrop.
 use super::*;
+use luciddesk_window::materials::glass::{GlassPreview, PreviewPixel};
 use std::sync::{Arc, Mutex, Weak};
 
 fn mix(a: [f32; 3], b: [f32; 3], amount: f32) -> [f32; 3] {
@@ -29,88 +30,8 @@ struct Sample {
     background: [u8; 3],
     acrylic: [u8; 3],
     mica: [u8; 3],
-    glass: [u8; 3],
+    glass: PreviewPixel,
     coverage: f32,
-    rim: u32,
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn circle_map(t: f32) -> f32 {
-    1.0 - (1.0 - t * t).max(0.0).sqrt()
-}
-
-// Mirror glass.hlsl's Apple Regular Liquid Glass pipeline (vibrancy + subtle
-// optical softness + circleMap convex wrap refraction + 7-band corner-focused
-// spectral dispersion + colored glare) while leaving the center pixel pure for
-// contrast invariance tests.
-fn glass_landscape(x: f32, y: f32, px: f32, py: f32, background: [u8; 3]) -> [u8; 3] {
-    let half_w = PANEL_WIDTH * 0.5;
-    let half_h = PANEL_HEIGHT * 0.5;
-    let qx = px.abs() - half_w + RADIUS;
-    let qy = py.abs() - half_h + RADIUS;
-    let cx = qx.max(0.0);
-    let cy = qy.max(0.0);
-    let len = cx.hypot(cy);
-    let depth = RADIUS - len - qx.max(qy).min(0.0);
-    let bevel = 20.0_f32;
-    let t = (1.0 - depth / bevel).clamp(0.0, 1.0);
-    if t <= 0.0 {
-        return background;
-    }
-    let clear = smoothstep(0.02, 0.96, t);
-    let grad_r = (RADIUS * 1.5).max(8.0).min(half_w.min(half_h));
-    let qgx = px.abs() - half_w + grad_r;
-    let qgy = py.abs() - half_h + grad_r;
-    let cgx = qgx.max(0.0);
-    let cgy = qgy.max(0.0);
-    let lg = cgx.hypot(cgy);
-    let blend = smoothstep(-bevel, bevel, qgx - qgy);
-    let corner_w = smoothstep(0.0, grad_r, lg);
-    let (cur_x, cur_y) = if lg > 1e-3 { (cgx / lg, cgy / lg) } else { (0.0, 0.0) };
-    let sx = px.signum() * (blend + (cur_x - blend) * corner_w);
-    let sy = py.signum() * ((1.0 - blend) + (cur_y - (1.0 - blend)) * corner_w);
-    let plen = px.hypot(py).max(1.0);
-    let gx = sx + 0.22 * px / plen;
-    let gy = sy + 0.22 * py / plen;
-    let glen = gx.hypot(gy).max(1e-4);
-    let (gx, gy) = (gx / glen, gy / glen);
-
-    let d = circle_map(t) * bevel * 1.18;
-    let rx = x + gx * d;
-    let ry = y + gy * d;
-    let quadrant = (px * py).abs() / (half_w * half_h).max(1.0);
-    let disp = d * (0.14 + 0.34 * quadrant);
-    let sample_bg = |sx: f32, sy: f32, blur: f32| {
-        landscape(sx.clamp(0.0, WIDTH), sy.clamp(0.0, HEIGHT), blur).map(f32::from)
-    };
-    let c_red = sample_bg(rx + gx * disp, ry + gy * disp, 1.0);
-    let c_orange = sample_bg(rx + gx * disp * (2.0 / 3.0), ry + gy * disp * (2.0 / 3.0), 1.0);
-    let c_yellow = sample_bg(rx + gx * disp * (1.0 / 3.0), ry + gy * disp * (1.0 / 3.0), 1.0);
-    let c_green = sample_bg(rx, ry, 1.0);
-    let c_cyan = sample_bg(rx - gx * disp * (1.0 / 3.0), ry - gy * disp * (1.0 / 3.0), 1.0);
-    let c_blue = sample_bg(rx - gx * disp * (2.0 / 3.0), ry - gy * disp * (2.0 / 3.0), 1.0);
-    let c_purple = sample_bg(rx - gx * disp, ry - gy * disp, 1.0);
-    let mut ray = [
-        (c_red[0] + c_orange[0] + c_yellow[0]) / 3.5 + c_purple[0] / 7.0,
-        c_orange[1] / 7.0 + (c_yellow[1] + c_green[1] + c_cyan[1]) / 3.5,
-        (c_cyan[2] + c_blue[2] + c_purple[2]) / 3.0,
-    ];
-    let luma = 0.2126 * ray[0] + 0.7152 * ray[1] + 0.0722 * ray[2];
-    ray = ray.map(|c| (luma + (c - luma) * (1.0 + 0.45 * clear)).clamp(0.0, 255.0));
-    let env = sample_bg(x + gx * 2.0 * depth.max(0.0), y + gy * 2.0 * depth.max(0.0), 3.5);
-    let fresnel = 0.05 + 0.42 * t.powf(3.5);
-    let mut color = mix(ray, env, clear * fresnel);
-    let light_dot = -0.64 * gx - 0.77 * gy;
-    let glare_w = (light_dot.max(0.0).powi(3) + (-light_dot).max(0.0).powi(4) * 0.62)
-        * t.powf(4.5)
-        * 0.42;
-    let glare_color = ray.map(|c| ((c * 1.65 + 71.0).min(255.0) * 0.55 + 255.0 * 0.45).min(255.0));
-    color = mix(color, glare_color, glare_w);
-    color.map(|v| v.clamp(0.0, 255.0).round() as u8)
 }
 
 // Keep the sun and the exposed end of each ridge visible beside the panel.
@@ -156,26 +77,25 @@ fn sample(x: f32, y: f32) -> Sample {
             background: background.map(|v| (v as f32 * (1.0 - shadow)).round() as u8),
             acrylic: [0; 3],
             mica: [0; 3],
-            glass: [0; 3],
-            rim: 0,
+            glass: PreviewPixel::default(),
             coverage,
         };
     }
     let px = x - PANEL_X - PANEL_WIDTH * 0.5;
     let py = y - PANEL_Y - PANEL_HEIGHT * 0.5;
-    let rim = super::super::acrylic::glass_profile(
-        px,
-        py,
+    let glass = PreviewPixel::sample(
+        [x, y],
+        [px, py],
         [PANEL_WIDTH * 0.5, PANEL_HEIGHT * 0.5],
         RADIUS,
-        1.0,
+        background,
+        |sx, sy, blur| landscape(sx.clamp(0.0, WIDTH), sy.clamp(0.0, HEIGHT), blur),
     );
     Sample {
         background,
         acrylic: landscape(x, y, 38.0),
         mica: landscape(x, y, 98.0),
-        glass: glass_landscape(x, y, px, py, background),
-        rim,
+        glass,
         coverage,
     }
 }
@@ -228,18 +148,9 @@ pub(super) fn fill_pixels_with(
     dark: bool,
     pixels: &mut Vec<u8>,
 ) -> Option<(u32, u32, u32, u32)> {
-    let tone = super::super::acrylic::tone::MaterialTone::new(material, dark);
+    let tone = super::super::theme::MaterialTone::new(material, dark);
     let base = material.base();
-    let strength = material.strength().unwrap_or(50);
-    let glass_alpha = f32::from(super::super::acrylic::glass_coverage(strength)) / 255.;
-    let glass_scale = super::super::acrylic::glass_optics_scale(strength);
-    let glass_optics = (glass_scale / 1.30).clamp(0.0, 1.0);
-    let glass_tint_alpha = super::super::acrylic::glass_tint_alpha(strength, dark);
-    let glass_tint = if dark {
-        [12.0, 15.0, 22.0]
-    } else {
-        [249.0, 251.0, 255.0]
-    };
+    let glass = GlassPreview::new(material.strength().unwrap_or(50), dark);
     let shade = |sample: &Sample| -> [u8; 4] {
         let [r, g, b] = sample.background;
         if sample.coverage == 0.0 {
@@ -249,11 +160,7 @@ pub(super) fn fill_pixels_with(
         let color = if let Backdrop::Solid { color, opacity } = material {
             mix(background, rgb(color), opacity)
         } else if base == Backdrop::LiquidGlass {
-            let refracted = mix(background, sample.glass.map(f32::from), glass_optics);
-            let body = mix(refracted, glass_tint, glass_tint_alpha);
-            let rim = sample.rim;
-            let highlight = if rim & 255 == 0 { 0. } else { 255. };
-            mix(body, [highlight; 3], (rim >> 24) as f32 / 255. * glass_alpha)
+            glass.shade(background, sample.glass)
         } else {
             let source = if base == Backdrop::Acrylic {
                 sample.acrylic

@@ -171,7 +171,7 @@ fn list_view_columns_render_and_share_scrolled_hit_geometry() {
         hovered.scrollbar.hovered = true;
         hovered.scrollbar.expansion = 1.0;
         let active = renderer.pixels(width, height, scale, &hovered).unwrap();
-        assert!(((bar.top * scale) as u32..((bar.top + bar.height) * scale) as u32).any(|row| {
+        assert!(((bar.track.start * scale) as u32..((bar.track.start + bar.track.length) * scale) as u32).any(|row| {
             ((bar.left * scale) as u32..((bar.left + super::super::scrollbar::Bar::WIDTH) * scale) as u32).any(|col| {
                 let at = ((row * width + col) * 4) as usize;
                 pixels[at..at + 4] != active[at..at + 4]
@@ -636,7 +636,7 @@ fn check_tab_gradient_cache(backdrop: luciddesk_core::Backdrop) {
 
 #[test]
 fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
-    use crate::pane::{acrylic::refraction::Sample, tabs};
+    use crate::pane::{theme::Sample, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, PanelText, TextShadow};
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
@@ -739,7 +739,7 @@ fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
 
 #[test]
 fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_crystal_rim() {
-    use crate::pane::{acrylic::refraction::Sample, tabs};
+    use crate::pane::{theme::Sample, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, TextShadow};
 
     let _sta = crate::pane::test_support::apartment();
@@ -1748,7 +1748,7 @@ fn animated_jump_limits_uploads_and_hits_the_presented_row() {
         assert!(renderer.viewport.visible_items.len() <= page + 1);
         let bar = Bar::for_grid(&model, grid, 600.0, 240.0).unwrap();
         let drawn = Bar::for_grid_at(&model, grid, 600.0, 240.0, visual).unwrap();
-        assert_eq!(bar.thumb_top, drawn.thumb_top);
+        assert_eq!(bar.track.thumb_start, drawn.track.thumb_start);
         for &(index, x, y) in &renderer.viewport.visible_items {
             let top = (y + dy).max(grid.content_top);
             let bottom = (y + dy + grid.cell_height).min(234.0);
@@ -2279,7 +2279,7 @@ fn auto_shadow_leaves_dark_glass_text_clean_even_without_a_wallpaper_sample() {
 
 #[test]
 fn uniform_ink_updates_chrome_and_reverts_when_the_wallpaper_disappears() {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     use luciddesk_core::{AdaptiveText, Backdrop, PanelText};
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
@@ -2300,7 +2300,7 @@ fn uniform_ink_updates_chrome_and_reverts_when_the_wallpaper_disappears() {
 
 #[test]
 fn switching_to_auto_shadow_matches_a_fresh_panel_on_static_wallpaper() {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     use luciddesk_core::{AdaptiveText, Backdrop, TextShadow};
 
     let _sta = crate::pane::test_support::apartment();
@@ -2327,7 +2327,7 @@ fn switching_to_auto_shadow_matches_a_fresh_panel_on_static_wallpaper() {
 
 #[test]
 fn live_ink_reuses_content_and_rebuilds_after_resize_or_source_loss() {
-    use crate::pane::{acrylic::refraction::Sample, composition::Surface};
+    use crate::pane::{theme::Sample, composition::Surface};
     use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Text composition regression")
@@ -2393,7 +2393,7 @@ fn gpu_shadow_tracks_ink_at_fractional_dpi() {
 }
 
 fn check_wallpaper_regions(layered: bool, shader: bool) {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     use luciddesk_core::{Backdrop, TextShadowStyle};
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
@@ -2598,7 +2598,7 @@ fn pointer_animation_keeps_its_clock_when_ink_also_changes() {
 
 #[test]
 fn ink_animation_preserves_damage_across_partial_frames_and_merges_new_samples() {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (600, 300);
@@ -2634,7 +2634,7 @@ fn ink_animation_preserves_damage_across_partial_frames_and_merges_new_samples()
 
 #[test]
 fn glass_title_uses_two_inks_without_changing_glyph_coverage() {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
@@ -2670,7 +2670,7 @@ fn glass_title_uses_two_inks_without_changing_glyph_coverage() {
 
 #[test]
 fn glass_header_buttons_follow_local_contrast_and_repaint_independently() {
-    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::theme::Sample;
     use crate::pane::layout::{HEADER_BUTTON_SIZE, HEADER_INSET};
 
     let _sta = crate::pane::test_support::apartment();
@@ -3040,7 +3040,7 @@ fn tab_animations_schedule_only_the_strip_until_the_page_changes() {
 
 #[test]
 fn tab_strip_updates_match_complete_frames_with_and_without_retained_text() {
-    use crate::pane::{acrylic::refraction::Sample, tabs::drag::Lift};
+    use crate::pane::{theme::Sample, tabs::drag::Lift};
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (731_u32, 340_u32);

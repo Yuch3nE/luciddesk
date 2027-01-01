@@ -180,7 +180,7 @@ impl Frame<'_, '_> {
     }
 
     pub(super) fn scrollbar(&self, bar: Bar) -> Result<()> {
-        let (x, y, w, h) = bar.rect(bar.left, bar.top, Bar::WIDTH, bar.height);
+        let (x, y, w, h) = bar.rect(bar.left, bar.track.start, Bar::WIDTH, bar.track.length);
         if !self.intersects(Rect::from_xywh(x, y, w, h)) {
             return Ok(());
         }
@@ -196,7 +196,7 @@ impl Frame<'_, '_> {
             Ok(())
         };
         if expansion > 0.0 {
-            fill(bar.top, bar.height, 3.0 + 4.0 * expansion, 0.06 * expansion)?;
+            fill(bar.track.start, bar.track.length, 3.0 + 4.0 * expansion, 0.06 * expansion)?;
         }
         let (rest, hover) = if self.contrast.light_text {
             (0.28, 0.56)
@@ -204,8 +204,8 @@ impl Frame<'_, '_> {
             (0.22, 0.46)
         };
         fill(
-            bar.thumb_top,
-            bar.thumb_height,
+            bar.track.thumb_start,
+            bar.track.thumb_length,
             2.5 + 2.5 * expansion,
             rest + (hover - rest) * expansion,
         )

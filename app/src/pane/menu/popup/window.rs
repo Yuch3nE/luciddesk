@@ -4,6 +4,7 @@ use super::{
     Content, HOVER_TIMER, Level, POPUP_CHECK_ACTIVATION, POPUP_FINISH_REVEAL, POPUP_OPACITY,
     POPUP_SHOW_FILE_MENU, REVEAL_TIMER, SUBMENU_AIM_TIMER, SUBMENU_SLIDE_TIMER,
 };
+use luciddesk_window::visibility::HiddenWindow;
 use crate::{
     pane::{
         composition::Surface,
@@ -14,7 +15,6 @@ use crate::{
         tooltip::Tooltip,
         window::{WindowShape, common},
     },
-    window_visibility::HiddenWindow,
 };
 use luciddesk_ui::controls::motion::ScalarMotion;
 use std::rc::Rc;

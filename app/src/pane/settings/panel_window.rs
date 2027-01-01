@@ -70,7 +70,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut native_title = title.clone();
     let (action_sender, action_receiver) = std::sync::mpsc::channel();
 
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         &title,
         (DEFAULT_WIDTH, DEFAULT_HEIGHT),
         WS_OVERLAPPEDWINDOW,
@@ -224,7 +224,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 }
                 WM_PAINT => {
                     if tab == THEME_TAB {
-                        glass_warmup.get_or_insert_with(super::acrylic::refraction::warm_for_theme_page);
+                        glass_warmup.get_or_insert_with(super::wallpaper::warm_for_theme_page);
                     } else {
                         glass_warmup = None;
                     }

@@ -60,7 +60,7 @@ const REVEAL_TIMER: usize = 0x4c5055;
 pub(super) const DEFAULT_HEIGHT: i32 = 600;
 const MIN_HEIGHT: f32 = 560.0;
 
-use crate::window_visibility::defer_show;
+use luciddesk_window::visibility::defer_show;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 
 #[derive(Clone)]

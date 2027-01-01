@@ -478,10 +478,10 @@ mod dpi_tests {
             assert_eq!(viewport.height, 400.0);
             let bar = Bar::for_grid(&model, grid, viewport.width, viewport.height).unwrap();
             let reference = Bar::for_model(&model, 600.0, 400.0).unwrap();
-            let hit = viewport.scrollbar_hit(&model, grid, bar.left + 1.0, bar.top + 1.0).unwrap();
+            let hit = viewport.scrollbar_hit(&model, grid, bar.left + 1.0, bar.track.start + 1.0).unwrap();
             assert!(!hit.horizontal);
             assert!(viewport.scrollbar_hit(&model, grid, x, y).is_none());
-            assert_eq!((bar.max, bar.page, bar.thumb_top), (reference.max, reference.page, reference.thumb_top));
+            assert_eq!((bar.max, bar.page, bar.track.thumb_start), (reference.max, reference.page, reference.track.thumb_start));
             let (x, y) = viewport.point(POINT { x: -25, y: -50 });
             assert!(x < 0.0 && y < 0.0);
         }

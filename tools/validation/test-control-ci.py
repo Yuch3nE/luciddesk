@@ -14,7 +14,7 @@ FILTERS = (
     "pane::hybrid::shortcut_retention::tests::",
     "pane::hybrid::classification::tests::",
     "pane::hybrid::organize::tests::",
-    "pane::frame_clock::tests::",
+    "pane::scrollbar::tests::",
     "pane::control::plans::tests::",
     "pane::control::folders::tests::",
     "pane::control::organize::tests::",

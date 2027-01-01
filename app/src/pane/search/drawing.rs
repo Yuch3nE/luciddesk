@@ -1,6 +1,6 @@
 //! Search input, results, and status drawing.
 use super::*;
-use crate::pane::acrylic::refraction::Sample;
+use crate::pane::theme::Sample;
 use crate::pane::{canvas, fonts, shortcut::Arrow};
 use luciddesk_ui::controls::motion::{self, ActivityMotion, Highlights};
 use windows::canvas::TextFormat;
@@ -282,7 +282,7 @@ mod tests {
         let surface = &mut drawing.surface;
         surface.material(hwnd, Backdrop::Solid { color: 0x202020, opacity: 1.0 }).unwrap();
         assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
-        let finish = crate::pane::acrylic::refraction::delayed_wallpaper(hwnd);
+        let finish = crate::pane::wallpaper::delayed_wallpaper(hwnd);
         surface.set_animations_for_test(true);
         surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
         assert!(surface.try_begin_frame(160, 120).unwrap().is_none());
@@ -963,16 +963,14 @@ impl Drawing {
                         if state.failed { accent_ink } else { &footer },
                     );
                 }
-                if has_scrollbar {
-                    let track = (h - TOP - FOOTER - 12.0).max(0.0);
-                    let thumb =
-                        (track * state.visible_rows as f32 / state.entries.len() as f32).max(24.0).min(track);
-                    let y = TOP
-                        + 6.0
-                        + (track - thumb) * state.scroll as f32
-                            / (state.entries.len() - state.visible_rows) as f32;
+                if let Some(track) = luciddesk_ui::controls::ScrollTrack::for_items(
+                    TOP + 6.0, h - TOP - FOOTER - 12.0, state.visible_rows,
+                    state.entries.len().saturating_sub(state.visible_rows), state.scroll as f32, 24.0,
+                ) {
                     target.fill_rounded_rect(
-                        &RoundedRect::uniform(Rect::from_xywh(w - 6.5, y, 3.0, thumb), 1.5),
+                        &RoundedRect::uniform(
+                            Rect::from_xywh(w - 6.5, track.thumb_start, 3.0, track.thumb_length), 1.5,
+                        ),
                         scrollbar,
                     );
                 }

@@ -212,7 +212,7 @@ pub(super) fn handle(
             };
             let s = state.borrow();
             flag.save(&s.store, !flag.get())?;
-            super::acrylic::refraction::invalidate_wallpaper();
+            super::wallpaper::invalidate_wallpaper();
             for view in &s.views {
                 super::window::common::invalidate(view.window.hwnd().cast());
             }

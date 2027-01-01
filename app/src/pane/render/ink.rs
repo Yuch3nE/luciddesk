@@ -1,7 +1,7 @@
 //! Keep only the probes for visible text and header icons. A new wallpaper frame alone is
 //! not a reason to repaint the content swap chain.
 use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas};
-use crate::pane::acrylic::refraction::{LabelInk, Sample};
+use crate::pane::theme::{LabelInk, Sample};
 use luciddesk_core::AdaptiveText;
 use luciddesk_ui::controls::motion::ScalarMotion;
 use std::collections::HashMap;

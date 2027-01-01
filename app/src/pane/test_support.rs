@@ -15,6 +15,56 @@ pub(super) fn expected_material(requested: Backdrop) -> Backdrop {
     }
 }
 
+/// Center a non-activating square window over a desktop sample point.
+#[track_caller]
+pub(super) fn show_sample_window(
+    hwnd: windows::Win32::Foundation::HWND,
+    [x, y]: [i32; 2],
+    side: i32,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    };
+    let moved = unsafe {
+        SetWindowPos(
+            hwnd.0,
+            HWND_TOPMOST,
+            x - side / 2,
+            y - side / 2,
+            side,
+            side,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    };
+    assert_ne!(moved, 0);
+}
+
+/// Sample the composed desktop only after verifying the expected window is visible.
+#[track_caller]
+pub(super) fn composed_rgb(hwnd: windows::Win32::Foundation::HWND, [x, y]: [i32; 2]) -> [u8; 3] {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::WindowsAndMessaging::WindowFromPoint,
+    };
+    windows_window::pump();
+    unsafe {
+        windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+        assert_eq!(
+            WindowFromPoint(POINT { x, y }),
+            hwnd.0,
+            "sample window is occluded"
+        );
+        let screen = GetDC(std::ptr::null_mut());
+        assert!(!screen.is_null());
+        let pixel = GetPixel(screen, x, y);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        assert_ne!(pixel, 0xffff_ffff);
+        let [red, green, blue, _] = pixel.to_le_bytes();
+        [red, green, blue]
+    }
+}
+
 /// Center of the visible ink in a region of a transparent BGRA readback.
 #[track_caller]
 pub(super) fn ink_center(
@@ -111,6 +161,40 @@ pub(super) fn assert_editor_stable(edit: windows_sys::Win32::Foundation::HWND, u
         assert!(messages.is_empty(), "unexpected editor messages: {messages:#x?}");
         assert_eq!(SendMessageW(edit, EM_GETSEL, 0, 0), selection);
     }
+}
+
+/// Locate a picker on this test thread even if another app has the foreground.
+/// A tooltip cannot activate and an old popup is disabled during its closing fade.
+pub(super) fn interactive_popup(
+    owner: windows_sys::Win32::Foundation::HWND,
+) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        System::Threading::GetCurrentThreadId,
+        UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
+    };
+    struct Search {
+        owner: HWND,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn examine(window: HWND, data: isize) -> i32 {
+        unsafe {
+            let search = &mut *(data as *mut Search);
+            if GetWindow(window, GW_OWNER) == search.owner
+                && IsWindowVisible(window) != 0
+                && IsWindowEnabled(window) != 0
+                && GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE.cast_signed() as isize == 0
+            {
+                search.found = Some(window);
+                return 0;
+            }
+        }
+        1
+    }
+    let mut search = Search { owner, found: None };
+    // EnumThreadWindows visits the current queue synchronously.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(examine), &raw mut search as isize); }
+    search.found
 }
 
 pub(super) fn wait_until_revealed(hwnd: windows_sys::Win32::Foundation::HWND) {

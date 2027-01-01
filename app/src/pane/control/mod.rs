@@ -487,7 +487,7 @@ fn start_at(
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, _, lp| {
-            if unsafe { crate::window_visibility::defer_show(msg, lp, false) } {
+            if unsafe { luciddesk_window::visibility::defer_show(msg, lp, false) } {
                 return Some(0);
             }
             if msg == WM_DESTROY {

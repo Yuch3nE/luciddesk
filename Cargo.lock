@@ -320,7 +320,6 @@ dependencies = [
  "toml_edit",
  "windows-animation",
  "windows-canvas",
- "windows-collections 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
  "windows-pickers",
@@ -466,6 +465,7 @@ dependencies = [
 name = "luciddesk-ui"
 version = "0.35.0"
 dependencies = [
+ "hashlink",
  "luciddesk-core",
  "luciddesk-diagnostics",
  "luciddesk-winapi",
@@ -504,9 +504,11 @@ dependencies = [
  "luciddesk-core",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
+ "windows-collections 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
  "windows-version",
+ "windows-window",
 ]
 
 [[package]]

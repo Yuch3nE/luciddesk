@@ -559,7 +559,7 @@ where
             }
             let refract = super::interface_flags::refract_wallpaper();
             if refract || visible_surface.is_some_and(|s| s.auto_ink || s.protect_text) {
-                use super::acrylic::refraction::{FRAME, WATCH};
+                use super::wallpaper::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (message == FRAME || (message == WM_TIMER && wparam == WATCH));
                 // The runtime refreshes the shared wallpaper once for all panes.
@@ -1296,7 +1296,7 @@ where
                                 m.scroll = m.visual_scroll().round().min(bar.max as f32) as usize;
                             }
                             if dragging {
-                                scrollbar_drag = Some((bar.horizontal, y - bar.thumb_top));
+                                scrollbar_drag = Some((bar.horizontal, y - bar.track.thumb_start));
                             } else {
                                 if bar.horizontal { m.scroll_x = bar.page_to(m.scroll_x as usize, y) as f32; }
                                 else { m.scroll = bar.page_to(m.scroll, y); }
@@ -1845,7 +1845,7 @@ where
         .create()
         .map_err(|e| e.to_string())?;
     let hwnd = window.hwnd().cast();
-    unsafe { crate::window_visibility::prepare_canvas(hwnd); }
+    unsafe { luciddesk_window::visibility::prepare_canvas(hwnd); }
     crate::app_icon::apply(hwnd)?;
     let s = scale(hwnd);
     unsafe {

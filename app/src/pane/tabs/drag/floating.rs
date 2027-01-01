@@ -47,7 +47,7 @@ impl Pane {
                     | WS_EX_TOPMOST,
             )
             .on_message(move |_, msg, _, lp| {
-                if unsafe { crate::window_visibility::defer_show(msg, lp, prepared.get()) } {
+                if unsafe { luciddesk_window::visibility::defer_show(msg, lp, prepared.get()) } {
                     return Some(0);
                 }
                 match msg {

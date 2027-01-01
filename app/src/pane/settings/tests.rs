@@ -154,7 +154,7 @@ fn glass_settings_cold_open() {
         let expected = if windows_before_11() {
             44
         } else {
-            let veil = luciddesk_window::composition::materials::window_glass_veil(true);
+            let veil = luciddesk_window::materials::glass::window_glass_veil(true);
             let alpha = u16::from(veil.A);
             ((u16::from(veil.R) * alpha + u16::from(BACKGROUND) * (255 - alpha) + 127) / 255) as u8
         };
@@ -646,8 +646,7 @@ fn diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options() {
     assert!(!controls[1].enabled);
 }
 
-// Pick from the owned popup on this UI thread. GetForegroundWindow can point at a
-// different desktop, and the previous popup may still be animating out.
+// Drive the live picker through its HWND, including when the test runs in the background.
 fn drive_dropdown(
     hwnd: windows_sys::Win32::Foundation::HWND,
     keys: Vec<u16>,
@@ -661,7 +660,7 @@ fn drive_dropdown(
         .size(1, 1)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |_, message, _, lp| {
-            if unsafe { crate::window_visibility::defer_show(message, lp, false) } || message == WM_DESTROY {
+            if unsafe { luciddesk_window::visibility::defer_show(message, lp, false) } || message == WM_DESTROY {
                 return Some(0);
             }
             if message != WM_TIMER { return None; }
@@ -672,14 +671,14 @@ fn drive_dropdown(
                 return Some(0);
             }
             if observed.get() { return None; }
-            unsafe {
-                let popup = GetActiveWindow();
-                if !popup.is_null() && GetWindow(popup, GW_OWNER) == hwnd && IsWindowVisible(popup) != 0 {
-                    for &key in &keys {
-                        PostMessageW(popup, WM_KEYDOWN, usize::from(key), 0);
-                    }
-                    observed.set(true);
-                }
+            if controls::has_dropdown(hwnd)
+                && let Some(popup) = crate::pane::test_support::interactive_popup(hwnd)
+                && unsafe { GetActiveWindow() } == popup
+            {
+                let posted = keys.iter().all(|&key| unsafe {
+                    PostMessageW(popup, WM_KEYDOWN, usize::from(key), 0) != 0
+                });
+                observed.set(posted);
             }
             Some(0)
         })
@@ -694,7 +693,8 @@ fn drive_dropdown(
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     unsafe { KillTimer(driver.hwnd().cast(), 1); }
-    assert!(completed.get() && !controls::has_dropdown(hwnd), "dropdown did not open and close");
+    assert!(completed.get(), "the active dropdown did not receive test input before timeout");
+    assert!(!controls::has_dropdown(hwnd), "dropdown did not close after input");
 }
 
 #[test]
@@ -978,11 +978,23 @@ fn minimized_settings_defer_layout_until_restore() {
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     crate::pane::test_support::wait_until_revealed(hwnd);
     let send = |msg, wp| unsafe { SendMessageW(hwnd, msg, wp, 0) };
-    for page in [16, 6] {
+    for page in [16, 6, 11] {
         send(SELECT_TEST_PAGE, page);
         send(WM_PAINT, 0);
+        let editor = unsafe { GetPropW(hwnd, windows_sys::w!("LucidDesk.FontSearch")) };
+        if page == 11 {
+            assert_ne!(unsafe { IsWindowVisible(editor) }, 0, "font editor must start visible");
+            unsafe {
+                SetFocus(editor);
+                SetWindowTextW(editor, windows_sys::w!("Segoe"));
+            }
+            assert_eq!(unsafe { GetFocus() }, editor);
+        }
         unsafe { ShowWindow(hwnd, SW_MINIMIZE); }
         assert_ne!(unsafe { IsIconic(hwnd) }, 0);
+        if page == 11 {
+            assert_eq!(unsafe { IsWindowVisible(editor) }, 0, "font editor must hide with settings");
+        }
         let reads = send(INSPECT_SNAPSHOT_READS, 0);
         send(REFRESH_SNAPSHOT, 0);
         send(WM_PAINT, 0);
@@ -992,6 +1004,10 @@ fn minimized_settings_defer_layout_until_restore() {
         assert_eq!(unsafe { IsIconic(hwnd) }, 0);
         assert_eq!(send(INSPECT_PAGE, 0), isize::try_from(page).unwrap());
         assert!(send(INSPECT_SNAPSHOT_READS, 0) > reads);
+        if page == 11 {
+            assert_ne!(unsafe { IsWindowVisible(editor) }, 0, "font editor must return on restore");
+            assert_eq!(luciddesk_ui::native_edit::text(editor), "Segoe");
+        }
     }
     send(WM_CLOSE, 0);
 }
@@ -3069,6 +3085,9 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    // Initial reveal activates the settings window. Its timer must finish before
+    // a synthetic click can open a picker and transfer keyboard focus to it.
+    crate::pane::test_support::wait_until_revealed(hwnd);
     let point =
         |page, predicate: fn(&Action) -> bool, fraction| control_position(&state, hwnd, page, predicate, fraction);
     let alternate = if windows_before_11() { BackdropKind::LiquidGlass } else { BackdropKind::Mica };
@@ -3664,10 +3683,10 @@ fn native_font_search_tracks_window_and_handles_clear_and_page_leave() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
     unsafe {
         assert!(windows_sys::Win32::UI::Input::Ime::ImmGetContext(hwnd).is_null(),
             "non-text settings canvas must not activate an IME");
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let mut bounds = RECT::default();
         GetClientRect(hwnd, &raw mut bounds);
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
@@ -3753,8 +3772,9 @@ fn native_font_search_tracks_window_and_handles_clear_and_page_leave() {
             "clear button must clear the native editor"
         );
         ShowWindow(hwnd, SW_MINIMIZE);
-        assert_eq!(IsWindowVisible(editor), 0);
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        assert_ne!(IsIconic(hwnd), 0, "settings did not minimize");
+        assert_eq!(IsWindowVisible(editor), 0, "font editor stayed visible while minimized");
+        ShowWindow(hwnd, SW_RESTORE);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         assert_ne!(IsWindowVisible(editor), 0);
         let mut before = RECT::default();

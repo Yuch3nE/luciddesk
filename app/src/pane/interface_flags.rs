@@ -460,7 +460,7 @@ mod event_tests {
 
     #[test]
     fn immersive_menu_requires_explicit_opt_in_and_survives_reload() {
-        use crate::pane::{acrylic::FloatingGlass, menu::FlyoutMaterial};
+        use crate::pane::{backdrop::FloatingGlass, menu::FlyoutMaterial};
         use luciddesk_core::Backdrop;
         struct Restore(bool);
         impl Drop for Restore {
@@ -636,7 +636,7 @@ mod title_emoji_tests {
             canvas::draw(&surface.target, 1.0, |frame| {
                 frame.clear(ColorF::default());
                 let brush = frame.create_solid_brush(ColorF::WHITE)?;
-                frame.draw_color_layout(&prepared, 0.0, 0.0, &brush);
+                frame.draw_color_layout(&prepared, 0.0, 0.0, &brush, FLAG.get());
                 Ok(())
             })
             .unwrap();

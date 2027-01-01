@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 impl Surface {
     pub(in crate::pane) fn fail_next_material_for_test(&mut self) {
         self.material = None;
-        self.acrylic.as_ref().unwrap().fail_material_once.set(true);
+        self.backdrop_host.as_ref().unwrap().fail_material_once.set(true);
     }
 
     pub(in crate::pane) fn defer_frame_for_test(&self, duration: std::time::Duration) {
@@ -28,7 +28,7 @@ impl Surface {
         }
         self.resize(width, height)?;
         unsafe {
-            let buffer: ID3D11Texture2D = self.target.swap.GetBuffer(0)?;
+            let buffer: ID3D11Texture2D = self.target.swap().GetBuffer(0)?;
             self.immediate_context()?.UpdateSubresource(
                 &buffer,
                 0,
@@ -47,40 +47,7 @@ impl Surface {
 
     /// Read buffer zero before `Present` rotates the swap chain.
     pub fn readback(&self) -> Result<Vec<u8>> {
-        Self::read_swap(&self.immediate_context()?, &self.target.swap)
-    }
-
-    pub(in crate::pane) fn read_swap(
-        context: &ID3D11DeviceContext,
-        swap: &IDXGISwapChain1,
-    ) -> Result<Vec<u8>> {
-        unsafe {
-            let source: ID3D11Texture2D = swap.GetBuffer(0)?;
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            source.GetDesc(&raw mut desc);
-            desc.Usage = D3D11_USAGE_STAGING;
-            desc.BindFlags = 0;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-            desc.MiscFlags = 0;
-            let mut staging = None;
-            context
-                .GetDevice()?
-                .CreateTexture2D(&raw const desc, None, Some(&raw mut staging))?;
-            let staging = staging.unwrap();
-            context.CopyResource(&staging, &source);
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))?;
-            let mut pixels = vec![0; (desc.Width * desc.Height * 4) as usize];
-            for y in 0..desc.Height as usize {
-                let row = std::slice::from_raw_parts(
-                    mapped.pData.cast::<u8>().add(y * mapped.RowPitch as usize),
-                    desc.Width as usize * 4,
-                );
-                pixels[y * row.len()..(y + 1) * row.len()].copy_from_slice(row);
-            }
-            context.Unmap(&staging, 0);
-            Ok(pixels)
-        }
+        luciddesk_window::composition::read_swap_bgra(self.target.swap())
     }
 }
 
@@ -109,7 +76,7 @@ fn solid_transient_policy_keeps_themed_backdrops_opaque() {
             surface.material(hwnd, material).unwrap();
             assert!(!surface.has_host_backdrop());
             surface
-                .acrylic
+                .backdrop_host
                 .as_ref()
                 .unwrap()
                 .assert_solid_color(color, 1.0);
@@ -119,7 +86,7 @@ fn solid_transient_policy_keeps_themed_backdrops_opaque() {
 
 #[test]
 fn split_settings_and_menu_trees_attach_floating_glass_on_first_material() {
-    use super::super::acrylic::FloatingGlass;
+    use super::super::backdrop::FloatingGlass;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     if downlevel_transient_windows() {
         return;
@@ -149,10 +116,10 @@ fn split_settings_and_menu_trees_attach_floating_glass_on_first_material() {
         }
         surface.floating_glass = Some(role);
         surface.rounded_backdrop = Some(hwnd);
-        assert!(surface.acrylic.is_none());
+        assert!(surface.backdrop_host.is_none());
         surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
         assert!(surface.has_host_backdrop());
-        assert_eq!(surface.acrylic.as_ref().unwrap().floating_glass, Some(role));
+        assert_eq!(surface.backdrop_host.as_ref().unwrap().floating_glass, Some(role));
     }
 }
 
@@ -178,7 +145,7 @@ fn failed_material_is_not_cached_and_same_request_can_recover() {
     };
     surface.material(hwnd, old).unwrap();
     surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .fail_material_once
@@ -193,7 +160,7 @@ fn failed_material_is_not_cached_and_same_request_can_recover() {
     assert_eq!(surface.material, Some(next));
     assert!(surface.native);
     surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .assert_solid_color(0x654321, 1.0);
@@ -240,18 +207,18 @@ fn system_policy_changes_invalidate_cached_material_and_restore_effects() {
         surface.theme(hwnd, dark);
         for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
             surface
-                .acrylic
+                .backdrop_host
                 .as_ref()
                 .unwrap()
                 .set_effects_enabled_for_test(true);
             surface.material(hwnd, material).unwrap();
             surface
-                .acrylic
+                .backdrop_host
                 .as_ref()
                 .unwrap()
                 .set_effects_enabled_for_test(false);
             surface.material(hwnd, material).unwrap();
-            let acrylic = surface.acrylic.as_ref().unwrap();
+            let backdrop_host = surface.backdrop_host.as_ref().unwrap();
             let color = match (material, dark) {
                 (Backdrop::Acrylic, true) => 0x2c2c2c,
                 (Backdrop::Acrylic, false) => 0xf9f9f9,
@@ -259,11 +226,11 @@ fn system_policy_changes_invalidate_cached_material_and_restore_effects() {
                 (_, true) => 0x202020,
                 (_, false) => 0xf3f3f3,
             };
-            acrylic.assert_solid_color(color, 1.0);
-            acrylic.assert_content_visible(false);
-            acrylic.set_effects_enabled_for_test(true);
+            backdrop_host.assert_solid_color(color, 1.0);
+            backdrop_host.assert_content_visible(false);
+            backdrop_host.set_effects_enabled_for_test(true);
             surface.material(hwnd, material).unwrap();
-            surface.acrylic.as_ref().unwrap().assert_material_effect();
+            surface.backdrop_host.as_ref().unwrap().assert_material_effect();
             assert_eq!(
                 surface.material,
                 Some(material),
@@ -317,7 +284,7 @@ fn pane_shadow_switches_system_corners_and_restores_custom_clipping() {
         surface.set_pane_shadow(enabled).unwrap();
         surface.resize(240, 160).unwrap();
         let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
-        surface.acrylic.as_ref().unwrap().assert_rounded_clip(
+        surface.backdrop_host.as_ref().unwrap().assert_rounded_clip(
             240,
             160,
             if enabled { 0.0 } else { 24.0 * scale },
@@ -400,7 +367,7 @@ fn pane_shadow_switches_system_corners_and_restores_custom_clipping() {
                     let expected = crate::pane::test_support::expected_material(material);
                     assert_eq!(surface.material, Some(material));
                     assert_eq!(surface.ink_material(), Some(expected));
-                    surface.acrylic.as_ref().unwrap().assert_material_colors(expected, dark);
+                    surface.backdrop_host.as_ref().unwrap().assert_material_colors(expected, dark);
                 }
             }
             for opacity in [0.0, 0.5, 1.0] {
@@ -414,7 +381,7 @@ fn pane_shadow_switches_system_corners_and_restores_custom_clipping() {
                     )
                     .unwrap();
                 surface
-                    .acrylic
+                    .backdrop_host
                     .as_ref()
                     .unwrap()
                     .assert_solid_color(0x123456, opacity);
@@ -495,7 +462,7 @@ fn wallpaper_ink_respects_panel_text_and_backing() {
             assert!(surface.protect_text && surface.ink_source.is_some());
         }
     }
-    // A topmost acrylic panel can overlap an unrelated application.
+    // A topmost backdrop_host panel can overlap an unrelated application.
     unsafe { SetWindowPos(hwnd.0, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     model.borrow_mut().backdrop = Backdrop::Acrylic.with_strength(0);
     surface.apply_pane(hwnd, &model).unwrap();
@@ -530,12 +497,12 @@ fn pane_surface_uses_requested_composition_tree() {
     assert!(surface.native);
     surface.opacity(0.75).unwrap();
     assert_eq!(
-        surface.acrylic.as_ref().unwrap().opacity_value().unwrap(),
+        surface.backdrop_host.as_ref().unwrap().opacity_value().unwrap(),
         0.75
     );
     if !luciddesk_window::composition::windows_before_11() {
         surface
-            .acrylic
+            .backdrop_host
             .as_ref()
             .unwrap()
             .assert_content_visible(true);
@@ -566,9 +533,9 @@ fn flyout_material_and_content_share_the_rounded_clip() {
     ] {
         surface.material(hwnd, material).unwrap();
         surface.resize(240, 160).unwrap();
-        let acrylic = surface.acrylic.as_ref().unwrap();
-        acrylic.assert_content_visible(true);
-        acrylic.assert_rounded_clip(240, 160, super::super::menu::CORNER_RADIUS * scale);
+        let backdrop_host = surface.backdrop_host.as_ref().unwrap();
+        backdrop_host.assert_content_visible(true);
+        backdrop_host.assert_rounded_clip(240, 160, super::super::menu::CORNER_RADIUS * scale);
         if surface.disable_live_backdrop {
             assert!(
                 !surface.has_host_backdrop(),
@@ -582,7 +549,7 @@ fn flyout_material_and_content_share_the_rounded_clip() {
         }
         for opacity in [0.0, 0.5, 1.0] {
             surface.opacity(opacity).unwrap();
-            assert_eq!(acrylic.opacity_value().unwrap(), opacity);
+            assert_eq!(backdrop_host.opacity_value().unwrap(), opacity);
         }
     }
 }
@@ -605,7 +572,7 @@ fn win11_root_menu_starts_opaque_and_dismisses_with_its_shadow() {
     surface.material(hwnd, Backdrop::Acrylic).unwrap();
     surface.resize(330, 240).unwrap();
     surface.show_file_menu_shadow().unwrap();
-    let tree = surface.acrylic.as_ref().unwrap();
+    let tree = surface.backdrop_host.as_ref().unwrap();
     assert_eq!(tree.menu_shadow_opacity(), Some(1.0));
     assert_eq!(
         surface.pane_corner_radius,
@@ -665,7 +632,7 @@ fn file_menu_shadow_passes_input_to_other_threads() {
     let y = (area.top + area.bottom) / 2;
     let check = |surface: &Surface| {
         let shadow = surface
-            .acrylic
+            .backdrop_host
             .as_ref()
             .unwrap()
             .menu_shadow_window()
@@ -726,12 +693,12 @@ fn interrupted_file_submenu_slide_keeps_its_composited_shadow() {
     surface.resize(180, 90).unwrap();
     assert!(surface.slide_file_menu(-45, std::time::Duration::from_millis(258)));
     surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .assert_file_menu_clip(180, 90, 1.5);
     let shadow = surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .menu_shadow_window()
@@ -749,7 +716,7 @@ fn interrupted_file_submenu_slide_keeps_its_composited_shadow() {
     surface.finish_file_menu_slide().unwrap();
     surface.resize(180, 90).unwrap();
     surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .assert_file_menu_clip(180, 90, 1.5);
@@ -759,12 +726,12 @@ fn interrupted_file_submenu_slide_keeps_its_composited_shadow() {
     );
     assert_eq!(surface.current_opacity(), 1.0);
     surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .assert_content_visible(true);
     assert_eq!(
-        surface.acrylic.as_ref().unwrap().menu_shadow_window(),
+        surface.backdrop_host.as_ref().unwrap().menu_shadow_window(),
         Some(shadow)
     );
     drop(surface);
@@ -790,7 +757,7 @@ fn closing_an_upward_submenu_during_slide_releases_the_shadow() {
     surface.resize(180, 90).unwrap();
     assert!(surface.slide_file_menu(45, std::time::Duration::from_millis(258)));
     let shadow = surface
-        .acrylic
+        .backdrop_host
         .as_ref()
         .unwrap()
         .menu_shadow_window()
@@ -863,16 +830,16 @@ fn menu_fades_with_custom_corners_and_no_system_shadow() {
         assert_eq!(surface.current_opacity(), initial_opacity);
         surface.material(hwnd, Backdrop::Acrylic).unwrap();
         surface.resize(180, 90).unwrap();
-        let acrylic = surface.acrylic.as_ref().unwrap();
+        let backdrop_host = surface.backdrop_host.as_ref().unwrap();
         let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) };
-        acrylic.assert_rounded_clip(
+        backdrop_host.assert_rounded_clip(
             180,
             90,
             super::super::menu::CORNER_RADIUS * (dpi as f32 / 96.0),
         );
         for opacity in [1.0, 0.5, 0.0] {
             surface.opacity(opacity).unwrap();
-            assert_eq!(acrylic.opacity_value().unwrap(), opacity);
+            assert_eq!(backdrop_host.opacity_value().unwrap(), opacity);
             let mut native_rendering = 1i32;
             unsafe {
                 DwmGetWindowAttribute(
@@ -927,24 +894,24 @@ pub(crate) fn settings_content_survives_material_changes_and_resize() {
                 .try_begin_settings_frame(width, height, radius, scale)
                 .unwrap()
                 .unwrap();
-            surface.acrylic.as_ref().unwrap().assert_rounded_clip(
+            surface.backdrop_host.as_ref().unwrap().assert_rounded_clip(
                 width,
                 height,
                 radius.unwrap_or(0.0) * scale,
             );
         };
         let verify_material = |surface: &Surface, material, dark| {
-            let acrylic = surface.acrylic.as_ref().unwrap();
+            let backdrop_host = surface.backdrop_host.as_ref().unwrap();
             if surface.disable_live_backdrop {
                 assert!(
                     !surface.has_host_backdrop(),
                     "settings using the solid fallback must not change the host accent"
                 );
-                let channel = super::super::theme::mica_fallback_channel(material, dark)
+                let channel = luciddesk_window::materials::mica_fallback_channel(material, dark)
                     .unwrap_or(if dark { 44 } else { 249 });
-                acrylic.assert_solid_color(u32::from(channel) * 0x010101, 1.0);
+                backdrop_host.assert_solid_color(u32::from(channel) * 0x01_01_01, 1.0);
             } else {
-                acrylic.assert_material_colors(material, dark);
+                backdrop_host.assert_material_colors(material, dark);
                 if material.base() == Backdrop::Acrylic {
                     assert!(
                         surface.has_host_backdrop(),
@@ -981,7 +948,7 @@ pub(crate) fn settings_content_survives_material_changes_and_resize() {
                 !matches!(material, Backdrop::Translucent { .. })
             );
             surface
-                .acrylic
+                .backdrop_host
                 .as_ref()
                 .unwrap()
                 .assert_content_visible(false);
@@ -993,7 +960,7 @@ pub(crate) fn settings_content_survives_material_changes_and_resize() {
             }
             if let Backdrop::Solid { color, opacity } = material {
                 surface
-                    .acrylic
+                    .backdrop_host
                     .as_ref()
                     .unwrap()
                     .assert_solid_color(color, opacity);
@@ -1008,7 +975,7 @@ pub(crate) fn settings_content_survives_material_changes_and_resize() {
                     surface.material(hwnd, tuned).unwrap();
                     verify_material(&surface, tuned, dark);
                     surface
-                        .acrylic
+                        .backdrop_host
                         .as_ref()
                         .unwrap()
                         .assert_content_visible(false);
@@ -1120,12 +1087,12 @@ fn fade_applies_to_native_material_and_finishes_after_a_delayed_tick() {
         // Material attachment and the first content upload must not expose
         // an opaque frame before the fade gets its first sample.
         assert_eq!(
-            surface.acrylic.as_ref().unwrap().opacity_value().unwrap(),
+            surface.backdrop_host.as_ref().unwrap().opacity_value().unwrap(),
             0.0
         );
         surface.present(240, 160, &[255; 240 * 160 * 4]).unwrap();
         assert_eq!(
-            surface.acrylic.as_ref().unwrap().opacity_value().unwrap(),
+            surface.backdrop_host.as_ref().unwrap().opacity_value().unwrap(),
             0.0
         );
         let fade =
@@ -1135,7 +1102,7 @@ fn fade_applies_to_native_material_and_finishes_after_a_delayed_tick() {
                 .sample(std::time::Duration::from_millis(millis))
                 .unwrap();
             surface.opacity(opacity).unwrap();
-            let material = surface.acrylic.as_ref().unwrap().opacity_value().unwrap();
+            let material = surface.backdrop_host.as_ref().unwrap().opacity_value().unwrap();
             assert!((material - expected).abs() < 0.001);
         }
     }

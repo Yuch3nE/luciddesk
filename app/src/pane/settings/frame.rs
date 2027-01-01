@@ -49,7 +49,7 @@ pub(super) fn install_settings_frame(hwnd: HWND) -> Result<(), String> {
         ) == 0 {
             return Err(crate::i18n::text("ui-could-not-initialize-settings-window-frame").into());
         }
-        crate::window_visibility::prepare_canvas(hwnd);
+        luciddesk_window::visibility::prepare_canvas(hwnd);
     }
     Ok(())
 }

@@ -124,7 +124,7 @@ fn light_text_roles_remain_distinct_on_cards_and_on_glass_over_black() {
     use crate::control_style::{Palette, contrast_ratio};
 
     let palette = Palette::defaults(false);
-    let veil = luciddesk_window::composition::materials::window_glass_veil(false);
+    let veil = luciddesk_window::materials::glass::window_glass_veil(false);
     let channel = |v: u8| (u32::from(v) * u32::from(veil.A) + 127) / 255;
     let glass = channel(veil.R) << 16 | channel(veil.G) << 8 | channel(veil.B);
     for bg in [glass, palette.page_background, palette.card, palette.flyout] {

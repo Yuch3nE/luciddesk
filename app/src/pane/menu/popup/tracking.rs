@@ -5,12 +5,12 @@ use super::{
     POPUP_OPACITY, POPUP_SHOW_FILE_MENU, PendingChild, REVEAL_TIMER, SUBMENU_AIM_MS,
     SUBMENU_AIM_TIMER, SUBMENU_SLIDE_TIMER, dismiss_popup, show_level,
 };
+use luciddesk_window::visibility::HiddenWindow;
 use crate::{
     pane::{
         menu::{Placement, Submenu, approaching_child, is_toggle_press},
         window::common,
     },
-    window_visibility::HiddenWindow,
 };
 use std::{cell::Cell, ptr::null_mut, rc::Rc, time::Instant};
 use windows_sys::Win32::{
@@ -124,7 +124,7 @@ pub(super) fn track(level: &Rc<Level>, window: HiddenWindow, submenu: Option<Sub
 fn prepare(hwnd: HWND, level: &Level) {
     unsafe {
         if level.parent_row.is_none() {
-            crate::window_visibility::prepare_canvas(hwnd);
+            luciddesk_window::visibility::prepare_canvas(hwnd);
         } else {
             ImmAssociateContextEx(hwnd, null_mut(), 0);
         }

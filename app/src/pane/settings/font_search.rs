@@ -169,6 +169,12 @@ impl Default for Editor {
     }
 }
 impl Editor {
+    pub(super) fn set_visible(&self, visible: bool) {
+        if !self.hwnd.is_null() && visible != (unsafe { IsWindowVisible(self.hwnd) } != 0) {
+            unsafe { ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
+        }
+    }
+
     pub fn sync(
         &mut self,
         hwnd: windows_sys::Win32::Foundation::HWND,
@@ -242,14 +248,10 @@ impl Editor {
                             .viewport
                             .as_ref()
                             .is_none_or(|v| r.top >= v.top && r.bottom <= v.bottom));
-                if visible != (IsWindowVisible(self.hwnd) != 0) {
-                    ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
-                }
+                self.set_visible(visible);
             }
-        } else if !self.hwnd.is_null() && unsafe { IsWindowVisible(self.hwnd) } != 0 {
-            unsafe {
-                ShowWindow(self.hwnd, SW_HIDE);
-            }
+        } else {
+            self.set_visible(false);
         }
         true
     }

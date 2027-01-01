@@ -433,7 +433,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
-            if unsafe { crate::window_visibility::defer_show(msg, lp, false) } {
+            if unsafe { luciddesk_window::visibility::defer_show(msg, lp, false) } {
                 return Some(0);
             }
             if wallpaper(raw.cast(), msg, wp) {

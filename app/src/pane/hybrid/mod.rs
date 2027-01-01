@@ -429,7 +429,7 @@ pub(super) fn start_connection(
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |_, message, wparam, lparam| {
-            if unsafe { crate::window_visibility::defer_show(message, lparam, false) } {
+            if unsafe { luciddesk_window::visibility::defer_show(message, lparam, false) } {
                 return Some(0);
             }
             if message == WM_DESTROY {

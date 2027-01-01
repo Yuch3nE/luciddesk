@@ -49,7 +49,7 @@ mod window;
 // Rendering and shared visual resources.
 mod render;
 pub(crate) use diagnostics::render_trace;
-mod acrylic;
+mod backdrop;
 mod animation;
 mod frame_clock;
 mod assets;
@@ -66,6 +66,7 @@ mod shell_menu;
 mod shortcut;
 pub(crate) use shell_menu::run_menu_host;
 mod theme;
+mod wallpaper;
 
 pub(crate) mod menu;
 mod menu_idle;
@@ -150,8 +151,8 @@ struct PaneApp {
     folder_images: folder::ImageCache,
     folder_entry_mode: std::cell::Cell<Option<(u64, folder::EntryMode)>>,
     tab_models: HashMap<PanelId, GroupModel>,
-    settings: Option<crate::window_visibility::HiddenWindow>,
-    panel_settings: Option<(PanelId, crate::window_visibility::HiddenWindow)>,
+    settings: Option<luciddesk_window::visibility::HiddenWindow>,
+    panel_settings: Option<(PanelId, luciddesk_window::visibility::HiddenWindow)>,
     startup: crate::startup::Service,
     organizer: Option<windows_window::Window>,
     // Desktop membership is suspended while Explorer/its compatible Hook is unavailable.

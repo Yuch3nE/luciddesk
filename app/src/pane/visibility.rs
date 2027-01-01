@@ -13,9 +13,7 @@ pub(super) const CLOSED: u32 = WM_APP + 197;
 const TIMER: usize = 0x4c5056;
 const CLOSE_STATE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.CloseAnimation");
 
-pub(super) fn drawable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
-}
+pub(super) use luciddesk_window::visibility::drawable;
 
 pub(super) fn from_message(hwnd: HWND, msg: u32, wp: usize) -> Option<bool> {
     match msg {

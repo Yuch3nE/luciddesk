@@ -1,7 +1,7 @@
 //! Notification-area entry, owned by the same UI thread as the panes.
 use luciddesk_ui::control_style as icon;
 use crate::app_icon::Icon;
-use crate::window_visibility::HiddenWindow;
+use luciddesk_window::visibility::HiddenWindow;
 use std::{ptr::null_mut, rc::Rc};
 use windows_sys::Win32::{
     Foundation::HWND,

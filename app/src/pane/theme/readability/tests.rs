@@ -1,5 +1,5 @@
 use super::*;
-use crate::pane::acrylic::{refraction::Sample, tone::MaterialTone};
+use crate::pane::theme::{Sample, MaterialTone};
 use crate::pane::theme::{ProtectionScrim, panel_contrast};
 use luciddesk_core::{Backdrop, PanelText};
 
@@ -60,7 +60,7 @@ fn both_themes_all_strengths_and_solid_opacities_meet_contrast_on_uniform_wallpa
                 for (row, line) in grid.as_chunks::<7>().0.iter().enumerate() {
                     let bg = line[3];
                     let y = 256. * (row as f32 + 0.5) / 5.;
-                    let crate::pane::acrylic::refraction::LabelInk { light, min_alpha: alpha, .. } =
+                    let crate::pane::theme::LabelInk { light, min_alpha: alpha, .. } =
                         sample.label([20., y, 80., 0.], Some(dark), true, None, true);
                     let cr = ratio(bg, light, alpha);
                     assert!(

@@ -295,7 +295,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
         {
             return Err(std::io::Error::last_os_error().to_string());
         }
-        crate::window_visibility::prepare_canvas(hwnd);
+        luciddesk_window::visibility::prepare_canvas(hwnd);
     }
     center_settings(hwnd, screen, (DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32));
     state.borrow_mut().organizer = Some(window);

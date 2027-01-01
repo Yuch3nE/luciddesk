@@ -82,7 +82,7 @@ pub struct Renderer {
     text_scene: Option<text_layer::Scene>,
     tab_page: tabview::PageEnter,
     pub(super) frame_light: Option<bool>,
-    protection_sample: Option<super::acrylic::refraction::Sample>,
+    protection_sample: Option<super::theme::Sample>,
     protection: super::theme::ProtectionScrim,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
     pub(super) item_menu_active: bool,

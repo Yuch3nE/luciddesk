@@ -1,11 +1,19 @@
-//! Shared Windows.UI.Composition runtime and supersampled rounded masking.
+//! Shared graphics devices, swap chains, offscreen targets, composition layers and masking.
+use crate::materials::MaterialResources;
 mod device;
+mod layer;
+mod target;
+pub use layer::Layer;
+pub use target::{Offscreen, SwapTarget, bitmap_properties};
+mod readback;
+mod tree;
+pub use tree::VisualTree;
+pub use readback::{BgraReadback, MappedRows, read_swap_bgra};
 pub use device::{
     AdapterChoice, GpuDevice, GraphicsStatus, adapter_choices, configure_graphics, gpu_device,
     gpu_device_with_fallback_log, graphics_status,
 };
 
-pub mod materials;
 pub mod host;
 
 use std::{
@@ -42,7 +50,7 @@ use windows::{
 use windows_numerics::Vector2;
 
 struct CompositorRuntime {
-    compositor: Compositor,
+    materials: Rc<MaterialResources>,
     _queue: DispatcherQueueController,
 }
 
@@ -91,10 +99,13 @@ impl Drop for ComApartment {
 pub fn clear_thread_cache() {
     PREFER_WARP.set(false);
     device::clear_preferences();
+    layer::clear_thread_cache();
     MASK_CACHE.with_borrow_mut(HashMap::clear);
     if let Some(runtime) = COMPOSITOR.take() {
         // Close before COM drains pending dispatcher callbacks during STA teardown.
-        let _ = runtime.compositor.Close();
+        let compositor = runtime.materials.compositor().clone();
+        drop(runtime.materials);
+        let _ = compositor.Close();
     }
     drop(GPU_DEVICE.take());
 }
@@ -116,10 +127,19 @@ pub fn trim_cached_gpu_device() {
 
 /// Shared UI-thread `Compositor` backed by a single `DispatcherQueueController`.
 pub fn compositor() -> Result<Compositor> {
+    Ok(material_resources()?.compositor().clone())
+}
+
+/// Share one set of effect factories per compositor, including nested dialogs.
+/// Release the returned handle before clearing graphics caches on this thread.
+///
+/// # Errors
+/// Returns the dispatcher or compositor initialization error on first use.
+pub fn material_resources() -> Result<Rc<MaterialResources>> {
     COMPOSITOR.with(|slot| {
         let mut slot = slot.borrow_mut();
         if let Some(runtime) = slot.as_ref() {
-            return Ok(runtime.compositor.clone());
+            return Ok(Rc::clone(&runtime.materials));
         }
         const DISPATCHER_QUEUE_OPTIONS_SIZE: u32 = {
             assert!(size_of::<DispatcherQueueOptions>() <= u32::MAX as usize);
@@ -135,13 +155,21 @@ pub fn compositor() -> Result<Compositor> {
                 apartmentType: DQTAT_COM_NONE,
             })?
         };
-        let compositor = Compositor::new()?;
+        let materials = Rc::new(MaterialResources::new(Compositor::new()?));
         *slot = Some(CompositorRuntime {
-            compositor: compositor.clone(),
+            materials: Rc::clone(&materials),
             _queue: queue,
         });
-        Ok(compositor)
+        Ok(materials)
     })
+}
+
+/// Composition animation durations use 100-nanosecond ticks.
+#[must_use]
+pub fn time_span(duration: std::time::Duration) -> windows::Foundation::TimeSpan {
+    windows::Foundation::TimeSpan {
+        Duration: i64::try_from(duration.as_nanos() / 100).unwrap_or(i64::MAX),
+    }
 }
 
 /// Control whether DWM plays native show/close/minimize transitions for a window.
@@ -169,11 +197,6 @@ pub fn windows_before_11() -> bool {
 
 fn windows_version_before_11(major: u32, build: u32) -> bool {
     (major, build) < (10, 22000)
-}
-
-/// Transient windows use opaque theme backgrounds on Windows 10.
-pub fn transient_backdrop_enabled() -> bool {
-    !windows_before_11()
 }
 
 pub fn commit_ready(compositor: &Compositor) -> Result<Box<dyn Fn() -> bool>> {

@@ -1,51 +1,14 @@
 //! An independently clipped material window below the redirected Win32 dialog.
 use super::material;
 use luciddesk_core::BackdropKind;
-use luciddesk_window::composition::{self, RoundedMask, host::HostBackdrop, materials};
+#[cfg(test)]
+use luciddesk_window::composition;
+use luciddesk_window::{composition::VisualTree, materials};
 use std::ptr::{null, null_mut};
 use windows::{
-    Foundation::PropertyValue,
-    UI::Composition::{
-        CompositionBrush, CompositionEffectSourceParameter, CompositionMaskBrush, Compositor,
-        ContainerVisual, Desktop::DesktopWindowTarget, SpriteVisual, Visual,
-    },
-    Win32::{
-        Foundation::{E_FAIL, HWND as NativeHwnd},
-        Graphics::Direct2D::CLSID_D2D1Composite,
-        System::WinRT::Composition::ICompositorDesktopInterop,
-    },
-    core::{GUID, HSTRING, Interface, Result},
+    Win32::Foundation::{E_FAIL, HWND as NativeHwnd},
+    core::Result,
 };
-
-const CLSID_D2D1_SATURATION: GUID = GUID::from_u128(0x5cb2_d9cf_327d_459f_a0ce_40c0_b208_6bf7);
-
-fn liquid_glass_brush(
-    compositor: &Compositor,
-    backdrop: &CompositionBrush,
-    dark: bool,
-) -> Result<CompositionBrush> {
-    let source =
-        |name: &str| CompositionEffectSourceParameter::Create(&HSTRING::from(name))?.cast();
-    let vibrant = materials::graph(
-        HSTRING::new(),
-        CLSID_D2D1_SATURATION,
-        vec![PropertyValue::CreateSingle(1.55)?.cast()?],
-        vec![source("Backdrop")?],
-    )?;
-    let veiled = materials::graph(
-        HSTRING::new(),
-        CLSID_D2D1Composite,
-        vec![PropertyValue::CreateUInt32(0)?.cast()?],
-        vec![vibrant.cast()?, source("Veil")?],
-    )?;
-    let factory = compositor.CreateEffectFactory(&veiled)?;
-    let brush = factory.CreateBrush()?;
-    let veil = compositor.CreateColorBrushWithColor(materials::window_glass_veil(dark))?;
-    brush.SetSourceParameter(&HSTRING::from("Backdrop"), backdrop)?;
-    brush.SetSourceParameter(&HSTRING::from("Veil"), &veil)?;
-    brush.cast()
-}
-use windows_numerics::Vector2;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Dwm::DwmExtendFrameIntoClientArea,
@@ -63,39 +26,23 @@ impl Drop for Window {
 }
 
 pub(super) struct Backdrop {
-    _host: Option<HostBackdrop>,
+    // Drop the target and its host guard before destroying the backing HWND.
+    tree: VisualTree,
     window: Window,
-    compositor: Compositor,
-    target: DesktopWindowTarget,
-    root: ContainerVisual,
-    visual: SpriteVisual,
-    brush: CompositionBrush,
-    masked: Option<CompositionMaskBrush>,
-    mask: RoundedMask,
     position: Option<[i32; 4]>,
     opacity: u8,
 }
 
 impl Backdrop {
     pub(super) fn requested(kind: BackdropKind) -> bool {
-        composition::transient_backdrop_enabled()
-            && matches!(
-                kind,
-                BackdropKind::Mica
-                    | BackdropKind::MicaAlt
-                    | BackdropKind::Acrylic
-                    | BackdropKind::LiquidGlass
-            )
+        materials::transient_backdrop_enabled() && materials::is_live_material(kind)
     }
 
     pub(super) fn new(dialog: HWND, kind: BackdropKind, dark: bool) -> Result<Self> {
-        if windows::UI::ViewManagement::UISettings::new()
-            .and_then(|settings| settings.AdvancedEffectsEnabled())
-            .is_ok_and(|enabled| !enabled)
-        {
+        let settings = windows::UI::ViewManagement::UISettings::new().ok();
+        if !materials::effects_enabled(settings.as_ref()) {
             return Err(E_FAIL.into());
         }
-        let compositor = composition::compositor()?;
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
@@ -120,62 +67,14 @@ impl Backdrop {
         }
         let window = Window(hwnd);
         material::configure_frame(hwnd, dark);
-        let (brush, host) = if kind == BackdropKind::LiquidGlass {
-            let host = HostBackdrop::enable(NativeHwnd(hwnd))?;
-            let source: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
-            let brush = liquid_glass_brush(&compositor, &source, dark).or_else(|_| {
-                let factory = materials::factory(&compositor)?;
-                let (luminosity, tint) = materials::acrylic_palette(dark);
-                materials::brush(&compositor, &factory, &source, luminosity, tint)
-            })?;
-            (brush, Some(host))
-        } else {
-            let wallpaper = if kind == BackdropKind::Acrylic {
-                None
-            } else {
-                compositor
-                    .TryCreateBlurredWallpaperBackdropBrush()
-                    .and_then(|brush| brush.cast())
-                    .ok()
-            };
-            let (source, (luminosity, tint), host) = if let Some(wallpaper) = wallpaper {
-                (
-                    wallpaper,
-                    materials::mica_palette(dark, kind == BackdropKind::MicaAlt),
-                    None,
-                )
-            } else {
-                let host = HostBackdrop::enable(NativeHwnd(hwnd))?;
-                (
-                    compositor.CreateHostBackdropBrush()?.cast()?,
-                    materials::acrylic_palette(dark),
-                    Some(host),
-                )
-            };
-            let factory = materials::factory(&compositor)?;
-            let brush = materials::brush(&compositor, &factory, &source, luminosity, tint)?;
-            (brush, host)
-        };
-        let desktop: ICompositorDesktopInterop = compositor.cast()?;
-        let target = unsafe { desktop.CreateDesktopWindowTarget(NativeHwnd(hwnd), false)? };
-        let root = compositor.CreateContainerVisual()?;
-        let full = Vector2 { x: 1.0, y: 1.0 };
-        root.SetRelativeSizeAdjustment(full)?;
-        let visual = compositor.CreateSpriteVisual()?;
-        visual.SetRelativeSizeAdjustment(full)?;
-        visual.SetBrush(&brush)?;
-        root.Children()?.InsertAtTop(&visual)?;
-        target.SetRoot(&root)?;
+        let tree = VisualTree::new(NativeHwnd(hwnd), 1., false, false)?;
+        let background = materials::MaterialHost::new(NativeHwnd(hwnd), tree.resources().clone())
+            .dialog_background(kind, dark)?;
+        tree.transition()
+            .replace(background, kind.window_backdrop(dark), false, None, |_| {})?;
         Ok(Self {
-            _host: host,
+            tree,
             window,
-            compositor,
-            target,
-            root,
-            visual,
-            brush,
-            masked: None,
-            mask: RoundedMask::default(),
             position: None,
             opacity: 255,
         })
@@ -183,7 +82,7 @@ impl Backdrop {
 
     pub(super) fn set_opacity(&mut self, opacity: u8) -> Result<()> {
         if self.opacity != opacity {
-            self.root.SetOpacity(f32::from(opacity) / 255.0)?;
+            self.tree.opacity(f32::from(opacity) / 255.0)?;
             self.opacity = opacity;
         }
         Ok(())
@@ -207,17 +106,12 @@ impl Backdrop {
         }
         let width = (rect.right - rect.left).max(1);
         let height = (rect.bottom - rect.top).max(1);
-        if self
-            .mask
-            .update(&self.compositor, width as u32, height as u32, radius)?
-        {
-            self.mask.apply_to_visual(
-                &self.compositor,
-                &self.visual,
-                &mut self.masked,
-                Some(&self.brush),
-            )?;
-        }
+        self.tree.round_corners(
+            width.cast_unsigned(),
+            height.cast_unsigned(),
+            radius,
+            |_| {},
+        )?;
         let position = [rect.left, rect.top, width, height];
         if self.position == Some(position)
             && unsafe { GetWindow(dialog, GW_HWNDNEXT) } == self.window.0
@@ -248,12 +142,6 @@ impl Backdrop {
         }
         self.position = Some(position);
         Ok(())
-    }
-}
-
-impl Drop for Backdrop {
-    fn drop(&mut self) {
-        let _ = self.target.SetRoot(None::<&Visual>);
     }
 }
 

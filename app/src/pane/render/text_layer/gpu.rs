@@ -525,7 +525,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{acrylic::refraction::Sample, native_graphics::GpuDevice, render::Redraw};
+    use crate::pane::{theme::Sample, native_graphics::GpuDevice, render::Redraw};
     use windows::canvas::{Rect, TextFormat, TextLayout};
 
     #[test]

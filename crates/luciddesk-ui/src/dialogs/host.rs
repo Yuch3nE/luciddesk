@@ -232,7 +232,7 @@ impl Dialog<'_> {
         if self.backdrop.base() != Backdrop::LiquidGlass {
             return None;
         }
-        let veil = luciddesk_window::composition::materials::window_glass_veil(self.dark);
+        let veil = luciddesk_window::materials::glass::window_glass_veil(self.dark);
         let glass = [
             f32::from(veil.R) / 255.0,
             f32::from(veil.G) / 255.0,
@@ -326,7 +326,7 @@ impl Dialog<'_> {
     fn card_rgb(&self) -> u32 {
         if self.progress.is_some() && self.backdrop.base() == Backdrop::LiquidGlass {
             // Use the glass tint for both the native controls' matte and the opaque fallback.
-            let veil = luciddesk_window::composition::materials::window_glass_veil(self.dark);
+            let veil = luciddesk_window::materials::glass::window_glass_veil(self.dark);
             let tint = u32::from_be_bytes([0, veil.R, veil.G, veil.B]);
             return mix_rgb(tint, 0x00ff_ffff, if self.dark { 0.055 } else { 0.35 });
         }

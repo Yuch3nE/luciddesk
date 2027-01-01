@@ -4,12 +4,12 @@ use super::{
     ActionBar, Anchor, Entry, FlyoutMaterial, Placement, RowMetrics, file_menu_origin,
     flyout_pixel_size, standard_menu_origin, submenu_origin, tray_menu_origin,
 };
+use luciddesk_window::visibility::HiddenWindow;
 use crate::{
     pane::{
         dropdown,
         render::{FlyoutLayout, FlyoutRenderer},
     },
-    window_visibility::HiddenWindow,
 };
 use luciddesk_core::PanelTheme;
 use luciddesk_ui::controls::motion::ScalarMotion;

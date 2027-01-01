@@ -252,6 +252,7 @@ pub fn graphics_status() -> Option<GraphicsStatus> {
 }
 
 fn invalidate_device() {
+    super::layer::clear_thread_cache();
     MASK_CACHE.with_borrow_mut(std::collections::HashMap::clear);
     drop(GPU_DEVICE.take());
 }

@@ -88,7 +88,7 @@ fn main() {
 
     // Do not overwrite any checked-in files until all three projections succeeded.
     publish(
-        &root.join("app/src/pane/native_graphics/bindings/dcomp.rs"),
+        &root.join("crates/luciddesk-window/src/composition/bindings/dcomp.rs"),
         &dcomp,
         check,
     );

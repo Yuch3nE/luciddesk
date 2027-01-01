@@ -22,6 +22,7 @@ use windows_sys::Win32::{
 pub(super) mod panel;
 pub(super) use panel::pane_entries;
 mod popup;
+pub(super) mod shadow;
 #[cfg(test)]
 pub(super) use popup::POPUP_FINISH_REVEAL;
 pub(super) use popup::{clear_dismissing_popups, on_desktop_input};
@@ -663,8 +664,8 @@ impl FlyoutMaterial {
         }
     }
 
-    pub(super) fn floating_glass(self) -> super::acrylic::FloatingGlass {
-        use super::acrylic::FloatingGlass;
+    pub(super) fn floating_glass(self) -> super::backdrop::FloatingGlass {
+        use super::backdrop::FloatingGlass;
         match self {
             Self::Panel { .. } => FloatingGlass::Menu,
             Self::Immersive { .. } => FloatingGlass::Immersive,

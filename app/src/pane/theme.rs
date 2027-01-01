@@ -8,6 +8,11 @@
 use luciddesk_core::PanelTheme;
 use luciddesk_ui::control_style::relative_luminance_f32 as luminance;
 pub(super) mod readability;
+pub(super) mod sampling;
+mod tone;
+
+pub(super) use sampling::{LabelInk, Sample};
+pub(super) use tone::MaterialTone;
 
 /// Local surfaces only: never fill the pane body with these colors.
 pub(super) struct MaterialChrome {
@@ -636,25 +641,7 @@ pub(super) const DARK_INK_HINT_ALPHA: f32 = 0.68;
 pub(super) const GLASS_SECONDARY_ALPHA: f32 = 0.80;
 pub(super) const GLASS_HINT_ALPHA: f32 = 0.74;
 
-/// Manual shadows stay softer behind dark ink.
-pub(in crate::pane) const DARK_INK_SHADOW_SCALE: f32 = 0.34;
-
-/// Resolve after the ink animation and separately for each half of a split
-/// label. Only Auto supplies a sample. A held or fading sample must never
-/// turn into a white halo when the glyphs switch to dark ink.
-pub(super) fn glyph_shadow_opacity(
-    default_light: bool,
-    default_opacity: f32,
-    ink: f32,
-    sampled: Option<f32>,
-) -> f32 {
-    if let Some(local) = sampled {
-        return local * (2.0 * ink - 1.0).clamp(0.0, 1.0);
-    }
-    let scale = |tone: f32| DARK_INK_SHADOW_SCALE + (1.0 - DARK_INK_SHADOW_SCALE) * tone;
-    let base = if default_light { default_opacity } else { default_opacity / DARK_INK_SHADOW_SCALE };
-    base * scale(ink.clamp(0.0, 1.0))
-}
+pub(in crate::pane) use luciddesk_ui::canvas::{DARK_INK_SHADOW_SCALE, glyph_shadow_opacity};
 
 /// Coordinated non-adaptive / fallback text shadow opacity for panels and search:
 /// - Scales with backdrop density via [`TextShadow::opacity`].
@@ -693,7 +680,7 @@ impl PanelContrast {
     /// A popup can extend outside its parent panel's sampled region.
     pub(super) fn unsampled_min_alpha(&self, material: luciddesk_core::Backdrop, dark: bool) -> f32 {
         let light = self.light_text;
-        let tone = super::acrylic::tone::MaterialTone::new(material, dark);
+        let tone = MaterialTone::new(material, dark);
         if light && self.scrim <= 0. && let Some(peak) = tone.dark_native_ceiling() {
             // White at this opacity over black is a lower bound for the glyph.
             return readability::required_alpha([0.; 3], peak, true, 0.);
@@ -745,7 +732,7 @@ pub(super) struct ProtectionScrim {
     bounds: [f32; 4],
     light_text: bool,
     enabled: bool,
-    sample: Option<super::acrylic::refraction::Sample>,
+    sample: Option<Sample>,
     backing: readability::Backing,
     motion: Option<luciddesk_ui::controls::motion::ScalarMotion>,
 }
@@ -755,7 +742,7 @@ impl ProtectionScrim {
         self.backing.scrim
     }
 
-    fn sampled(&self, sample: &super::acrylic::refraction::Sample) -> readability::Backing {
+    fn sampled(&self, sample: &Sample) -> readability::Backing {
         if sample.is_glass() {
             readability::Backing::for_backgrounds(&sample.protection_grid(self.bounds, self.light_text), self.light_text)
         } else {
@@ -768,7 +755,7 @@ impl ProtectionScrim {
         enabled: bool,
         contrast: &PanelContrast,
         bounds: [f32; 4],
-        sample: Option<&super::acrylic::refraction::Sample>,
+        sample: Option<&Sample>,
     ) -> f32 {
         let sample = sample.filter(|_| enabled);
         if let (Some(old), Some(new)) = (&self.sample, sample)
@@ -796,7 +783,7 @@ impl ProtectionScrim {
         enabled: bool,
         contrast: &mut PanelContrast,
         bounds: [f32; 4],
-        sample: Option<&super::acrylic::refraction::Sample>,
+        sample: Option<&Sample>,
         animate: Option<std::time::Instant>,
     ) -> bool {
         use luciddesk_ui::controls::motion::ScalarMotion;
@@ -830,7 +817,7 @@ impl ProtectionScrim {
         contrast.unsampled_min_alpha(material, dark)
     }
 
-    pub(super) fn needs_repaint(&mut self, sample: Option<&super::acrylic::refraction::Sample>) -> bool {
+    pub(super) fn needs_repaint(&mut self, sample: Option<&Sample>) -> bool {
         if !self.enabled {
             return false;
         }
@@ -885,7 +872,7 @@ pub fn panel_contrast(
     // An unsampled pane needs a safe starting point. Once the grid arrives
     // the backing is solved against only the colors underneath this pane.
     let scrim = if native {
-        let tone = super::acrylic::tone::MaterialTone::new(backdrop, dark);
+        let tone = MaterialTone::new(backdrop, dark);
         if light_text && tone.white_is_safe() {
             0.
         } else {
@@ -1224,7 +1211,7 @@ mod tests {
             assert!(forced.scrim > 0.0);
             let glass = panel_contrast(Backdrop::LiquidGlass, dark, PanelText::Auto, true);
             assert_eq!(glass.light_text, dark);
-            let worst = super::super::acrylic::tone::MaterialTone::new(Backdrop::LiquidGlass, dark)
+            let worst = super::MaterialTone::new(Backdrop::LiquidGlass, dark)
                 .limit(dark);
             let guarded = readability::blend(worst, !dark, glass.scrim);
             let (white, black) = readability::ratios(luminance(guarded));
@@ -1524,20 +1511,10 @@ mod tests {
     }
 }
 
-pub(super) fn mica_fallback_channel(backdrop: luciddesk_core::Backdrop, dark: bool) -> Option<u8> {
-    use luciddesk_core::Backdrop;
-    match (backdrop.base(), dark) {
-        (Backdrop::Mica | Backdrop::MicaAlt, true) => Some(32),
-        (Backdrop::Mica, false) => Some(243),
-        (Backdrop::MicaAlt, false) => Some(232),
-        _ => None,
-    }
-}
-
 pub(super) fn mica_fallback(
     backdrop: luciddesk_core::Backdrop,
     dark: bool,
 ) -> Option<windows_canvas::ColorF> {
-    let c = f32::from(mica_fallback_channel(backdrop, dark)?) / 255.0;
+    let c = f32::from(luciddesk_window::materials::mica_fallback_channel(backdrop, dark)?) / 255.0;
     Some(windows_canvas::ColorF::new(c, c, c, 1.0))
 }

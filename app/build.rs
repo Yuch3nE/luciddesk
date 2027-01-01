@@ -2,7 +2,7 @@
 mod changelog;
 #[path = "build/locales.rs"]
 mod locales;
-#[path = "build/shaders.rs"]
+#[path = "../build/shaders.rs"]
 mod shaders;
 
 fn main() {
@@ -17,7 +17,7 @@ fn main() {
         "app/locales",
         "app/build.rs",
         "app/build/locales.rs",
-        "app/build/shaders.rs",
+        "build/shaders.rs",
         "app/Cargo.toml",
         "Cargo.toml",
         "Cargo.lock",
@@ -106,7 +106,7 @@ fn main() {
         std::fs::write(out_dir.join(file), section).expect("failed to embed current release notes");
     }
     locales::compile(&out_dir).expect("failed to compile Fluent resources");
-    shaders::compile(&out_dir);
+    shaders::compile(&out_dir, "src/pane/render/text_layer/shadow.hlsl");
     for (bin, description) in [("luciddesk", "LucidDesk"), ("updater", "LucidDesk Updater")] {
         let rc = resource.replace("@BINARY@", bin).replace("@DESCRIPTION@", description);
         compile_resources(&out_dir.join(format!("{bin}.rc")), &rc, bin);

@@ -208,9 +208,9 @@ mod tests {
         let vertical = Bar::for_model(&model, 600.0, 350.0).unwrap();
         let horizontal = Bar::horizontal(&model, 600.0, 350.0).unwrap();
         for bar in [vertical, horizontal] {
-            assert!(bar.thumb_top.is_finite());
-            assert_eq!(bar.thumb_top + bar.thumb_height, bar.top + bar.height);
-            assert_eq!(bar.drag_to(bar.top + bar.height, 0.0), bar.max);
+            assert!(bar.track.thumb_start.is_finite());
+            assert_eq!(bar.track.thumb_start + bar.track.thumb_length, bar.track.start + bar.track.length);
+            assert_eq!(bar.drag_to(bar.track.start + bar.track.length, 0.0), bar.max);
         }
     }
 

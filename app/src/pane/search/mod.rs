@@ -1104,7 +1104,7 @@ pub(super) fn create(
             }
             let refract = super::interface_flags::refract_wallpaper();
             if refract || surface.is_some_and(|s| s.auto_ink || s.protect_text) {
-                use super::acrylic::refraction::{FRAME, WATCH};
+                use super::wallpaper::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (msg == FRAME || (msg == WM_TIMER && wp == WATCH));
                 if live_update && !gpu.active() && surface.is_some_and(|s| s.awaiting_first_glass()) {
@@ -1640,7 +1640,7 @@ pub(super) fn create(
     let hwnd = window.hwnd().cast();
     super::wake::protect_dispatch(hwnd as isize)?;
     unsafe {
-        crate::window_visibility::prepare_canvas(hwnd);
+        luciddesk_window::visibility::prepare_canvas(hwnd);
         super::window::attach_desktop(hwnd);
         SetWindowSubclass(hwnd, Some(super::window::borderless_proc), 1, 0);
     }

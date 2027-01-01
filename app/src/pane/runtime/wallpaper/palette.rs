@@ -1,6 +1,6 @@
 //! One background read per wallpaper, shared by all theme consumers on the UI thread.
-use super::{PaneApp, common, refraction};
-use crate::pane::theme;
+use super::{PaneApp, common};
+use crate::pane::{theme, wallpaper};
 use luciddesk_core::PanelTheme;
 use std::{
     cell::RefCell,
@@ -45,7 +45,7 @@ impl Palette {
             let _ = std::thread::Builder::new()
                 .name("wallpaper-theme".into())
                 .spawn(move || {
-                    let _ = send.send(refraction::primary_is_dark(previous).ok());
+                    let _ = send.send(wallpaper::primary_is_dark(previous).ok());
                 });
         }
     }

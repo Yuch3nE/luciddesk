@@ -1,5 +1,5 @@
 //! One subscription for the shared static wallpaper, including search-only workspaces.
-use crate::pane::{PaneApp, acrylic::refraction, wake, window::common};
+use crate::pane::{PaneApp, wake, wallpaper, window::common};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -197,7 +197,7 @@ impl Watch {
             }
             return;
         };
-        refraction::desktop_changed();
+        wallpaper::desktop_changed();
         palette::desktop_changed(&app);
         for view in &app.views {
             common::invalidate(view.window.hwnd().cast());

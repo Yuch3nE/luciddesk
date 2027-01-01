@@ -633,7 +633,7 @@ fn settings_switches_renderers_on_the_same_window() {
     use crate::pane::native_graphics;
     use luciddesk_window::composition::{adapter_choices, graphics_status};
     let _sta = crate::pane::test_support::apartment();
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         "Graphics settings", (640, 420), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
         std::ptr::null_mut(), |_, _, _, _| None,
     ).unwrap();
@@ -706,7 +706,7 @@ fn canceled_settings_raise_releases_its_cloak() {
         return;
     }
     let _sta = crate::pane::test_support::apartment();
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         "Canceled settings raise",
         (96, 64),
         WS_POPUP,
@@ -733,7 +733,7 @@ fn canceled_settings_raise_releases_its_cloak() {
 #[test]
 fn only_live_settings_backdrops_skip_the_minimized_snapshot() {
     let _sta = crate::pane::test_support::apartment();
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         "Settings restore",
         (320, 240),
         WS_POPUP,
@@ -800,7 +800,7 @@ fn only_live_settings_backdrops_skip_the_minimized_snapshot() {
 fn settings_wait_for_accepted_glass_frame_before_reveal() {
     use std::time::Duration;
     let _sta = crate::pane::test_support::apartment();
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         "Deferred glass reveal",
         (320, 240),
         WS_POPUP,
@@ -868,7 +868,7 @@ fn settings_wait_for_accepted_glass_frame_before_reveal() {
 fn prepared_window_stays_hidden_until_its_transparent_first_frame_is_ready() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
-    let window = crate::window_visibility::HiddenWindow::create(
+    let window = luciddesk_window::visibility::HiddenWindow::create(
         "Prepared settings reveal",
         (96, 64),
         WS_POPUP,

@@ -13,7 +13,6 @@ mod startup;
 mod system_info;
 mod tray;
 mod updates;
-mod window_visibility;
 
 use luciddesk_shell::{ShellApartment, local_app_data_path};
 use std::{ffi::OsString, fs, path::PathBuf};

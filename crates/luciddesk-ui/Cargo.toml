@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+hashlink.workspace = true
 luciddesk-core.workspace = true
 luciddesk-diagnostics.workspace = true
 luciddesk-window.workspace = true
