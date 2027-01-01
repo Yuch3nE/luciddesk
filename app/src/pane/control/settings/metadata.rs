@@ -1,20 +1,21 @@
 //! Typed workspace preferences. Conversion is pure; saving is one metadata transaction.
 use super::*;
 use luciddesk_api::FolderColumn;
+use std::sync::LazyLock;
 use SettingValue::{Boolean, Number, Text};
 
 const MENU_MODE: &str = "interface.menu_appearance";
 const LEGACY_FOLLOW: &str = "interface.menu_follows_strength";
-const FLAGS: [(&str, &str, bool); 8] = [
+static FLAGS: LazyLock<[(&str, &str, bool); 8]> = LazyLock::new(|| [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
     ("interface.shortcut_arrows", "pane_shortcut_arrows", false),
-    ("interface.compact_menu", "pane_compact_menu", true),
+    ("interface.compact_menu", "pane_compact_menu", interface_flags::compact_menu_default()),
     ("panel_defaults.icon_only", "pane_icon_only", false),
     ("interface.header_divider", "pane_header_divider", true),
     ("interface.tab_left_aligned", "pane_tab_left_aligned", false),
     ("interface.tab_underline_accent", "pane_tab_underline_accent", false),
     ("interface.panel_shadow", "pane_shadow", false),
-];
+]);
 const FOLDER_COLUMN_FLAGS: [(FolderColumn, &str); 3] = [
     (FolderColumn::Type, "folder_defaults.show_type"),
     (FolderColumn::Modified, "folder_defaults.show_modified"),
@@ -53,7 +54,7 @@ pub(super) fn read(store: &WorkspaceStore) -> Result<BTreeMap<String, SettingVal
     values.insert("interface.system_corners".into(), Text(interface_flags::read_system_corners(store)?.name().into()));
     values.insert("interface.tab_style".into(), Text(interface_flags::read_tab_style(store)?.name().into()));
     values.insert("interface.snap_gap".into(), Number(snap::read_gap(store)? as f64));
-    for (name, key, default) in FLAGS {
+    for &(name, key, default) in FLAGS.iter() {
         values.insert(
             name.into(),
             Boolean(store.preference(key).map_err(|e| e.to_string())?.as_deref().map_or(default, |value| value != "false")),
@@ -160,7 +161,7 @@ fn encode(values: &BTreeMap<String, SettingValue>) -> BTreeMap<String, String> {
     result.insert("pane_system_corners".into(), text("interface.system_corners"));
     result.insert("pane_tab_style".into(), text("interface.tab_style"));
     result.insert("pane_snap_gap".into(), number("interface.snap_gap").to_string());
-    for (name, key, _) in FLAGS {
+    for &(name, key, _) in FLAGS.iter() {
         result.insert(key.into(), flag(name).to_string());
     }
     result.insert("ui_font_family".into(), text("font.family"));
@@ -196,6 +197,18 @@ pub(super) fn encode_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_menu_uses_the_platform_default_until_overridden() {
+        let store = WorkspaceStore::open_in_memory().unwrap();
+        let key = "interface.compact_menu";
+        let default = !luciddesk_window::composition::windows_before_11();
+        assert_eq!(read(&store).unwrap()[key], Boolean(default));
+        for enabled in [!default, default] {
+            super::super::save(&store, &BTreeMap::from([(key.into(), Boolean(enabled))])).unwrap();
+            assert_eq!(read(&store).unwrap()[key], Boolean(enabled));
+        }
+    }
+
     #[test]
     fn tab_alignment_and_underline_are_independent_boolean_preferences() {
         let store = WorkspaceStore::open_in_memory().unwrap();

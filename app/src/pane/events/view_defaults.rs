@@ -1,7 +1,7 @@
 //! Keep inherited views current without rebuilding folder sources or other windows.
 use super::{
-    PaneApp, Panel, PanelId, PostMessageW, folder, layout_defaults, refresh_view, save, save_state,
-    window,
+    PaneApp, Panel, PanelId, PostMessageW, folder, interface_flags, layout_defaults, refresh_view,
+    save, save_state, window,
 };
 
 /// A size choice only pins the size, even if the mode changes while the picker is open.
@@ -111,7 +111,7 @@ pub(super) fn reset_layout(state: &mut PaneApp) -> Result<(), String> {
             ("pane_title_emoji_color", "true"),
             ("pane_shortcut_arrows", "false"),
             ("pane_title_bold", "true"),
-            ("pane_compact_menu", "true"),
+            ("pane_compact_menu", if interface_flags::compact_menu_default() { "true" } else { "false" }),
             ("pane_header_divider", "true"),
             ("pane_auto_hide_hover", "true"),
             ("pane_tab_left_aligned", "false"),

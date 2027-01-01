@@ -2,6 +2,7 @@
 use luciddesk_core::PanelTabStyle;
 use luciddesk_storage::WorkspaceStore;
 use luciddesk_ui::control_style::accent_color;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
@@ -9,7 +10,11 @@ pub(super) static SHORTCUT_ARROWS: Flag = Flag::new("pane_shortcut_arrows", fals
 static PANE_TITLE_BOLD: Flag = Flag::new("pane_title_bold", true);
 static FOLDER_TITLE_BOLD: Flag = Flag::new("folder_title_bold", true);
 pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
-pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
+pub(super) static COMPACT_MENU: LazyLock<Flag> =
+    LazyLock::new(|| Flag::new("pane_compact_menu", compact_menu_default()));
+pub(super) fn compact_menu_default() -> bool {
+    !luciddesk_window::composition::windows_before_11()
+}
 pub(super) static LIVE_REFRACTION: Flag = Flag::new("pane_live_refraction", true);
 pub(super) fn refract_wallpaper() -> bool {
     LIVE_REFRACTION.get() || WALLPAPER_REFRACTION.get()
@@ -551,8 +556,8 @@ mod event_tests {
         for (event, flag) in [(Event::SetTitleEmojiColor(false), &TITLE_EMOJI),
             (Event::ToggleCompactMenu, &COMPACT_MENU), (Event::ToggleHeaderDivider, &HEADER_DIVIDER)] {
             assert!(!events::handle(&state, id, event).unwrap());
-            assert!(!flag.get());
-            assert_eq!(state.borrow().store.preference(flag.key).unwrap().as_deref(), Some("false"));
+            assert_ne!(flag.get(), flag.default);
+            assert_eq!(state.borrow().store.preference(flag.key).unwrap(), Some((!flag.default).to_string()));
         }
         crate::pane::snap::save_gap(&state.borrow().store, 32).unwrap();
         events::handle(&state, id, Event::ResetPaneOptions).unwrap();
@@ -561,8 +566,8 @@ mod event_tests {
         assert_eq!(system_corners(), SystemCorners::Round);
         assert_eq!(state.borrow().store.preference("pane_shadow").unwrap().as_deref(), Some("true"));
         for flag in [&TITLE_EMOJI, &COMPACT_MENU, &HEADER_DIVIDER] {
-            assert!(flag.get());
-            assert_eq!(state.borrow().store.preference(flag.key).unwrap().as_deref(), Some("true"));
+            assert_eq!(flag.get(), flag.default);
+            assert_eq!(state.borrow().store.preference(flag.key).unwrap(), Some(flag.default.to_string()));
         }
     }
 
@@ -666,17 +671,19 @@ mod compact_menu_tests {
     use super::*;
     use super::COMPACT_MENU as FLAG;
     #[test]
-    fn defaults_on_and_persists_disabled() {
+    fn defaults_to_the_os_menu_and_preserves_explicit_choices() {
         let original = FLAG.get();
         let store = luciddesk_storage::WorkspaceStore::open_in_memory().unwrap();
         FLAG.load(&store).unwrap();
-        assert!(FLAG.get());
-        FLAG.save(&store, false).unwrap();
-        FLAG.load(&store).unwrap();
-        assert!(!FLAG.get());
-        assert_eq!(store.preference(FLAG.key).unwrap().as_deref(), Some("false"));
-        FLAG.save(&store, true).unwrap();
-        assert!(FLAG.get());
+        assert_eq!(FLAG.get(), !luciddesk_window::composition::windows_before_11());
+        assert_eq!(store.preference(FLAG.key).unwrap(), None);
+        for enabled in [false, true] {
+            FLAG.save(&store, enabled).unwrap();
+            FLAG.value.store(!enabled, Ordering::Relaxed);
+            FLAG.load(&store).unwrap();
+            assert_eq!(FLAG.get(), enabled);
+            assert_eq!(store.preference(FLAG.key).unwrap(), Some(enabled.to_string()));
+        }
         FLAG.value.store(original, Ordering::Relaxed);
     }
 }

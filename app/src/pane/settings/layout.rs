@@ -366,14 +366,25 @@ mod compatibility_tests {
                 .iter()
                 .any(|c| matches!(c.action, Action::Change(Event::ToggleBorder)))
         );
-        assert!(
-            !panel_layout
-                .controls
-                .iter()
-                .any(|c| matches!(c.action, Action::Change(Event::ToggleCompactMenu)))
-        );
         // Saved Windows 11 preference stays intact for portable profiles.
         assert!(interface_flags::PANEL_SHADOW.get());
+    }
+
+    #[test]
+    fn compact_menu_switch_is_available_with_or_without_mica() {
+        for show_mica in [false, true] {
+            let page = scene_with_mica(
+                900.0, 700.0, 1, false, (PanelTheme::Dark, Backdrop::Acrylic),
+                luciddesk_core::PaneOptions::default(), SceneOptions { show_mica, ..Default::default() },
+            );
+            let mut switches = page.controls.iter().filter(|c| {
+                matches!(c.action, Action::Change(Event::ToggleCompactMenu))
+            });
+            let switch = switches.next().expect("missing menu switch");
+            assert!(switches.next().is_none());
+            assert!(switch.is_toggle() && switch.enabled);
+            assert_eq!(switch.selected, interface_flags::COMPACT_MENU.get());
+        }
     }
 }
 
@@ -1846,14 +1857,12 @@ fn panel_layout(
             interface_flags::AUTO_HIDE_HOVER.get(),
             Action::Change(Event::ToggleAutoHideHover),
         );
-        if show_mica {
-            form.toggle(
-                text("compact-menu-title"),
-                text("compact-menu-description"),
-                interface_flags::COMPACT_MENU.get(),
-                Action::Change(Event::ToggleCompactMenu),
-            );
-        }
+        form.toggle(
+            text("compact-menu-title"),
+            text("compact-menu-description"),
+            interface_flags::COMPACT_MENU.get(),
+            Action::Change(Event::ToggleCompactMenu),
+        );
     });
 
     form.button(
