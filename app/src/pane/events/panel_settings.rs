@@ -176,7 +176,7 @@ pub(super) fn apply(
         if !group_members.contains(&active) {
             continue;
         }
-        tabs::sync_panel(&s.workspace, active, &mut model);
+        tabs::sync_panel(&s, active, &mut model);
         if reset && active == target {
             model.scroll = 0;
             model.scroll_x = 0.0;
@@ -280,7 +280,12 @@ mod tests {
         handle(&state, two, Event::PanelMaterial(two, original)).unwrap();
         handle(&state, one, Event::Theme(PanelTheme::Light)).unwrap();
         preview_material(&mut state.borrow_mut(), solid);
-        check(one, PanelTheme::Dark, solid);
+        {
+            let s = state.borrow();
+            let model = s.views.iter().find(|v| v.id == one).unwrap().model.borrow();
+            assert_eq!((model.theme, model.backdrop), (PanelTheme::Dark, solid));
+            assert_eq!(s.workspace.panel(one).unwrap().backdrop(), original);
+        }
         check(two, PanelTheme::Light, original);
         preview_material(&mut state.borrow_mut(), original);
         check(one, PanelTheme::Dark, original);

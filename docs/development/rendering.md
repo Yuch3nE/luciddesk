@@ -6,7 +6,8 @@
 
 | 入口 | 职责 |
 | --- | --- |
-| `app/src/pane/window/mod.rs`、`render/mod.rs` | 处理绘制消息，协调帧、动画和设备资源 |
+| `app/src/pane/window/messages/drawing.rs`、`render/mod.rs` | 处理绘制消息，协调帧、动画和设备资源 |
+| `app/src/pane/search/host/graphics.rs`、`search/drawing.rs`、`search/drawing/` | 处理搜索窗口图形资源、对比度与可见结果绘制 |
 | `render/viewport.rs`、`render/redraw.rs` | 计算可见项，判断何时允许局部重绘 |
 | `render/chrome.rs`、`render/header.rs`、`render/tabs.rs` | 绘制背景、边框、标题、标签栏和合并预览 |
 | `render/items.rs`、`render/list.rs`、`render/icons.rs` | 绘制网格与列表，按预算上传图标 |
@@ -29,7 +30,7 @@
 | `crates/luciddesk-window/src/materials/` | 效果图、材质配方、策略回退、线程资源缓存与背景过渡 |
 | `crates/luciddesk-window/src/materials/glass/` | 玻璃边缘、缩略图采样、画刷与 D3D11 折射管线 |
 | `app/src/pane/backdrop/`、`wallpaper/`、`theme/sampling.rs` | 面板材质选择、首帧等待、壁纸来源、捕获与文字对比度 |
-| `app/src/pane/settings/host.rs`、`settings/window_host.rs`、`settings/painter.rs` | 设置窗口消息、首帧、最小化恢复、绘制及材质编辑 |
+| `app/src/pane/settings/host/`、`settings/window_host.rs`、`settings/painter.rs`、`settings/painter/` | 设置窗口消息、首帧、最小化恢复、绘制及材质编辑 |
 | `crates/luciddesk-ui/src/dialogs/host/` | 消息与更新对话框的前景绘制、背景窗口和圆角处理 |
 | `crates/luciddesk-shell/src/icons.rs`、`icons/` | Shell 图标、缩略图、系统快捷方式叠加图标、WIC 转换和缩放 |
 | `app/src/pane/assets.rs`、`scaled_icons.rs` | 选择请求分辨率和保留尺寸，在同一线程共享缩放后的 CPU 像素 |

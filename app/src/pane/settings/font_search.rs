@@ -183,7 +183,7 @@ impl Editor {
         scale: f32,
         dark: bool,
     ) -> bool {
-        if page == 11
+        if page == FONTS_PAGE
             && let Some(control) = scene
                 .controls
                 .iter()

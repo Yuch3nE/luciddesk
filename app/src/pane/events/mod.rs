@@ -8,6 +8,7 @@ mod panel_settings;
 mod shell;
 mod tab_events;
 pub(super) mod view_defaults;
+pub(super) use appearance::AppearancePreview;
 pub(super) use appearance::{commit_accent_color, commit_grid, commit_material, commit_radius};
 pub(super) use appearance::{preview_accent_color, preview_grid, preview_material, preview_radius};
 pub(super) use panel::drop_from_ole;
@@ -48,7 +49,7 @@ pub(super) fn handle(
                 shell_menu::prewarm_if_enabled();
                 for view in &s.views {
                     let mut model = view.model.borrow_mut();
-                    tabs::sync_panel(&s.workspace, model.active_tab, &mut model);
+                    tabs::sync_panel(&s, model.active_tab, &mut model);
                     model.hovered_tab = None;
                     drop(model);
                     restore_fold(&s, view.id);

@@ -10,7 +10,12 @@
 | `events/panel.rs` | 单面板状态、几何及项目移动 |
 | `events/shell.rs` | 复制 Shell 操作所需数据，延迟执行文件操作 |
 | `events/tab_events.rs` | 标签命令，复用现有 `tabs` 业务实现 |
-| `window/mod.rs` | 原生窗口创建与消息顺序协调 |
+| `window/mod.rs` | 创建原生窗口，准备和执行首次显示 |
+| `window/messages.rs`、`window/messages/` | 按顺序处理共享消息，再分派绘制、尺寸与移动、指针、键盘和延迟通知 |
+| `search/host.rs`、`search/host/` | 搜索窗口创建、消息分派、输入通知及结果交互 |
+| `search/editor.rs`、`search/geometry.rs` | 原生编辑框、输入法、窗口定位和可见行数 |
+| `search/query.rs`、`search/paging.rs`、`search/results.rs` | 异步请求和取消、翻页边界校验、结果选择与滚动 |
+| `search/drawing.rs`、`search/drawing/` | 准备搜索画面和画刷，绘制输入栏、状态、结果行和页脚 |
 | `window/context_menu.rs`、`search/context_menu.rs` | 捕获目标与选择，区分文件、文件夹空白区和应用内菜单 |
 | `shell_menu.rs`、`shell_menu/press.rs` | 串行分派文件菜单，在按下右键时预备请求，在松开或取消时核对和释放 |
 | `shell_menu/session.rs`、`shell_menu/session/` | STA 工作线程、单次答复、宿主协议与进程回收 |
@@ -70,10 +75,13 @@ pane/
 │   ├── text_layer/
 │   │   └── gpu.rs      # 局部变色与 Direct2D 回退
 │   └── tests.rs        # 绘制回归测试
+├── search/host.rs      # 搜索窗口与消息分派
 ├── settings/mod.rs     # 设置组合入口
 ├── theme/sampling.rs   # 局部背景采样与自动字色
 ├── wallpaper/mod.rs    # 静态壁纸、动态捕获和帧调度
-└── window/mod.rs       # 原生窗口入口
+└── window/
+    ├── mod.rs          # 原生窗口入口
+    └── messages.rs     # 消息顺序与分派
 ```
 
 窗口背景策略在 `crates/luciddesk-window/src/composition/host.rs`。面板和弹窗共用 [`materials/`](../../crates/luciddesk-window/src/materials/mod.rs) 中的配方、画刷和回退规则。[`VisualTree`](../../crates/luciddesk-window/src/composition/tree.rs) 负责窗口合成、圆角与动画。窗口库的 `materials/glass/` 负责高光、预览计算和 GPU 折射。面板收集壁纸、选择来源并处理首帧等待。上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选，材质测试见[背景材质与主题](mica-materials.md#验证)。
@@ -86,9 +94,17 @@ pane/
 - 关闭窗口时先从应用状态取出窗口，再释放状态借用，最后销毁原生窗口。
 - 不为了消除借用冲突而静默丢弃事件；保留明确的重试、错误和回滚语义。
 
+普通面板和映射文件夹先准备隐藏窗口，并在需要时注册拖放。准备成功后保存工作区，再由 `PreparedView::publish` 显示窗口、登记视图。准备或保存失败时，恢复原工作区并释放本次创建的窗口、拖放注册和文件夹源。搜索面板保留已保存的配置，重试时复用原面板 ID。
+
+同一次重排用 `ShellIdentityIndex` 查询桌面项，跨面板移动的源和目标可以复用该索引。索引只在桌面项身份和清单顺序不变的批次内有效。替换桌面清单前，紧凑布局按现有顺序直接重编号，固定网格和自由布局保留原位置。
+
 图标拖动通过 `ItemDrag` 集中保存按下位置、偏移、身份和预览。结束预览时保留身份，供鼠标释放后重新定位项目；显式取消和 OLE 交接清除身份。`ReleaseCapture` 可能同步触发捕获丢失消息，不能把身份清理合并到所有取消路径。
 
-`GroupModel::apply_options` 统一网格变化后的模型更新，调用方传入工作区原选项及滚动策略。UI 预览和直接设置保留横向位置，加载设置时重置双轴；列表视图保持滚动和悬停状态。持久化、窗口失效通知与失败回滚仍由各入口负责。
+`GroupModel::apply_options` 统一网格变化后的模型更新，调用方传入原选项及滚动策略。UI 预览和直接设置保留横向位置，加载设置时重置双轴。列表视图保持滚动和悬停状态。持久化、窗口失效通知与失败回滚仍由各入口负责。
+
+后台保存只读取工作区中已提交的全局网格、圆角和材质。视图刷新和切换标签时通过 `PaneApp` 的可见选项合并 `AppearancePreview` 和单面板覆盖值。拖动结束只合并本次调整的字段，保存失败时恢复显示。手势边界见[设置页公共组件](settings-components.md#窗口与交互生命周期)。
+
+搜索通过查询代次和单次请求的取消标记过滤过期结果。同一代次内，主动翻页也可以取代后台检查。续页与已加载结果重叠一行，边界不匹配时先停用旧结果操作，再从头加载。
 
 控制计划的 `PreparedAction` 区分工作区、设置和运行时操作，各自保存提交所需数据。提交失败保留计划供重试；成功后转换为无负载的 `Applied`，仅保留拒绝重复提交所需的公共信息，异步执行数据转交回执。
 
@@ -100,7 +116,7 @@ pane/
 
 ## 后续拆分原则
 
-超过 500 行的文件或超过 100 行的函数值得人工检查。拆分时按职责划分，保持消息顺序、帧状态和资源释放顺序可验证。原生消息协调见 `window/mod.rs`，搜索窗口入口见 `search/mod.rs`。
+超过 500 行的文件或超过 100 行的函数值得人工检查。拆分时按职责划分，保持消息顺序、帧状态和资源释放顺序可验证。原生消息协调见 `window/messages.rs`，搜索窗口入口见 `search/host.rs`。
 
 ## 验证控制层
 

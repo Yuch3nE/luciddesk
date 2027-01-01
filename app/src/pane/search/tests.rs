@@ -1292,6 +1292,38 @@ fn background_check_retries_a_shifted_boundary_before_publishing_a_smaller_total
 }
 
 #[test]
+fn retyping_the_same_query_ignores_old_pages_and_monitor_wakes_in_one_dispatch() {
+    let (mut state, requests, events) = monitored_search(201, 200);
+    state.select(199, false, false);
+    let previous_snapshot = state.snapshot_id.clone();
+    state.load_more().unwrap();
+    let page = requests.try_recv().unwrap();
+
+    // A clear and a paste can race the old page and its index monitor.
+    state.change(String::new());
+    state.change("  x  ".into());
+    state.due = Some(Instant::now());
+    assert!(state.tick());
+    let current = requests.try_recv().unwrap();
+    assert_eq!(page.query, current.query);
+    assert_ne!(page.generation, current.generation);
+    assert!(page.cancel.is_cancelled());
+    assert!(state.selected().is_empty() && state.snapshot_id.is_empty());
+    let result = result_page(0, 2, 700..702);
+    let expected = result.entries.clone();
+    events.send(Response::Page(page.generation, page.cancel.clone(), Ok(result_page(199, 201, 199..201)))).unwrap();
+    events.send(Response::Page(current.generation, current.cancel.clone(), Ok(result))).unwrap();
+    events.send(Response::Refresh(page.generation, page.cancel)).unwrap();
+    assert!(state.tick());
+    assert_eq!(state.entries, expected);
+    assert_eq!((state.scroll, state.focused, state.anchor), (0, None, None));
+    assert!(!state.busy && !state.replacing && !state.failed && state.due.is_none());
+    assert!(!state.snapshot_id.is_empty() && state.snapshot_id != previous_snapshot);
+    assert!(!current.cancel.is_cancelled());
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
 fn late_change_notification_cannot_cancel_pagination_or_replace_new_input() {
     let mut state = populated_search();
     state.due = None;

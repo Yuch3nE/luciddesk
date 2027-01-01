@@ -124,6 +124,17 @@ pub(super) fn resize(
 }
 
 #[cfg(test)]
+pub(super) fn restore_gap_after_test() -> impl Drop {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            GAP.store(self.0, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    Restore(gap())
+}
+
+#[cfg(test)]
 mod distance_tests {
     use super::*;
     #[test]
@@ -164,13 +175,7 @@ mod distance_tests {
     #[test]
     fn gap_persists_without_changing_capture_threshold() {
         let _sta = crate::pane::test_support::apartment();
-        struct Restore(u32);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                GAP.store(self.0, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
-        let _restore = Restore(gap());
+        let _restore = restore_gap_after_test();
         let store = luciddesk_storage::WorkspaceStore::open_in_memory().unwrap();
         load_gap(&store).unwrap();
         assert_eq!(gap(), DEFAULT_GAP);

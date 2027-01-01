@@ -10,7 +10,7 @@
 | `app/src/pane/tabs.rs` | 切换、关闭、排序、分离、合并及标题栏几何 |
 | `app/src/pane/tabs/drag.rs` | 单标签拖动预览、插入位置、跨屏落点及松手处理 |
 | `app/src/pane/tabs/drag/floating.rs` | 绘制临时面板并跟随指针，不注册为工作区窗口 |
-| `app/src/pane/window/mod.rs`、`render/tabs.rs`、`render/tabview.rs` | 输入、原生移动循环、标签绘制和动画 |
+| `app/src/pane/window/messages/`、`render/tabs.rs`、`render/tabview.rs` | 输入、原生移动循环、标签绘制和动画 |
 | `app/src/pane/rename.rs` | 标签标题内联编辑 |
 | `crates/luciddesk-storage/src/store/tabs.rs` | `pane_tabs_v1` 编解码与校验 |
 

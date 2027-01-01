@@ -334,6 +334,79 @@ fn classification_controls_persist_toggle_delete_and_enable() {
 }
 
 #[test]
+fn both_rule_hosts_preserve_keyboard_focus_and_reject_stale_moves_and_deletes() {
+    let _sta = crate::pane::test_support::apartment();
+    for host in [RuleHost::Organizer, RuleHost::Settings] {
+        let (_directory, state) = test_state();
+        let expected = SettingValue::Text(state.borrow().store.classification_text().unwrap());
+        let delete = RuleDeleteRequest { index: 0, expected: expected.clone() };
+        assert!(delete.still_current(&state));
+        let mut editor = Editor::default();
+        let scene = {
+            let app = state.borrow();
+            match host {
+                RuleHost::Organizer => window_scene(
+                    (900.0, 700.0), Backdrop::Mica, Tab::Rules, app.workspace.panels(),
+                    Some(&expected), &editor, false,
+                ),
+                RuleHost::Settings => {
+                    let mut scene = layout::scene(
+                        900.0, 700.0, CLASSIFICATION_PAGE, false,
+                        app.visible_appearance(), app.visible_options(),
+                    );
+                    let rules = load(&app).unwrap();
+                    page::draw_settings_page(&mut scene, 900.0, app.workspace.panels(), Some(&expected), Ok(&rules), &editor);
+                    scene
+                }
+            }
+        };
+        let focus = scene.controls.iter().position(|control| {
+            matches!(control.action, Action::Classification(Command::Delete(0)))
+        }).unwrap();
+        let mut motion = RuleReorderMotion::default();
+        let rows = RuleScene { scene: &scene, expected: &expected };
+        let revision = state.borrow().store.change_count();
+        assert!(matches!(
+            motion.keyboard(&state, &mut editor, host, rows, focus, true),
+            KeyMove::Boundary
+        ));
+        assert_eq!(state.borrow().store.change_count(), revision);
+        assert!(matches!(
+            motion.keyboard(&state, &mut editor, host, rows, focus, false),
+            KeyMove::Moved
+        ));
+        assert!(matches!(editor.take_reveal(Tab::Rules), Some(Command::Delete(1))));
+        assert_eq!(load(&state.borrow()).unwrap().rules[0].extensions[0], "png");
+        assert!(!delete.still_current(&state));
+        let revision = state.borrow().store.change_count();
+        assert!(matches!(
+            motion.keyboard(&state, &mut editor, host, rows, focus, false),
+            KeyMove::Failed
+        ));
+        assert_eq!(state.borrow().store.change_count(), revision);
+        assert_eq!(editor.error.as_deref(), Some(t("classification-conflict")));
+    }
+}
+
+#[test]
+fn a_removed_drag_source_cannot_float_or_reorder_another_row() {
+    let mut scene = Scene::empty(Backdrop::Mica, Tokens::MARGIN, 96.0);
+    scene.viewport = Some(Rect::from_xywh(0.0, 96.0, 480.0, 320.0));
+    scene.rule_rows.push(RuleRow {
+        bounds: Rect::from_xywh(40.0, 100.0, 400.0, 70.0),
+        ..RuleRow::default()
+    });
+    let drag = RuleDrag { from: 1, start_y: 180.0, grab_offset: 10.0, pointer: (52.0, 112.0), active: true };
+    assert_eq!(drag.drop_target(&scene), None);
+    for animate in [true, false] {
+        let mut motion = RuleReorderMotion::default();
+        motion.place(&mut scene, Some(&drag), Instant::now(), animate);
+        assert_eq!(scene.floating_rule, None);
+        assert!(motion.offsets.is_empty());
+    }
+}
+
+#[test]
 fn rule_drag_saves_insertion_on_release_and_cancels_other_drops() {
     let _sta = crate::pane::test_support::apartment();
     let (directory, state) = test_state();

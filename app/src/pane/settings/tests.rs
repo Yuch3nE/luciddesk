@@ -2847,6 +2847,58 @@ fn layout_segments_update_inherited_panels_in_the_open_settings_window() {
 }
 
 #[test]
+fn snap_gap_drag_defers_storage_and_snapshot_reload_until_release() {
+    let _sta = crate::pane::test_support::apartment();
+    let _restore = snap::restore_gap_after_test();
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    snap::load_gap(&state.borrow().store).unwrap();
+    host::show_at(&state, PanelId::new(1), 1).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    let gap = |x| control_position(&state, hwnd, 1, |a| matches!(a, Action::SnapGap(_)), x);
+    let (left, right) = (gap(0.0), gap(1.0));
+    let changes = || state.borrow().store.change_count();
+    let saved = || snap::read_gap(&state.borrow().store).unwrap();
+    let reads = || unsafe { SendMessageW(hwnd, INSPECT_SNAPSHOT_READS, 0, 0) };
+    let (x0, x1) = (left as u16, right as u16);
+    assert!(x0 < x1);
+    unsafe {
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        let (before, initial) = (changes(), reads());
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, left);
+        for x in (x0 + 1)..=x1 {
+            SendMessageW(hwnd, WM_MOUSEMOVE, 1, (left & !0xffff_isize) | isize::try_from(x).unwrap());
+        }
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        assert_eq!(changes(), before);
+        assert_eq!(reads(), initial);
+        assert_eq!((saved(), snap::gap()), (snap::DEFAULT_GAP, snap::DEFAULT_GAP));
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, right);
+        assert_eq!(changes(), before + 1);
+        assert_eq!((saved(), snap::gap()), (snap::MAX_GAP, snap::MAX_GAP));
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        assert_eq!(reads(), initial + 1);
+
+        // Moving back to the start is a no-op. Losing capture commits the last value.
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, left);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, right);
+        assert_eq!(changes(), before + 1);
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, left);
+        SendMessageW(hwnd, WM_CAPTURECHANGED, 0, 0);
+        assert_eq!(saved(), 0);
+        assert_eq!(changes(), before + 2);
+        SendMessageW(hwnd, WM_KEYDOWN, usize::from(VK_RIGHT), 0);
+        assert_eq!(saved(), 1);
+        assert_eq!(changes(), before + 3);
+        SendMessageW(hwnd, WM_LBUTTONDOWN, 1, left);
+        SendMessageW(hwnd, WM_MOUSEMOVE, 1, right);
+        assert_eq!(saved(), 1);
+        SendMessageW(hwnd, WM_CLOSE, 0, 0);
+        assert_eq!(saved(), snap::MAX_GAP);
+        assert_eq!(changes(), before + 4);
+    }
+}
+
+#[test]
 fn corner_slider_drags_to_both_limits_and_saves() {
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
@@ -2882,9 +2934,10 @@ fn corner_slider_drags_to_both_limits_and_saves() {
     };
     unsafe {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 0, middle);
-        assert_eq!(state.borrow().workspace.pane_options().corner_radius, 12.0);
+        assert_eq!(state.borrow().visible_options().corner_radius, 12.0);
+        assert_eq!(state.borrow().workspace.pane_options().corner_radius, saved());
         SendMessageW(hwnd, WM_MOUSEMOVE, 1, left);
-        assert_eq!(state.borrow().workspace.pane_options().corner_radius, 0.0);
+        assert_eq!(state.borrow().visible_options().corner_radius, 0.0);
         assert_eq!(
             saved(),
             luciddesk_core::PaneOptions::DEFAULT.corner_radius,
@@ -3108,7 +3161,8 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     unsafe {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 1, slider);
     }
-    let adjusted = state.borrow().workspace.appearance().unwrap().1;
+    let adjusted = state.borrow().visible_appearance().1;
+    assert_ne!(state.borrow().workspace.appearance_or_default().1, adjusted);
     assert_ne!(adjusted.strength(), Some(50));
     assert_eq!(
         state.borrow().store.change_count(),
@@ -3196,7 +3250,8 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
         SendMessageW(hwnd, WM_LBUTTONDOWN, 1, start);
         SendMessageW(hwnd, WM_MOUSEMOVE, 1, opacity);
     }
-    let solid = state.borrow().workspace.appearance().unwrap().1;
+    let solid = state.borrow().visible_appearance().1;
+    assert_ne!(state.borrow().workspace.appearance_or_default().1, solid);
     assert_material_batch_before_paint(&state, solid);
     assert_eq!(state.borrow().store.change_count(), before);
     unsafe {

@@ -232,6 +232,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         monitors: Default::default(),
         monitor_child: false,
         sorting: Default::default(),
+        preview: crate::pane::events::AppearancePreview::default(),
         wake: Default::default(),
         folders: HashMap::new(),
         folder_images: Default::default(),
@@ -648,8 +649,19 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
         .unwrap()
         .window
         .hwnd();
+    let registration = prepare_drop(state, id, hwnd.cast())?;
+    state.borrow_mut().drops.push(registration);
+    Ok(())
+}
+
+/// Register against the hidden HWND, keeping ownership local until the view is published.
+pub(super) fn prepare_drop(
+    state: &Rc<RefCell<PaneApp>>,
+    id: PanelId,
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Result<super::drag_drop::target::Registration, String> {
     let weak = Rc::downgrade(state);
-    let registration = super::drag_drop::target::Registration::new(
+    super::drag_drop::target::Registration::new(
         windows::Win32::Foundation::HWND(hwnd.cast()),
         if state
             .borrow()
@@ -785,9 +797,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
             })
         },
     )
-    .map_err(|e| e.to_string())?;
-    state.borrow_mut().drops.push(registration);
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 pub(super) fn unregister_drop(state: &mut PaneApp, hwnd: windows_sys::Win32::Foundation::HWND) {

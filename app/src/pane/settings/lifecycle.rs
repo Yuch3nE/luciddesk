@@ -47,6 +47,7 @@ pub(super) struct PendingStyles {
     pub accent: Option<luciddesk_core::AccentColor>,
     pub radius: Option<f32>,
     pub grid: Option<f32>,
+    pub snap_gap: Option<u32>,
 }
 
 impl PendingStyles {
@@ -55,6 +56,7 @@ impl PendingStyles {
             && self.accent.is_none()
             && self.radius.is_none()
             && self.grid.is_none()
+            && self.snap_gap.is_none()
         {
             return;
         }
@@ -93,6 +95,12 @@ impl PendingStyles {
             if let Err(error) = events::commit_grid(owner, original) {
                 errors.push(error);
             }
+        }
+        if let Some(value) = self.snap_gap.take()
+            && value != snap::gap()
+            && let Err(error) = snap::save_gap(&owner.store, value)
+        {
+            errors.push(error);
         }
         errors
     }

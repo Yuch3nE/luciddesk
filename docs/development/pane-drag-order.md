@@ -8,11 +8,11 @@
 | --- | --- |
 | `app/src/pane/window/mod.rs` | `set_layer`、`raise_among_peers`、`raise_once` 和 `borderless_proc` |
 | `app/src/pane/window/desktop_owner.rs` | 桌面注册、WinEvent 订阅、图标宿主跟踪和层级恢复 |
-| `app/src/pane/search/mod.rs` | 搜索窗口、原生 EDIT 的定位、层级同步、输入处理及托盘激活 |
+| `app/src/pane/search/host.rs`、`search/editor.rs`、`search/mod.rs` | 搜索窗口、原生 EDIT 的定位、层级同步、输入处理及托盘激活 |
 | `app/src/pane/hybrid/mod.rs`、`app/src/pane/show_hotkey.rs` | 托盘与全局快捷键入口 |
 | `app/src/pane/quick_reveal.rs` | 解除桌面临时隐藏，收集面板及系统监控窗口，按当前顺序临时前置 |
 
-普通分组和文件夹面板共用 `window::create`，搜索面板使用独立顶层窗口。两种面板通过 `attach_desktop` 和 `start_desktop` 进入共用的桌面注册与监听流程。Win10 上两种面板都以图标宿主为 Z 顺序参照，显示桌面时跟随宿主恢复层级。Win11 优先将 Shell 设置为顶层面板的 owner，确认 `GW_OWNER` 后才标记为 `SHELL_OWNED`。窗口仍可使用 `HostBackdrop`。搜索 EDIT 始终是由搜索窗口拥有的独立 popup。
+普通分组和文件夹面板共用 `window::prepare` 和 `FirstShow::show`，分别负责窗口准备与首次显示。搜索面板在 `search/host.rs` 中创建独立顶层窗口。两种面板通过 `attach_desktop` 和 `start_desktop` 进入共用的桌面注册与监听流程。Win10 上两种面板都以图标宿主为 Z 顺序参照，显示桌面时跟随宿主恢复层级。Win11 优先将 Shell 设置为顶层面板的 owner，确认 `GW_OWNER` 后才标记为 `SHELL_OWNED`。窗口仍可使用 `HostBackdrop`。搜索 EDIT 始终是由搜索窗口拥有的独立 popup。
 
 ## 行为约束
 

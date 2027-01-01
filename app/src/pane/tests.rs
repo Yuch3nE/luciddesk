@@ -606,6 +606,7 @@ pub(super) fn test_state() -> PaneApp {
         monitors: Default::default(),
         monitor_child: false,
         sorting: Default::default(),
+        preview: crate::pane::events::AppearancePreview::default(),
         wake: Default::default(),
         folders: HashMap::new(),
         folder_images: Default::default(),
@@ -625,6 +626,39 @@ pub(super) fn test_state() -> PaneApp {
         views: Vec::new(),
         images: HashMap::new(),
         receiver,
+    }
+}
+
+#[test]
+fn order_index_preserves_first_match_across_ids_paths_and_namespaces() {
+    let mut state = test_state();
+    let (one, two) = (PanelId::new(1), PanelId::new(2));
+    let file = |path: &str, file_id| ShellIdentity::FileSystem {
+        path: path.into(),
+        volume_id: Some(1),
+        file_id: Some(file_id),
+    };
+    let shell = |name: &str| ShellIdentity::Namespace { parsing_name: name.to_owned() };
+    let inventory = [file(r"C:\A", 1), file(r"C:\B", 2), shell("Shell:Example")];
+    state.workspace.reconcile_desktop_items(inventory.into_iter().enumerate().map(|(i, identity)| {
+        let mut item = DesktopItem::new(identity, i.to_string());
+        item.set_placement(DesktopPlacement::Pane {
+            pane_id: one,
+            position: GridPosition::new(i as u32, 0),
+        });
+        item
+    }));
+    let mut items = items_for(&state, one);
+    // B's file ID and A's path match different entries. The first match wins.
+    items[0].identity = file(r"c:\a", 2);
+    items[1].identity = file(r"C:\missing", 99);
+    items[2].identity = shell("SHELL:example");
+    set_order(&mut state.workspace, two, &items);
+    let entries = state.workspace.desktop_items();
+    for (at, pane_id) in [(0, two), (1, one), (2, two)] {
+        assert_eq!(entries[at].placement(), &DesktopPlacement::Pane {
+            pane_id, position: GridPosition::new(at as u32, 0),
+        });
     }
 }
 
@@ -1448,7 +1482,8 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
         assert_eq!(folder::saved_columns(&state.store, PanelId::new(2)).unwrap(), None);
         keyboard_events.borrow_mut().clear();
         for (message, key) in [
-            (WM_KEYDOWN, 0x1b), (WM_CAPTURECHANGED, 0), (WM_SIZE, SIZE_MINIMIZED as usize),
+            (WM_KEYDOWN, 0x1b), (WM_CAPTURECHANGED, 0), (WM_CANCELMODE, 0),
+            (WM_SIZE, SIZE_MINIMIZED as usize),
         ] {
             let boundary = model.borrow().list_columns(width)[2];
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, position(boundary));

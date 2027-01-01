@@ -635,14 +635,14 @@ fn show_preview(app: &PaneApp, target: PanelId, event: Option<&Event>) {
         match event {
             Some(Event::PanelOptions(_, PanelOption::GridScale(Some(grid_scale)))) => {
                 let old = model.options;
-                let options = PaneOptions { grid_scale: *grid_scale, ..app.workspace.panel_options(target) };
+                let options = PaneOptions { grid_scale: *grid_scale, ..app.visible_panel_options(target) };
                 model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
             }
             Some(Event::PanelMaterial(_, backdrop)) => {
                 model.backdrop = *backdrop;
                 model.material_preview = Some(*backdrop);
             }
-            _ => tabs::sync_panel(&app.workspace, target, &mut model),
+            _ => tabs::sync_panel(app, target, &mut model),
         }
         drop(model);
         common::invalidate(view.window.hwnd().cast());
@@ -720,7 +720,7 @@ fn build_scene(
     preview: Option<&Event>,
 ) -> Option<Scene> {
     let panel = app.workspace.panel(target)?;
-    let (app_theme, backdrop) = app.workspace.appearance_or_default();
+    let (app_theme, backdrop) = app.visible_appearance();
     let dark = theme::is_dark(app_theme);
     let material = backdrop.kind().window_backdrop(dark);
     let selected = if tab == COLORS { THEME_TAB } else { tab };
@@ -763,13 +763,13 @@ fn build_scene(
         COLORS => crate::i18n::text("ui-colors"),
         _ => &entries.iter().find(|entry| matches!(entry.action, Action::Page(id) if id == tab))?.label,
     });
-    let mut options = app.workspace.panel_options(target);
+    let mut options = app.visible_panel_options(target);
     if let Some(Event::PanelOptions(_, PanelOption::GridScale(Some(scale)))) = preview {
         options.grid_scale = *scale;
     }
     let backdrop = match preview {
         Some(Event::PanelMaterial(_, backdrop)) => *backdrop,
-        _ => panel.backdrop(),
+        _ => app.visible_backdrop(panel),
     };
     match tab {
         COLORS => layout::color_editor(&mut s, width, backdrop, Action::Page(THEME_TAB)),

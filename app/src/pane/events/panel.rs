@@ -43,7 +43,7 @@ pub(super) fn apply(
             if let Some(view) = s.views.iter().find(|view| view.id == active) {
                 let mut model = view.model.borrow_mut();
                 if active == id { model.title = title; }
-                tabs::decorate(&s.workspace, active, &mut model);
+                tabs::decorate(&s, active, &mut model);
                 drop(model);
                 unsafe {
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);

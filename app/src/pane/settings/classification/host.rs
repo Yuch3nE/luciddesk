@@ -4,9 +4,7 @@ use std::sync::mpsc::{self, Sender};
 use crate::pane::window::common::{self, client as client_bounds, invalidate as redraw, point as client_point};
 
 pub(super) const SELECT_TAB: u32 = WM_APP + 100;
-pub(super) const RULE_DELETE_RESULT: u32 = WM_APP + 103;
 pub(super) const INPUT_FOCUS: u32 = WM_APP + 104;
-pub(super) const RULE_DRAG_TIMER: usize = 0x4c4f44;
 #[cfg(test)]
 pub(super) const INSPECT_TAB: u32 = WM_APP + 101;
 #[cfg(test)]
@@ -313,88 +311,6 @@ unsafe fn activate(hwnd: HWND, tab: Tab) {
     activate_existing(hwnd);
 }
 
-pub(super) struct RuleDrag {
-    pub(super) from: usize,
-    pub(super) start_y: f32,
-    pub(super) grab_offset: f32,
-    pub(super) pointer: (f32, f32),
-    pub(super) active: bool,
-}
-
-impl RuleDrag {
-    pub(super) fn drop_target(&self, scene: &Scene) -> Option<usize> {
-        let (x, y) = self.pointer;
-        scene.viewport.filter(|viewport| contains(viewport, x, y))?;
-        let first = scene.rule_rows.first()?.bounds;
-        let last = scene.rule_rows.last()?.bounds;
-        if !self.active || x < first.left || x >= first.right || y < first.top || y > last.bottom {
-            return None;
-        }
-        // Use the layout positions so the animated rows do not move their drop thresholds.
-        let slot = scene.rule_rows.partition_point(|row| y >= (row.bounds.top + row.bounds.bottom) * 0.5);
-        let to = slot - usize::from(slot > self.from);
-        (to != self.from).then_some(to)
-    }
-}
-
-#[derive(Default)]
-pub(super) struct RuleReorderMotion {
-    pub(super) offsets: HashMap<usize, Motion>,
-    // The visible row tops in the new order before the layout catches up.
-    pub(super) release: Option<Vec<f32>>,
-    pub(super) floating: Option<usize>,
-}
-
-impl RuleReorderMotion {
-    pub(super) fn playing(&self, now: Instant) -> bool {
-        self.release.is_some() || self.offsets.values().any(|motion| motion.sample(now).is_ok_and(|value| value != motion.to))
-    }
-
-    pub(super) fn place(&mut self, scene: &mut Scene, drag: Option<&RuleDrag>, now: Instant, animate: bool) {
-        if !animate {
-            *self = Self::default();
-        }
-        if let Some(tops) = self.release.take() {
-            for (index, (row, top)) in scene.rule_rows.iter().zip(tops).enumerate() {
-                let mut offset = Motion::settled(top - (row.bounds.top + scene.scroll_offset), now);
-                offset.retarget_with_duration(0.0, now, animate, SETTINGS_DURATION);
-                self.offsets.insert(index, offset);
-            }
-        }
-        let displacement = drag.map(|drag| {
-            let to = drag.drop_target(scene).unwrap_or(drag.from);
-            let source = scene.rule_rows[drag.from].bounds;
-            let height = source.bottom - source.top;
-            let y = scene.viewport.map_or(drag.pointer.1, |viewport| drag.pointer.1.clamp(viewport.top, viewport.bottom));
-            (drag.from, to, height, y - drag.grab_offset - source.top)
-        });
-        for index in 0..scene.rule_rows.len() {
-            let mut goal = 0.0;
-            if let Some((from, to, height, dragged)) = displacement {
-                if index == from {
-                    scene.set_rule_row_offset(index, dragged);
-                    continue;
-                }
-                if from < index && index <= to {
-                    goal = -height;
-                } else if to <= index && index < from {
-                    goal = height;
-                }
-            }
-            let offset = if animate && (goal != 0.0 || self.offsets.contains_key(&index)) {
-                self.offsets.entry(index).or_insert_with(|| Motion::settled(0.0, now))
-                    .retarget_with_duration(goal, now, true, SETTINGS_DURATION)
-            } else {
-                goal
-            };
-            scene.set_rule_row_offset(index, offset);
-        }
-        self.offsets.retain(|_, motion| motion.to != 0.0 || motion.sample(now).is_ok_and(|value| value != 0.0));
-        self.floating = self.floating.filter(|index| self.offsets.contains_key(index));
-        scene.floating_rule = drag.map(|drag| drag.from).or(self.floating);
-    }
-}
-
 impl Scene {
     pub(in crate::pane::settings) fn hit_test_with_rules(&self, x: f32, y: f32) -> Option<usize> {
         let floating = self.floating_rule_at(x, y).map(|index| &self.rule_rows[index]);
@@ -424,11 +340,6 @@ impl Scene {
             bounds.bottom += offset;
         }
     }
-}
-
-pub(super) struct RuleDeleteRequest {
-    pub(super) index: usize,
-    pub(super) expected: SettingValue,
 }
 
 struct Organizer {
@@ -562,7 +473,7 @@ impl Organizer {
     fn layout(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, bounds: RECT, scale: f32) {
         let (width, height) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
         if let Ok(owner) = state.try_borrow() {
-            self.appearance = owner.workspace.appearance_or_default();
+            self.appearance = owner.visible_appearance();
             let revision = owner.store.change_count();
             if self.store_revision != Some(revision) || self.pending_switch.is_some() {
                 self.store_revision = Some(revision);
@@ -714,41 +625,9 @@ impl Organizer {
         if self.tab != Tab::Rules || self.editor.editing() || self.pending_delete.is_some() {
             return;
         }
-        let Some(expected) = self.rules.clone() else { return; };
-        let Ok(config) = decode(Some(&expected)) else { return; };
-        let Some(rule) = config.rules.get(index) else { return; };
-        let group = target_labels(targets(state.borrow().workspace.panels()).map(|p| (p.id(), p.title())))
-            .remove(&PanelId::new(rule.target_panel))
-            .map_or_else(|| t("classification-missing").to_owned(), std::borrow::Cow::into_owned);
-        let body = crate::i18n::format(
-            "classification-delete-confirm-body",
-            &[("position", (index + 1).to_string()), ("group", group)],
+        self.pending_delete = RuleDeleteRequest::defer(
+            state, hwnd, RuleHost::Organizer, self.appearance, index, self.rules.as_ref(),
         );
-        let owner = Rc::downgrade(state);
-        let (theme, backdrop) = self.appearance;
-        // The modal dialog pumps the owner's messages after its current callback returns.
-        if window::defer_action(move || {
-            let still_open = || owner.upgrade().is_some_and(|state| {
-                state.try_borrow().is_ok_and(|state| {
-                    state.organizer.as_ref().is_some_and(|window| window.hwnd().cast() == hwnd)
-                })
-            });
-            if !still_open() {
-                return;
-            }
-            theme::set_message_appearance(theme, backdrop);
-            let confirmed = crate::error_report::confirm_action(
-                hwnd as isize,
-                t("classification-delete-confirm-title"),
-                &body,
-                t("classification-delete"),
-            );
-            if still_open() {
-                unsafe { SendMessageW(hwnd, RULE_DELETE_RESULT, usize::from(confirmed), 0); }
-            }
-        }) {
-            self.pending_delete = Some(RuleDeleteRequest { index, expected });
-        }
     }
 
     fn finish_delete(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, confirmed: bool) {
@@ -756,8 +635,7 @@ impl Organizer {
         if !confirmed || self.tab != Tab::Rules || self.editor.editing() {
             return;
         }
-        let current = state.borrow().store.classification_text().map(|raw| Some(SettingValue::Text(raw)));
-        if current.is_ok_and(|value| value.as_ref() == Some(&request.expected)) {
+        if request.still_current(state) {
             self.run_command(state, hwnd, Command::Delete(request.index));
         } else {
             self.editor.error = Some(t("classification-conflict").into());
@@ -880,34 +758,15 @@ impl Organizer {
     ) -> bool {
         let pointer = (point.x as f32 / scale, point.y as f32 / scale);
         if let Some(drag) = &mut self.rule_drag {
-            drag.pointer = pointer;
-            if !drag.active && (drag.start_y - pointer.1).abs() >= 4.0 {
-                drag.active = true;
-                unsafe { SetTimer(hwnd, RULE_DRAG_TIMER, 50, None); }
-            }
+            drag.track(hwnd, pointer);
             if msg == WM_LBUTTONUP {
                 self.layout(state, hwnd, client_bounds(hwnd), scale);
                 if let Some(drag) = self.stop_rule_drag(hwnd)
                     && let (Some(scene), Some(expected)) = (&self.scene, &self.rules)
                     && drag.active
                 {
-                    let saved = drag.drop_target(scene).filter(|&to| {
-                        state.try_borrow().is_ok_and(|owner| self.editor.drop_rule(&owner, drag.from, to, expected))
-                    });
-                    if animations_enabled() {
-                        let mut tops: Vec<_> = scene.rule_rows.iter()
-                            .map(|row| row.visual_bounds().top + scene.scroll_offset).collect();
-                        let mut floating = drag.from;
-                        if let Some(to) = saved {
-                            let top = tops.remove(drag.from);
-                            tops.insert(to, top);
-                            floating = to;
-                        }
-                        self.rule_motion.release = Some(tops);
-                        self.rule_motion.floating = Some(floating);
-                        if saved.is_some() {
-                            self.editor.collapse_details();
-                        }
+                    if self.rule_motion.finish_drag(state, &mut self.editor, RuleScene { scene, expected }, &drag) {
+                        self.editor.collapse_details();
                     }
                 }
             }
@@ -922,15 +781,7 @@ impl Organizer {
         self.clear_hover();
         self.pressed = None;
         self.focus = None;
-        unsafe {
-            SetFocus(hwnd);
-            SetCapture(hwnd);
-        }
-        if unsafe { GetCapture() } == hwnd {
-            self.rule_motion = RuleReorderMotion::default();
-            self.rule_drag = Some(RuleDrag { from, start_y: pointer.1, grab_offset, pointer, active: false });
-        }
-        redraw(hwnd);
+        self.rule_drag = self.rule_motion.start_drag(hwnd, from, grab_offset, pointer);
         true
     }
 
@@ -942,12 +793,7 @@ impl Organizer {
     }
 
     fn stop_rule_drag(&mut self, hwnd: HWND) -> Option<RuleDrag> {
-        let drag = self.rule_drag.take()?;
-        self.rule_motion = RuleReorderMotion::default();
-        unsafe {
-            KillTimer(hwnd, RULE_DRAG_TIMER);
-        }
-        input::release_capture(hwnd);
+        let drag = self.rule_motion.stop_drag(hwnd, &mut self.rule_drag)?;
         redraw(hwnd);
         Some(drag)
     }
@@ -1220,46 +1066,12 @@ impl Organizer {
         else {
             return false;
         };
-        let Some(from) = scene
-            .rule_rows
-            .iter()
-            .position(|row| row.controls.contains(&focus_index))
-        else {
-            return false;
-        };
-        let to = if up {
-            from.checked_sub(1)
-        } else {
-            (from + 1 < scene.rule_rows.len()).then_some(from + 1)
-        };
-        let Some(to) = to else {
-            return true;
-        };
-        let follow = match scene.controls[focus_index].action {
-            Action::Classification(Command::ToggleDetails(_)) => Command::ToggleDetails(to),
-            Action::Classification(Command::Toggle(_)) => Command::Toggle(to),
-            Action::Classification(Command::Edit(_)) => Command::Edit(to),
-            Action::Classification(Command::Delete(_)) => Command::Delete(to),
-            _ => Command::ToggleDetails(to),
-        };
-        let saved = state
-            .try_borrow()
-            .is_ok_and(|owner| self.editor.drop_rule(&owner, from, to, expected));
-        if saved {
-            if animations_enabled() {
-                let mut tops: Vec<_> = scene
-                    .rule_rows
-                    .iter()
-                    .map(|row| row.visual_bounds().top + scene.scroll_offset)
-                    .collect();
-                let top = tops.remove(from);
-                tops.insert(to, top);
-                self.rule_motion.release = Some(tops);
-                self.rule_motion.floating = Some(to);
-            }
-            self.editor.collapse_details();
-            self.editor.reveal(follow);
-            self.keyboard_focus = true;
+        let rows = RuleScene { scene, expected };
+        match self.rule_motion.keyboard(state, &mut self.editor, RuleHost::Organizer, rows, focus_index, up) {
+            KeyMove::Unhandled => return false,
+            KeyMove::Boundary => return true,
+            KeyMove::Moved => self.keyboard_focus = true,
+            KeyMove::Failed => {}
         }
         redraw(hwnd);
         true
@@ -1333,6 +1145,32 @@ fn clipped_destination_names_can_be_read_without_hiding_rule_numbers() {
         assert!(destination_tooltip(&scene, rule.left + 1.0, 60.0).is_none());
         assert!(destination_tooltip(&scene, group.left + 1.0, 52.0).is_none());
     }
+}
+
+#[test]
+fn organizer_follows_material_preview_without_persisting_it() {
+    let _sta = crate::pane::test_support::apartment();
+    let (_directory, state) = super::tests::test_state();
+    let window = windows_window::Window::new("Organizer preview")
+        .on_message(|_, message, _, _| (message == WM_DESTROY).then_some(0))
+        .create().unwrap();
+    let hwnd = window.hwnd().cast();
+    let bounds = RECT { right: 780, bottom: 620, ..Default::default() };
+    let mut organizer = Organizer::new().unwrap();
+    let saved = Backdrop::Acrylic.with_strength(12);
+    state.borrow_mut().workspace.set_appearance(PanelTheme::Dark, saved);
+    let revision = state.borrow().store.change_count();
+    for material in [saved, saved.with_strength(72), saved] {
+        crate::pane::events::preview_material(&mut state.borrow_mut(), material);
+        organizer.layout(&state, hwnd, bounds, 1.0);
+        // The organizer sees the same settings as the main page. Window chrome
+        // keeps the default strength, independent of a panel's preview.
+        assert_eq!(organizer.appearance, (PanelTheme::Dark, material));
+        assert_eq!(organizer.scene.as_ref().unwrap().material, material.base());
+        assert_eq!(state.borrow().workspace.appearance_or_default().1, saved);
+    }
+    crate::pane::events::commit_material(&mut state.borrow_mut(), saved).unwrap();
+    assert_eq!(state.borrow().store.change_count(), revision);
 }
 
 #[test]

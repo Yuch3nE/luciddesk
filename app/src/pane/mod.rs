@@ -146,6 +146,7 @@ struct PaneApp {
     monitors: monitor::process::Manager,
     monitor_child: bool,
     sorting: sorting::State,
+    preview: events::AppearancePreview,
     wake: wake::Wake,
     folders: HashMap<PanelId, folder::Source>,
     folder_images: folder::ImageCache,
@@ -544,7 +545,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         folder: source.map(|source| source.path.clone()).or_else(|| panel.folder().map(Path::to_path_buf)),
         folder_status: source.and_then(|source| source.status.clone()),
         folder_revision: source.map_or(0, |source| source.content_revision),
-        options: state.workspace.panel_options(panel.id()),
+        options: state.visible_panel_options(panel.id()),
         tab_style: interface_flags::panel_tab_style(panel.tab_style()),
         tab_underline_accent: interface_flags::TAB_UNDERLINE_ACCENT.get(),
         tab_left_aligned: panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get()),
@@ -565,7 +566,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         hovered_tab: None,
         hovered_button: None,
         pressed_button: None,
-        backdrop: panel.backdrop(),
+        backdrop: state.visible_backdrop(panel),
         native_material: false,
         presented_light: None,
         material_preview: None,
@@ -602,10 +603,42 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
     {
         return Ok(());
     }
+    prepare_view(state, id)?.publish(state);
+    Ok(())
+}
+
+struct PreparedView {
+    // Registration must be revoked before its HWND is destroyed on rollback.
+    registration: Option<drag_drop::target::Registration>,
+    view: View,
+    first_show: Option<window::FirstShow>,
+    always_on_top: bool,
+}
+
+impl PreparedView {
+    fn publish(self, state: &Rc<RefCell<PaneApp>>) {
+        let id = self.view.id;
+        // Showing the native window can dispatch messages. Keep PaneApp unborrowed.
+        if let Some(first_show) = self.first_show {
+            first_show.show(&self.view.window);
+        }
+        window::set_layer(self.view.window.hwnd().cast(), self.always_on_top);
+        {
+            let mut s = state.borrow_mut();
+            s.views.push(self.view);
+            s.drops.extend(self.registration);
+            s.monitors.pane_created();
+            s.wake.notify();
+        }
+        display_layout::place(&state.borrow(), id);
+    }
+}
+
+fn prepare_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<PreparedView, String> {
     folder::ensure(&mut state.borrow_mut(), id)?;
     let panel = state.borrow().workspace.panel(id).unwrap().clone();
     let mut initial = create_model(&state.borrow(), id)?;
-    tabs::decorate(&state.borrow().workspace, id, &mut initial);
+    tabs::decorate(&state.borrow(), id, &mut initial);
     let model = Rc::new(RefCell::new(initial));
     let target = Rc::new(std::cell::Cell::new(id));
     let event_target = target.clone();
@@ -696,24 +729,24 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
             }
         }
     };
-    let window = if panel.is_search() {
-        search::create(panel.rect(), Rc::clone(&model), callback)?
+    let (window, first_show) = if panel.is_search() {
+        (search::create(panel.rect(), Rc::clone(&model), callback)?, None)
     } else {
-        window::create(panel.rect(), Rc::clone(&model), callback)?
+        let (window, first_show) = window::prepare(panel.rect(), &model, callback)?;
+        (window, Some(first_show))
     };
-    window::set_layer(window.hwnd().cast(), panel.always_on_top());
     state.borrow().wake.watch_window(window.hwnd() as isize)?;
-    {
-        let mut s = state.borrow_mut();
-        s.views.push(View { id, target, window, model });
-        s.monitors.pane_created();
-        s.wake.notify();
-    }
-    display_layout::place(&state.borrow(), id);
-    if !panel.is_monitor() && (state.borrow().session.is_some() || panel.folder().is_some()) {
-        hybrid::register_drop(state, id)?;
-    }
-    Ok(())
+    let accepts_drop = !panel.is_search() && !panel.is_monitor()
+        && (state.borrow().session.is_some() || panel.folder().is_some());
+    let registration = accepts_drop
+        .then(|| hybrid::prepare_drop(state, id, window.hwnd().cast()))
+        .transpose()?;
+    Ok(PreparedView {
+        registration,
+        view: View { id, target, window, model },
+        first_show,
+        always_on_top: panel.always_on_top(),
+    })
 }
 
 fn refresh_views(state: &mut PaneApp) {
@@ -736,7 +769,7 @@ fn refresh_view(state: &PaneApp, view: &View, force: bool) {
         return;
     }
     let mut model = view.model.borrow_mut();
-    tabs::decorate(&state.workspace, view.id, &mut model);
+    tabs::decorate(state, view.id, &mut model);
     let source = state.folders.get(&view.id);
     if model.folder.is_some() {
         model.folder_sort = source.map_or((0, false), |source| source.sort);
@@ -850,47 +883,56 @@ fn remove_panel(workspace: &mut Workspace, id: PanelId) {
 }
 
 fn set_order(workspace: &mut Workspace, id: PanelId, items: &[Item]) {
-    if workspace
-        .panel(id)
-        .is_some_and(|panel| !panel.supports_tabs())
-    {
+    set_order_in_batch(workspace, id, items, &std::cell::OnceCell::new());
+}
+
+/// Placement edits do not change identities or inventory indices. The two
+/// halves of a cross-pane move can therefore share a single lookup table.
+fn set_order_in_batch(
+    workspace: &mut Workspace,
+    id: PanelId,
+    items: &[Item],
+    index: &std::cell::OnceCell<luciddesk_core::ShellIdentityIndex>,
+) {
+    let Some(panel) = workspace.panel(id).filter(|panel| panel.supports_tabs()) else {
         return;
-    }
-    // Monitor surfaces are not panes. Their remaining icons retain absolute positions.
-    if workspace.panel(id).is_none() {
+    };
+    if items.is_empty() {
         return;
     }
     let columns = fixed_grid::visible_columns(workspace, id);
-    let free = workspace.panel(id).is_some_and(Panel::free_layout);
+    let free = panel.free_layout();
     let metrics = free_layout::grid(workspace, id);
-    let fixed = workspace.panel(id).is_some_and(Panel::fixed_grid);
+    let fixed = panel.fixed_grid();
+    let index = index.get_or_init(|| workspace.desktop_items().iter().map(DesktopItem::identity).collect());
+    let entries = workspace.desktop_items_mut();
     for (position, item) in items.iter().enumerate() {
-        if let Some(entry) = workspace.desktop_item_mut(&item.identity) {
-            fixed_grid::set_position(
-                entry,
-                id,
-                if fixed {
-                    fixed_grid::position(position, columns)
-                } else {
-                    GridPosition::new(position as u32, 0)
-                },
-                free,
-                metrics,
-            );
-        }
+        let Some(at) = index.position(&item.identity) else { continue };
+        let cell = if fixed {
+            fixed_grid::position(position, columns)
+        } else {
+            GridPosition::new(position as u32, 0)
+        };
+        fixed_grid::set_position(&mut entries[at], id, cell, free, metrics);
     }
 }
 
 // Persist a unique pane-local order before Shell replaces its inventory order.
-// Also repair legacy grid coordinates and gaps left by items dragged out.
+// Only compact panels need renumbering. Their indices already identify the
+// entries, without copying display names, icons or folder inventories.
 fn normalize_pane_orders(state: &mut PaneApp) {
-    let ids: Vec<_> = state.workspace.panels().iter().map(Panel::id).collect();
+    let workspace = &mut state.workspace;
+    let ids: Vec<_> = workspace.panels().iter()
+        .filter(|panel| panel.supports_tabs() && !panel.fixed_grid())
+        .map(Panel::id)
+        .collect();
     for id in ids {
-        if state.workspace.panel(id).is_some_and(Panel::fixed_grid) {
-            continue;
+        for (slot, index) in ordered_desktop_indices(workspace, id).enumerate() {
+            workspace.desktop_items_mut()[index].set_placement(DesktopPlacement::Pane {
+                pane_id: id,
+                position: GridPosition::new(slot as u32, 0),
+            });
         }
-        let items = items_for(state, id);
-        set_order(&mut state.workspace, id, &items);
     }
 }
 
@@ -951,8 +993,9 @@ fn transfer_many(
     } else {
         at
     };
-    if !state.workspace.panel(source).is_some_and(Panel::fixed_grid) {
-        set_order(&mut state.workspace, source, &remaining);
+    let index = std::cell::OnceCell::new();
+    if source != target && !state.workspace.panel(source).is_some_and(Panel::fixed_grid) {
+        set_order_in_batch(&mut state.workspace, source, &remaining, &index);
     }
     let mut destination = if source == target {
         remaining
@@ -967,7 +1010,7 @@ fn transfer_many(
             .collect::<Vec<_>>()
     });
     destination.splice(insertion..insertion, moving);
-    set_order(&mut state.workspace, target, &destination);
+    set_order_in_batch(&mut state.workspace, target, &destination, &index);
     sorting::finish_move(state, old, source, target)?;
     if let (Some(undo), Some(reordered)) = (&mut state.last_organize, reordered) {
         undo.forget_moves(&reordered);

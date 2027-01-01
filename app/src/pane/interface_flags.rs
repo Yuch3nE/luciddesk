@@ -959,9 +959,9 @@ mod panel_icon_defaults_tests {
         let mut model = create_model(&state.borrow(), first).unwrap();
         assert!(model.grid(420.0, 300.0).icon_only);
         assert!(!other.grid(420.0, 300.0).icon_only);
-        crate::pane::tabs::decorate(&state.borrow().workspace, second, &mut model);
+        crate::pane::tabs::decorate(&state.borrow(), second, &mut model);
         assert_eq!(model.icon_display, original);
-        crate::pane::tabs::decorate(&state.borrow().workspace, first, &mut model);
+        crate::pane::tabs::decorate(&state.borrow(), first, &mut model);
         assert_eq!(model.icon_display, custom);
         ICON_ONLY.save(&state.borrow().store, false).unwrap();
         events::handle(&state, first, Event::ToggleIconOnly).unwrap();
@@ -1053,7 +1053,7 @@ mod tab_alignment_tests {
         TAB_LEFT_ALIGNED.value.store(false, Ordering::Relaxed);
         TAB_LEFT_ALIGNED.load(&state.borrow().store).unwrap();
         assert!(TAB_LEFT_ALIGNED.get());
-        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
+        tabs::sync_panel(&state.borrow(), PanelId::new(1), &mut model);
         let left = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(filled, left);
         for collapsed in [false, true] {
@@ -1101,7 +1101,7 @@ mod tab_alignment_tests {
         model.tabs.truncate(2);
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert!(!TAB_LEFT_ALIGNED.get());
-        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
+        tabs::sync_panel(&state.borrow(), PanelId::new(1), &mut model);
         assert_eq!(tabs::strip(&model, 600.0), filled_geometry);
     }
 
@@ -1160,12 +1160,12 @@ mod tab_alignment_tests {
         events::handle(&state, PanelId::new(1), Event::SetTabStyle(PanelTabStyle::Button)).unwrap();
         assert_eq!(tab_style(), PanelTabStyle::Button);
         assert_eq!(state.borrow().store.preference("pane_tab_style").unwrap().as_deref(), Some("button"));
-        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
+        tabs::sync_panel(&state.borrow(), PanelId::new(1), &mut model);
         let button = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(tab, button);
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert_eq!(tab_style(), PanelTabStyle::Tab);
-        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
+        tabs::sync_panel(&state.borrow(), PanelId::new(1), &mut model);
         assert_eq!(renderer.pixels(600, 240, 1.0, &model).unwrap(), tab);
     }
 }

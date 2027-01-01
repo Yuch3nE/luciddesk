@@ -1013,6 +1013,7 @@ fn run_inner() -> Result<(), String> {
         monitors: Default::default(),
         monitor_child: true,
         sorting: Default::default(),
+        preview: crate::pane::events::AppearancePreview::default(),
         wake: Default::default(),
         folders: HashMap::new(),
         folder_images: Default::default(),

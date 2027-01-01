@@ -393,7 +393,7 @@ fn snapshot(s: &PaneApp, from: PanelId, id: PanelId) -> Option<GroupModel> {
     } else {
         create_model(s, id).ok()?
     };
-    decorate(&s.workspace, id, &mut model);
+    decorate(s, id, &mut model);
     let panel = s.workspace.panel(id)?;
     model.title = panel.title().to_owned();
     model.list_view = panel.list_view();

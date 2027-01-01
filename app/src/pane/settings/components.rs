@@ -1490,7 +1490,7 @@ impl<'a> SettingsForm<'a> {
                     Rect::from_xywh(self.x + self.width - offset, top + 2.0, 32.0, 32.0),
                     glyph,
                     crate::i18n::text(label),
-                    action.unwrap_or(Action::Page(15)),
+                    action.unwrap_or(Action::Page(PLUGINS_PAGE)),
                     false,
                     enabled,
                 );

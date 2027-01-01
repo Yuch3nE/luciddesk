@@ -251,7 +251,7 @@ mod tests {
             app.workspace.set_panel_theme_override(Some(PanelTheme::Wallpaper));
             app.workspace.set_appearance(PanelTheme::Light, Backdrop::Acrylic);
             for view in &app.views {
-                crate::pane::tabs::sync_panel(&app.workspace, view.id, &mut view.model.borrow_mut());
+                crate::pane::tabs::sync_panel(&app, view.id, &mut view.model.borrow_mut());
             }
         }
         for dark in [true, false] {

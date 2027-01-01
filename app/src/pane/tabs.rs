@@ -12,17 +12,21 @@ pub(super) fn independent(workspace: &Workspace, id: PanelId) -> bool {
         .is_some_and(|p| !p.supports_tabs())
 }
 
-pub(super) fn sync_panel(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
-    sync_panel_with_scroll(workspace, id, model, model::GridScroll::PreserveHorizontal);
+pub(super) fn sync_panel(state: &PaneApp, id: PanelId, model: &mut GroupModel) {
+    sync_panel_with_scroll(state, id, model, model::GridScroll::PreserveHorizontal);
 }
 
 pub(super) fn sync_panel_with_scroll(
-    workspace: &Workspace, id: PanelId, model: &mut GroupModel, scroll: model::GridScroll,
+    state: &PaneApp, id: PanelId, model: &mut GroupModel, scroll: model::GridScroll,
 ) {
-    let Some(panel) = workspace.panel(id) else { return; };
+    let Some(panel) = state.workspace.panel(id) else { return; };
     let old = model.options;
-    model.apply_options(workspace.panel_options(id), old, scroll);
-    model.apply_appearance(workspace.appearance_or_default().0, panel.theme(), panel.backdrop());
+    model.apply_options(state.visible_panel_options(id), old, scroll);
+    let backdrop = state.visible_backdrop(panel);
+    let pending = model.material_preview.filter(|&queued| queued == backdrop);
+    model.apply_appearance(state.workspace.appearance_or_default().0, panel.theme(), backdrop);
+    // Refreshing items during a drag must not swallow a queued brush update.
+    model.material_preview = pending;
     model.tab_style = interface_flags::panel_tab_style(panel.tab_style());
     model.tab_underline_accent = interface_flags::TAB_UNDERLINE_ACCENT.get();
     model.tab_left_aligned = panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
@@ -31,9 +35,10 @@ pub(super) fn sync_panel_with_scroll(
     model.auto_hide_hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
 }
 
-pub(super) fn decorate(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
+pub(super) fn decorate(state: &PaneApp, id: PanelId, model: &mut GroupModel) {
     model.active_tab = id;
-    sync_panel(workspace, id, model);
+    let workspace = &state.workspace;
+    sync_panel(state, id, model);
     model.icon_display = workspace.panel(id).map(Panel::icon_display).unwrap_or_default();
     model.fixed_grid = workspace.panel(id).is_some_and(Panel::fixed_grid);
     let free = workspace.panel(id).is_some_and(Panel::free_layout);
@@ -103,7 +108,6 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         s.tab_models.remove(&to);
         let panel = s.workspace.panel(to).unwrap();
         next.title = panel.title().to_owned();
-        next.apply_appearance(s.workspace.appearance_or_default().0, panel.theme(), panel.backdrop());
         // A tab switch reuses the same window and its transient hover state.
         let live = s.views.iter().find(|v| v.id == from).unwrap().model.borrow();
         next.collapsed = live.collapsed;
@@ -122,7 +126,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         next.renaming = None;
         next.title_editing = None;
         next.scrollbar = Default::default();
-        decorate(&s.workspace, to, &mut next);
+        decorate(&s, to, &mut next);
         hybrid::unregister_drop(&mut s, hwnd);
         let view = s.views.iter_mut().find(|v| v.id == from).unwrap();
         next.focused = view.model.borrow().focused;
@@ -389,7 +393,7 @@ pub(super) fn restore_cached_model(s: &mut PaneApp, id: PanelId) {
         cached.pressed_button = None;
         *view.model.borrow_mut() = cached;
     }
-    if let Some(view) = s.views.iter().find(|v|v.id==id) { decorate(&s.workspace,id,&mut view.model.borrow_mut()); }
+    if let Some(view) = s.views.iter().find(|v|v.id==id) { decorate(s, id, &mut view.model.borrow_mut()); }
 }
 
 fn take_view(s: &mut PaneApp, id: PanelId) -> Option<View> {

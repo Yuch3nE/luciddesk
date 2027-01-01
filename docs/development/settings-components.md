@@ -7,7 +7,11 @@
 | 文件 | 职责 |
 | --- | --- |
 | `app/src/pane/settings/mod.rs` | 共享的 Scene、Action、窗口消息与滑块取值范围和步长 |
-| `app/src/pane/settings/host.rs`、`panel_window.rs`、`classification/host.rs` | 主设置、面板设置、分类窗口各自的场景与业务操作 |
+| `app/src/pane/settings/host.rs`、`host/` | 创建主设置窗口，分开管理窗口状态、数据快照、场景缓存、消息与输入 |
+| `app/src/pane/settings/routes.rs`、`host/commands.rs`、`actions.rs` | 定义稳定页码，分派操作并调用对应业务逻辑 |
+| `app/src/pane/settings/gestures.rs`、`lifecycle.rs` | 滑块取值、预览、提交及窗口关闭处理 |
+| `app/src/pane/settings/panel_window.rs`、`classification/host.rs` | 单面板设置和独立分类窗口的场景与操作 |
+| `app/src/pane/settings/classification/rules.rs` | 分类页与独立窗口共用的规则移动、焦点跟随、重排动画和删除确认校验 |
 | `app/src/pane/settings/window_host.rs` | 首帧显示、字体及语言变化、窗口合成与绘制失败重试 |
 | `app/src/pane/settings/interaction.rs` | 场景命中、焦点候选过滤、滚动状态和下拉框锚点 |
 | `crates/luciddesk-ui/src/input.rs` | 焦点遍历、焦点滚动目标、鼠标离开跟踪、滚动条拖动与手势结束原因 |
@@ -22,7 +26,7 @@
 | `app/src/pane/settings/controls.rs` | 控件种类、Scene 控件构造、滑块读数布局与公共选项菜单 |
 | `crates/luciddesk-ui/src/control_style.rs`、`controls.rs`、`controls/` | 公共调色板、尺寸、控件几何、像素对齐、交互计算和绘制 |
 | `crates/luciddesk-ui/src/controls/motion.rs`、`motion/` | 缓动曲线、控件反馈、导航指示条与分段滑块动画 |
-| `app/src/pane/settings/painter.rs` | 按 Scene 绘制文字、卡片、控件和状态 |
+| `app/src/pane/settings/painter.rs`、`painter/layers.rs`、`painter/controls.rs` | 协调每帧资源，分层绘制导航、正文、控件和覆盖层 |
 | `app/src/pane/settings/plugin_content.rs` | 根据插件 ID 渲染统一页面描述，原样路由设置动作 |
 | `app/src/pane/settings/plugin_page.rs` | 插件整体启停和设置页切换入口 |
 | `app/src/pane/settings/preview.rs` | 材质示意预览 |
@@ -42,7 +46,9 @@
 
 `SliderControl::fraction_at` 与绘制共用轨道端点，`key_step` 按宿主提供的范围和步长处理键盘输入。`ScrollTrack` 将可视范围、最大偏移与当前偏移转换为滑块位置，可用于横向和纵向轨道。面板、下拉框、搜索、设置与对话框的滑块最小长度分别为 16、18、24、28 和 28 DIP，轨道过短时取轨道长度。`Scrollbar::hit_test` 判断指针是否落在设置页或对话框的操作区，窗口把内容区与导航区的滚动条按固定顺序交给 `ScrollDrag`，拖动期间保持最初的滚动条索引。取消时只释放当前窗口仍持有的鼠标捕获。
 
-面板设置的滑块预览只修改实时视图，松开鼠标后才写入面板配置。滚轮、失焦、失去捕获、取消或关闭都会丢弃该次预览，后续的鼠标松开消息不能再提交它。主设置保留已有的全局样式提交策略。分类窗口单独处理规则重排和原生输入框。窗口关闭时先解除应用状态借用，再释放捕获与窗口资源。
+主设置的网格、圆角和材质拖动使用单独的预览值，后台排序保存工作区时不会带入中间值。吸附间距的预览保存在 `PendingStyles` 中，拖动只更新设置界面。松开、丢失捕获或关闭窗口时提交最后的值。拖回原值不重复保存，键盘每次调整单独提交。
+
+面板设置的滑块预览只修改实时视图，松开鼠标后才写入面板配置。滚轮、失焦、失去捕获、取消或关闭都会丢弃该次预览，后续的鼠标松开消息不能再提交它。主设置中的自动分类页与独立分类窗口共用规则操作，各自负责原生输入框和窗口通知。窗口关闭时先解除应用状态借用，再释放捕获与窗口资源。
 
 面板设置支持 Tab、Shift+Tab 和上下方向键移动焦点，空格或回车激活控件。滑块用左右方向键步进，Home 和 End 选择端点。Page Up 和 Page Down 翻页，Esc 关闭窗口。
 

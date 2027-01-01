@@ -513,18 +513,18 @@ pub(super) fn folder_defaults(
 pub(super) fn pages() -> Vec<(usize, &'static str, &'static str)> {
     let mut pages = vec![
         (GENERAL_PAGE, crate::i18n::text("startup-general"), icon::SETTINGS_ICON),
-        (11, crate::i18n::text("ui-fonts"), icon::FONT_ICON),
-        (0, crate::i18n::text("ui-theme-materials"), icon::THEME_ICON),
+        (FONTS_PAGE, crate::i18n::text("ui-fonts"), icon::FONT_ICON),
+        (APPEARANCE_PAGE, crate::i18n::text("ui-theme-materials"), icon::THEME_ICON),
         (PANEL_LAYOUT_PAGE, crate::i18n::text("ui-panel-layout"), icon::LAYOUT_ICON),
         (FOLDER_PANELS_PAGE, crate::i18n::text("ui-folder-panels"), icon::FOLDER),
         (EVERYTHING_SEARCH_PAGE, crate::i18n::text("ui-everything-search"), icon::SEARCH_ICON),
-        (16, crate::i18n::text("classification-title"), icon::RULES_ICON),
-        (3, crate::i18n::text("ui-file-preview"), icon::PREVIEW_ICON),
-        (6, crate::i18n::text("ui-backup-restore"), icon::HISTORY_ICON),
-        (5, crate::i18n::text("ui-about"), icon::INFO),
+        (CLASSIFICATION_PAGE, crate::i18n::text("classification-title"), icon::RULES_ICON),
+        (PREVIEW_PAGE, crate::i18n::text("ui-file-preview"), icon::PREVIEW_ICON),
+        (BACKUP_PAGE, crate::i18n::text("ui-backup-restore"), icon::HISTORY_ICON),
+        (ABOUT_PAGE, crate::i18n::text("ui-about"), icon::INFO),
     ];
     if !crate::plugins::installed().is_empty() {
-        pages.push((15, crate::i18n::text("plugins-manage"), icon::PLUGINS_ICON));
+        pages.push((PLUGINS_PAGE, crate::i18n::text("plugins-manage"), icon::PLUGINS_ICON));
     }
     pages
 }
@@ -545,10 +545,10 @@ pub(super) fn navigation() -> Vec<Navigation> {
             icon,
             section: match id {
                 GENERAL_PAGE => Some(crate::i18n::text("settings-nav-basics")),
-                0 => Some(crate::i18n::text("settings-nav-appearance")),
+                APPEARANCE_PAGE => Some(crate::i18n::text("settings-nav-appearance")),
                 EVERYTHING_SEARCH_PAGE => Some(crate::i18n::text("settings-nav-files")),
-                6 => Some(crate::i18n::text("settings-nav-maintenance")),
-                15 => Some(crate::i18n::text("plugins-title")),
+                BACKUP_PAGE => Some(crate::i18n::text("settings-nav-maintenance")),
+                PLUGINS_PAGE => Some(crate::i18n::text("plugins-title")),
                 _ => None,
             },
         })
@@ -568,6 +568,7 @@ pub(super) struct SceneOptions<'a> {
     pub panel_theme: Option<PanelTheme>,
     pub editing_theme: bool,
     pub arrangement: layout_defaults::Mode,
+    pub snap_gap: u32,
 }
 
 impl Default for SceneOptions<'_> {
@@ -578,6 +579,7 @@ impl Default for SceneOptions<'_> {
             panel_theme: None,
             editing_theme: false,
             arrangement: layout_defaults::Mode::default(),
+            snap_gap: snap::gap(),
         }
     }
 }
@@ -592,7 +594,7 @@ pub(super) fn plugin_scene(
     scene_with_mica(
         width,
         height,
-        15,
+        PLUGINS_PAGE,
         false,
         appearance,
         options,
@@ -1170,7 +1172,7 @@ pub(super) fn scene_with_mica(
     search_enabled: bool,
     appearance: (PanelTheme, Backdrop),
     options: luciddesk_core::PaneOptions,
-    SceneOptions { show_mica, plugin, panel_theme, editing_theme, arrangement }: SceneOptions<'_>,
+    SceneOptions { show_mica, plugin, panel_theme, editing_theme, arrangement, snap_gap }: SceneOptions<'_>,
 ) -> Scene {
     let content_x = Tokens::content_x();
     let mut s = Scene::empty(visible_material(appearance.1, show_mica), content_x, TITLE_HEIGHT);
@@ -1180,8 +1182,8 @@ pub(super) fn scene_with_mica(
         Action::Page(id) => {
             plugin.is_none()
                 && (page == *id
-                    || (matches!(page, 7 | ACCENT_COLOR_PAGE) && *id == 0)
-                    || (page == 9 && *id == 6))
+                    || (matches!(page, SOLID_COLOR_PAGE | ACCENT_COLOR_PAGE) && *id == APPEARANCE_PAGE)
+                    || (page == BACKUP_HISTORY_PAGE && *id == BACKUP_PAGE))
         }
         _ => false,
     });
@@ -1189,30 +1191,30 @@ pub(super) fn scene_with_mica(
         width,
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
             match page {
-                9 => crate::i18n::text("ui-manage-backups"),
+                BACKUP_HISTORY_PAGE => crate::i18n::text("ui-manage-backups"),
                 ACCENT_COLOR_PAGE => crate::i18n::text("ui-accent-color"),
                 _ => crate::i18n::text("ui-colors"),
             },
             |(_, name, _)| *name).to_owned()),
     );
     if plugin.is_some() { return s; }
-    if page == 7 {
-        color_editor(&mut s, width, appearance.1, Action::Page(0));
+    if page == SOLID_COLOR_PAGE {
+        color_editor(&mut s, width, appearance.1, Action::Page(APPEARANCE_PAGE));
         return s;
     }
     if page == ACCENT_COLOR_PAGE {
-        accent_color_editor(&mut s, width, Action::Page(0));
+        accent_color_editor(&mut s, width, Action::Page(APPEARANCE_PAGE));
         return s;
     }
-    if page == 0 {
+    if page == APPEARANCE_PAGE {
         theme_materials(&mut s, width, appearance, options, show_mica,
             ThemeTarget::Global { panel_theme, editing: editing_theme });
     } else if page == PANEL_LAYOUT_PAGE {
-        panel_layout(&mut SettingsForm::new(&mut s, width, ""), show_mica, options, arrangement);
-    } else if page == 3 {
+        panel_layout(&mut SettingsForm::new(&mut s, width, ""), show_mica, options, arrangement, snap_gap);
+    } else if page == PREVIEW_PAGE {
         let value = peek::settings();
         file_preview(&mut s, width, value, peek::cached_availability(value.provider));
-    } else if page == 4 {
+    } else if page == EVERYTHING_SEARCH_PAGE {
         let running = everything_settings::cached_availability();
         let mut form = SettingsForm::new(&mut s, width, "");
         form.section(crate::i18n::text("ui-search-service"));
@@ -1469,7 +1471,7 @@ pub(super) fn backup_page(
         recent_actions.push((
             style::HISTORY_ICON,
             crate::i18n::text("backup-view-all"),
-            Action::Page(9),
+            Action::Page(BACKUP_HISTORY_PAGE),
             true,
         ));
     }
@@ -1562,7 +1564,7 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
         width,
         crate::i18n::text("ui-newest-first-manual-backups-are-not-automatically-removed"),
     );
-    form.back(Action::Page(6));
+    form.back(Action::Page(BACKUP_PAGE));
     backup_failure(&mut form, view);
     form.button(
         crate::i18n::text("ui-backup-folder"),
@@ -1786,6 +1788,7 @@ fn panel_layout(
     show_mica: bool,
     options: luciddesk_core::PaneOptions,
     mode: layout_defaults::Mode,
+    gap: u32,
 ) {
     use crate::i18n::text;
 
@@ -1813,7 +1816,6 @@ fn panel_layout(
             Action::Change(Event::ToggleSnap),
         );
         form.reveal("layout-snap-gap", options.snap, |form| {
-            let gap = snap::gap();
             form.slider(
                 text("ui-snap-gap"),
                 text("ui-snap-gap-description"),

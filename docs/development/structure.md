@@ -103,7 +103,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | 桌面收纳与清单一致性 | `hybrid/mod.rs`、`hybrid/inventory.rs`、`hybrid/audit.rs` | [成员过滤](hybrid-desktop.md) |
 | 图标加载、刷新与回收 | `hybrid/icons.rs`、`hybrid/icon_changes.rs`、`hybrid/image_retention.rs` | [图标内存管理](memory-optimization.md) |
 | 文件夹导航与视图偏好 | `folder/mod.rs`、`folder/entry_mode.rs`、`folder/preferences.rs` | [使用说明](../usage.md) |
-| 搜索与面板快捷键 | `search/mod.rs`、`search/everything.rs`、`search/everything_settings.rs`、`show_hotkey.rs` | [后台调度](event-driven-runtime.md) |
+| 搜索与面板快捷键 | `search/host.rs`、`search/query.rs`、`search/paging.rs`、`search/everything.rs`、`search/everything_settings.rs`、`show_hotkey.rs` | [后台调度](event-driven-runtime.md) |
 | 设置布局与多语言 | `settings/layout.rs`、`i18n.rs`、`app/locales/` | [本地化指南](localization.md) |
 | 绘制、材质和图形资源 | `render/mod.rs`、`native_graphics.rs`、`backdrop/`、`wallpaper/`、`theme/` | [绘图与绑定](rendering.md) |
 | MSIX 桌面 DLL 路径 | `app/src/desktop_component.rs`、`tools/package-msix.ps1` | [MSIX 打包](../msix.md) |

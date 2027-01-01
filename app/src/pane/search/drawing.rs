@@ -5,13 +5,25 @@ use crate::pane::{canvas, fonts, shortcut::Arrow};
 use luciddesk_ui::controls::motion::{self, ActivityMotion, Highlights};
 use windows::canvas::TextFormat;
 
+mod content;
+mod style;
+use style::{Appearance, Style};
+
 pub(super) struct Drawing {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
     brushes: canvas::Brushes<13>,
+    content: Content,
+    pub(super) surface: crate::pane::composition::Surface,
+    activity: ActivityMotion,
+    protection: crate::pane::theme::ProtectionScrim,
+    pub(super) controls_playing: bool,
+    wallpaper: WallpaperInk,
+}
+
+struct Content {
     file_icons: icons::Icons,
     arrow: Arrow,
     text: TextFormats,
-    pub(super) surface: crate::pane::composition::Surface,
     search_icon: TextFormat,
     clear_icon: TextFormat,
     action_icon: TextFormat,
@@ -19,10 +31,30 @@ pub(super) struct Drawing {
     rows: Highlights<std::path::PathBuf>,
     buttons: Highlights<Action>,
     row_buttons: [Highlights<std::path::PathBuf>; 2],
-    activity: ActivityMotion,
-    protection: crate::pane::theme::ProtectionScrim,
-    pub(super) controls_playing: bool,
-    wallpaper: WallpaperInk,
+}
+
+// Borrow all GPU resources for one frame. The rounded clip, palette and
+// animation timestamp stay valid until the last visible label is painted.
+struct Frame<'a, 'b> {
+    target: &'a canvas::DrawPass<'b>,
+    content: &'a mut Content,
+    style: Style<'a>,
+    wallpaper: &'a mut WallpaperInk,
+    state: &'a Search,
+    hwnd: HWND,
+    width: f32,
+    height: f32,
+    scale: f32,
+    pixel: f32,
+    icon_size: i32,
+    shortcut_arrows: bool,
+    input_focused: bool,
+    list_focused: bool,
+    pointer_down: bool,
+    now: Instant,
+    activity: Option<f32>,
+    animate: bool,
+    playing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -251,23 +283,23 @@ mod tests {
         let mut drawing=Drawing::new(hwnd).unwrap();
         let model = RefCell::new(crate::pane::tests::test_model("Search"));
         let mut state=Search::new();
-        assert_eq!(drawing.file_icons.resources(),(0,0,false));
+        assert_eq!(drawing.content.file_icons.resources(),(0,0,false));
         for cycle in 1..=5 {
             state.query="folder".into();
             state.entries=vec![Entry {path:"C:/one.txt".into(),folder:false},Entry {path:"C:/two.txt".into(),folder:false}];
             let deadline=Instant::now()+Duration::from_secs(5);
-            while drawing.file_icons.uploads<cycle {
+            while drawing.content.file_icons.uploads<cycle {
                 drawing.paint(hwnd,&model,&state).unwrap();
                 assert!(Instant::now()<deadline,"icon worker did not finish");
                 std::thread::sleep(Duration::from_millis(10));
             }
             for _ in 0..20 {drawing.paint(hwnd,&model,&state).unwrap();}
-            assert_eq!(drawing.file_icons.uploads,cycle,"shared type uploaded more than once");
-            assert_eq!(drawing.file_icons.resources(),(0,1,true),"CPU pixels should be released after upload");
+            assert_eq!(drawing.content.file_icons.uploads,cycle,"shared type uploaded more than once");
+            assert_eq!(drawing.content.file_icons.resources(),(0,1,true),"CPU pixels should be released after upload");
             state.query.clear();state.entries.clear();
             drawing.clear_icons();
             drawing.paint(hwnd,&model,&state).unwrap();
-            assert_eq!(drawing.file_icons.resources(),(0,0,false));
+            assert_eq!(drawing.content.file_icons.resources(),(0,0,false));
         }
     }
 
@@ -391,16 +423,16 @@ impl Drawing {
     }
 
     pub(super) fn retire(self) {
-        drop(self.file_icons);
-        drop(self.arrow);
+        drop(self.content.file_icons);
+        drop(self.content.arrow);
         drop(self.brushes);
         drop(self.frame_cache);
         self.surface.retire();
     }
 
     pub(super) fn clear_icons(&mut self) {
-        self.file_icons.clear();
-        self.arrow = Arrow::default();
+        self.content.file_icons.clear();
+        self.content.arrow = Arrow::default();
         self.frame_cache.borrow_mut().clear_text();
     }
     #[cfg(test)]
@@ -410,24 +442,28 @@ impl Drawing {
 
     pub(super) fn create(hwnd: HWND, gpu: &mut crate::pane::gpu_lifecycle::PaneGpu) -> Result<Self, String> {
         let icon = |size| fonts::icon_format(size).map_err(|e| e.to_string());
+        let text = TextFormats::new().map_err(|e| e.to_string())?;
+        let surface = gpu.new_surface(hwnd).map_err(|e| e.to_string())?;
         Ok(Self {
-            rows: Highlights::default(),
-            buttons: Highlights::default(),
-            row_buttons: Default::default(),
+            content: Content {
+                rows: Highlights::default(),
+                buttons: Highlights::default(),
+                row_buttons: Default::default(),
+                file_icons: icons::Icons::new(hwnd),
+                arrow: Arrow::default(),
+                text,
+                search_icon: icon(16.0)?,
+                clear_icon: icon(12.0)?,
+                action_icon: icon(14.0)?,
+                fallback_icon: icon(20.0)?,
+            },
+            surface,
             activity: ActivityMotion::default(),
             protection: Default::default(),
             controls_playing: false,
             wallpaper: WallpaperInk::default(),
             frame_cache: Default::default(),
             brushes: Default::default(),
-            file_icons: icons::Icons::new(hwnd),
-            arrow: Arrow::default(),
-            text: TextFormats::new().map_err(|e| e.to_string())?,
-            surface: gpu.new_surface(hwnd).map_err(|e| e.to_string())?,
-            search_icon: icon(16.0)?,
-            clear_icon: icon(12.0)?,
-            action_icon: icon(14.0)?,
-            fallback_icon: icon(20.0)?,
         })
     }
     pub(super) fn paint(
@@ -448,18 +484,16 @@ impl Drawing {
         model: &RefCell<GroupModel>,
         state: &Search,
     ) -> Result<bool, String> {
-        use crate::pane::canvas::{inside_edge, snap_rect};
         use windows::canvas::{ColorF, Rect, RoundedRect};
 
         self.controls_playing = false;
-        if self.text.font_revision != fonts::revision() || self.text.language != crate::i18n::language() {
-            self.text = TextFormats::new().map_err(|e| e.to_string())?;
+        if self.content.text.font_revision != fonts::revision() || self.content.text.language != crate::i18n::language() {
+            self.content.text = TextFormats::new().map_err(|e| e.to_string())?;
             self.frame_cache.borrow_mut().clear_text();
         }
 
         let s = scale(hwnd);
         let px = 1.0 / s;
-        let snap = |v: f32| (v * s).round() / s;
         let r = common::client(hwnd);
         self.surface.apply_pane(windows::Win32::Foundation::HWND(hwnd), model)
             .map_err(|e| e.to_string())?;
@@ -478,7 +512,7 @@ impl Drawing {
         let icon_size = (24.0*s).round() as i32;
         let start = state.scroll.min(state.entries.len());
         let end = (start+state.visible_rows).min(state.entries.len());
-        self.file_icons.refresh(&state.entries[start..end], icon_size);
+        self.content.file_icons.refresh(&state.entries[start..end], icon_size);
         let context = &target;
         let now = Instant::now();
         let animate = crate::pane::visibility::drawable(hwnd) && motion::animations_enabled();
@@ -515,79 +549,11 @@ impl Drawing {
         playing |= scrim_playing;
         canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let is_glass = native && material.base() == luciddesk_core::Backdrop::LiquidGlass;
-            let ink = contrast.ink();
-            let base = contrast.base();
-            let auto_shadow = model.options.text_shadow == luciddesk_core::TextShadow::Auto;
-            let backing_active = scrim > 0.001;
-            let default_shadow = crate::pane::theme::panel_shadow_opacity(
-                model.options.text_shadow,
-                material,
-                contrast.light_text,
-                backing_active,
-                scrim,
-            );
-            self.wallpaper.shadow_scale = crate::pane::theme::adaptive_shadow_scale(backing_active, scrim);
-            target.set_text_shadow(
-                contrast.light_text,
-                default_shadow,
-                model.options.text_shadow_style,
-            );
-            let mut select = |bounds: [f32; 4], alpha: f32, secondary: bool| -> windows::core::Result<f32> {
-                let base = if secondary { alpha } else { 1. };
-                let (shadow, adjusted) = self.wallpaper.style(bounds, base, auto_shadow && contrast.light_text);
-                let alpha = if secondary { adjusted } else { alpha };
-                let local = shadow.or_else(|| (auto_shadow && is_glass).then_some(default_shadow));
-                target.select_text_shadow_scaled(ink, local, alpha);
-                Ok(alpha)
-            };
-            let label_brush = |alpha| target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha));
-            let surface = (native && model.show_background).then_some(material);
-            let palette = contrast.control_palette(surface);
-            let [ar, ag, ab] = luciddesk_ui::control_style::Palette::unpack_rgb(palette.accent);
-            let [air, aig, aib] = luciddesk_ui::control_style::Palette::unpack_rgb(palette.accent_ink);
-            let (dim_alpha, subtle_alpha) = search_text_alphas(is_glass, contrast.light_text);
-            let dim_alpha = dim_alpha.max(min_alpha);
-            let subtle_alpha = subtle_alpha.max(min_alpha);
-            let sel = crate::pane::theme::search_selection(
-                material,
-                model.dark,
-                contrast.light_text,
-                native && model.show_background,
-            );
-            let outer_radius =
-                crate::pane::interface_flags::effective_panel_radius(model.options.corner_radius);
-            let row_radius = crate::pane::theme::selection_radius(outer_radius, false);
-            let action_radius = crate::pane::theme::selection_radius(outer_radius, true);
-            let [
-                background,
-                text,
-                dim,
-                line,
-                selected,
-                hovered,
-                hot_selected,
-                accent,
-                accent_ink,
-                folder_icon,
-                warning,
-                action_hover,
-                scrollbar,
-            ] = self.brushes.get(context, target, [
-                ColorF::new(base, base, base, if !native { 1.0 } else { scrim }),
-                ColorF::new(ink, ink, ink, 1.0),
-                ColorF::new(ink, ink, ink, dim_alpha),
-                crate::pane::theme::panel_divider(contrast.light_text, material),
-                sel.selected,
-                sel.hover,
-                sel.hot_selected,
-                ColorF::new(ar, ag, ab, 1.0),
-                ColorF::new(air, aig, aib, 1.0),
-                ColorF::new(0.95, 0.70, 0.20, 1.0),
-                search_warning_color(contrast.light_text),
-                sel.action_hover,
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.28 } else { 0.22 }),
-            ])?;
+            self.wallpaper.shadow_scale = crate::pane::theme::adaptive_shadow_scale(scrim > 0.001, scrim);
+            let style = Style::prepare(
+                &mut self.brushes, context, target, &model,
+                Appearance { native, material, contrast, min_alpha },
+            )?;
             let corner_radius =
                 crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
                     .min(w * 0.5)
@@ -595,13 +561,13 @@ impl Drawing {
             let shape = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, w, h), corner_radius);
             let clipped = composition_clip && corner_radius > 0.0;
             if clipped {
-                target.fill_rect(&shape.rect, background);
+                target.fill_rect(&shape.rect, style.background);
             } else {
-                target.fill_rounded_rect(&shape, background);
+                target.fill_rounded_rect(&shape, style.background);
             }
             if model.options.border && !crate::pane::interface_flags::effective_panel_shadow() {
                 let grad = crate::pane::theme::panel_border_gradient(
-                    contrast.light_text,
+                    style.light_text,
                     material,
                 );
                 if clipped {
@@ -613,376 +579,22 @@ impl Drawing {
             let _content_clip = (!clipped && corner_radius > 0.0)
                 .then(|| target.rounded_clip_layer(&shape))
                 .flatten();
-            let search_icon_rect = Rect::from_xywh(14.0, 0.0, 24.0, TOP);
-            let search_icon_alpha = if input_focused {
-                if is_glass { 0.94 } else { 0.84 }
-            } else if is_glass {
-                if contrast.light_text { 0.82 } else { 0.76 }
-            } else if contrast.light_text {
-                0.62
-            } else {
-                subtle_alpha
+            let mut frame = Frame {
+                target, content: &mut self.content, style, wallpaper: &mut self.wallpaper, state,
+                hwnd, width: w, height: h, scale: s, pixel: px, icon_size,
+                shortcut_arrows: model.shortcut_arrows(),
+                input_focused, list_focused, pointer_down, now, activity, animate, playing,
             };
-            let search_icon_brush = target.cached_solid_brush(ColorF::new(
-                ink,
-                ink,
-                ink,
-                search_icon_alpha,
-            ))?;
-            // Keep placeholder and icon shadows proportional to their glyph alpha
-            // and sampled locally over the search input bar.
-            select([14., 0., 24., TOP], search_icon_alpha, false)?;
-            if let Some(angle) = activity {
-                target.rotated_icon(
-                    motion::ACTIVITY_GLYPH,
-                    &self.search_icon,
-                    &search_icon_rect,
-                    &search_icon_brush,
-                    angle,
-                );
-            } else {
-                target.clipped_icon(
-                    crate::pane::control_style::SEARCH_ICON,
-                    &self.search_icon,
-                    &search_icon_rect,
-                    &search_icon_brush,
-                );
-            }
-            let paint_action = |r: RectDip, pressed: bool, hover: f32, alpha: f32,
-                                icon: &str, format: &windows::canvas::TextFormat| -> windows::core::Result<()> {
-                target.fill_highlight(
-                    &RoundedRect::uniform(
-                        Rect::from_xywh(r.x, r.y, r.width, r.height),
-                        action_radius.min(r.height * 0.5),
-                    ),
-                    action_hover,
-                    hover,
-                );
-                let glyph = target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha))?;
-                let icon_rect = Rect::from_xywh(r.x, r.y + if pressed { 0.5 } else { 0.0 }, r.width, r.height);
-                target.clipped_icon(icon, format, &icon_rect, &glyph);
-                Ok(())
-            };
-            let input_len = unsafe { GetWindowTextLengthW(edit(hwnd)) };
-            if input_len == 0 {
-                let area = [44., 0., (w - 90.).max(1.), TOP];
-                let placeholder = label_brush(select(area, subtle_alpha, true)?)?;
-                target.clipped_text(
-                    crate::i18n::text("ui-search-local-files"),
-                    &self.text.placeholder,
-                    &Rect::from_xywh(44.0, 0.0, (w - 90.0).max(0.0), TOP),
-                    &placeholder,
-                );
-            } else if let Some(r) = action_rect(Action::Clear, w) {
-                let hot = state.hovered_action == Some(Action::Clear);
-                let pressed = hot && pointer_down;
-                let feedback = self.buttons.sample(&Action::Clear, hot, pressed, false, now, animate);
-                playing |= feedback.playing;
-                let alpha = (0.56 + 0.40 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.4, 1.0);
-                select([r.x, r.y, r.width, r.height], alpha, false)?;
-                paint_action(r, pressed, feedback.hover, alpha, crate::pane::control_style::CLEAR_ICON, &self.clear_icon)?;
-            }
-            if !state.query.is_empty() {
-                target.fill_rect(&Rect::from_xywh(6.0, snap(TOP), (w - 12.0).max(0.0), px), line);
-                if state.entries.is_empty() {
-                    let title = if state.failed {
-                        crate::i18n::text("ui-search-unavailable")
-                    } else if state.busy {
-                        crate::i18n::text("ui-searching")
-                    } else {
-                        crate::i18n::text("ui-no-matching-files")
-                    };
-                    let detail = if state.failed {
-                        state.status.as_deref().unwrap_or(crate::i18n::text("ui-please-try-again"))
-                    } else if state.busy {
-                        crate::i18n::text("ui-searching-the-local-file-index")
-                    } else {
-                        crate::i18n::text("ui-try-shorter-keywords-or-check-your-filters")
-                    };
-                    if state.failed {
-                        let status_area = [18.0, TOP + 12.0, (w - 36.0).max(1.0), 42.0];
-                        select(status_area, 1., false)?;
-                        target.clipped_icon(
-                            crate::pane::control_style::WARNING,
-                            &self.search_icon,
-                            &Rect::from_xywh(18.0, TOP + 12.0, 18.0, 22.0),
-                            warning,
-                        );
-                        target.clipped_text(
-                            title,
-                            &self.text.status_title,
-                            &Rect::from_xywh(42.0, TOP + 12.0, (w - 60.0).max(0.0), 22.0),
-                            text,
-                        );
-                        let detail_brush = label_brush(select(status_area, dim_alpha, true)?)?;
-                        target.clipped_text(
-                            detail,
-                            &self.text.path,
-                            &Rect::from_xywh(18.0, TOP + 35.0, (w - 36.0).max(0.0), 19.0),
-                            &detail_brush,
-                        );
-                        let action = Action::Retry;
-                        if let Some(r) = action_rect(action, w) {
-                            let rect = Rect::from_xywh(r.x, r.y, r.width, r.height);
-                            let hot = state.hovered_action == Some(action);
-                            let feedback = self.buttons.sample(&action, hot, hot && pointer_down, false, now, animate);
-                            playing |= feedback.playing;
-                            let shape = RoundedRect::uniform(
-                                rect,
-                                action_radius.min(rect.height() * 0.5),
-                            );
-                            target.fill_highlight(&shape, hovered, 1.0 - feedback.hover);
-                            target.fill_highlight(&shape, selected, feedback.hover);
-                            let grad = palette.elevation_gradient(
-                                luciddesk_ui::control_style::ElevationKind::Control,
-                                feedback.hover,
-                                if hot && pointer_down { 1.0 } else { 0.0 },
-                            );
-                            target.draw_elevation_border(
-                                &shape,
-                                grad,
-                                matches!(feedback.hover, 0.0 | 1.0),
-                                px,
-                            );
-                            select([r.x, r.y, r.width, r.height], 1., false)?;
-                            target.clipped_text(
-                                crate::i18n::text("ui-retry-f5"),
-                                &self.text.button,
-                                &Rect::from_xywh(r.x + 6.0, r.y, (r.width - 12.0).max(0.0), r.height),
-                                text,
-                            );
-                        }
-                    } else {
-                        let empty_area = [18.0, TOP + 27.0, (w - 36.0).max(1.0), 42.0];
-                        let badge = Rect::from_xywh(18.0, TOP + 31.0, 34.0, 34.0);
-                        target.fill_rounded_rect(
-                            &RoundedRect::uniform(badge, 17.0),
-                            hovered,
-                        );
-                        select([badge.left, badge.top, badge.width(), badge.height()], dim_alpha * 0.75, false)?;
-                        if let Some(angle) = activity {
-                            target.rotated_icon(motion::ACTIVITY_GLYPH, &self.search_icon, &badge, dim, angle);
-                        } else {
-                            target.clipped_icon(
-                                crate::pane::control_style::SEARCH_ICON,
-                                &self.search_icon,
-                                &badge,
-                                dim,
-                            );
-                        }
-                        select(empty_area, 1., false)?;
-                        target.clipped_text(
-                            title,
-                            &self.text.status_title,
-                            &Rect::from_xywh(62.0, TOP + 27.0, (w - 80.0).max(0.0), 21.0),
-                            text,
-                        );
-                        let detail_brush = label_brush(select(empty_area, dim_alpha, true)?)?;
-                        target.clipped_text(
-                            detail,
-                            &self.text.path,
-                            &Rect::from_xywh(62.0, TOP + 49.0, (w - 80.0).max(0.0), 19.0),
-                            &detail_brush,
-                        );
-                    }
-                }
-                let item_menu = crate::pane::shell_menu::owns_item_menu(hwnd);
-                let animate_rows = animate && crate::pane::shell_menu::animate_item_highlights();
-                let has_scrollbar = state.entries.len() > state.visible_rows;
-                let row_width = (w - if has_scrollbar { 16.0 } else { 12.0 }).max(0.0);
-                for (row, entry) in state
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .skip(state.scroll)
-                    .take(state.visible_rows)
-                {
-                    let y = row_top(row, state.scroll);
-                    let is_selected = state.selection.contains(&row);
-                    let is_focused = state.focused == Some(row);
-                    let feedback = self.rows.sample(
-                        &entry.path,
-                        state.hovered == Some(row) && !(is_selected && item_menu),
-                        false,
-                        is_selected,
-                        now,
-                        animate_rows,
-                    );
-                    playing |= feedback.playing;
-                    let card_rect = snap_rect(Rect::from_xywh(6.0, y + 1.0, row_width, ROW - 2.0), s);
-                    let row_r = row_radius.min(card_rect.height() * 0.5);
-                    let shape = RoundedRect::uniform(card_rect, row_r);
-                    let hot = if is_selected && !item_menu { feedback.hover } else { 0.0 };
-                    target.fill_highlight(&shape, hovered, feedback.hover * (1.0 - feedback.selected));
-                    target.fill_highlight(&shape, selected, feedback.selected * (1.0 - hot));
-                    target.fill_highlight(&shape, hot_selected, feedback.selected * hot);
-                    let border_color = if is_focused && is_selected && list_focused {
-                        Some(ColorF::new(
-                            ink,
-                            ink,
-                            ink,
-                            if contrast.light_text { 0.18 } else { 0.15 },
-                        ))
-                    } else if feedback.selected > 0.01 {
-                        sel.border.map(|c| ColorF::new(c.r, c.g, c.b, c.a * feedback.selected))
-                    } else {
-                        None
-                    };
-                    if let Some(color) = border_color {
-                        let rim_brush = target.cached_solid_brush(color)?;
-                        let inset = px * 0.5;
-                        target.draw_rounded_rect(
-                            &RoundedRect::uniform(
-                                Rect::from_xywh(
-                                    card_rect.left + inset,
-                                    card_rect.top + inset,
-                                    (row_width - px).max(0.0),
-                                    (ROW - 2.0 - px).max(0.0),
-                                ),
-                                (row_r - inset).max(0.0),
-                            ),
-                            &*rim_brush,
-                            px,
-                        );
-                    }
-                    if is_focused && is_selected {
-                        if feedback.selected > 0.0 {
-                            target.fill_highlight(
-                                &RoundedRect::uniform(Rect::from_xywh(8.0, y + 14.0, 3.0, 20.0), 1.5),
-                                accent,
-                                feedback.selected,
-                            );
-                        }
-                    } else if is_focused && !is_selected && list_focused {
-                        // Ctrl+navigation moves focus without changing selection.
-                        // Keep that keyboard target clearly visible on unselected rows.
-                        target.draw_rounded_rect(&inside_edge(card_rect, row_r, px), accent, px);
-                    }
-                    let show_actions = !state.replacing && (state.hovered == Some(row) || is_focused);
-                    if show_actions {
-                        for (index, button) in [RowAction::Location, RowAction::More].into_iter().enumerate() {
-                            let Some(r) = row_action_rect(button, w, y) else { continue; };
-                            let hot = state.hovered_row_action == Some((row, button));
-                            let pressed = hot && pointer_down;
-                            let feedback = self.row_buttons[index].sample(&entry.path, hot, pressed, false, now, animate_rows);
-                            playing |= feedback.playing;
-                            let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
-                            let icon = if button == RowAction::More { crate::pane::control_style::MORE_ICON } else { crate::pane::control_style::FOLDER };
-                            select([r.x, r.y, r.width, r.height], alpha, false)?;
-                            paint_action(r, pressed, feedback.hover, alpha, icon, &self.action_icon)?;
-                        }
-                    }
-                    let name = entry
-                        .path
-                        .file_name()
-                        .unwrap_or(entry.path.as_os_str())
-                        .to_string_lossy();
-                    let parent = entry.path.parent().unwrap_or(&entry.path).to_string_lossy();
-                    let path = parent;
-                    let slot = Rect::from_xywh(17.0, y + 12.0, 24.0, 24.0);
-                    if let Some(bitmap) = self.file_icons.bitmap(entry, icon_size, |pixels|
-                        target.create_bitmap(&pixels.data, pixels.width, pixels.height))? {
-                        target.draw_bitmap(bitmap, &slot, 1.0);
-                    } else {
-                        target.clipped_icon(
-                            if entry.folder {
-                                crate::pane::control_style::FOLDER
-                            } else {
-                                crate::pane::control_style::DOCUMENT
-                            },
-                            &self.fallback_icon,
-                            &slot,
-                            if entry.folder { folder_icon } else { accent },
-                        );
-                    }
-                    if model.shortcut_arrows()
-                        && !entry.folder && crate::pane::shortcut::has_extension(&entry.path)
-                    {
-                        self.arrow.draw(target, slot, s, false)?;
-                    }
-                    let right_pad = if show_actions {
-                        if w >= 400.0 { 84.0 } else { 50.0 }
-                    } else if has_scrollbar {
-                        20.0
-                    } else {
-                        16.0
-                    };
-                    let text_width = (w - 50.0 - right_pad).max(0.0);
-                    let title_alpha = if state.replacing { dim_alpha } else { 1.0 };
-                    let title = label_brush(select([50., y + 5., text_width.max(1.), 20.], title_alpha, true)?)?;
-                    target.clipped_cached_text(
-                        &name,
-                        &self.text.name,
-                        &Rect::from_xywh(50.0, y + 5.0, text_width, 20.0),
-                        &title,
-                    );
-                    let path_brush = label_brush(select([50., y + 25., text_width.max(1.), 17.], dim_alpha, true)?)?;
-                    target.clipped_cached_text(
-                        &path,
-                        &self.text.path,
-                        &Rect::from_xywh(50.0, y + 25.0, text_width, 17.0),
-                        &path_brush,
-                    );
-                }
-                if !state.entries.is_empty() {
-                    let y = h - FOOTER;
-                    let footer_area = [14.0, y + 1.0, (w - 28.0).max(1.0), FOOTER - 2.0];
-                    target.fill_rect(&Rect::from_xywh(6.0, snap(y), (w - 12.0).max(0.0), px), line);
-                    let hint = if w >= 420.0 && !state.replacing && state.selection.len() == 1 {
-                        let preview = crate::pane::peek::settings();
-                        if preview.enabled {
-                            crate::i18n::format("search-footer-open-preview", &[("open_key", "Enter".to_owned()), ("preview_key", crate::pane::peek::shortcut_label(&preview))])
-                        } else {
-                            crate::i18n::format("search-footer-open", &[("open_key", "Enter".to_owned())])
-                        }
-                    } else {
-                        String::new()
-                    };
-                    let estimated = hint.chars().map(|c| if u32::from(c) >= 0x2E80 { 16.0 } else { 8.5 }).sum::<f32>() + 16.0;
-                    let hint_width = if hint.is_empty() { 0.0 } else { estimated.clamp(200.0, (w * 0.5).min(360.0)) };
-                    if hint_width > 0.0 {
-                        let area = [w - hint_width - 14., y + 1., hint_width, FOOTER - 2.];
-                        let hint_brush = label_brush(select(area, subtle_alpha, true)?)?;
-                        target.clipped_text(
-                            &hint,
-                            &self.text.footer_hint,
-                            &Rect::from_xywh(w - hint_width - 14.0, y + 1.0, hint_width, FOOTER - 2.0),
-                            &hint_brush,
-                        );
-                    }
-                    let footer = label_brush(select(footer_area, if state.failed { 1. } else { dim_alpha }, true)?)?;
-                    target.clipped_tabular_text(
-                        &state.footer(),
-                        &self.text.footer,
-                        &Rect::from_xywh(
-                            14.0,
-                            y + 1.0,
-                            (w - 28.0 - if hint_width > 0.0 { hint_width + 8.0 } else { 0.0 }).max(0.0),
-                            FOOTER - 2.0,
-                        ),
-                        if state.failed { accent_ink } else { &footer },
-                    );
-                }
-                if let Some(track) = luciddesk_ui::controls::ScrollTrack::for_items(
-                    TOP + 6.0, h - TOP - FOOTER - 12.0, state.visible_rows,
-                    state.entries.len().saturating_sub(state.visible_rows), state.scroll as f32, 24.0,
-                ) {
-                    target.fill_rounded_rect(
-                        &RoundedRect::uniform(
-                            Rect::from_xywh(w - 6.5, track.thumb_start, 3.0, track.thumb_length), 1.5,
-                        ),
-                        scrollbar,
-                    );
-                }
-            }
+            frame.paint()?;
+            playing = frame.playing;
             #[cfg(test)]
             crate::pane::test_support::draw_visibility_marker(target, &model)?;
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        self.rows.finish_frame();
-        self.buttons.finish_frame();
-        for buttons in &mut self.row_buttons { buttons.finish_frame(); }
+        self.content.rows.finish_frame();
+        self.content.buttons.finish_frame();
+        for buttons in &mut self.content.row_buttons { buttons.finish_frame(); }
         self.controls_playing = playing;
         Ok(true)
     }

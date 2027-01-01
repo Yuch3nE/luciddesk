@@ -145,7 +145,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             {
                 let mut model = view.model.borrow_mut();
                 tabs::sync_panel_with_scroll(
-                    &s.workspace, model.active_tab, &mut model, model::GridScroll::ResetBoth,
+                    &s, model.active_tab, &mut model, model::GridScroll::ResetBoth,
                 );
             }
             window::common::invalidate(view.window.hwnd().cast());

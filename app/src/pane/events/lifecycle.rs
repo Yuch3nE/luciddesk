@@ -6,9 +6,7 @@ pub(super) fn enable_search_view(
     id: PanelId,
     create: impl FnOnce(&Rc<RefCell<PaneApp>>, PanelId) -> Result<(), String>,
 ) -> Result<bool, String> {
-    enable_search_view_with(state, id, create, |store| {
-        everything_settings::set_enabled(store, true)
-    })
+    enable_search_view_with(state, id, create, |store| everything_settings::set_enabled(store, true))
 }
 
 fn enable_search_view_with(
@@ -28,10 +26,7 @@ fn enable_search_view_with(
     if let Err(error) = saved {
         let view = {
             let mut s = state.borrow_mut();
-            s.views
-                .iter()
-                .position(|v| v.id == id)
-                .map(|at| s.views.remove(at))
+            s.views.iter().position(|v| v.id == id).map(|at| s.views.remove(at))
         };
         drop(view);
         return Err(error);
@@ -65,9 +60,8 @@ mod search_lifecycle_tests {
         let _apartment = crate::pane::test_support::apartment();
         let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
         let id = PanelId::new(1);
-        let result = enable_search_view_with(&state, id, create_view, |_| {
-            Err("injected persistence failure".into())
-        });
+        let result =
+            enable_search_view_with(&state, id, create_view, |_| Err("injected persistence failure".into()));
         assert_eq!(result.unwrap_err(), "injected persistence failure");
         assert!(state.borrow().views.is_empty());
         assert!(state.try_borrow_mut().is_ok());
@@ -95,9 +89,7 @@ mod search_lifecycle_tests {
         handle(&state, PanelId::new(0), Event::EnableSearch).unwrap();
         let id = state.borrow().views[0].id;
         handle(&state, id, Event::ClosePane).unwrap();
-        let failed = enable_search_view(&state, id, |_, _| {
-            Err("injected window creation failure".into())
-        });
+        let failed = enable_search_view(&state, id, |_, _| Err("injected window creation failure".into()));
         assert!(failed.is_err());
         assert!(state.borrow().views.is_empty());
         assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
@@ -134,11 +126,7 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, S
         s.tab_models.remove(member);
     }
     folder::release_unused(&s);
-    let view = s
-        .views
-        .iter()
-        .position(|view| view.id == id)
-        .map(|at| s.views.remove(at));
+    let view = s.views.iter().position(|view| view.id == id).map(|at| s.views.remove(at));
     if let Some(view) = &view {
         let hwnd = view.window.hwnd().cast();
         window::prepare_close(hwnd);
@@ -150,14 +138,7 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, S
     return Ok(false);
 }
 pub(super) fn toggle_search(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, String> {
-    let ids: Vec<_> = state
-        .borrow()
-        .workspace
-        .panels()
-        .iter()
-        .filter(|p| p.is_search())
-        .map(Panel::id)
-        .collect();
+    let ids: Vec<_> = state.borrow().workspace.panels().iter().filter(|p| p.is_search()).map(Panel::id).collect();
     let configured = everything_settings::configured_enabled(&state.borrow().store)?;
     if !configured {
         return handle(state, id, Event::EnableSearch);
@@ -177,35 +158,19 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
         return Err(crate::i18n::text("ui-start-everything-enable-ipc-then-refresh").into());
     }
     if search {
-        let existing = state
-            .borrow()
-            .workspace
-            .panels()
-            .iter()
-            .find(|p| p.is_search())
-            .map(Panel::id);
+        let existing = state.borrow().workspace.panels().iter().find(|p| p.is_search()).map(Panel::id);
         if let Some(existing) = existing {
             return enable_search_view(state, existing, create_view);
         }
     }
-    let path = if let Event::MapFolder(path) = &event {
-        Some(path.clone())
-    } else {
-        None
-    };
-    let next = {
-        let mut s = state.borrow_mut();
-        let old = s.workspace.clone();
+    let path = if let Event::MapFolder(path) = &event { Some(path.clone()) } else { None };
+    let panel = {
+        let s = state.borrow();
         let next = next_panel_id(&s)?;
         let mut panel = Panel::new(
             next,
             path.as_ref()
-                .map(|p| {
-                    p.file_name()
-                        .unwrap_or(p.as_os_str())
-                        .to_string_lossy()
-                        .into_owned()
-                })
+                .map(|p| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned())
                 .unwrap_or_else(|| crate::i18n::text("ui-new-panel-title").into()),
             display_layout::new_pane(&s.workspace, search),
         );
@@ -221,19 +186,139 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
         if panel.supports_tabs() {
             layout_defaults::Mode::load(&s.store)?.apply(&mut panel);
         }
+        panel
+    };
+    if !search {
+        create_new_view(state, panel, prepare_view, save)?;
+        return Ok(false);
+    }
+
+    // Search deliberately keeps a saved configuration for a later IPC retry.
+    let next = panel.id();
+    {
+        let mut s = state.borrow_mut();
+        let old = s.workspace.clone();
         s.workspace.add_panel(panel).map_err(|e| e.to_string())?;
         if let Err(error) = save(&mut s) {
             s.workspace = old;
             return Err(error);
         }
-        next
-    };
-    if search {
-        // Keep the saved configuration on failure so enabling can retry.
-        everything_settings::set_enabled(&state.borrow().store, false)?;
-        enable_search_view(state, next, create_view)?;
-    } else {
-        create_view(state, next)?;
     }
-    return Ok(false);
+    everything_settings::set_enabled(&state.borrow().store, false)?;
+    enable_search_view(state, next, create_view)
+}
+
+fn create_new_view(
+    state: &Rc<RefCell<PaneApp>>,
+    panel: Panel,
+    prepare: impl FnOnce(&Rc<RefCell<PaneApp>>, PanelId) -> Result<PreparedView, String>,
+    persist: impl FnOnce(&mut PaneApp) -> Result<(), String>,
+) -> Result<(), String> {
+    let id = panel.id();
+    let previous = {
+        let mut s = state.borrow_mut();
+        let previous = s.workspace.clone();
+        s.workspace.add_panel(panel).map_err(|e| e.to_string())?;
+        previous
+    };
+    // The native window and OLE registration stay local until the save succeeds.
+    let result = prepare(state, id).and_then(|view| {
+        persist(&mut state.borrow_mut())?;
+        Ok(view)
+    });
+    match result {
+        Ok(view) => {
+            view.publish(state);
+            Ok(())
+        }
+        Err(error) => {
+            let source = {
+                let mut s = state.borrow_mut();
+                s.workspace = previous;
+                s.folders.remove(&id)
+            };
+            if source.is_some() {
+                drop(source);
+                folder::release_unused(&state.borrow());
+            }
+            Err(error)
+        }
+    }
+}
+
+#[cfg(test)]
+mod creation_tests {
+    use super::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, IsWindowVisible};
+
+    #[test]
+    fn failed_native_creation_leaves_no_new_panel_or_save() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        app.store.save_workspace(&app.workspace).unwrap();
+        let original = app.workspace.clone();
+        let revision = app.store.change_count();
+        let id = next_panel_id(&app).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        let panel = Panel::new(id, "New", RectDip::default());
+        let result = create_new_view(
+            &state,
+            panel,
+            |s, id| {
+                assert!(s.borrow().workspace.panel(id).is_some());
+                Err("initialization failed".into())
+            },
+            |_| panic!("cannot persist before the native window is ready"),
+        );
+        assert_eq!(result.unwrap_err(), "initialization failed");
+        {
+            let app = state.borrow();
+            assert_eq!(app.workspace, original);
+            assert_eq!(app.store.change_count(), revision);
+            assert_eq!(app.store.load_workspace().unwrap().panels(), original.panels());
+            assert!(app.views.is_empty() && app.drops.is_empty());
+        }
+        handle(&state, PanelId::new(1), Event::New).unwrap();
+        let app = state.borrow();
+        assert_eq!(app.views.len(), 1);
+        assert_eq!(app.views[0].id, id);
+        assert_eq!(app.store.load_workspace().unwrap().panels().len(), original.panels().len() + 1);
+    }
+
+    #[test]
+    fn failed_save_drops_hidden_folder_window_and_its_registration() {
+        let _sta = crate::pane::test_support::apartment();
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::pane::tests::test_state();
+        app.store.save_workspace(&app.workspace).unwrap();
+        let original = app.workspace.clone();
+        let id = next_panel_id(&app).unwrap();
+        let mut panel = Panel::new(id, "Folder", RectDip::default());
+        panel.set_folder(Some(root.path().to_owned()));
+        let state = Rc::new(RefCell::new(app));
+        let native = std::cell::Cell::new(std::ptr::null_mut());
+        let result = create_new_view(
+            &state,
+            panel,
+            |s, id| {
+                let view = prepare_view(s, id)?;
+                assert!(view.registration.is_some());
+                native.set(view.view.window.hwnd().cast());
+                Ok(view)
+            },
+            |s| {
+                assert!(s.folders.contains_key(&id));
+                assert!(s.views.is_empty() && s.drops.is_empty());
+                assert_ne!(unsafe { IsWindow(native.get()) }, 0);
+                assert_eq!(unsafe { IsWindowVisible(native.get()) }, 0);
+                Err("save failed".into())
+            },
+        );
+        assert_eq!(result.unwrap_err(), "save failed");
+        assert_eq!(unsafe { IsWindow(native.get()) }, 0);
+        let app = state.borrow();
+        assert_eq!(app.workspace, original);
+        assert!(app.views.is_empty() && app.drops.is_empty() && app.folders.is_empty());
+        assert_eq!(app.store.load_workspace().unwrap().panels(), original.panels());
+    }
 }

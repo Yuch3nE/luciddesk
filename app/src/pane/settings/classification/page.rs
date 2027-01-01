@@ -2,11 +2,9 @@
 use luciddesk_ui::control_style as icon;
 use super::*;
 use crate::pane::window::common::{self, invalidate as redraw};
-use host::{RuleDeleteRequest, RuleDrag, RuleReorderMotion, RULE_DELETE_RESULT, RULE_DRAG_TIMER};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::POINT;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, SetCapture, SetFocus};
-use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SendMessageW, SetTimer, EN_CHANGE, WM_COMMAND, WM_LBUTTONDOWN, WM_LBUTTONUP};
+use windows_sys::Win32::UI::WindowsAndMessaging::{EN_CHANGE, WM_COMMAND, WM_LBUTTONDOWN, WM_LBUTTONUP};
 
 pub(in crate::pane::settings) const DELETE_RESULT_MSG: u32 = RULE_DELETE_RESULT;
 pub(in crate::pane::settings) const DRAG_TIMER_ID: usize = RULE_DRAG_TIMER;
@@ -122,7 +120,7 @@ impl PageController {
         dark: bool,
         enter: Option<(f32, f32)>,
     ) -> Option<usize> {
-        if page != 16 {
+        if page != CLASSIFICATION_PAGE {
             self.editor.hide_inputs();
             return None;
         }
@@ -170,7 +168,7 @@ impl PageController {
             return Some(false);
         }
         if msg == DELETE_RESULT_MSG {
-            if page == 16 {
+            if page == CLASSIFICATION_PAGE {
                 self.finish_delete(state, hwnd, wp != 0, focus);
                 return Some(true);
             }
@@ -247,35 +245,13 @@ impl PageController {
     ) -> bool {
         let pointer = (point.x as f32 / scale, point.y as f32 / scale);
         if let Some(drag) = &mut self.rule_drag {
-            drag.pointer = pointer;
-            if !drag.active && (drag.start_y - pointer.1).abs() >= 4.0 {
-                drag.active = true;
-                unsafe { SetTimer(hwnd, DRAG_TIMER_ID, 50, None); }
-            }
+            drag.track(hwnd, pointer);
             if msg == WM_LBUTTONUP {
                 if let Some(drag) = self.stop_rule_drag(hwnd)
                     && let Some(expected) = &self.rules_raw
                     && drag.active
                 {
-                    let saved = drag.drop_target(scene).filter(|&to| {
-                        state.try_borrow().is_ok_and(|owner| self.editor.drop_rule(&owner, drag.from, to, expected))
-                    });
-                    if animations_enabled() {
-                        let mut tops: Vec<_> = scene
-                            .rule_rows
-                            .iter()
-                            .map(|row| row.visual_bounds().top + scene.scroll_offset)
-                            .collect();
-                        let mut floating = drag.from;
-                        if let Some(to) = saved {
-                            let top = tops.remove(drag.from);
-                            tops.insert(to, top);
-                            floating = to;
-                        }
-                        self.rule_motion.release = Some(tops);
-                        self.rule_motion.floating = Some(floating);
-                    }
-                    if saved.is_some() {
+                    if self.rule_motion.finish_drag(state, &mut self.editor, RuleScene { scene, expected }, &drag) {
                         notify_organizer(state);
                     }
                 }
@@ -293,14 +269,7 @@ impl PageController {
         *hover = None;
         *pressed = None;
         *focus = None;
-        unsafe {
-            SetFocus(hwnd);
-            SetCapture(hwnd);
-        }
-        if unsafe { GetCapture() } == hwnd {
-            self.rule_motion = RuleReorderMotion::default();
-            self.rule_drag = Some(RuleDrag { from, start_y: pointer.1, grab_offset, pointer, active: false });
-        }
+        self.rule_drag = self.rule_motion.start_drag(hwnd, from, grab_offset, pointer);
         true
     }
 
@@ -309,13 +278,7 @@ impl PageController {
     }
 
     fn stop_rule_drag(&mut self, hwnd: HWND) -> Option<RuleDrag> {
-        let drag = self.rule_drag.take()?;
-        self.rule_motion = RuleReorderMotion::default();
-        unsafe {
-            KillTimer(hwnd, DRAG_TIMER_ID);
-        }
-        input::release_capture(hwnd);
-        Some(drag)
+        self.rule_motion.stop_drag(hwnd, &mut self.rule_drag)
     }
 
     pub(in crate::pane::settings) fn keyboard_reorder(
@@ -332,46 +295,14 @@ impl PageController {
         let (Some(expected), Some(focus_index)) = (&self.rules_raw, focus) else {
             return false;
         };
-        let Some(from) = scene
-            .rule_rows
-            .iter()
-            .position(|row| row.controls.contains(&focus_index))
-        else {
-            return false;
-        };
-        let to = if up {
-            from.checked_sub(1)
-        } else {
-            (from + 1 < scene.rule_rows.len()).then_some(from + 1)
-        };
-        let Some(to) = to else {
-            return true;
-        };
-        let follow = match scene.controls[focus_index].action {
-            Action::Classification(Command::Toggle(_)) => Command::Toggle(to),
-            Action::Classification(Command::Edit(_)) => Command::Edit(to),
-            Action::Classification(Command::Delete(_)) => Command::Delete(to),
-            _ => Command::Toggle(to),
-        };
-        let saved = state
-            .try_borrow()
-            .is_ok_and(|owner| self.editor.drop_rule(&owner, from, to, expected));
-        if saved {
-            if animations_enabled() {
-                let mut tops: Vec<_> = scene
-                    .rule_rows
-                    .iter()
-                    .map(|row| row.visual_bounds().top + scene.scroll_offset)
-                    .collect();
-                let top = tops.remove(from);
-                tops.insert(to, top);
-                self.rule_motion.release = Some(tops);
-                self.rule_motion.floating = Some(to);
-            }
-            self.editor.reveal(follow);
-            notify_organizer(state);
-            redraw(hwnd);
+        let rows = RuleScene { scene, expected };
+        match self.rule_motion.keyboard(state, &mut self.editor, RuleHost::Settings, rows, focus_index, up) {
+            KeyMove::Unhandled => return false,
+            KeyMove::Boundary => return true,
+            KeyMove::Moved => notify_organizer(state),
+            KeyMove::Failed => {}
         }
+        redraw(hwnd);
         true
     }
 
@@ -422,40 +353,9 @@ impl PageController {
         if self.editor.editing() || self.pending_delete.is_some() {
             return;
         }
-        let Some(expected) = self.rules_raw.clone() else { return; };
-        let Ok(config) = decode(Some(&expected)) else { return; };
-        let Some(rule) = config.rules.get(index) else { return; };
-        let group = target_labels(targets(state.borrow().workspace.panels()).map(|p| (p.id(), p.title())))
-            .remove(&PanelId::new(rule.target_panel))
-            .map_or_else(|| t("classification-missing").to_owned(), std::borrow::Cow::into_owned);
-        let body = crate::i18n::format(
-            "classification-delete-confirm-body",
-            &[("position", (index + 1).to_string()), ("group", group)],
+        self.pending_delete = RuleDeleteRequest::defer(
+            state, hwnd, RuleHost::Settings, appearance, index, self.rules_raw.as_ref(),
         );
-        let owner = Rc::downgrade(state);
-        let (theme, backdrop) = appearance;
-        if window::defer_action(move || {
-            let still_open = || owner.upgrade().is_some_and(|state| {
-                state.try_borrow().is_ok_and(|state| {
-                    state.settings.as_ref().is_some_and(|window| window.hwnd().cast() == hwnd)
-                })
-            });
-            if !still_open() {
-                return;
-            }
-            theme::set_message_appearance(theme, backdrop);
-            let confirmed = crate::error_report::confirm_action(
-                hwnd as isize,
-                t("classification-delete-confirm-title"),
-                &body,
-                t("classification-delete"),
-            );
-            if still_open() {
-                unsafe { SendMessageW(hwnd, DELETE_RESULT_MSG, usize::from(confirmed), 0); }
-            }
-        }) {
-            self.pending_delete = Some(RuleDeleteRequest { index, expected });
-        }
     }
 
     fn finish_delete(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, confirmed: bool, focus: &mut Option<usize>) {
@@ -463,8 +363,7 @@ impl PageController {
         if !confirmed || self.editor.editing() {
             return;
         }
-        let current = state.borrow().store.classification_text().map(|raw| Some(SettingValue::Text(raw)));
-        if current.is_ok_and(|value| value.as_ref() == Some(&request.expected)) {
+        if request.still_current(state) {
             if state.try_borrow_mut().is_ok() {
                 self.editor.execute(state, hwnd, Command::Delete(request.index));
                 if self.editor.error.is_none() {

@@ -12,6 +12,8 @@ use windows_sys::Win32::Foundation::HWND;
 mod editor;
 mod host;
 mod page;
+mod rules;
+use rules::{KeyMove, RuleDeleteRequest, RuleDrag, RuleHost, RuleReorderMotion, RuleScene, RULE_DELETE_RESULT, RULE_DRAG_TIMER};
 mod table;
 use editor::{Draft, Inputs};
 pub(super) use editor::{Field, input_colors};
