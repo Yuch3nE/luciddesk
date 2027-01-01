@@ -6,6 +6,7 @@ mod drag_image;
 mod error;
 mod file_command;
 mod folder_menu;
+pub mod icons;
 mod modern_menu;
 mod namespace;
 mod native_layout;

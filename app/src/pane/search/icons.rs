@@ -131,36 +131,19 @@ fn load(key: &Key) -> windows::core::Result<Pixels> {
     query_icon(key,false)
 }
 fn query_icon(key: &Key, specific: bool) -> windows::core::Result<Pixels> {
-    use windows::Win32::{
-        Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL},
-        UI::{Controls::IImageList, Shell::{
-            SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
-            SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, SHGetImageList, SHIL_LARGE, SHIL_SMALL,
-        }},
+    use luciddesk_shell::icons::{FileIconKind, FileIconSource, file_icon};
+    let source = match key.path.as_deref() {
+        Some(path) if specific => FileIconSource::Path(path),
+        _ => FileIconSource::Extension(&key.extension),
     };
-    let generic=format!("luciddesk.{}",key.extension);
-    let path=if specific {key.path.as_deref().unwrap().as_os_str()} else {std::ffi::OsStr::new(&generic)};
-    let name = windows_sys::wide(path);
-    let mut info=SHFILEINFOW::default();
-    // SHGFI_ICON can bake the link overlay into the returned HICON. Cache the
-    // undecorated image so toggling arrows never requires another Shell query.
-    let link = !key.folder && key.path.as_deref().is_some_and(crate::pane::shortcut::has_extension);
-    let mut flags = if link { SHGFI_SYSICONINDEX } else { SHGFI_ICON };
-    if !specific { flags |= SHGFI_USEFILEATTRIBUTES; }
-    let (size, kind) = if key.size <= 16 { (SHGFI_SMALLICON, SHIL_SMALL) } else { (SHGFI_LARGEICON, SHIL_LARGE) };
-    unsafe {
-        let found=SHGetFileInfoW(windows::core::PCWSTR(name.as_ptr()),
-            if key.folder {FILE_ATTRIBUTE_DIRECTORY} else {FILE_ATTRIBUTE_NORMAL},
-            Some(&raw mut info),size_of::<SHFILEINFOW>() as u32,
-            flags | size);
-        if found == 0 {
-            return Err(windows::core::Error::from_thread());
-        }
-        let icon = windows::core::Owned::new(if link {
-            SHGetImageList::<IImageList>(kind.cast_signed())?.GetIcon(info.iIcon, 0)?
-        } else { info.hIcon });
-        crate::pane::assets::icon_pixels(*icon)
-    }
+    let kind = if key.folder {
+        FileIconKind::Folder
+    } else if key.path.as_deref().is_some_and(crate::pane::shortcut::has_extension) {
+        FileIconKind::Shortcut
+    } else {
+        FileIconKind::File
+    };
+    file_icon(source, kind, key.size)
 }
 
 #[cfg(test)]
@@ -246,7 +229,7 @@ mod tests {
             let reference = unsafe {
                 let list = SHGetImageList::<IImageList>(kind.cast_signed()).unwrap();
                 let icon = Owned::new(list.GetIcon(indices & 0x00ff_ffff, overlay << 8).unwrap());
-                crate::pane::assets::icon_pixels(*icon).unwrap()
+                luciddesk_shell::icons::icon_pixels(*icon).unwrap()
             };
             assert_eq!((base.width, base.height), (reference.width, reference.height));
             assert!(base.data != reference.data, "a cached link already contains its arrow");

@@ -9,6 +9,8 @@ use std::{
     path::Path,
     sync::{Arc, Weak, mpsc},
 };
+use windows::canvas::{Bitmap, Rect};
+#[cfg(test)]
 use windows::{
     Win32::UI::{
         Controls::IImageList,
@@ -17,7 +19,6 @@ use windows::{
             SHIL_LARGE, SHIL_SMALL,
         },
     },
-    canvas::{Bitmap, Rect},
     core::Owned,
 };
 
@@ -77,21 +78,8 @@ impl Overlay {
     }
 
     fn load() -> Vec<Self> {
-        // GetOverlayImage translates the registered one-based link overlay
-        // slot into an image index for this list, including Shell customizations.
-        let slot = unsafe { SHGetIconOverlayIndexW(None, IDO_SHGIOI_LINK.cast_signed()) };
-        if slot <= 0 {
-            return Vec::new();
-        }
-        let mut overlays: Vec<_> = [SHIL_SMALL, SHIL_LARGE, SHIL_EXTRALARGE, SHIL_JUMBO]
-            .into_iter()
-            .filter_map(|kind| unsafe {
-                let list = SHGetImageList::<IImageList>(kind.cast_signed()).ok()?;
-                let index = list.GetOverlayImage(slot).ok()?;
-                let icon = Owned::new(list.GetIcon(index, 0).ok()?);
-                Self::from_cell(&super::assets::icon_pixels(*icon).ok()?)
-            })
-            .collect();
+        let mut overlays: Vec<_> = luciddesk_shell::icons::shortcut_overlays()
+            .iter().filter_map(Self::from_cell).collect();
         overlays.sort_by_key(|overlay| overlay.cell);
         overlays
     }
@@ -276,7 +264,7 @@ mod tests {
             let list = unsafe { SHGetImageList::<IImageList>(kind.cast_signed()).unwrap() };
             let get = |flags| {
                 let icon = unsafe { Owned::new(list.GetIcon(0, flags).unwrap()) };
-                crate::pane::assets::icon_pixels(*icon).unwrap()
+                luciddesk_shell::icons::icon_pixels(*icon).unwrap()
             };
             let mut base = get(0);
             // Have Windows apply the mask itself as an independent reference.

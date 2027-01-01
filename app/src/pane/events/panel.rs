@@ -135,7 +135,7 @@ pub(super) fn apply(
                 .filter_map(|hwnd| {
                     let mut bounds = RECT::default();
                     (unsafe { GetWindowRect(hwnd, &raw mut bounds) } != 0)
-                        .then_some(bounds)
+                        .then(|| snap::bounds(bounds))
                 })
                 .collect();
             if let Some(view) = s.views.iter().find(|view| view.id == id) {

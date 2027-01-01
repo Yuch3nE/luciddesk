@@ -535,7 +535,7 @@ fn explicit_snap_matches_manual_edges_using_pending_native_bounds() {
                 assert_eq!((px.width, px.height), (moving.width, moving.height), "use pending/native size, not stale workspace size");
                 let mut manual = RECT { left: px.x as i32 + 3, top: px.y as i32 + 3, right: (px.x+px.width) as i32 + 3, bottom: (px.y+px.height) as i32 + 3 };
                 let peer = RECT { left: anchor.x as i32, top: anchor.y as i32, right: (anchor.x+anchor.width) as i32, bottom: (anchor.y+anchor.height) as i32 };
-                snap::snap(&mut manual, &[peer], None, snap::gap_px(), (14.0*dpi as f32/96.0).round() as i32);
+                snap::snap(&mut manual, &[snap::bounds(peer)], None, snap::gap_px(), (14.0*dpi as f32/96.0).round() as i32);
                 assert_eq!((manual.left, manual.top, manual.right, manual.bottom), (px.x as i32, px.y as i32, (px.x+px.width) as i32, (px.y+px.height) as i32));
             }
         }

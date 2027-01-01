@@ -66,7 +66,7 @@ pub(super) fn check_ready(state: &PaneApp, op: &Operation) -> Result<(), Prepare
 #[cfg(test)]
 fn prepare(state: &PaneApp, op: &Operation) -> Result<Prepared, PrepareError> {
     check_ready(state, op)?;
-    prepare_files(recovery::BackupPaths::new(state), op)
+    prepare_files(recovery::backup_paths(state), op)
 }
 
 fn prepare_files(paths: recovery::BackupPaths, op: &Operation) -> Result<Prepared, PrepareError> {
@@ -81,7 +81,7 @@ fn prepare_files(paths: recovery::BackupPaths, op: &Operation) -> Result<Prepare
         Operation::BackupCreate {} => {}
         Operation::BackupExport { path, source } => {
             let path = PathBuf::from(path);
-            recovery::validate_backup_path(&path).map_err(|error| error.render())?;
+            recovery::validate_backup_path(&path).map_err(|error| recovery::Message::from(error).render())?;
             let parent = path
                 .parent()
                 .ok_or("invalid destination")?
@@ -95,14 +95,14 @@ fn prepare_files(paths: recovery::BackupPaths, op: &Operation) -> Result<Prepare
             }
             prepared.destination = Some(path);
             if let Some(source) = source {
-                let source = paths.stage(Path::new(source)).map_err(|error| error.render())?;
+                let source = paths.stage(Path::new(source)).map_err(|error| recovery::Message::from(error).render())?;
                 WorkspaceStore::inspect_backup(&source.path().join(recovery::STAGED_BACKUP))
                     .map_err(|e| e.to_string())?;
                 prepared.source = Some(source);
             }
         }
         Operation::BackupRestore { path } => {
-            let source = paths.stage(Path::new(path)).map_err(|error| error.render())?;
+            let source = paths.stage(Path::new(path)).map_err(|error| recovery::Message::from(error).render())?;
             let (count, preferences) = WorkspaceStore::inspect_backup_with_preferences(
                 &source.path().join(recovery::STAGED_BACKUP),
             ).map_err(|e| e.to_string())?;
@@ -175,7 +175,7 @@ pub(super) fn finish_preview(state: &PaneApp, op: &Operation, staged: Option<Pre
     check_ready(state, op)?;
     if matches!(op, Operation::BackupCreate {}) {
         // Creating a new backup has no input file or destination to validate.
-        return prepare_files(recovery::BackupPaths::new(state), op);
+        return prepare_files(recovery::backup_paths(state), op);
     }
     staged.unwrap_or_else(|| Err("missing backup file validation".into()))
 }
@@ -185,7 +185,7 @@ pub(super) fn query(state: &PaneApp) -> Result<serde_json::Value, String> {
     let backups = records.into_iter().map(|record| object([
         ("path", json!(record.path)),
         ("date", record.date.into()),
-        ("kind", record.kind.label().into()),
+        ("kind", recovery::kind_label(record.kind).into()),
         ("bytes", record.bytes.into()),
     ])).collect();
     Ok(object([
@@ -457,7 +457,7 @@ mod tests {
         let mut worker = PreviewWorker::default();
         let expires = Instant::now() + Duration::from_secs(5);
         let pending = Pending { request, expires, reply: mpsc::sync_channel(1).0 };
-        worker.start(pending, recovery::BackupPaths::new(&state.borrow()), op);
+        worker.start(pending, recovery::backup_paths(&state.borrow()), op);
         assert!(worker.busy());
         state.borrow_mut().workspace.panel_mut(PanelId::new(1)).unwrap().set_title("Changed");
         let (pending, result) = loop {

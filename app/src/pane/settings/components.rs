@@ -689,7 +689,7 @@ impl<'a> SettingsForm<'a> {
                 "backup-latest-summary",
                 &[
                     ("date", latest.date.clone()),
-                    ("kind", latest.kind.label().to_owned()),
+                    ("kind", recovery::kind_label(latest.kind).to_owned()),
                     ("count", view.records.len().to_string()),
                 ],
             )
@@ -870,7 +870,7 @@ impl<'a> SettingsForm<'a> {
         let gap = 6.0;
         let actions_w = restore_w + gap + more_w;
 
-        let kind_label = record.kind.label();
+        let kind_label = recovery::kind_label(record.kind);
         let is_manual = record.kind == recovery::BackupKind::Manual;
         let kind_w = if is_manual {
             text_width_with_weight(kind_label, 12.0, windows::canvas::FontWeight(500)).ceil() + 16.0

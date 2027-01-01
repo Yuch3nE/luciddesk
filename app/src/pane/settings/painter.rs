@@ -667,7 +667,7 @@ impl Painter {
                         let icon = crate::app_icon::load(256, 256).map_err(|message| {
                             windows::core::Error::new(windows::Win32::Foundation::E_FAIL, message)
                         })?;
-                        let pixels = super::super::assets::icon_pixels(*icon)?;
+                        let pixels = luciddesk_shell::icons::icon_pixels(*icon)?;
                         *cached = Some((context.clone(), t.create_bitmap(
                             &pixels.data, pixels.width, pixels.height,
                         )?));

@@ -1,5 +1,5 @@
 //! Decode the wallpaper on a worker. Only pixels and geometry cross apartments.
-use crate::pane::assets::{Pixels, copy_pixels};
+use luciddesk_shell::icons::{Pixels, copy_pixels};
 use std::rc::Rc;
 use windows::{
     Win32::{

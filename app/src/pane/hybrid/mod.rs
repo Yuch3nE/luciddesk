@@ -10,7 +10,7 @@ pub(super) mod inventory;
 mod organize;
 mod origins;
 pub(in crate::pane) mod rename_transaction;
-use super::assets::RECYCLE_BIN_PARSING_NAME;
+use luciddesk_shell::icons::RECYCLE_BIN_PARSING_NAME;
 use super::search::everything_settings;
 use super::*;
 use audit::DesktopAudit;

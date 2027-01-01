@@ -522,7 +522,7 @@ fn start_at(
                                         return Err(Response::failure(id, "CONFLICT", "workspace changed; query and preview again"));
                                     }
                                     backups::check_ready(&state.borrow(), op).map_err(|error| error.response(id))?;
-                                    Ok(recovery::BackupPaths::new(&state.borrow()))
+                                    Ok(recovery::backup_paths(&state.borrow()))
                                 });
                                 match paths {
                                     Ok(paths) => {

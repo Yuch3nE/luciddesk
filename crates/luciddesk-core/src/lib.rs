@@ -22,6 +22,7 @@ mod geometry;
 mod identity;
 mod item;
 mod panel;
+pub mod snap;
 mod workspace;
 
 pub use appearance::{

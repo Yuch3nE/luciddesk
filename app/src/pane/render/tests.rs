@@ -383,7 +383,7 @@ fn icon_pixels_remain_sharp_at_fractional_dpi_and_invalidate_size_cache() {
         let (x, y) = model.cell(grid, 0);
         let size = (grid.icon_size * scale).round() as u32;
         let expected =
-            crate::pane::scaled_icons::Scaler::default().resample(model.items[0].image.as_ref().unwrap(), size, size).unwrap();
+            luciddesk_shell::icons::PixelScaler::default().resample(model.items[0].image.as_ref().unwrap(), size, size).unwrap();
         let left =
             ((x + (grid.cell_width - size as f32 / scale) / 2.0) * scale).round() as usize;
         let top =
@@ -1619,7 +1619,7 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
 #[test]
 fn same_size_upload_borrows_original_pixel_buffer() {
     let source = assets::Pixels { width: 32, height: 32, data: vec![255; 32 * 32 * 4] };
-    let pixels = crate::pane::scaled_icons::Scaler::default().resample(&source, 32, 32).unwrap();
+    let pixels = luciddesk_shell::icons::PixelScaler::default().resample(&source, 32, 32).unwrap();
     assert!(std::ptr::eq(pixels.data.as_ptr(), source.data.as_ptr()));
 }
 

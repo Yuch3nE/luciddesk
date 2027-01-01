@@ -1,5 +1,5 @@
 use super::*;
-use crate::pane::assets::RECYCLE_BIN_PARSING_NAME;
+use luciddesk_shell::icons::RECYCLE_BIN_PARSING_NAME;
 use luciddesk_core::{DesktopItem, GridPosition, PanelId};
 
 mod resident;
