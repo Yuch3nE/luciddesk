@@ -11,6 +11,7 @@
 | `app/src/pane/settings/window_host.rs` | 首帧显示、字体及语言变化、窗口合成与绘制失败重试 |
 | `app/src/pane/settings/interaction.rs` | 场景命中、焦点候选过滤、滚动状态和下拉框锚点 |
 | `crates/luciddesk-ui/src/input.rs` | 焦点遍历、焦点滚动目标、鼠标离开跟踪、滚动条拖动与手势结束原因 |
+| `crates/luciddesk-ui/src/controls/scrollbar.rs`、`dropdown.rs` | 滚动轨道、滑块、下拉列表单选、键盘查找和滚轮累积 |
 | `crates/luciddesk-ui/src/native_edit.rs`、`tooltip.rs` | 原生编辑框字体、定位、读取与配色，工具提示窗口和字体管理 |
 | `app/src/pane/settings/motions.rs` | 每个窗口的动画定时器、控件身份与动画状态、页面切换 |
 | `app/src/pane/settings/lifecycle.rs` | 待保存的全局样式、关闭清理与延迟错误报告 |
@@ -39,7 +40,7 @@
 
 `InterfaceMotion` 根据导航选中项和标题、当前标签或规则编辑状态识别切页。首次构建只记录当前页。启用动画时，新页面在 135 毫秒内从下方 8 DIP 移到原位，不透明度从 0.55 升到 1。自动分类的规则列表和编辑器共用导航项，编辑器单独标记为 `PageSlot::RuleEditor`。扩展名和关键字的原生输入框通过 `Editor::sync` 同步位移和透明度。切换正则表达式不会重启动画，关闭系统动画后直接显示最终状态。
 
-`SliderControl::fraction_at` 与绘制共用轨道端点，`key_step` 按宿主提供的范围和步长处理键盘输入。`Scrollbar::hit_test` 判断指针是否落在滚动条操作区，窗口把内容区与导航区的滚动条按固定顺序交给 `ScrollDrag`，拖动期间保持最初的滚动条索引。取消时只释放当前窗口仍持有的鼠标捕获。
+`SliderControl::fraction_at` 与绘制共用轨道端点，`key_step` 按宿主提供的范围和步长处理键盘输入。`ScrollTrack` 将可视范围、最大偏移与当前偏移转换为滑块位置，可用于横向和纵向轨道。面板、下拉框、搜索、设置与对话框的滑块最小长度分别为 16、18、24、28 和 28 DIP，轨道过短时取轨道长度。`Scrollbar::hit_test` 判断指针是否落在设置页或对话框的操作区，窗口把内容区与导航区的滚动条按固定顺序交给 `ScrollDrag`，拖动期间保持最初的滚动条索引。取消时只释放当前窗口仍持有的鼠标捕获。
 
 面板设置的滑块预览只修改实时视图，松开鼠标后才写入面板配置。滚轮、失焦、失去捕获、取消或关闭都会丢弃该次预览，后续的鼠标松开消息不能再提交它。主设置保留已有的全局样式提交策略。分类窗口单独处理规则重排和原生输入框。窗口关闭时先解除应用状态借用，再释放捕获与窗口资源。
 
@@ -106,7 +107,7 @@
 
 `SettingsForm::dropdown` 接收标题、说明和 `(标签, Action, 当前选中)` 选项列表，自动显示选中项标签（无选中项时回退为首项标签），空选项时禁用。通用页的日志级别使用此组件，简体中文下提供错误（ERROR）、警告（WARN）、信息（INFO）、调试（DEBUG）、跟踪（TRACE）五种本地化选项。弹出菜单在设置窗口回调返回后打开，选中动作经窗口消息统一分派；取消和重复选择当前值不会写入配置。支持鼠标、Enter、空格、F4 和 Alt+下方向键展开，菜单内使用上下方向键选择、Enter 确认、Esc 取消。
 
-下拉交互与绘制集中在 `pane::dropdown`，弹窗生命周期、材质、淡入和关闭消息循环由 `pane::menu` 提供。下拉列表使用 14 DIP 字体、32 DIP 行高和独立的当前值标记。`placement` 以控件宽度为起点按文本扩展，限制在屏幕工作区内。它优先将当前项与控件中心对齐，空间允许时让当前项靠近列表中部。最多显示 15 项，靠近屏幕边缘时可以缩短列表。支持滚轮和细滚动条拖动，长文本省略后使用共享原生 Tooltip 显示全文。
+`luciddesk_ui::controls::DropdownModel` 管理当前值、焦点、可见区和键盘前缀查找。导航跳过禁用项，滚动和焦点变化保留原选中值。`pane::dropdown` 将菜单条目映射为标签与可选状态，负责窗口定位和绘制。`pane::menu` 管理弹窗生命周期、材质、淡入和关闭消息循环。下拉列表使用 14 DIP 字体、32 DIP 行高和独立的当前值标记。`placement` 以控件宽度为起点按文本扩展，限制在屏幕工作区内。它优先将当前项与控件中心对齐，空间允许时让当前项靠近列表中部。最多显示 15 项，靠近屏幕边缘时可以缩短列表。支持滚轮和细滚动条拖动，长文本省略后使用共享原生 Tooltip 显示全文。
 
 Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环匹配同首字母选项，输入间隔超过 900 毫秒重置搜索。禁用项不参与命中、键盘导航或搜索。Esc、F4、Alt+方向键及重复点击来源控件关闭而不提交；Tab 关闭后继续设置页的焦点导航。弹出窗口销毁也会结束消息循环，避免来源窗口关闭后等待已不存在的菜单。
 
@@ -164,7 +165,7 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 ## 材质预览与实际窗口
 
-材质预览用带标题栏、内容层和图标的微型面板表示当前材质及强度，并复用相关配色参数。Mica 使用柔和中性底色，Mica Alt 的底色更深、壁纸色调更明显。
+材质预览用带标题栏、内容层和图标的微型面板表示当前材质及强度。`settings/preview.rs` 经 `MaterialTone` 读取亚克力和 Mica 的亮度与染色参数，示例风景由设置页提供。`luciddesk_window::materials::glass` 的 `PreviewPixel` 缓存折射采样和边缘高光，`GlassPreview` 按明暗主题和强度调色。Mica Alt 的底色比 Mica 更深，壁纸色调更明显。
 
 预览使用固定示例背景，是效果示意，不是 DWM 或用户桌面的实时截图。预览渲染通过不能证明实际窗口材质、系统回退或首帧显示正确，这些需要在真实桌面验证。
 
@@ -172,7 +173,7 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 
 `luciddesk_ui::controls` 提供按钮、输入框、下拉框、复选框、开关和滚动条等组件。每个控件在 [`controls/`](../../crates/luciddesk-ui/src/controls/) 下单独实现，由 [`controls.rs`](../../crates/luciddesk-ui/src/controls.rs) 统一导出。`Bounds` 负责文字、图标和选中标记的布局，`State` 处理悬停、禁用和焦点样式，`LinkIcon` 复用箭头、外链和重置图标的动效。
 
-搜索窗口和字体搜索共用 `native_edit::create_search_popup`。自动分类使用原生子窗口，重命名保留多行编辑。宿主决定输入法策略、文字长度上限和提交时机。`app/src/pane/tooltip.rs` 为共享工具提示提供当前字体和系统主题回退。
+搜索窗口和字体搜索共用 `native_edit::create_search_popup`。字体搜索框是独立的弹出窗口。设置窗口最小化时，宿主会在跳过布局前隐藏搜索框。还原时由 `font_search::Editor::sync` 重新定位和显示，保留搜索词。自动分类使用原生子窗口，重命名保留多行编辑。宿主决定输入法策略、文字长度上限和提交时机。`app/src/pane/tooltip.rs` 为共享工具提示提供当前字体和系统主题回退。
 
 [`luciddesk_ui::components`](../../crates/luciddesk-ui/src/components/) 按组件拆分布局。设置页负责测量本地化文字、绑定动作并把结果写入 `Scene`。`SettingsCard` 根据可用宽度决定操作区是否下移，徽标放不下时移到标题下方。`ButtonGroup` 为同组按钮分配相同宽度，整组放不下时由设置页切换为逐项显示。分页器复用双按钮布局。`SliderRow` 为本地化读数预留空间。复选框组、开关组和资源入口共用内部网格，根据最宽标签计算列数，开关组最多两列，资源入口最多三列。
 
@@ -208,9 +209,12 @@ Home/End 定位首尾，PageUp/PageDown 翻页，输入前缀可定位并循环�
 ```powershell
 cargo test -p luciddesk-ui --lib --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk pane::settings --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::tests::settings_window_applies_clicks_and_closes_without_exiting --exact --test-threads=1
 ```
 
-重点测试入口：
+`pane::tests::settings_window_applies_clicks_and_closes_without_exiting` 在独立进程验证设置窗口的点击、主题与材质选择、关闭和重开。模拟点击新窗口前，先调用 `test_support::wait_until_revealed` 等待窗口可见且 DWM 解除遮蔽。首次显示时，`REVEAL_TIMER` 可能在弹窗打开后才激活设置窗口，导致下拉框失去焦点并关闭。
+
+下表列出其余重点用例。
 
 | 测试 | 覆盖内容 |
 | --- | --- |
@@ -220,7 +224,8 @@ cargo test -p luciddesk --bin luciddesk pane::settings --locked --offline -- --t
 | `setting_cards_scroll_without_moving_navigation_or_hitting_caption` | 滚动、固定导航、可达性和标题栏命中隔离 |
 | `pagination_disables_unavailable_directions_and_short_pages_do_not_scroll` | 分页边界和短页无多余滚动 |
 | `font_list_scroll_keeps_search_and_current_font_fixed` | 字体候选滚动与固定搜索区 |
-| `native_font_search_tracks_window_and_handles_clear_and_page_leave` | 原生搜索框的位置、清空和离页行为，需单独使用 `--ignored` 运行 |
+| `minimized_settings_defer_layout_until_restore` | 最小化期间跳过布局，隐藏已聚焦的字体搜索框，还原时保留搜索词 |
+| `native_font_search_tracks_window_and_handles_clear_and_page_leave` | 原生搜索框的位置、输入法、清空、最小化还原和离页行为，需单独使用 `--ignored` 运行 |
 | `rule_page_enter_tracks_native_fields_and_only_restarts_on_navigation` | 自动分类切页时两处原生输入框的位移和透明度，编辑时不重启动画，禁用动画后立即就位 |
 | `diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options` | 日志级别下拉框的当前值、完整选项和空选项禁用 |
 | `native_log_level_dropdown_cancels_and_saves_after_the_popup_returns` | 实际窗口中的键盘展开、取消、保存及日志级别即时生效；需单独使用 `--ignored` 运行 |

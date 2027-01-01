@@ -23,7 +23,7 @@
 | 模型与存储 | 成员归属、标签约束、无效数据、保存失败、备份恢复 | [存储](storage.md)、[标签](pane-tabs.md) |
 | 桌面过滤与调度 | 收纳/释放、迟到结果、改名身份、重连和退出恢复 | [成员过滤](hybrid-desktop.md)、[选择时序](selection-latency.md) |
 | Shell 菜单 | 鼠标/键盘打开、取消、命令结果、属性及第三方扩展 | [菜单与重命名](pane-item-rename.md) |
-| 图形与窗口 | 深浅主题、DPI、首帧、设备失效重建、背压唤醒、缓存变色/释放及层级 | [绘图](rendering.md)、[面板层级](pane-drag-order.md) |
+| 图形与窗口 | 深浅主题、DPI、首帧、设备失效重建、材质回退与过渡、缓存隔离和释放 | [绘图](rendering.md)、[材质测试](mica-materials.md#验证)、[面板层级](pane-drag-order.md) |
 | 设置与多语言 | Fluent 参数、字体覆盖、热切换状态、长文本与输入 | [设置组件](settings-components.md)、[多语言](localization.md) |
 | 托盘 | 延迟分派、菜单、图标重建及正常退出 | [运行时托盘](tray.md) |
 | 打包与安装 | 同次构建、标记、快捷方式、更新、卸载及数据 | 下文包验收矩阵 |
@@ -59,6 +59,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::window::desk
 ```powershell
 cargo check --workspace --all-targets --locked --offline
 cargo test -p luciddesk-core -p luciddesk-storage -p luciddesk-explorer -p luciddesk-shell --lib --locked --offline -- --test-threads=1
+cargo test -p luciddesk-window -p luciddesk-ui --lib --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk --locked --offline -- --test-threads=1
 cargo test -p luciddesk --test canvas_compat --locked --offline
 cargo test -p luciddesk-shell --doc --locked --offline
@@ -69,7 +70,7 @@ python tools/validation/check-locales.py
 
 这些命令不包含默认忽略的交互测试。图形、托盘和 Shell 探针的专用命令见各专题文档。受限桌面、文件占用或工具链缺失造成的失败应记录具体错误，不直接归类为代码回归，也不能视为通过。
 
-当前 Build CI 的检查是本地验收的子集：包含框选纯逻辑、拖动图像透明度及 WARP 彩色 emoji 与 Canvas 离屏测试；框选窗口消息和其他依赖交互桌面的场景仍需本地验收。CI 不自动生成 MSIX。判断某次 CI 的覆盖范围应核对对应提交的工作流和日志。
+当前 Build CI 的检查是本地验收的子集：包含框选纯逻辑、吸附与备份历史、拖动图像透明度、WIC 缩放、窗口帧调度、共享控件及 WARP 彩色 emoji 与 Canvas 离屏测试；框选窗口消息和其他依赖交互桌面的场景仍需本地验收。CI 不自动生成 MSIX。判断某次 CI 的覆盖范围应核对对应提交的工作流和日志。
 
 ### 异步通知与线程退出回归
 

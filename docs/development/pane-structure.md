@@ -35,9 +35,13 @@
 | `control/content_layout/arrangement.rs` | 多列排列、共享窗口去重及工作区容量校验 |
 | `control/content_layout/tests.rs` | 布局与无写入回归测试，保留原测试模块路径 |
 | `composition/recovery.rs` | 绘制失败时释放窗口资源、有限延迟重试及错误去重 |
-| `canvas/brushes.rs`、`canvas/cache.rs` | 固定画刷和有界资源缓存，随上下文或缩放变化更新 |
-| `canvas/color_text.rs` | 管理彩色文字和混排 emoji 的字形对齐，保留 DirectWrite 分行与裁剪结果 |
-| `canvas/svg.rs` | 通过 Direct2D 解析和绘制菜单 SVG，复用同源同尺寸的文档 |
+| `canvas.rs`、`fonts.rs` | 组合语言、字体偏好和界面开关，交给 `luciddesk_ui::canvas` 与 `font_catalog` |
+| `composition.rs`、`native_graphics.rs` | 管理应用图形生命周期与呈现，使用 `luciddesk_window::composition` 的交换链目标和内容层 |
+| `frame_clock.rs`、`window/common.rs` | 帧消息编号、面板窗口行为与共享窗口工具的适配 |
+| `scrollbar.rs`、`dropdown.rs` | 将面板布局和菜单条目交给 `ScrollTrack` 与 `DropdownModel`，处理窗口和绘制 |
+| `assets.rs`、`scaled_icons.rs` | 选择图标尺寸、复用 CPU 缓存，调用 `luciddesk_shell::icons` 解码与缩放 |
+| `snap.rs` | 读取吸附间距，转换 Win32 坐标和调整边，调用 `luciddesk_core::snap` |
+| `recovery.rs` | 备份任务调度、确认与状态显示，调用 `luciddesk_storage::history` 管理文件 |
 | `diagnostics/render.rs` | 显式启用的渲染日志 |
 | `settings/` | 主设置与单面板设置、自动分类编辑和预览、插件设置页及窗口生命周期 |
 | `tooltip.rs` | 为 `luciddesk_ui::tooltip::Tooltip` 提供应用字体与系统主题回退 |
@@ -46,18 +50,19 @@
 
 ## 目录约定
 
-`window/`、`control/`、`settings/` 等使用目录内的 `mod.rs` 作为入口。`tabs.rs`、`shell_menu.rs` 等使用同名目录组织子模块。`canvas.rs` 与 `composition.rs` 保留共享图形入口，专用的绘图和恢复模块放在同名目录内。画布离屏测试位于 `canvas/tests.rs`，交换链回读、测试像素上传和窗口合成回归位于 `composition/animation_tests.rs`。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
+`window/`、`control/`、`settings/` 等使用目录内的 `mod.rs` 作为入口。`tabs.rs`、`shell_menu.rs` 等使用同名目录组织子模块。共享画布与缓存的离屏测试位于 `crates/luciddesk-ui/src/canvas/`。本目录的 `canvas/tests.rs` 覆盖应用字体、回退与退出清理，`composition/animation_tests.rs` 覆盖交换链回读、测试像素上传和窗口合成。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
 
 ```text
 pane/
 ├── mod.rs              # 组合入口与共享状态
-├── acrylic/mod.rs      # 材质入口，与 effects、material、runtime 等实现相邻
+├── backdrop/mod.rs     # 面板材质宿主、首帧等待与电源通知
 ├── control/mod.rs      # CLI 控制入口，与计划及布局实现相邻
 ├── events/mod.rs       # UI 事件分发
 ├── folder/
 │   ├── mod.rs          # 文件夹面板入口
 │   └── tests.rs        # 文件夹回归测试
 ├── hybrid/mod.rs       # 桌面同步与后台调度入口
+├── menu/shadow.rs      # 文件菜单阴影窗口和滑入配合
 ├── render/
 │   ├── mod.rs          # 帧协调与资源生命周期
 │   ├── viewport.rs     # 网格与图标驻留范围
@@ -66,10 +71,12 @@ pane/
 │   │   └── gpu.rs      # 局部变色与 Direct2D 回退
 │   └── tests.rs        # 绘制回归测试
 ├── settings/mod.rs     # 设置组合入口
+├── theme/sampling.rs   # 局部背景采样与自动字色
+├── wallpaper/mod.rs    # 静态壁纸、动态捕获和帧调度
 └── window/mod.rs       # 原生窗口入口
 ```
 
-共享的合成宿主在 `crates/luciddesk-window/src/composition/host.rs`。上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选。
+窗口背景策略在 `crates/luciddesk-window/src/composition/host.rs`。面板和弹窗共用 [`materials/`](../../crates/luciddesk-window/src/materials/mod.rs) 中的配方、画刷和回退规则。[`VisualTree`](../../crates/luciddesk-window/src/composition/tree.rs) 负责窗口合成、圆角与动画。窗口库的 `materials/glass/` 负责高光、预览计算和 GPU 折射。面板收集壁纸、选择来源并处理首帧等待。上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选，材质测试见[背景材质与主题](mica-materials.md#验证)。
 
 ## 所有权约束
 

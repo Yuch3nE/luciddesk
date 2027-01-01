@@ -12,7 +12,9 @@
 | `crates/luciddesk-storage/src/store/schema.rs` | 结构校验与限定升级 |
 | `crates/luciddesk-storage/src/store/tabs.rs` | 标签组元数据读写 |
 | `crates/luciddesk-storage/src/store/recovery.rs` | 一致快照、导出和恢复校验 |
-| `app/src/pane/recovery.rs` | 备份策略、历史记录及后台任务协调 |
+| `crates/luciddesk-storage/src/history.rs` | 历史扫描、快照发布与按类型清理，文件名和清单一致时才允许自动清理 |
+| `crates/luciddesk-storage/src/history/source.rs` | GUI 和 CLI 共用的路径校验、源文件锁定、暂存、去重和导出别名检查 |
+| `app/src/pane/recovery.rs` | 备份偏好与调度、界面历史格式化、状态消息、恢复确认和重载协调 |
 
 路径选择依次检查数据目录环境变量、程序旁的 `portable` 文件、默认用户目录。`config.toml` 与选中的 `workspace.db` 同目录，自动备份存于该数据目录的 `backups` 子目录。开发和测试使用独立目录，避免修改日常工作区。
 
@@ -142,7 +144,7 @@ CLI 几何 schema 仅要求宽高为正数，实际最小尺寸由主程序根�
 
 普通 `export_backup` 拒绝覆盖已有目标。显式替换导出和普通导出都先在目标目录生成临时快照，写入配置和标记后执行完整性校验。校验失败或目标旁存在同名 `-wal` 文件时，停止发布并保留原目标。
 
-备份链路不设单文件大小上限。来源统一通过 SQLite Backup API 按每批 128 页复制（`recovery.rs` 的 `copy_database` 循环 `backup.step(128)`）。磁盘可用空间检查（`check_backup_space`）只用于磁盘隔离副本、备份导出临时快照、恢复写入及页大小调整暂存等备份链路径，普通工作区增量保存不做空间预检查。空间检查只估算本次写入，后续写入和同步错误仍须处理。隔离副本超过 8 MiB 时使用私有临时目录，随连接关闭释放。大工作区使用 WAL 时，界面线程通过只读事务固定数据库版本，同时保存 TOML 内容，后台线程完成复制后释放读事务。
+备份链路不设单文件大小上限。外部文件先由 `history/source.rs` 使用 256 KiB 缓冲区暂存，校验实际复制的字节数。SQLite 数据库复制由 `store/recovery.rs` 的 `copy_database` 调用 SQLite Backup API，每次执行 `backup.step(128)`。磁盘可用空间检查（`check_backup_space`）只用于磁盘隔离副本、备份导出临时快照、恢复写入及页大小调整暂存等备份链路径，普通工作区增量保存不做空间预检查。空间检查只估算本次写入，后续写入和同步错误仍须处理。隔离副本超过 8 MiB 时使用私有临时目录，随连接关闭释放。大工作区使用 WAL 时，界面线程通过只读事务固定数据库版本，同时保存 TOML 内容，后台线程完成复制后释放读事务。
 
 预览和恢复先解析内嵌的 `backup_config`，再用其中的全局设置加载工作区、迁移旧版面板覆盖项。这样可以保留与全局设置不同、恰好等于出厂默认值的面板设置。恢复到带配置文件的工作区时必须有有效的 `backup_config`。
 

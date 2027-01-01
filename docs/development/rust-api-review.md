@@ -10,7 +10,7 @@
 | `luciddesk-storage` | 配置、数据库、事务与备份 | 输入校验、提交范围、恢复失败及错误传播 |
 | `luciddesk-shell` | Shell 操作和 OLE apartment 守卫 | 线程要求、取消语义、COM 与原生对象所有权 |
 | `app/src/pane` | UI 状态、窗口与后台结果协调 | 重入、窗口销毁、异步结果是否仍适用 |
-| `app/src/pane/native_graphics/`、`luciddesk-window::composition` | 应用合成层与共享图形设备 | 接口借用、设备身份、线程缓存与释放顺序 |
+| `app/src/pane/native_graphics.rs`、`luciddesk_window::composition`、`luciddesk_window::materials` | 应用图形策略、图形设备、合成目标、视觉树与材质资源 | 设备身份、交换链与命令列表的释放顺序、纹理映射、窗口画刷隔离、过渡回调与线程缓存 |
 | `luciddesk-plugin-api`、`luciddesk-plugin-host` | DLL 边界、宿主运行时与同步回调 | 线程归属、缓冲区借用、插件配置与显式关闭 |
 
 模块入口负责声明与重导出，具体实现放在所属模块。身份、模型校验和持久化规则应通过所属模块复用，避免在多个 UI 入口各自实现。
@@ -76,7 +76,7 @@ Shell 菜单注册信息、登录启动项和壁纸等路径通过 `windows-regi
 
 `luciddesk_window::composition::ComApartment::enter` 用 `OnceLock` 触发一次进程级 `init_mta`，在调用线程执行 `CoInitializeEx`。返回 `S_OK` 或 `S_FALSE` 时都配对 `CoUninitialize`，只有当前守卫首次初始化该线程（`S_OK`）时，才由它在释放前清理合成缓存。需要 OLE 的路径仍使用 `ShellApartment`。
 
-应用和 Canvas 共用同一版 `windows-core`，错误直接通过 `?` 传播。读取同一接口时借用 `raw()`，需要其他 COM 接口时使用 `Interface::cast` 获取独立引用。`app/src/pane/native_graphics/` 的 `create_layer` 借用调用方接口，调用方保留所有权。
+应用和 Canvas 共用同一版 `windows-core`，错误直接通过 `?` 传播。读取同一接口时借用 `raw()`，需要其他 COM 接口时使用 `Interface::cast` 获取独立引用。`luciddesk_window::composition::Layer::new` 借用 DXGI 设备与交换链，调用方保留所有权。
 
 每处 `unsafe` 应能回答以下问题：
 

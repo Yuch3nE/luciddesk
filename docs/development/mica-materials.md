@@ -4,25 +4,31 @@
 
 ## 实现职责
 
-下表中面板模块相对 `app/src/pane/`，共享窗口模块从仓库根目录列出。
+共享材质入口是 [`luciddesk_window::materials`](../../crates/luciddesk-window/src/materials/mod.rs)。下表的 `materials/` 和 `composition/` 相对 `crates/luciddesk-window/src/`，面板代码相对 `app/src/pane/`。
 
 | 模块 | 职责 |
 | --- | --- |
-| `acrylic/mod.rs` | 窗口视觉树、内容挂接、圆角与透明度，以及系统策略判断 |
-| `acrylic/runtime.rs` | 复用共享合成器，缓存当前线程的效果工厂、遮罩与壁纸源画刷 |
-| `acrylic/material.rs` | 纯色画刷、效果画刷复用和有序回退 |
-| `acrylic/effects.rs` | 复用共享效果图与配方，调整面板强度和过渡参数 |
-| `acrylic/transition.rs` | 背景画刷 200ms 交叉淡化、完成后释放旧背景 |
-| `crates/luciddesk-window/src/composition.rs` | 线程内合成器、调度队列与图形设备缓存 |
-| `crates/luciddesk-window/src/composition/host.rs` | HostBackdrop 能力探测、兼容入口及释放 |
-| `crates/luciddesk-window/src/composition/materials.rs` | 亮度与染色混合、主题配方、共享效果工厂与画刷构造 |
-| `crates/luciddesk-ui/src/dialogs/host/backdrop.rs` | 消息和更新对话框的独立背景窗口与合成画刷 |
-| `acrylic/tests.rs` | 材质回退回归测试与视觉树断言 |
-| `composition.rs` | 内容交换链、材质状态缓存、窗口透明度与圆角裁剪 |
-| `theme.rs` | 面板边框、标签及卡片的局部配色 |
-| `settings/preview.rs`、`settings/components.rs` | 材质示意预览、导航选中和悬停配色 |
+| `materials/` 下的 `solid.rs`、`acrylic.rs`、`mica.rs`、`palette.rs` | 纯色量化、亮度与染色配方、强度调节 |
+| `materials/glass.rs`、`materials/glass/body.rs` | 玻璃强度曲线、背景与高光效果图、折射和字色采样共用的参数 |
+| `materials/glass/frame.rs` | `GlassFrame` 和 `Region` 定义输出尺寸、壁纸坐标映射与分区，供 GPU 绘制和自动字色采样共用 |
+| `materials/glass/plate.rs`、`rim.rs`、`preview.rs` | 每个窗口的 `GlassPlate`、边缘高光与九宫格纹理、设置缩略图的离线采样和调色 |
+| `materials/glass/shader.rs`、`shader/output.rs`、`glass.hlsl` | D3D11 折射、分区绘制、命令复用与非阻塞呈现 |
+| `materials/graph.rs` | Windows 图形效果互操作、混合、遮罩、交叉淡化效果图 |
+| `materials/fallback.rs` | 系统效果与节电策略、临时窗口限制、重试顺序和不透明回退色 |
+| `materials/brush.rs`、`materials/cache.rs` | 每个窗口的 `MaterialHost`、每个合成器的 `MaterialResources` |
+| `materials/transition.rs`、`materials/layer.rs` | `MaterialTransition` 管理背景淡化、取消、遮罩切换和旧资源释放 |
+| `composition.rs`、`composition/host.rs` | 合成器、调度队列、图形设备与 HWND 背景策略 |
+| `composition/tree.rs`、`composition/tree/motion.rs` | 面板和弹窗共用的 `VisualTree`、交换链挂接、圆角裁剪、透明度与滑入动画 |
+| `composition/readback.rs` | BGRA 纹理的非阻塞回读和交换链像素验证 |
+| `backdrop/mod.rs`、`backdrop/material.rs`、`backdrop/glass.rs`、`backdrop/power.rs` | `PaneBackdrop` 选择材质、处理预览、等待壁纸首帧、监听系统效果和电源变化 |
+| `wallpaper/mod.rs`、`wallpaper/desktop.rs`、`wallpaper/capture.rs`、`wallpaper/sources.rs` | 静态壁纸解码、跨屏映射、播放器识别、动态捕获、帧重试 |
+| `runtime/wallpaper.rs`、`runtime/wallpaper/palette.rs` | 合并系统换图通知、协调主屏壁纸主题刷新 |
+| `composition.rs`、`theme/tone.rs`、`theme/sampling.rs`、`theme.rs` | 窗口呈现、实际生效的材质、亮度采样、自动字色与局部控件配色 |
+| `menu/shadow.rs` | 文件菜单的阴影窗口、材质内缩、滑入时同步阴影位置 |
+| `settings/preview.rs`、`settings/components.rs` | 示例背景、预览像素、导航选中和悬停配色 |
+| `crates/luciddesk-ui/src/dialogs/host/backdrop.rs` | 消息和更新对话框的独立背景窗口、定位与前景同步 |
 
-材质类型与参数定义在 `crates/luciddesk-core/src/appearance.rs`。配方以源码为准，修改效果时同步预览和测试，避免另存一套容易漂移的颜色参数。
+[`luciddesk-core`](../../crates/luciddesk-core/src/appearance.rs) 定义用户可保存的材质与强度。主程序和 `luciddesk-ui` 均通过 `luciddesk-window` 使用材质。效果工厂、遮罩和宿主策略随同一套 Windows 合成资源创建和释放，材质模块因此与合成器留在同一个 crate。调整配方时同步验证设置预览、文字对比度和实际窗口。
 
 ## 材质与参数
 
@@ -52,7 +58,7 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 ### 背景来源与回退
 
-全局设置中的“动态壁纸折射” (`pane_live_refraction`) 和“静态壁纸折射” (`pane_wallpaper_refraction`) 默认均开启，独立保存。桌面面板和搜索框按 `acrylic/refraction/mod.rs` 的顺序选择背景。
+全局设置中的“动态壁纸折射” (`pane_live_refraction`) 和“静态壁纸折射” (`pane_wallpaper_refraction`) 默认均开启，独立保存。桌面面板和搜索框按 `wallpaper/mod.rs` 的顺序选择背景。
 
 | 动态折射 | 静态折射 | 折射来源 |
 | --- | --- | --- |
@@ -61,7 +67,7 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 | 关 | 开 | 仅使用静态壁纸 |
 | 关 | 关 | 不绘制壁纸折射 |
 
-已建立捕获流时，即使还在等待首帧，也不会切换到静态壁纸。没有可用折射画刷时，`acrylic/glass.rs` 使用半透明主题底色和边缘高光。关闭折射后，自动字色仍可单独读取壁纸亮度。
+已建立捕获流时，即使还在等待首帧，也不会切换到静态壁纸。没有可用折射画刷时，`backdrop/glass.rs` 使用半透明主题底色和边缘高光。关闭折射后，自动字色仍可单独读取壁纸亮度。
 
 面板和搜索框首次加载液态玻璃时，等折射画面就绪后再提交内容。若折射不可用或等待超过 350 毫秒，则使用主题底色。重新加载壁纸时，解码或捕获期间保留上一帧有效画面。启用动画时，新壁纸就绪后与旧画面交叉淡化。动态壁纸的连续帧复用同一画刷，不会重复触发淡化。
 
@@ -69,7 +75,9 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 ### 材质与边缘
 
-`acrylic/refraction/glass.hlsl` 对整面玻璃使用五点采样和 mip 纹理进行模糊。以下为三个强度位置的基准值，实际底色还受垂直渐变和边缘位置影响。
+`GlassFrame` 统一计算图像尺寸倒数和边缘宽度。`Output` 在调整交换链之前校验帧参数和分区。动态捕获只复制来自同一 D3D11 设备、尺寸匹配的单采样 BGRA8 纹理。复制失败时不递增捕获帧号，交换链忙时由面板安排重试。
+
+`materials/glass/body.rs` 的 `GlassBody` 同时提供着色器常量和字色采样模型。`materials/glass/glass.hlsl` 对整面玻璃使用五点采样和 mip 纹理进行模糊。以下为三个强度位置的基准值，实际底色还受垂直渐变和边缘位置影响。
 
 | 界面强度 | 模糊半径 | 深色底色不透明度 | 浅色底色不透明度 |
 | --- | --- | --- | --- |
@@ -79,7 +87,7 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 边缘折射带宽度取圆角半径的 2.1 倍，限制在 14–22 DIP 内，且不超过窗口短边的 36%。从折射带内侧到外缘，`t` 从 0 增至 1。`circleMap(t) = 1 - sqrt(1 - t²)` 控制折射位移，底色权重乘以 `1 - 0.16·t³`。四角叠加五段色散，外沿叠加环境反射和双弧高光。
 
-设置窗口和浮出菜单使用 `HostBackdrop` 模糊、1.55 倍饱和度和 20 DIP 棱边。设置窗口、下拉选择器和消息弹窗共用 `window_glass_veil`，浅色底色不透明度固定为 80%，深色约 78%。设置窗口和下拉选择器的边缘高光也固定在默认强度。面板强度滑块仍控制桌面面板和材质预览。
+设置窗口、浮出菜单和消息弹窗共用 `HostBackdrop` 与 1.55 倍饱和度的玻璃效果图。设置窗口和浮出菜单再合成 20 DIP 棱边，消息弹窗由独立背景窗口负责圆角。设置窗口、下拉选择器和消息弹窗共用 `window_glass_veil`，浅色底色不透明度为 204/255，深色为 199/255。设置窗口和下拉选择器的边缘高光固定在默认强度。面板强度滑块仍控制桌面面板和材质预览。
 
 液态玻璃菜单使用 `HostBackdrop`。标准菜单的底色不透明度固定为浅色 204/255、深色 222/255，边缘高光使用默认强度。沉浸式菜单使用面板的 `tint_alpha` 与完整边缘高光强度，不额外限制底色。
 
@@ -89,9 +97,9 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 浅色窗口的正文、辅助文字和禁用文字分别使用 `#1A1A1A`、`#434343` 和 `#6E6E6E`。文件列表和搜索框显示深色字时，辅助文字和提示的基础不透明度分别为 74% 和 68%，液态玻璃下提高到 80% 和 74%。
 
-面板显示背景时，`composition.rs` 先确认实际画刷。`acrylic/tone.rs` 在 sRGB 空间按面板主题、材质和强度估算合成色，按 BGRA8 通道取整后再计算相对亮度。纯色按颜色和 8 位不透明度混合。亚克力和 Mica 近似采样模糊，Mica 额外采样一圈较远的对角位置，再按亮度层的色域裁剪和着色层的去饱和效果计算。液态玻璃主体与着色器共用模糊半径、饱和度、底色、纵向渐变和顶部高光参数。关闭折射后改用实际的平面着色层。
+面板显示背景时，`composition.rs` 先确认实际画刷。`theme/tone.rs` 在 sRGB 空间按面板主题、材质和强度估算合成色，按 BGRA8 通道取整后再计算相对亮度。纯色按颜色和 8 位不透明度混合。亚克力和 Mica 近似采样模糊，Mica 额外采样一圈较远的对角位置，再按亮度层的色域裁剪和着色层的去饱和效果计算。液态玻璃主体与着色器共用模糊半径、饱和度、底色、纵向渐变和顶部高光参数。关闭折射后改用实际的平面着色层。
 
-两种自动模式共用 `acrylic/refraction/brightness.rs` 的选色算法。对每个采样点，以相对亮度 L 计算白字对比度 `1.05 / (L + 0.05)` 和黑字对比度 `(L + 0.05) / 0.05`。普通文字以 4.5:1 为目标，比较时不对比值取整。如果只有一种字色在所有采样点达标，立即选它。两种都达标时保留原色，首次选择对比度更高的字色。
+两种自动模式共用 `theme/sampling.rs` 的选色算法。对每个采样点，以相对亮度 L 计算白字对比度 `1.05 / (L + 0.05)` 和黑字对比度 `(L + 0.05) / 0.05`。普通文字以 4.5:1 为目标，比较时不对比值取整。如果只有一种字色在所有采样点达标，立即选它。两种都达标时保留原色，首次选择对比度更高的字色。
 
 当两种字色都无法覆盖全部采样点时，分别计算低于等对比度值 √21 的平均缺口，再加上第二差采样点低于 3:1 的缺口，选择总缺口更小的字色。单个极端点只计入平均值。总缺口之差落入滞回带时保留上次字色。
 
@@ -109,7 +117,7 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 纹理检测覆盖透明纯色、清透液态玻璃和低强度亚克力。动态壁纸使用已有缩略纹理的相邻像素估计反差，无法还原降采样时丢失的细节。
 
-`acrylic/refraction/brightness.rs` 根据局部对比度缺口、次高采样值、明暗边界和纹理细节估算浅色文字所需的阴影，以 0.05 为步长量化。无自适应采样时，亚克力和 Mica 的浅色文字自动阴影分别到内部强度 36 和 32 时连续降为零，纯色在不透明度 54% 时降为零。液态玻璃的自动阴影基准随强度从 0.54 经 0.36 降至 0.18。绘制时按字色过渡进度淡出阴影，同一行分色时只在浅色字一侧绘制。半透明字形还会减弱阴影。
+`theme/sampling.rs` 根据局部对比度缺口、次高采样值、明暗边界和纹理细节估算浅色文字所需的阴影，以 0.05 为步长量化。无自适应采样时，亚克力和 Mica 的浅色文字自动阴影分别到内部强度 36 和 32 时连续降为零，纯色在不透明度 54% 时降为零。液态玻璃的自动阴影基准随强度从 0.54 经 0.36 降至 0.18。绘制时按字色过渡进度淡出阴影，同一行分色时只在浅色字一侧绘制。半透明字形还会减弱阴影。
 
 面板的静态阴影过渡为 220 毫秒。动态壁纸下，面板用 220 毫秒增强阴影，保持 750 毫秒后用 550 毫秒减弱，并过滤微小波动。搜索框统一选色，按输入区、可见结果行和底部信息分别评估阴影。手动切换衬底和减弱衬底使用 220 毫秒过渡。已开启保护时，壁纸变化需要更强的衬底会立即生效。
 
@@ -121,17 +129,17 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 后台通过 `IDesktopWallpaper` 读取各屏图片。若查询失败，或单屏路径与刚写入的系统设置不一致，等待 400 毫秒后再查一次。注册表路径只用于判断切换进度。图片暂时不存在或被锁定时，等待 250 毫秒后重试一次。新图就绪前保留已显示的画刷。
 
-`acrylic/refraction/wallpaper.rs` 在后台通过 WIC 解码。非平铺图片按使用该图的显示区域限制解码大小，跨屏模式按虚拟桌面计算。长边上限为 4096 像素，不同图片共享约 3355 万像素的预算。原始尺寸用于布局，亮度网格按 16 × 16 像素分块。只需字色采样时可释放解码图，省去折射纹理。
+`wallpaper/desktop.rs` 在后台通过 WIC 解码。非平铺图片按使用该图的显示区域限制解码大小，跨屏模式按虚拟桌面计算。长边上限为 4096 像素，不同图片共享约 3355 万像素的预算。原始尺寸用于布局，亮度网格按 16 × 16 像素分块。只需字色采样时可释放解码图，省去折射纹理。
 
 同一张图片在多台显示器上独立布局时共享纹理，按各自显示区域映射采样坐标和缩放级别。面板跨越两张不同壁纸时回退到底色。静态和动态路径在同一 UI 线程与设备上共享管线。静态纹理最多保留五级 mip，面板移动、缩放、强度或壁纸变化时更新折射输出。
 
-`app/build/shaders.rs` 使用 `D3DCompile` 将 `glass.hlsl` 和动态文字用的 `shadow.hlsl` 编译为 Shader Model 4 字节码，保持原有的三级优化。修改 HLSL 后由 Cargo 自动重新编译，编译错误在构建时报告。运行时由各管线直接使用嵌入程序的字节码。
+[`build/shaders.rs`](../../build/shaders.rs) 提供共用的构建函数，调用 `D3DCompile` 以三级优化生成 Shader Model 4 顶点和像素着色器。`crates/luciddesk-window/build.rs` 负责 `glass.hlsl`，`app/build.rs` 负责动态文字的 `shadow.hlsl`。Cargo 跟踪各自的源文件，编译错误在构建时报告。运行时直接加载各自嵌入的字节码。
 
 ### 动态壁纸
 
-`acrylic/refraction/sources.rs` 枚举 Explorer 的 WorkerW 和 Progman，查找已知播放器的可见子窗口及能覆盖面板的宿主。匹配项包括 Wallpaper Engine 的 wallpaper32/64 和 [Lively 的播放器与插件路径](https://github.com/lively-community/lively/blob/master/src/Lively/Lively.Common/Constants.cs)。兼容性取决于播放器版本。宿主可能包含图标，Windows 也可能显示捕获边框。
+`wallpaper/sources.rs` 枚举 Explorer 的 WorkerW 和 Progman，查找已知播放器的可见子窗口及能覆盖面板的宿主。匹配项包括 Wallpaper Engine 的 wallpaper32/64 和 [Lively 的播放器与插件路径](https://github.com/lively-community/lively/blob/master/src/Lively/Lively.Common/Constants.cs)。兼容性取决于播放器版本。宿主可能包含图标，Windows 也可能显示捕获边框。
 
-`acrylic/refraction/capture.rs` 用 Windows Graphics Capture 捕获宿主窗口，关闭光标采集。每个宿主共享双缓冲帧池，请求最小帧间隔约 33.3 毫秒（约 30 FPS）。回调合并消息，UI 线程读取最新帧并更新共享纹理。完全被遮挡的非置顶面板跳过绘制，已有首帧且所有订阅者都被遮挡时，还可跳过纹理复制与 mip 生成。最后一个订阅移除时关闭捕获会话。
+`wallpaper/capture.rs` 用 Windows Graphics Capture 捕获宿主窗口，关闭光标采集。每个宿主共享双缓冲帧池，请求最小帧间隔约 33.3 毫秒（约 30 FPS）。回调合并消息，UI 线程读取最新帧并更新共享纹理。完全被遮挡的非置顶面板跳过绘制，已有首帧且所有订阅者都被遮挡时，还可跳过纹理复制与 mip 生成。最后一个订阅移除时关闭捕获会话。
 
 自动字色复用低分辨率 mip，按帧序号去重并非阻塞回读。各采样格 RGB 变化均不超过 `3/255` 时复用原亮度网格。回读间隔从 60 毫秒起，连续 500 毫秒、2 秒、5 秒无变化时分别增至 100、160、250 毫秒，检测到变化后恢复。该间隔只限制亮度回读，折射仍随捕获帧更新。
 
@@ -140,8 +148,8 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 用离屏回归测试检查边缘折射、色散和实时纹理更新。以下命令不启动桌面捕获。
 
 ```text
-cargo test --locked -p luciddesk --bin luciddesk pane::acrylic::refraction::shader:: -- --test-threads=1
-cargo test --locked -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames -- --test-threads=1
+cargo test -p luciddesk-window --lib --locked --offline -- materials::glass:: --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::wallpaper::rendering_tests:: wallpaper_regions_match_full_frames --test-threads=1
 ```
 
 在交互桌面验证系统接口时可以单独运行以下测试。第一项要求主显示器使用静态壁纸，第二项会为测试窗口启动 Windows Graphics Capture 并检查订阅释放。第三项使用模拟壁纸，在可见测试窗口的中心采样，检查四种材质与液态玻璃之间的双向过渡。
@@ -173,7 +181,7 @@ Mica 与 Mica Alt 保留各自的壁纸亮度/染色配方；亚克力采用 Win
 
 参考 [WinUI 主题资源](https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Acrylic/AcrylicBrush_19h1_themeresources.xaml) 与 [亮度参数初始化](https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/dll/XamlControlsResources.cpp)。颜色 alpha 在 Composition 边界量化为 8 位。
 
-亚克力的效果链为 HostBackdrop → 亮度混合 → 染色混合。材质共用效果工厂，Mica 和 Mica Alt 在同一合成线程上共享一份成功创建的壁纸源画刷。各窗口持有自己的效果画刷及亮度、染色参数，染色在效果图内完成。实际材质和设置预览均不叠加噪声纹理。
+亚克力依次使用 HostBackdrop、亮度混合和染色混合。Mica 与 Mica Alt 用模糊壁纸替换第一步的背景源。三者通过 `material_colors` 解析亮度和染色颜色，设置预览和字色估算也读取这套参数。实际材质和设置预览均不叠加噪声纹理。
 
 强度滑块拖动时复用画刷并即时更新颜色。主题、材质和强度重置等离散修改使用 200 ms 缓出过渡。同类效果复用画刷并更新颜色，背景画刷改变时只对背景做交叉淡化。快速切换最多保留一组过渡，完成后换成目标画刷以释放旧背景。首次显示、关闭动画、关闭高级效果或诊断禁用背景时直接应用。桌面面板失焦时继续显示材质。
 
@@ -183,9 +191,9 @@ Mica 与 Mica Alt 保留各自的壁纸亮度/染色配方；亚克力采用 Win
 
 `runtime/wallpaper/palette.rs` 在后台判断主屏的 Windows 静态壁纸或纯色桌面。所有跟随壁纸的窗口共用结果。设置窗口使用应用主题，材质预览使用目标面板的主题。读取失败时跟随系统。换图通知沿用静态壁纸的合并机制，切换期间保留上一次结果，过期任务的返回值不更新界面。
 
-`acrylic/refraction/wallpaper/tone.rs` 按主屏可见面积加权计算感知亮度。WIC 的缩略图最长边为 128 像素，每批读取 4 行，像素缓冲区最多 2 KiB。仅当未读部分全黑和全白两种极端情况都能得出相同的明确结论时，才会提前结束。接近分界时沿用上次主题。此判断与面板文字的局部取色相互独立。
+`wallpaper/desktop/tone.rs` 按主屏可见面积加权计算感知亮度。WIC 的缩略图最长边为 128 像素，每批读取 4 行，像素缓冲区最多 2 KiB。仅当未读部分全黑和全白两种极端情况都能得出相同的明确结论时，才会提前结束。接近分界时沿用上次主题。此判断与面板文字的局部取色相互独立。
 
-`acrylic/refraction/wallpaper/cache.rs` 在进程内最多缓存 4 条结果，不保留路径和图像。缓存键包含卷和文件 ID、创建时间、写入时间、变更时间、屏幕与壁纸布局、桌面底色。取不到可靠的文件信息时跳过缓存。只有采样成功且采样前后文件信息一致时才写入缓存。
+`wallpaper/desktop/cache.rs` 在进程内最多缓存 4 条结果，不保留路径和图像。缓存键包含卷和文件 ID、创建时间、写入时间、变更时间、屏幕与壁纸布局、桌面底色。取不到可靠的文件信息时跳过缓存。只有采样成功且采样前后文件信息一致时才写入缓存。
 
 面板标题与内容使用连续背景。标签、设置卡片和导航项绘制局部填充，避免额外的不透明整面覆盖遮住材质。导航分别处理选中、悬停及选中后悬停，深浅主题与材质变化时仍需保持文字和指示条对比度。
 
@@ -193,7 +201,7 @@ Mica 与 Mica Alt 保留各自的壁纸亮度/染色配方；亚克力采用 Win
 
 设置预览用固定示例背景近似展示材质参数。打开的设置窗口共享样本，`settings/preview.rs` 仅缓存弱引用，最后一个持有样本的绘制器释放后即可回收。拖动强度滑块时，面板、搜索框和预览应随之变化，设置窗口背景、导航和对话框应保持稳定。
 
-常规消息和更新对话框在 Windows 11 上用独立背景窗口承载 Windows Composition 视觉树，前景由 Direct2D 和 DirectWrite 绘制。Mica 和 Mica Alt 优先使用模糊壁纸画刷，取不到时尝试亚克力。液态玻璃使用 `HostBackdrop`，玻璃效果构造失败时尝试亚克力。Windows 10 跳过该背景窗口，背景创建或同步失败时也由前景绘制不透明底色。
+常规消息和更新对话框在 Windows 11 上用独立背景窗口承载 Windows Composition 视觉树，前景由 Direct2D 和 DirectWrite 绘制。创建背景时检查高级效果和节电状态。Mica、Mica Alt 或液态玻璃创建失败后尝试亚克力。系统策略禁用效果、Windows 10、背景创建或同步失败时，由前景绘制不透明底色。
 
 ## 系统策略与回退
 
@@ -205,7 +213,7 @@ Mica 与 Mica Alt 保留各自的壁纸亮度/染色配方；亚克力采用 Win
 
 纯色在上述效果路径之前直接处理，保留用户设置的 RGB 和背景不透明度；不能把“关闭高级效果后所有背景都变成不透明”当作实现规则。颜色画刷或底层合成资源本身创建失败仍可能返回错误，回退不保证所有图形故障都可恢复。
 
-`composition::Surface` 同时比较材质和效果策略状态，主题变化也会使材质状态失效。策略恢复后可重新应用所选效果，无需覆盖用户配置；参数未变时也不能忽略策略变化。
+面板缓存系统效果判断，收到高级效果或电源变化通知后重新查询。`composition::Surface` 同时比较材质和效果策略状态，主题变化也会使材质状态失效。策略恢复后可重新应用所选效果，无需覆盖用户配置。桌面玻璃在效果可用但没有折射帧时仍保留半透明底色与高光。只有对话框在玻璃创建失败时重试亚克力。
 
 ### HostBackdrop 与 Windows 版本
 
@@ -215,34 +223,39 @@ Windows 11 是优先维护平台。Windows 10 设置页隐藏 Mica 和 Mica Alt�
 
 ## 圆角与资源生命周期
 
-内容和背景使用一致的圆角裁剪；Windows 10 另用缓存窗口区域处理外轮廓。尺寸、DPI 和圆角变化必须同步更新内容与材质，不能只调整其中一层。
+`composition::material_resources()` 为同一合成线程上的面板和弹窗提供一份 `MaterialResources`。效果工厂按图类型和是否内置遮罩分别缓存。模糊壁纸源和全白遮罩在首次创建成功后复用，失败时允许下次重试。每个窗口单独持有可变的颜色、玻璃底色和动画，强度预览不会修改其他窗口。
+
+面板和对话框通过 `VisualTree` 管理合成目标和圆角。面板可在背景上方挂接内容交换链和独立的文字层。消息对话框只将独立的背景窗口交给这棵树，前景继续由 UI 库同步。Windows 10 的面板背景效果图内置 `Mask` 输入，纯色仍由 `CompositionMaskBrush` 裁剪，窗口外轮廓另用缓存区域。遮罩失效时切换到根视觉对象的几何裁剪，展开动画改为单独裁剪背景。
+
+`GlassPlate` 持有每个窗口的底色、高光强度和折射源。边缘纹理按端部尺寸、半径、DPI 与高光样式使用弱引用复用。只有浮窗的高光轮廓随明暗主题变化。静态与动态壁纸共用同一线程、同一设备的 D3D11 管线，每个输出独立保存交换链。图像、映射或目标尺寸变化时停止复用旧命令。呈现繁忙时保留上次成功提交的帧序号，由面板调度重试。
+
+`MaterialTransition` 只操作背景视觉对象。交叉淡化成功安装后才替换旧状态，完成回调按切换编号核对目标。创建或安装淡化失败时直接安装目标画刷，两次安装都失败时保留上一段过渡。隐藏或拆除背景时取消订阅并释放旧材质持有的 HWND 策略和边缘纹理。
 
 面板和对话框的界面图标优先使用内嵌的 LucidDesk Fluent 字体。加载失败时，按字形覆盖情况选择 Segoe Fluent Icons 或 Segoe MDL2 Assets。窗口控制按钮和 Shell 提供的菜单图像另行处理，详见[界面图标](../../app/assets/README.md#界面图标)。
 
-窗口释放后，清理线程内合成运行时和图形设备缓存，再退出 OLE/COM。HostBackdrop、材质画刷和窗口目标应随对应对象释放，不能依靠进程退出时的 TLS 清理。顺序见[架构说明](architecture.md#退出与异常终止)。
+窗口和渲染器释放后，`GraphicsLifetime` 先清理面板线程资源，再清理共享材质缓存并关闭合成器，最后退出 OLE/COM。顺序见[架构说明](architecture.md#退出与异常终止)。
 
 ## 验证
 
-先准备[构建环境](build.md)，再按修改范围选择测试。以下命令分别检查配方及系统策略缓存：
+先准备[构建环境](build.md)。常规测试覆盖配方和强度、宿主策略、缓存隔离、动画失败、遮罩、跨设备纹理拒绝、交换链重试以及面板内容与壁纸切换。
 
 ```powershell
-cargo test -p luciddesk --bin luciddesk material_palettes_and_strength --locked --offline -- --test-threads=1
-cargo test -p luciddesk --bin luciddesk system_policy_changes_invalidate_cached_material_and_restore_effects --locked --offline -- --test-threads=1
+cargo test -p luciddesk-window --lib --locked --offline -- materials:: composition::tree:: --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::backdrop:: pane::wallpaper:: pane::theme:: pane::menu::shadow:: pane::composition:: pane::native_graphics::shutdown_tests:: --test-threads=1
+cargo test -p luciddesk-ui --lib --locked --offline -- dialogs::host:: --test-threads=1
 ```
 
-壁纸不可用回退的原生窗口测试单独运行：
+以下检查在交互桌面上逐条运行。第一项用红蓝色块验证高光强度、背景和遮罩。第二项检查玻璃与其他材质交叉淡化时的中间帧。第三项检查弹窗的实时背景和前景。第四项用测试窗口检查动态壁纸首帧复制、订阅交接和捕获释放。最后一项要求 Windows 11 和左右采样点颜色不同的壁纸，比较冷启动、启用公开 DWM 属性和亚克力淡出后的像素。
 
 ```powershell
-cargo test -p luciddesk --bin luciddesk missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content --locked --offline -- --test-threads=1
+cargo test -p luciddesk-window --lib --locked --offline -- glass_strength_changes_the_rim_without_fading_the_body_pixels --ignored --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- glass_crossfade_keeps_the_background_visible_on_screen --ignored --test-threads=1
+cargo test -p luciddesk-ui --lib --locked --offline -- dialogs::host:: --ignored --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- last_subscriber_hands_off_once_then_capture_stops --ignored --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- mica_wallpaper_pixels_survive_acrylic_host_release --ignored --nocapture --test-threads=1
 ```
 
-在 Windows 11 的交互桌面上，可用左右颜色不同的壁纸运行下列像素测试。它会暂时显示测试窗口，比较冷启动、启用公开 DWM 属性和亚克力淡出后的实际画面。
-
-```powershell
-cargo test -p luciddesk --bin luciddesk mica_wallpaper_pixels_survive_acrylic_host_release --locked --offline -- --ignored --nocapture --test-threads=1
-```
-
-运行前核对测试标记和交互环境，确认过滤命令实际执行了目标测试。自动检查通过后，按下表进行实机验收：
+运行前核对交互环境，确认过滤命令实际执行了目标测试。下表列出其他实机验收项目。
 
 | 场景 | 检查内容 |
 | --- | --- |

@@ -11,6 +11,7 @@
 | `rust-toolchain.toml`、`.cargo/` | Rust 工具链与 Cargo 构建配置 |
 | `cli/`、`skills/` | 控制台命令、离线帮助和随包分发的 Agent 操作指南 |
 | `app/` | 主程序和独立更新器、窗口交互、内嵌资源及应用测试 |
+| `build/shaders.rs` | 应用和窗口库共用的 HLSL 构建函数 |
 | `plugins/` | 可选 DLL 插件源码；系统监控的采样、绘图、设置页描述和语言资源 |
 | `crates/` | 领域模型、存储与 Windows 平台能力 |
 | `installer/` | Inno EXE 脚本、MSI 定义、安装检查、安装标记、许可文本和 `winget/` 清单 |
@@ -35,7 +36,7 @@
 app/
 ├── Cargo.toml
 ├── build.rs                   # 应用构建脚本
-├── build/                     # 语言资源和着色器构建辅助
+├── build/                     # 语言资源构建辅助
 ├── updater/                   # updater.exe，校验、安装、替换文件与重启
 ├── assets/                    # 内嵌图标等资源与资源说明
 ├── locales/                   # 内嵌 Fluent 翻译资源
@@ -50,7 +51,6 @@ app/
     ├── i18n.rs                # 语言解析、资源与格式化
     ├── plugins.rs             # 插件运行时与应用语言、持久化偏好的桥接
     ├── tray.rs                # 托盘入口与生命周期
-    ├── window_visibility.rs   # 窗口可见性辅助
     ├── startup.rs             # 登录启动入口，startup/service.rs 协调设置页与 CLI 的状态查询
     ├── msix.rs                # 包身份与商店相关行为
     ├── updates/               # 查询、下载、校验、预检与更新器交接
@@ -70,16 +70,22 @@ app/
         ├── window/            # mod.rs 窗口入口；输入、菜单、调度及测试
         ├── control/           # CLI 控制、计划、布局与回执
         ├── render/            # mod.rs 面板绘制，tests.rs 绘制回归
-        ├── canvas.rs          # 绘制作用域、文字与离屏读回
-        ├── canvas/            # 画刷、布局、彩色文字与 SVG 文档缓存
+        ├── canvas.rs          # 将应用语言、字体版本和彩色字形开关传给共享画布
+        ├── canvas/tests.rs    # 应用字体与资源释放回归
+        ├── frame_clock.rs     # 为共享帧时钟分配窗口消息编号
+        ├── snap.rs            # 吸附偏好与 Win32 坐标转换
+        ├── scrollbar.rs       # 根据面板布局构造横纵滚动条
+        ├── dropdown.rs        # 下拉窗口定位和菜单宿主适配
         ├── composition.rs     # Surface、交换链与呈现背压
         ├── composition/       # 失败恢复与合成回归测试
-        ├── native_graphics/  # 图形绑定转换、合成层及 bindings/ 下的生成文件
+        ├── native_graphics.rs # 设备偏好、诊断、DWM 属性与退出清理
         ├── scaled_icons.rs    # CPU 缩放图像缓存
-        ├── assets.rs          # 图像资源入口
+        ├── assets.rs          # 图标分辨率策略、界面字体与版本
         ├── tooltip.rs         # 为共享工具提示提供字体和主题回退
         ├── shell_menu.rs      # 文件菜单分派，shell_menu/ 管理请求与宿主进程
-        ├── acrylic/           # mod.rs 材质入口；运行时、画刷回退与兼容层
+        ├── backdrop/          # 面板材质策略、系统通知与玻璃首帧等待
+        ├── wallpaper/         # 壁纸解码、播放器识别、捕获与输出调度
+        ├── theme/             # 材质合成色估算、亮度采样和文字可读性
         └── tests.rs           # 面板集成回归
 ```
 
@@ -99,7 +105,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | 文件夹导航与视图偏好 | `folder/mod.rs`、`folder/entry_mode.rs`、`folder/preferences.rs` | [使用说明](../usage.md) |
 | 搜索与面板快捷键 | `search/mod.rs`、`search/everything.rs`、`search/everything_settings.rs`、`show_hotkey.rs` | [后台调度](event-driven-runtime.md) |
 | 设置布局与多语言 | `settings/layout.rs`、`i18n.rs`、`app/locales/` | [本地化指南](localization.md) |
-| 绘制、材质和图形资源 | `render/mod.rs`、`native_graphics/`、`acrylic/` | [绘图与绑定](rendering.md) |
+| 绘制、材质和图形资源 | `render/mod.rs`、`native_graphics.rs`、`backdrop/`、`wallpaper/`、`theme/` | [绘图与绑定](rendering.md) |
 | MSIX 桌面 DLL 路径 | `app/src/desktop_component.rs`、`tools/package-msix.ps1` | [MSIX 打包](../msix.md) |
 
 表中未写完整前缀的面板模块均位于 `app/src/pane/`；`i18n.rs` 位于 `app/src/`。搜索配置保留在 `search/`，显示面板快捷键位于 `show_hotkey.rs`，拖放描述保留在 `drag_drop/`；多个功能共享的窗口、模型和绘图能力留在共同父模块。
@@ -112,17 +118,17 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | `luciddesk-skill` | 设置页、CLI 与 ZIP 更新器共享的技能清单和文件校验 |
 | `luciddesk-plugin-api`、`luciddesk-plugin-host` | 插件 ABI、JSON 协议、发现、生命周期与宿主调用，见[插件开发指南](plugins.md) |
 | `luciddesk-diagnostics` | 日志等级、单行格式、限流、轮转与显式渲染追踪 |
-| `luciddesk-core` | `src/lib.rs` 重导出领域类型；身份、坐标、外观、项目、面板与工作区分别维护 |
-| `luciddesk-storage` | `src/store/` 管理配置、数据库、编解码、标签、显示器布局与恢复；公共错误位于 `src/error.rs` |
-| `luciddesk-shell` | `src/` 按身份、桌面查询、通知、激活、COM/OLE、文件操作和菜单划分 |
+| `luciddesk-core` | `src/lib.rs` 重导出领域类型，`snap` 提供物理像素拖动、吸附与缩放对齐 |
+| `luciddesk-storage` | `src/store/` 管理配置、数据库、编解码、标签、显示器布局与恢复，`history` 管理备份文件、清单、暂存、去重与保留 |
+| `luciddesk-shell` | `src/` 按身份、桌面查询、通知、激活、COM/OLE、图标与缩略图、文件操作和菜单划分 |
 | `luciddesk-explorer` | `src/discovery.rs` 负责发现与冲突检测；`filter.rs`、`filter/` 包含控制端、IPC 和 Explorer 端实现 |
 | `luciddesk-menu` | `theme.rs`、`frame.rs` 提供原生菜单外观，`shell.rs` 处理菜单消息转发 |
-| `luciddesk-ui` | `controls` 提供共享控件、画布接口和基础动效，`components` 计算组合布局，`dialogs` 提供消息、确认、进度与更新说明对话框，`control_style` 管理样式和图标表，`icon_font` 加载内嵌图标字体，`input`、`native_edit`、`tooltip` 提供交互、原生编辑框和工具提示支持 |
-| `luciddesk-window` | `src/monitors.rs` 提供显示器枚举，`composition` 管理共享合成与背景材质，`interop` 封装位图和区域操作 |
+| `luciddesk-ui` | `canvas` 负责 Direct2D 绘制和 DirectWrite 回退，`font_catalog` 负责字体查询，`controls` 提供共享控件、画布接口和基础动效，`components` 计算组合布局，`dialogs` 提供消息、确认、进度与更新说明对话框，`control_style` 管理样式和图标表，`icon_font` 加载内嵌图标字体，`input`、`native_edit`、`tooltip` 提供交互、原生编辑框和工具提示支持 |
+| `luciddesk-window` | `monitors` 枚举显示器，`visibility`、`geometry` 和 `frame_clock` 管理可见性、几何与帧调度，`composition` 管理图形设备、交换链与离屏目标、合成层、视觉树和纹理回读，`materials` 提供配方、玻璃折射、画刷缓存、过渡和回退，`interop` 封装位图和区域操作 |
 
 各库公共入口与依赖边界见 [crates 导航](../../crates/README.md)。`luciddesk-explorer` 同时包含控制端和 DLL 侧代码，定位问题时应先确认执行进程与线程，不能只按 crate 名判断运行位置。
 
-`tools/windows-bindings/` 维护 `crates/luciddesk-winapi`、`crates/luciddesk-winapi-sys` 以及 `app/src/pane/native_graphics/bindings/` 的生成绑定。修改绑定时同步生成器、筛选清单与输出。图标生成与验证分别由 `tools/assets/generate-app-icon.ps1`、`tools/assets/verify-app-icon.ps1` 负责；资源规则见[应用资源说明](../../app/assets/README.md)。
+`tools/windows-bindings/` 维护 `crates/luciddesk-winapi`、`crates/luciddesk-winapi-sys` 以及 `crates/luciddesk-window/src/composition/bindings/` 的生成绑定。修改绑定时同步生成器、筛选清单与输出。图标生成与验证分别由 `tools/assets/generate-app-icon.ps1`、`tools/assets/verify-app-icon.ps1` 负责；资源规则见[应用资源说明](../../app/assets/README.md)。
 
 ## 打包、测试与诊断工具
 

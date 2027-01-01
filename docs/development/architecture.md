@@ -66,14 +66,14 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 | `app/src/pane/folder/`、`folder/mod.rs`、`search/` | 文件夹来源、目录监听、Everything 查询 |
 | `app/src/pane/window/mod.rs`、`render/mod.rs`、`settings/mod.rs`、`settings/` | 窗口、绘图、设置布局与输入 |
 | `app/src/pane/drag_drop/`、`tray.rs`、`i18n.rs` | 分别负责拖放、托盘和本地化 |
-| `luciddesk-core` | Shell 身份、坐标、面板与工作区模型 |
-| `luciddesk-storage` | 配置与数据库读取、编解码和事务式保存 |
-| `luciddesk-shell` | Shell 查询、通知、菜单、文件操作和 OLE 能力 |
+| `luciddesk-core` | Shell 身份、坐标、面板、工作区模型和物理像素吸附算法 |
+| `luciddesk-storage` | 配置与数据库读取、编解码、事务式保存、备份历史、暂存和去重 |
+| `luciddesk-shell` | Shell 查询、通知、菜单、文件操作、图标与缩略图、WIC 转换和 OLE 能力 |
 | `luciddesk-menu` | 原生菜单主题、边框和菜单消息转发，独立于文件枚举和菜单宿主 |
 | `luciddesk-explorer` | 控制端会话、IPC、DLL 引导、成员过滤与控制端存活监测 |
-| `app/src/pane/native_graphics/` | 应用图形生命周期、合成层和生成绑定 |
-| `luciddesk-ui` | 共享控件、组合布局、通用对话框、画布接口、样式、动效、图标字体、焦点与指针交互、原生编辑框和工具提示 |
-| `luciddesk-window` | 共享图形设备与合成、显示器枚举、位图和区域操作 |
+| `app/src/pane/native_graphics.rs` | 应用图形偏好、设备回退日志、DWM 属性与退出清理 |
+| `luciddesk-ui` | 共享控件、组合布局、通用对话框、Direct2D 画布、字体枚举与回退、样式、动效、图标字体、焦点与指针交互、原生编辑框和工具提示 |
+| `luciddesk-window` | 窗口几何与可见性、帧时钟、图形设备、合成目标、共享视觉树、材质配方、玻璃折射、背景过渡、显示器枚举、位图和区域操作 |
 
 表中的 `tray.rs`、`i18n.rs` 位于 `app/src/`。crate 的公共入口与内部目录见 [crates 导航](../../crates/README.md)；新增模块按实际功能归属放置，具体规则见[目录结构](structure.md#新增文件约定)。
 
@@ -101,7 +101,7 @@ OLE Drop 在 Shell 拖动辅助对象和临时描述清理结束后才提交应�
 
 Runtime 由通知和截止时间唤醒，统一安排重连、显示布局、备份及缓存回收。后台结果回到 UI 后核验身份或修订，再更新模型；不能让迟到结果覆盖新的用户操作。必要的兜底检查、动画及重试仍保留，见[后台调度](event-driven-runtime.md)。
 
-面板使用 Canvas 与合成层绘制。纯像素结果可进入 CPU 缓存，COM 绘图资源保留在所属线程；`native_graphics/` 集中处理绑定之间的 COM 引用和 HRESULT 转换。图形生命周期与缓存策略见[绘图与绑定](rendering.md)和[图标内存管理](memory-optimization.md)。
+面板通过 `luciddesk_ui::canvas` 绘制，由 `luciddesk_window::composition` 提供交换链目标、离屏目标和合成层。纯像素结果可进入 CPU 缓存，COM 绘图资源保留在所属线程。应用管理窗口呈现和设备恢复。图形生命周期与缓存策略见[绘图与绑定](rendering.md)和[图标内存管理](memory-optimization.md)。
 
 ## 启动、连接与退出
 

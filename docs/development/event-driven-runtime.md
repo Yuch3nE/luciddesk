@@ -8,6 +8,7 @@
 | --- | --- |
 | `app/src/pane/runtime.rs` | 运行时调度窗口、通知消费、重连与最近期限选择 |
 | `app/src/pane/wake.rs` | 后台结果和变化通知的 UI 唤醒 |
+| `crates/luciddesk-window/src/frame_clock.rs`、`app/src/pane/frame_clock.rs` | 合成时钟与超时回退，应用分配帧消息编号 |
 | `app/src/pane/hybrid/mod.rs` | 桌面同步、在途确认及图标相关期限 |
 | `app/src/pane/hybrid/audit_schedule.rs` | 清单审计退避和通知失效状态 |
 | `app/src/pane/display_layout.rs`、`recovery.rs` | 显示布局稳定窗口、备份期限 |

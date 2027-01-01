@@ -13,7 +13,7 @@
 | 桌面闲置图像 | `hybrid/image_retention.rs` | 最多 64 项、8 MiB，保留移出成员的图像引用 | 移出 30 秒后回收，超限先淘汰最早移出的项目，变化通知可提前失效 |
 | 线程内 CPU 缩放缓存 | `scaled_icons.rs` | 每个绘图线程最多 128 项、2 MiB，弱引用源图像、强引用缩放结果 | 维护或需要腾出空间时清理失效源。低内存时最多保留最近 16 项、256 KiB |
 | 图标文字布局 | `label.rs` | 每线程最多 1024 项，按最近使用排序 | 超过 256 项时淘汰 120 秒未用的布局，低内存时最多留 64 项 |
-| 文字阴影位图 | `canvas/cache.rs` | 每个绘制缓存最多 192 张、8 MiB，按物理像素估算 BGRA 字节数 | 达到上限时优先淘汰之前帧的位图。当前帧用满预算后直接绘制额外阴影 |
+| 文字阴影位图 | `crates/luciddesk-ui/src/canvas/cache.rs` | 每个绘制缓存最多 192 张、8 MiB，按物理像素估算 BGRA 字节数 | 达到上限时优先淘汰之前帧的位图。当前帧用满预算后直接绘制额外阴影 |
 | GPU 位图 | `render/viewport.rs`、`render/icons.rs` | 按纹理标记可见或邻近状态。同一纹理在任意单元格可见时保留，不占邻近区域的 64 张配额。每帧最多上传 8 张 | 离开保留区域或更换上下文时释放 |
 
 同一 `PaneApp` 的文件夹来源共用 `folder_images`，切换目录或新增映射不会单独分配一份缓存预算。文件夹和桌面图标还可以通过全局像素池共享内容。各层上限包含共享引用，进程还持有缓存外的活跃项目、元数据和图形设备资源，不能把表内数字相加来估算进程内存。
@@ -22,10 +22,10 @@
 
 空闲时同时记录私有工作集、总工作集和私有提交量。总工作集包括可共享的模块与文件映射，私有提交量也包括当前不在物理内存中的页面。三者不能相加。相同布局下，首个窗口还会初始化图形设备、合成和字体服务，估算新增面板成本要单独测后续窗口。
 
-- `canvas/fallback.rs` 在每个绘制线程复用一份不可变的 DirectWrite 字体回退表。默认字体或系统字体版本变化后重建。旧格式持有自己的引用，绘图生命周期结束时释放线程缓存。
+- `crates/luciddesk-ui/src/canvas/fallback.rs` 在每个绘制线程复用一份不可变的 DirectWrite 字体回退表。默认字体或系统字体版本变化后重建。旧格式持有自己的引用，绘图生命周期结束时释放线程缓存。
 - `app/build/locales.rs` 在构建时解析 Fluent 资源。`app/src/i18n.rs` 为所有语言共用一份消息索引，按需加载各语言的文字和参数名，首次原生调用时才创建对应的 UTF-16 缓冲区。
-- `acrylic/refraction/brightness.rs` 每格保存 16 个采样点的 RGB 通道和、细节标志和动态亮度分类，共 8 字节。3840 × 2160 的静态图像对应 240 × 135 格，共 259,200 字节。每张图的网格由面板共享。
-- `app/build/shaders.rs` 在构建时编译液态玻璃和动态文字的顶点、像素着色器。应用直接引用内嵌字节码。设备变更只需重新创建设备对象。
+- `theme/sampling.rs` 每格保存 16 个采样点的 RGB 通道和、细节标志和动态亮度分类，共 8 字节。3840 × 2160 的静态图像对应 240 × 135 格，共 259,200 字节。每张图的网格由面板共享。
+- `build/shaders.rs` 供窗口库和应用的构建脚本共用，分别编译液态玻璃和动态文字的顶点、像素着色器。运行时使用内嵌字节码。折射管线按线程和设备弱引用复用，最后一张输入纹理释放后可回收。每个合成器只弱引用玻璃边缘纹理，交叉淡化期间由过渡对象保留还在使用的纹理。
 
 ## 统一维护与内存压力
 
@@ -106,8 +106,9 @@ cargo test -p luciddesk --bin luciddesk pane::folder::images --locked --offline 
 cargo test -p luciddesk --bin luciddesk image_retention --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk scaled_icons --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::hybrid::icons::tests pane::assets:: pane::diagnostics::memory:: --test-threads=1
-cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::runtime::memory pane::label::cache_tests pane::canvas::cache::tests --test-threads=1
-cargo test -p luciddesk --bin luciddesk --locked --offline -- i18n::tests:: pane::canvas::fallback:: pane::acrylic::refraction:: pane::render::text_layer:: --test-threads=1
+cargo test -p luciddesk-ui --lib --locked --offline -- canvas::cache::tests canvas::fallback:: --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- pane::runtime::memory pane::label::cache_tests --test-threads=1
+cargo test -p luciddesk --bin luciddesk --locked --offline -- i18n::tests:: pane::wallpaper:: pane::theme::sampling:: pane::render::text_layer:: --test-threads=1
 cargo test -p luciddesk --bin luciddesk --locked --offline --release memory_probe -- --ignored --nocapture --test-threads=1
 cargo test -p luciddesk --bin luciddesk --locked --offline --release resident_memory_stages -- --ignored --nocapture --test-threads=1
 ```

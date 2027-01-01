@@ -156,7 +156,7 @@ CLI 窗口使用 `wake::protect_message_dispatch` 保护无参数队列通知，
 
 `pane/layout.rs` 统一图标行内容高度、面板最小尺寸和完整列宽；`model.rs` 与 `control/content_layout/measurement.rs` 共用这些计算。普通面板按 `ordered_desktop_items` 的实际显示顺序测量，文件夹使用已加载的条目标签，不在适配时扫描目录。末行按实际文字高度收紧，标签组取各成员所需高度的最大值；列表视图保留列表最小宽度，混合视图仍将图标宽度向上对齐整列。
 
-`pane/snap.rs` 的 `AxisTargets` 统一物理像素中的边缘候选坐标，CLI 按 side/align 选择，手动拖动仍使用接近阈值。吸附与 `pane.arrange` 都读取 `interface.snap_gap`（默认 5 物理像素），不提供单次间距覆盖。跨显示器操作按目标 DPI 换算一次，锚点不移动，仍检查越界和重叠。
+`luciddesk_core::snap` 的 `AxisTargets` 统一物理像素中的边缘候选坐标，CLI 按 side/align 选择，手动拖动仍使用接近阈值。吸附与 `pane.arrange` 都读取 `interface.snap_gap`（默认 5 物理像素），不提供单次间距覆盖。跨显示器操作按目标 DPI 换算一次，锚点不移动，仍检查越界和重叠。
 
 布局预览通过 `observe_layout` 读取可见窗口的实际边界和有效收起状态，并合并计划中前序的几何修改。`Prepared` 保存观测值，提交时重新核对；窗口移动或自动收起等变化返回 `CONFLICT`，Agent 应重新查询和预览。吸附要求源与目标展开。观测仅读取窗口和内存，不保存自动收起状态，也不增加数据库写入。
 
