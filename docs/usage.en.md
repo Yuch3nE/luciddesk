@@ -1,4 +1,4 @@
-<!-- manual-version: 0.35.0 -->
+<!-- manual-version: 0.36.0 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.35.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.36.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New desktop panel**.
@@ -154,6 +154,8 @@ Choose a shortcut that does not conflict with **Show all panels**, file commands
 
 Choose the theme, window material, context menu style, and text readability in **Settings → Theme & materials**. Adjust corner radius, borders, tabs, **Color emoji**, and snapping in **Settings → Panel layout**. Mica and Mica Alt require Windows 11.
 
+Panels that follow the global **Icon scale**, **Corner radius**, or **Effect strength** setting show a live preview as you drag its slider. Release to save the final value, or drag back to the original position before releasing to keep the previous setting.
+
 New workspaces follow Windows for both **Theme** and **Accent color**, using **Acrylic** as the default material. Choose **Custom** under **Accent color** to tint switches and selection indicators; turn on **Use accent color for tab underlines** in **Panel layout** to apply it to tab underlines as well.
 
 ### Theme modes & wallpaper adaptation
@@ -170,7 +172,7 @@ With **Follow wallpaper** active, LucidDesk measures the visible primary-display
 - **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are independent and both default to on. With both enabled, the panel uses static wallpaper only when there is no live capture stream. If no image is available, the translucent tint and edge highlights remain. Live refraction supports Wallpaper Engine and selected Lively players. The captured image may include desktop icons or a Windows capture border. Turn off **Live wallpaper refraction** to use only the static wallpaper.
 - **Acrylic & Mica:** Adjust **Effect strength** (centered is default); Mica Alt uses a fixed effect. Effect strength applies to panels, the search box, and the material preview, while Settings and dialogs keep their own default strength (or the theme background in solid mode).
 - **Custom rendering** is the default. It lets you adjust the corner radius and has no system shadows. On Windows 11, you can switch all panels to **System rendering** under **Settings → Theme & materials → Rendering mode** for native shadows. Then choose **Square corners**, **Small corners**, or **Standard corners** under **Panel layout → Corner style**. **Show border** is available in both modes.
-- **Edge snapping & snap gap:** When snapping is enabled, configure the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for flush alignment).
+- With **Edge snapping** enabled, adjust **Snap gap** under **Moving and snapping** to set the gap in pixels between panels or between a panel and the screen edge. Set it to `0` for flush alignment. The readout updates as you drag, and the new gap takes effect on release. Each arrow key adjustment takes effect immediately.
 
 ### Context menu style
 

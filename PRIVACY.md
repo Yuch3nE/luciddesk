@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.35.0 -->
+<!-- release-doc-version: 0.36.0 -->
 
 # LucidDesk 隐私政策
 

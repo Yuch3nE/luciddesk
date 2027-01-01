@@ -2,11 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.35.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.36.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.35.0 · 2027-01-01
+## 0.36.0 · 2027-01-02
 
 ### Upgrading
 
@@ -15,7 +15,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### New features
 
-- Added a **match preview** for classification rules. Select **Preview** before saving to see how many icons the rule would group and a few examples. Icons that match earlier rules are counted separately. Your desktop stays unchanged.
+- Added **Match preview** for classification rules. Select **Preview** to see how many icons would go into the target group and up to three examples. Icons that match earlier rules are counted separately. Previewing does not save the rule or move any icons.
 - Added three rule templates: **Videos**, **Audio**, and **Apps and installers**. Groups with duplicate names now show their IDs, and repeated extensions you type are merged automatically.
 - Added desktop position memory: with Windows auto arrange off, LucidDesk remembers where icons were before grouping and restores free original spots first when you return them from the menu or quit. External monitors use their own saved positions per layout when plugged in or unplugged.
 - Added per-panel settings: open **Panel settings** from the panel’s **…** menu to adjust layout, view, theme, and material independently. A folder panel can use a solid background while still following the global light/dark theme, and right-clicking a tab opens settings for that panel too.
@@ -53,7 +53,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Changing the Windows static wallpaper updates the glass background and text colors together. Settings and dialogs use fixed effect strength and no longer flash the old background when reopened.
 - For busy wallpapers, **Text contrast backing** uses a single text color with a darker or lighter backing as needed, and you can still follow the theme or pin light or dark text.
 - **Text shadow** offers **Windows** and **Soft** styles. Auto mode adds shadows to light text only when needed, and dark text no longer gets white halos or separate light backing blocks.
-- Descriptions and selection states stand out better in light mode, and file-name shadows are consistent at 125% scaling (also fixes the scaling shadow mismatch).
+- Descriptions and selected options are easier to see in light mode.
 - Selection highlights are consistent across icons, lists, and search results, making hover and selected states easier to tell apart on light panels.
 - The tab bar supports **Tab** or **Button** styles with fill or left alignment, selection indicators that adapt to background brightness, and optional accent-colored underlines. Tab switches and list scrolling animate smoothly.
 - In narrow Settings windows, long descriptions end in an ellipsis while buttons and switches stay on the same row; hover the text to read it in full.
@@ -62,19 +62,26 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Backup files no longer have a fixed size cap. A restore stops if LucidDesk cannot save a pre-restore snapshot first, and a failed export leaves existing backup copies intact.
 - **Settings → About** shows the installation type. Standalone editions also show when updates were last checked and display a dot next to **About** when a new version is available.
 - In **Software updates**, select **View release notes** to read the current notes offline or **View update** to read new notes before downloading. The updater also gets its own blue-purple double-arrow icon.
-- The update dialog groups changes and upgrade instructions by topic for clearer reading.
+- The update dialog puts upgrade instructions first, then summarizes new features, improvements, performance, and fixes in the same order in Chinese and English.
 - Panels and icons can be listed straight from the terminal. AI assistants use `--agent` for compact results and preview full diffs before executing confirmed changes.
 
 ### Performance
 
 - Lower baseline memory footprint: folder thumbnails load on demand and idle images are reclaimed when unused or under memory pressure.
 - Lower memory usage when dragging a large selection of icons at once.
+- Reordering large groups of icons within a desktop panel or moving them between panels is faster.
 - Rule matching after bulk Explorer desktop refreshes is faster, and matching and grouping large batches of icons are faster too.
+- The **Snap gap** slider updates its readout as you drag and saves once when the drag ends. Returning to the original value skips the save.
 - Reopening the Windows 11 file context menu after an idle period responds sooner with less waiting.
 
 ### Fixes
 
+- Background sorting no longer saves intermediate values while you drag the global **Icon scale**, **Corner radius**, or **Effect strength** slider. Dragging back to the original value before releasing now preserves it across restarts.
+- If a desktop or folder panel fails to open during creation, it no longer leaves an extra panel in the workspace.
 - Fixed a crash that could occur when `Win + D` (the Windows Show desktop shortcut) minimized Settings, and panels covering restored apps after rapidly toggling Show desktop and restoring windows on Windows 10 and 11.
+- Fixed the font search box sometimes staying on the desktop after minimizing Settings.
+- Fixed selection highlights that appeared off-center in Settings at some display scales.
+- Fixed inconsistent filename shadow positions at 125% scaling.
 - Fixed misplaced Settings windows, dialogs, and menus on multi-monitor setups with mixed DPI scaling.
 - Fixed search panel flicker and missing menu icons on Windows 10.
 - Fixed a possible crash when quitting while a menu is fading out.

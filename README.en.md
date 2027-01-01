@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.35.0](https://img.shields.io/badge/Version-0.35.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Version: 0.36.0](https://img.shields.io/badge/Version-0.36.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -49,20 +49,20 @@
 **LucidDesk** is built natively with **Rust · Win32 · Direct2D**—no account, no ads, and no telemetry. Group scattered desktop icons into Liquid Glass, Acrylic, or Mica panels, keep favorite folders, Everything search, and Spacebar previews within reach, or connect an external AI agent to preview layout changes before applying them.
 
 > [!NOTE]
-> **Original files stay untouched on disk.** Desktop panels and automatic classification only store icon references—drag icons back to the desktop anytime, and closing a panel never deletes files. Only explicit file-menu actions (Delete, Rename, Cut) or dropping/pasting into a folder panel act on real files.
+> **Grouping desktop icons leaves your files in place.** Desktop panels and automatic classification store references to icons. Closing a panel never deletes files. Dropping files into a [folder panel](docs/usage.en.md#folder-panels) copies them to the current folder. Delete, Rename, Cut, and Paste act on real files.
 
-## What’s new in 0.35.0
+## What’s new in 0.36.0
 
-- **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Select **Preview** to check a rule before saving. Use **Organize now** to preview where existing icons will go. You can undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
+- **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Select **Preview** to see the match count and up to three examples before saving. Use **Organize now** to preview where existing icons will go. You can undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
 - **Return icons to their original spots:** With Windows auto arrange off, positions are recorded per display layout. Returning icons after a restart or layout change restores them to free original spots; dragging out of a panel prefers the drop position without disturbing existing icons.
-- **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. With expand on hover enabled, hovering a collapsed panel reveals its contents.
-- **Rearrange tabs:** Press and hold a tab to lift it, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
+- **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. **Expand on hover** lets you peek inside a collapsed panel. Background sorting no longer saves intermediate values while you adjust global appearance sliders.
+- **Rearrange tabs:** Drag a tab immediately to move the whole panel. Hold it for about 0.3 seconds until it lifts, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
 - **Windows 11 file context menus:** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
 - **Liquid Glass and wallpaper themes:** Panel edges refract static or live wallpaper; filenames crossing light/dark wallpaper boundaries can switch text color in segments.
-- **Show desktop is more reliable:** `Win + D` (the Windows Show desktop shortcut) minimizes all windows to reveal the desktop and restores them on the next press. Fixed a crash when it minimized Settings, and panels covering restored apps after rapid toggles.
+- **Show desktop is more reliable:** Fixed a crash when `Win + D` minimized Settings and an issue where panels could cover restored apps after rapid toggles. The font search box now hides when you minimize Settings.
 - **Standalone auto source selection:** Checks GitHub and CNB concurrently, preferring the newer stable release and then the faster source, with optional manual source pinning.
 
-[Read the full 0.35.0 changelog](CHANGELOG.en.md#0350--2027-01-01)
+[Read the full 0.36.0 changelog](CHANGELOG.en.md#0360--2027-01-02)
 
 <a id="getting-started"></a>
 
@@ -79,7 +79,7 @@ To choose an install folder, run without installing, or keep settings alongside 
 | **Standard ZIP** (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
 
 1. **Launch:** Open the Store edition from the Start menu, or run the installer / extract the entire ZIP and launch `luciddesk.exe`.
-2. **Create a panel:** Right-click the LucidDesk tray icon in the bottom-right corner of the taskbar, choose **New desktop panel** (or **New folder panel…**), and drag desktop icons into it.
+2. **Create a panel:** Right-click the LucidDesk tray icon, choose **New desktop panel**, and drag desktop icons into it. To browse an existing folder, choose **New folder panel…** and select the folder.
 3. **Customize:** Drag the header to move and edges to resize; click **…** in the header (or right-click empty space) for view, sorting, and per-panel appearance.
 
 > Closing Settings does not quit LucidDesk—use **Exit LucidDesk** in the tray menu. See the [user manual](docs/usage.en.md) and [online installation guide](https://luciddesk.bbkingdom365.com/installation/).
@@ -102,7 +102,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Folders, search & quick preview
 - **Folder panels:** Browse folders directly on the desktop with subfolder navigation, File Explorer hidden-item and extension settings sync, colored header folder icons, and auto-refresh.
-- **Everything search:** Connect to local Everything 1.4 / 1.5 with incremental background refresh, query syntax, `Ctrl + Enter` to open file location, and path copy.
+- **Everything search:** Use Everything query syntax, press `Ctrl + Enter` to open a file’s location, or press `Ctrl + Shift + C` to copy its path. Results refresh automatically with Everything 1.5 instances that support change notifications. With 1.4.1 or an instance without notifications, press `F5` to refresh.
 - **Spacebar quick preview:** Press Space on a selected file to preview with **QuickLook** or **PowerToys Peek**.
 
 ### Native materials & focus
