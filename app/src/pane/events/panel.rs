@@ -50,6 +50,10 @@ pub(super) fn apply(
                 }
             }
             s.invalidate_organizer();
+            drop(s);
+            if active == id {
+                sync_window_title(state, id);
+            }
         }
         PanelAction::SetLocked(enabled) => {
             let panel = s

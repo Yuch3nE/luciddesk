@@ -141,6 +141,8 @@ pub(super) fn set_folder(
         model.scroll = 0;
     }
     refresh_views(&mut s);
+    drop(s);
+    sync_window_title(state, id);
     Ok(false)
 }
 

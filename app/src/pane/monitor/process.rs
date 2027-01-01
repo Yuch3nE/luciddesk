@@ -892,15 +892,21 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
         }
         s.views.first().map(|view| {
             let mut model = view.model.borrow_mut();
-            model.title = config.panel.title().into();
+            let renamed = model.title != config.panel.title();
+            if renamed {
+                config.panel.title().clone_into(&mut model.title);
+            }
             model.apply_appearance(config.app_theme, config.panel.theme(), config.panel.backdrop());
             model.options = config.options;
             model.locked = config.panel.locked();
-            (view.window.hwnd().cast(), model.collapsed)
+            (view.window.hwnd().cast(), model.collapsed, renamed)
         })
     };
     // Native window updates may reenter callbacks; all state/model borrows end above.
-    if let Some((hwnd, collapsed)) = window {
+    if let Some((hwnd, collapsed, renamed)) = window {
+        if renamed {
+            sync_window_title(state, id);
+        }
         window::set_layer(hwnd, config.panel.always_on_top());
         unsafe {
             InvalidateRect(hwnd, std::ptr::null(), 0);

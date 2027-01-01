@@ -143,6 +143,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         refresh_changed_views(&mut s, true);
         s.wake.notify();
     }
+    sync_window_title(state, to);
     if state.borrow().session.is_some() {
         hybrid::register_drop(state, to)?;
     }
@@ -857,6 +858,25 @@ mod tests {
                 assert_eq!(state.borrow().workspace, before);
             });
         }
+    }
+
+    #[test]
+    fn shared_window_caption_tracks_only_the_active_tab() {
+        let _sta = test_support::apartment();
+        let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+        let first = PanelId::new(1);
+        create_view(&state, first).unwrap();
+        let hwnd = state.borrow().views[0].window.hwnd().cast();
+        add(&state, first).unwrap();
+        let second = state.borrow().views[0].id;
+        handle(&state, second, Event::SetTitle("资料 📂".into())).unwrap();
+        assert_eq!(test_support::window_title(hwnd), "LucidDesk — 资料 📂");
+        select(&state, second, first).unwrap();
+        assert_eq!(test_support::window_title(hwnd), "LucidDesk — Group 1");
+        handle(&state, second, Event::SetTitle("资料库".into())).unwrap();
+        assert_eq!(test_support::window_title(hwnd), "LucidDesk — Group 1");
+        select(&state, first, second).unwrap();
+        assert_eq!(test_support::window_title(hwnd), "LucidDesk — 资料库");
     }
 
     #[test]

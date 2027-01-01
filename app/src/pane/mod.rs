@@ -93,7 +93,7 @@ use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
 #[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsWindow, PostMessageW, WM_CLOSE, WindowFromPoint,
+    GetWindowRect, IsWindow, PostMessageW, SetWindowTextW, WM_CLOSE, WindowFromPoint,
 };
 
 #[derive(Clone)]
@@ -747,6 +747,20 @@ fn prepare_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<PreparedVie
         first_show,
         always_on_top: panel.always_on_top(),
     })
+}
+
+fn sync_window_title(state: &Rc<RefCell<PaneApp>>, id: PanelId) {
+    // WM_SETTEXT is synchronous. Release both borrows before Windows can reenter.
+    let (hwnd, title) = {
+        let s = state.borrow();
+        let Some(view) = s.views.iter().find(|v| v.id == id) else { return; };
+        if s.workspace.panel(id).is_some_and(Panel::is_search) {
+            return; // The search host owns its localized caption.
+        }
+        let title = window::caption(&view.model.borrow().title);
+        (view.window.hwnd().cast(), windows::core::HSTRING::from(title))
+    };
+    unsafe { SetWindowTextW(hwnd, title.as_ptr()); }
 }
 
 fn refresh_views(state: &mut PaneApp) {

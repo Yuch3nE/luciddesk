@@ -855,6 +855,7 @@ mod integration_tests {
         assert_eq!(state.borrow().store.change_count(),count);
         assert_eq!(state.borrow().views[0].window.hwnd(),hwnd);
         assert_eq!(state.borrow().views[0].id,PanelId::new(2));
+        assert_eq!(test_support::window_title(hwnd.cast()), "LucidDesk — Group 2");
         assert!(state.borrow().views[0].model.borrow().collapsed);
         let before=state.borrow().workspace.clone();
         tab_plan::apply(&mut state.borrow_mut().workspace,&luciddesk_api::Operation::TabDetach{pane_id:"1".into()}).unwrap();
@@ -877,6 +878,7 @@ mod integration_tests {
         assert!(state.borrow().views.iter().find(|v|v.id==PanelId::new(1)).unwrap().model.borrow().collapsed);
         let before=state.borrow().workspace.clone();
         let hwnd=state.borrow().views.iter().find(|v|v.id==PanelId::new(1)).unwrap().window.hwnd();
+        assert_eq!(test_support::window_title(hwnd.cast()), "LucidDesk — renamed");
         state.borrow_mut().workspace.remove_panel(PanelId::new(1));
         present(&state,&before).unwrap();
         assert!(state.borrow().views.iter().all(|v|v.id!=PanelId::new(1)));
@@ -1015,12 +1017,16 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
     for id in folder_ids {
         if let Err(error)=folder::apply_saved_preferences(&mut s,id) {errors.push(error);}
     }
+    let mut titles = Vec::new();
     let mut layers = Vec::new();
     for view in &s.views {
         if let Some(panel) = s.workspace.panel(view.id) {
             {
                 let mut model = view.model.borrow_mut();
-                model.title = panel.title().to_owned();
+                if model.title != panel.title() {
+                    panel.title().clone_into(&mut model.title);
+                    titles.push(view.id);
+                }
                 model.locked = panel.locked();
                 if model.list_view != panel.list_view() || model.icon_display != panel.icon_display() {
                     model.list_view = panel.list_view();
@@ -1053,6 +1059,9 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
     s.refresh_panel_settings();
     s.wake.notify();
     drop(s);
+    for id in titles {
+        sync_window_title(state, id);
+    }
     // SetWindowPos can dispatch callbacks. Resolve each HWND immediately before use.
     for id in layers {
         if let Err(error) = present_layer(state, id, window::set_layer) { errors.push(error); }

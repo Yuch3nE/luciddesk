@@ -443,6 +443,10 @@ where
     Ok(window)
 }
 
+pub(super) fn caption(title: &str) -> String {
+    format!("LucidDesk — {title}")
+}
+
 pub(super) fn prepare<F>(
     bounds: RectDip,
     model: &Rc<RefCell<GroupModel>>,
@@ -452,7 +456,7 @@ where
     F: FnMut(Event) -> bool + 'static,
 {
     let inspect = std::env::var_os("LUCIDDESK_INSPECT").is_some();
-    let window_title = format!("LucidDesk — {}", model.borrow().title);
+    let window_title = caption(&model.borrow().title);
     let prepared = Rc::new(std::cell::Cell::new(false));
     let mut pane = messages::PaneWindow::new(Rc::clone(model), event, Rc::clone(&prepared))?;
     let window = Window::new(&window_title)

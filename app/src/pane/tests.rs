@@ -854,15 +854,8 @@ fn search_pane_creation_and_close_preserve_desktop_membership() {
 #[test]
 fn folder_pane_creation_switch_and_close_preserve_real_files() {
     let _apartment = crate::pane::test_support::apartment();
-    let root = std::env::temp_dir().join(format!(
-        "luciddesk-folder-ui-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().to_owned();
     std::fs::create_dir(root.join("child")).unwrap();
     std::fs::write(root.join("keep.txt"), b"keep").unwrap();
     let mut initial = test_state();
@@ -930,6 +923,8 @@ fn folder_pane_creation_switch_and_close_preserve_real_files() {
         Some(root.as_path())
     );
     handle(&state, id, Event::SetFolder(root.join("child"))).unwrap();
+    let hwnd = state.borrow().views[0].window.hwnd();
+    assert_eq!(test_support::window_title(hwnd.cast()), "LucidDesk — child");
     assert_eq!(state.borrow().views[0].model.borrow().folder_visible_columns, 1);
     assert_eq!(
         state.borrow().views[0].model.borrow().folder.as_deref(),
@@ -950,9 +945,7 @@ fn folder_pane_creation_switch_and_close_preserve_real_files() {
             .is_none()
     );
     drop(state);
-    std::fs::remove_file(root.join("keep.txt")).unwrap();
-    std::fs::remove_dir(root.join("child")).unwrap();
-    std::fs::remove_dir(root).unwrap();
+    directory.close().unwrap();
 }
 
 #[test]
@@ -2034,8 +2027,11 @@ fn pane_options_apply_globally_and_can_disable_snapping() {
 
 #[test]
 fn locked_panel_rejects_title_changes_until_unlocked() {
+    let _sta = test_support::apartment();
     let state = Rc::new(RefCell::new(test_state()));
     let id = PanelId::new(1);
+    create_view(&state, id).unwrap();
+    let hwnd = state.borrow().views[0].window.hwnd().cast();
     let original = state
         .borrow()
         .workspace
@@ -2046,6 +2042,7 @@ fn locked_panel_rejects_title_changes_until_unlocked() {
     handle(&state, id, Event::SetLocked(true)).unwrap();
     handle(&state, id, Event::RenameTitle).unwrap();
     handle(&state, id, Event::SetTitle("Blocked".into())).unwrap();
+    assert_eq!(test_support::window_title(hwnd), format!("LucidDesk — {original}"));
     assert_eq!(
         state.borrow().workspace.panel(id).unwrap().title(),
         original
@@ -2063,6 +2060,7 @@ fn locked_panel_rejects_title_changes_until_unlocked() {
     );
     handle(&state, id, Event::SetLocked(false)).unwrap();
     handle(&state, id, Event::SetTitle("Renamed".into())).unwrap();
+    assert_eq!(test_support::window_title(hwnd), "LucidDesk — Renamed");
     assert_eq!(
         state
             .borrow()

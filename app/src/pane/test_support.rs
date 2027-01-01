@@ -4,6 +4,14 @@ use std::sync::OnceLock;
 use super::native_graphics::GraphicsLifetime;
 use luciddesk_core::Backdrop;
 
+pub(super) fn window_title(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowTextLengthW, GetWindowTextW};
+    let capacity = unsafe { GetWindowTextLengthW(hwnd) } + 1;
+    let mut text = vec![0; capacity as usize];
+    let len = unsafe { GetWindowTextW(hwnd, text.as_mut_ptr(), capacity) };
+    String::from_utf16(&text[..len as usize]).unwrap()
+}
+
 /// The material the desktop pane and its settings preview should display.
 pub(super) fn expected_material(requested: Backdrop) -> Backdrop {
     if luciddesk_window::composition::windows_before_11()
