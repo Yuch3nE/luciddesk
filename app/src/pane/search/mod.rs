@@ -4,12 +4,12 @@ mod context_menu;
 mod drawing;
 mod icons;
 pub(super) mod control;
-use luciddesk_window::controls::motion::animations_enabled;
+use luciddesk_ui::controls::motion::animations_enabled;
 use drawing::Drawing;
 mod everything;
 pub(super) mod everything_settings;
 
-use super::native_editor::{self, EditFont, text};
+use luciddesk_ui::native_edit::{self, EditFont, text};
 use super::window::common::{self, invalidate, scale};
 use super::{Event, GroupModel, tooltip::Tooltip};
 use luciddesk_core::{RectDip, ShellIdentity};
@@ -697,22 +697,7 @@ struct Editor {
 }
 impl Editor {
     fn new(owner: HWND) -> Result<Self, String> {
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_LAYERED,
-                windows_sys::w!("EDIT"),
-                std::ptr::null(),
-                WS_POPUP | ES_AUTOHSCROLL as u32,
-                0,
-                0,
-                1,
-                1,
-                owner,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-            )
-        };
+        let hwnd = native_edit::create_search_popup(owner);
         if hwnd.is_null() {
             return Err(crate::i18n::text("ui-could-not-create-search-box").into());
         }
@@ -743,11 +728,11 @@ impl Editor {
             self.font = Some(font);
             self.font_family = family;
         }
-        native_editor::set_key(self.hwnd, dark, Some(self.alpha));
+        native_edit::set_key(self.hwnd, dark, Some(self.alpha));
         self.dark = dark;
         self.dpi = dpi;
         if let Some(font) = &self.font
-            && let Some(height) = luciddesk_window::interop::native_edit::line_height(self.hwnd, font.handle())
+            && let Some(height) = native_edit::line_height(self.hwnd, font.handle())
         {
             self.line_height = height;
         }
@@ -756,7 +741,7 @@ impl Editor {
     }
     fn opacity(&mut self, opacity: f32) {
         self.alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        native_editor::set_key(self.hwnd, self.dark, Some(self.alpha));
+        native_edit::set_key(self.hwnd, self.dark, Some(self.alpha));
     }
     fn position(&self, owner: HWND) {
         position_editor(owner, self.hwnd, self.line_height);
@@ -770,7 +755,7 @@ fn position_editor(owner: HWND, editor: HWND, line_height: i32) {
         y: (((TOP * s).round() as i32 - line_height) / 2).max(0),
     };
     let width = (r.right - (90.0 * s) as i32).max(1);
-    super::window::position_editor(owner, editor, origin, width, line_height, SWP_NOZORDER);
+    native_edit::position_popup(owner, editor, origin, width, line_height, SWP_NOZORDER);
 }
 impl Drop for Editor {
     fn drop(&mut self) {
@@ -821,7 +806,7 @@ unsafe extern "system" fn input_color_proc(
 }
 
 unsafe fn input_background(hwnd: HWND, dc: HDC) -> HBRUSH {
-    native_editor::keyed_colors(hwnd, dc, true, |dark| if dark { 0x00f0_f0f0 } else { 0x0020_2020 })
+    native_edit::keyed_colors(hwnd, dc, true, |dark| if dark { 0x00f0_f0f0 } else { 0x0020_2020 })
 }
 
 unsafe extern "system" fn input_proc(
@@ -1582,7 +1567,7 @@ pub(super) fn create(
                         state.hovered = hovered;
                         error_tip = show_error;
                         if tooltip.is_none() {
-                            tooltip = Tooltip::new(hwnd);
+                            tooltip = crate::pane::tooltip::create(hwnd);
                         }
                         if let Some(tip) = &mut tooltip {
                             if let Some((row, button)) = row_action {
@@ -1604,15 +1589,7 @@ pub(super) fn create(
                         }
                         invalidate(hwnd);
                     }
-                    unsafe {
-                        let mut tracking = TRACKMOUSEEVENT {
-                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: hwnd,
-                            dwHoverTime: 0,
-                        };
-                        TrackMouseEvent(&raw mut tracking);
-                    }
+                    luciddesk_ui::input::track_leave(hwnd);
                 }
                 WM_CONTEXTMENU => {
                     if let Some(tip) = &mut tooltip { tip.hide(); }

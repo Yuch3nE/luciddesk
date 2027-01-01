@@ -2,11 +2,10 @@
 use super::*;
 use super::super::control_style as style;
 pub(super) use super::super::control_style::Palette;
-use luciddesk_window::controls::{Bounds, NeutralPill, ResetPill, Scrollbar};
-
-pub(super) fn widget_bounds(rect: Rect) -> Bounds {
-    Bounds::new(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
-}
+use luciddesk_ui::components::{
+    ButtonGroup, CheckboxGroup, ResourceGrid, SettingsCard, ToggleGroup,
+};
+use luciddesk_ui::controls::{Bounds, NeutralPill, ResetPill, Scrollbar, SegmentLayout, Toggle};
 
 pub(super) struct Tokens;
 impl Tokens {
@@ -27,16 +26,16 @@ impl Tokens {
     pub const NAV_LEFT: f32 = 8.0;
     pub const NAV_LEADING: f32 = Self::NAV_LEFT + NavigationItem::SIDEBAR_ICON_INSET;
     pub const NAV_RIGHT_GAP: f32 = Self::MARGIN + Self::NAV_LEFT;
-    pub const GAP: f32 = 8.0;
-    pub const INSET: f32 = 16.0;
-    pub const CARD_RADIUS: f32 = luciddesk_window::control_style::CARD_RADIUS;
+    pub const GAP: f32 = luciddesk_ui::components::GAP;
+    pub const INSET: f32 = luciddesk_ui::components::INSET;
+    pub const CARD_RADIUS: f32 = luciddesk_ui::control_style::CARD_RADIUS;
     pub const CONTROL_HEIGHT: f32 = Style::CONTROL_HEIGHT;
-    pub const CHECKBOX_INSET: f32 = 40.0;
+    pub const CHECKBOX_INSET: f32 = CheckboxGroup::LABEL_INSET;
     pub const ROW_HEIGHT: f32 = 38.0;
     pub const SEARCH_HEIGHT: f32 = 36.0;
     pub const MAX_WIDTH: f32 = 1000.0;
-    const MIN_LABEL_WIDTH: f32 = 96.0;
-    const DESCRIPTION_HEIGHT: f32 = 18.0;
+    const MIN_LABEL_WIDTH: f32 = SettingsCard::MIN_LABEL_WIDTH;
+    const DESCRIPTION_HEIGHT: f32 = SettingsCard::DESCRIPTION_HEIGHT;
     const INLINE_DESCRIPTION: usize = 0;
     pub(super) const SUPPORTING_TEXT: usize = 6;
     pub const VALUE_TEXT: usize = 7;
@@ -335,123 +334,34 @@ impl<'a> SettingsForm<'a> {
         activity: bool,
     ) -> Rect {
         let note = self.note.take();
-        let has_note = note.is_some();
-        let title_width = super::components::text_width(title, 14.0);
-        let badge_natural = note.as_ref().map_or(0.0, |n| n.width);
-        let inner = self.width - 2.0 * Tokens::INSET;
-        let available_inline = inner - action_width - Tokens::INSET;
-        // A short title such as "Theme" can share a row with all five choices.
-        let label_min = if description.is_empty() && !has_note && !activity {
-            title_width.ceil().min(Tokens::MIN_LABEL_WIDTH)
-        } else {
-            Tokens::MIN_LABEL_WIDTH
-        };
-        let stacked = action_width > 0.0 && available_inline < label_min;
-        let text_width = if stacked || action_width == 0.0 {
-            inner
-        } else {
-            available_inline.max(1.0)
-        };
-        let indicator_width = if activity { 28.0 } else { 0.0 };
-        let title_text_width = (text_width - indicator_width).max(1.0);
-        let badge_width = badge_natural.min(title_text_width);
-        let badge_inline = title_width + Tokens::GAP + badge_width <= title_text_width;
-        let badge_height = if has_note { NeutralPill::HEIGHT } else { 0.0 };
-        let title_line_height = text_height(title, 14.0, title_text_width)
-            .max(20.0)
-            .max(if badge_inline { badge_height } else { 0.0 });
-        let title_height = title_line_height + if has_note && !badge_inline {
-            badge_height + 4.0
-        } else { 0.0 };
-        let description_height = if description.is_empty() {
-            0.0
-        } else if action_width > 0.0 {
-            Tokens::DESCRIPTION_HEIGHT
-        } else {
-            text_height(description, 12.0, text_width).max(Tokens::DESCRIPTION_HEIGHT)
-        };
-        let text_height = title_height
-            + if description.is_empty() {
-                0.0
-            } else {
-                3.0 + description_height
-            };
-        let pad_y = if description.is_empty() && !stacked { 12.0 } else { 14.0 };
-        let min_height = if description.is_empty() && !stacked { 54.0 } else { 64.0 };
-        let height = (text_height
-            + 2.0 * pad_y
-            + if stacked && action_width > 0.0 {
-                12.0 + Tokens::CONTROL_HEIGHT
-            } else {
-                0.0
-            })
-        .max(min_height);
-        self.scene
-            .cards
-            .push(Rect::from_xywh(self.x, self.y, self.width, height));
-        let title_top = self.y + if !stacked {
-            (height - text_height) / 2.0
-        } else {
-            pad_y
-        };
-        self.scene.text(
-            Rect::from_xywh(
-                self.x + Tokens::INSET,
-                title_top,
-                title_text_width,
-                title_line_height,
-            ),
+        let layout = SettingsCard {
             title,
-            1,
-        );
-        if activity {
-            self.scene.activity = Some(Rect::from_xywh(self.x + self.width - Tokens::INSET - indicator_width,
-                title_top, indicator_width, title_line_height));
+            description,
+            action_width,
+            badge_width: note.as_ref().map(|n| n.width),
+            activity,
+        }.layout(self.x, self.y, self.width, text_width, text_height);
+        self.scene.cards.push(layout.bounds);
+        self.scene.text(layout.title, title, 1);
+        if let Some(indicator) = layout.activity {
+            self.scene.activity = Some(indicator);
         }
-        if let Some(note) = note {
-            let bounds = Rect::from_xywh(
-                self.x + Tokens::INSET + if badge_inline { title_width + Tokens::GAP } else { 0.0 },
-                title_top + if badge_inline { (title_line_height - badge_height) / 2.0 } else { title_line_height + 4.0 },
-                badge_width,
-                badge_height,
-            );
+        if let (Some(note), Some(bounds)) = (note, layout.badge) {
             if let Some(action) = note.reset {
                 self.scene.control(ControlKind::ResetPill, bounds, note.label, action, false);
             } else {
                 self.scene.text(bounds, note.label, Tokens::NEUTRAL_BADGE);
             }
         }
-        if !description.is_empty() {
-            let bounds = Rect::from_xywh(
-                self.x + Tokens::INSET,
-                title_top + title_height + 3.0,
-                text_width,
-                description_height,
-            );
+        if let Some(bounds) = layout.description {
             if action_width > 0.0 {
                 self.scene.card_description(bounds, description, Tokens::INLINE_DESCRIPTION, self.scroll_descriptions);
             } else {
                 self.scene.text(bounds, description, Tokens::SUPPORTING_TEXT);
             }
         }
-        let action_left = if stacked {
-            self.x + Tokens::INSET
-        } else {
-            self.x + self.width - Tokens::INSET - action_width
-        };
-        let action = Rect::from_xywh(
-            action_left,
-            self.y
-                + if stacked {
-                    height - pad_y - Tokens::CONTROL_HEIGHT
-                } else {
-                    (height - Tokens::CONTROL_HEIGHT) / 2.0
-                },
-            action_width,
-            Tokens::CONTROL_HEIGHT,
-        );
-        self.y += height + self.row_gap();
-        action
+        self.y = layout.bounds.bottom + self.row_gap();
+        layout.action
     }
     pub fn info(&mut self, title: &str, description: &str) {
         self.card(title, description, 0.0);
@@ -512,7 +422,7 @@ impl<'a> SettingsForm<'a> {
         self.y += 22.0;
     }
     pub fn desktop_connection(&mut self, desktop: runtime::DesktopStatus, copied: bool) {
-        use luciddesk_window::controls::BadgeTone;
+        use luciddesk_ui::controls::BadgeTone;
         use runtime::DesktopStatus;
 
         let top = self.y;
@@ -668,7 +578,7 @@ impl<'a> SettingsForm<'a> {
     }
     /// Two-tier backup protection overview card with semantic badge, quick actions, and scope footer.
     pub fn backup_overview(&mut self, view: &recovery::View, policy: recovery::Policy) {
-        use luciddesk_window::controls::BadgeTone;
+        use luciddesk_ui::controls::BadgeTone;
         use recovery::Status;
 
         let top = self.y;
@@ -831,7 +741,7 @@ impl<'a> SettingsForm<'a> {
 
     /// Offer the rollback snapshot while it is still available.
     pub fn backup_undo_banner(&mut self, undo_path: std::path::PathBuf) {
-        use luciddesk_window::controls::BadgeTone;
+        use luciddesk_ui::controls::BadgeTone;
 
         let top = self.y;
         let left = self.x + Tokens::INSET;
@@ -1023,7 +933,7 @@ impl<'a> SettingsForm<'a> {
     }
     /// Collapsible section disclosure header matching the Fluent organizer disclosure style.
     pub fn section_disclosure(&mut self, title: &str, summary: &str, expanded: bool, action: Action) {
-        use luciddesk_window::controls::InlineControl;
+        use luciddesk_ui::controls::InlineControl;
 
         self.y += 10.0;
         let summary_w = if summary.is_empty() {
@@ -1058,7 +968,7 @@ impl<'a> SettingsForm<'a> {
         missing_targets: usize,
         has_targets: bool,
     ) {
-        use luciddesk_window::controls::BadgeTone;
+        use luciddesk_ui::controls::BadgeTone;
 
         let top = self.y;
         let left = self.x + Tokens::INSET;
@@ -1289,36 +1199,14 @@ impl<'a> SettingsForm<'a> {
         if items.is_empty() {
             return;
         }
-        let min_tile = items
-            .iter()
-            .map(|(_, label, _)| 82.0 + text_width(label, 14.0).ceil())
-            .fold(156.0_f32, f32::max);
-        let inset = 6.0;
-        let inner = self.width - 2.0 * inset;
-        let columns = (1..=items.len().min(3)).rev()
-            .find(|&n| n as f32 * (min_tile + Tokens::GAP) <= inner + Tokens::GAP).unwrap_or(1);
-        let tile_w = (inner - Tokens::GAP * (columns - 1) as f32) / columns as f32;
-        let tile_h = if self.compact_about() { 34.0 } else { 40.0 };
-        let row_gap = 6.0;
-        let rows = items.len().div_ceil(columns);
-        let height = 2.0 * inset + rows as f32 * (tile_h + row_gap) - row_gap;
-        self.scene.cards.push(Rect::from_xywh(self.x, self.y, self.width, height));
-        for row in 1..rows {
-            let y = self.y + inset + row as f32 * (tile_h + row_gap) - row_gap * 0.5;
-            self.scene.separators.push(Rect::from_xywh(self.x + Tokens::INSET, y, self.width - 2.0 * Tokens::INSET, 1.0));
-        }
-        for (index, (icon, label, action)) in items.into_iter().enumerate() {
-            let col = index % columns;
-            let row = index / columns;
-            let rect = Rect::from_xywh(
-                self.x + inset + col as f32 * (tile_w + Tokens::GAP),
-                self.y + inset + row as f32 * (tile_h + row_gap),
-                tile_w,
-                tile_h,
-            );
+        let widths = items.iter().map(|(_, label, _)| text_width(label, style::TEXT));
+        let grid = ResourceGrid::new(self.x, self.y, self.width, self.compact_about(), widths);
+        self.scene.cards.push(grid.bounds);
+        self.scene.separators.extend(grid.separators());
+        for ((icon, label, action), rect) in items.into_iter().zip(grid.tiles()) {
             self.scene.control(ControlKind::ResourceTile(icon), rect, label, action, false);
         }
-        self.y += height + self.row_gap();
+        self.y = grid.bounds.bottom + self.row_gap();
     }
     /// Software updates card with semantic status badge, activity indicator, actions and auto-check switch.
     #[allow(clippy::too_many_arguments)]
@@ -1329,7 +1217,7 @@ impl<'a> SettingsForm<'a> {
         last_checked: Option<String>,
         description_style: usize,
         badge_icon: &'static str,
-        badge_tone: luciddesk_window::controls::BadgeTone,
+        badge_tone: luciddesk_ui::controls::BadgeTone,
         busy: bool,
         actions: Vec<(&str, Action)>,
         toggle: (&str, Action, bool),
@@ -1507,37 +1395,20 @@ impl<'a> SettingsForm<'a> {
         self.y = footer_top + footer_height + self.row_gap();
     }
     pub fn actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {
-        let cell = actions
-            .iter()
-            .map(|(label, action)| {
-                let arrow = if matches!(action, Action::Dropdown(_)) { 20.0 } else { 0.0 };
-                text_width(label, style::TEXT) + 2.0 * style::BUTTON_PADDING + arrow
-            })
-            .fold(112.0_f32, f32::max);
-        let gap = style::BUTTON_GAP;
-        let width = (cell + gap) * actions.len() as f32 - gap;
-        if width > self.width - 32.0 {
+        let widths = actions.iter().map(|(label, action)| {
+            let arrow = if matches!(action, Action::Dropdown(_)) { 20.0 } else { 0.0 };
+            text_width(label, style::TEXT) + arrow
+        });
+        let Some(group) = ButtonGroup::fit(widths, self.width - 2.0 * Tokens::INSET) else {
             self.info(title, description);
             for (label, action) in actions {
                 self.option(label, action, false);
             }
             return;
-        }
-        let r = self.card(title, description, width);
-        let count = actions.len();
-        let cell = (width - gap * (count - 1) as f32) / count as f32;
-        for (i, (label, action)) in actions.into_iter().enumerate() {
-            self.scene.button(
-                Rect::from_xywh(
-                    r.left + i as f32 * (cell + gap),
-                    r.top,
-                    cell,
-                    Tokens::CONTROL_HEIGHT,
-                ),
-                label,
-                action,
-                false,
-            );
+        };
+        let slot = self.card(title, description, group.width());
+        for ((label, action), bounds) in actions.into_iter().zip(group.buttons(slot)) {
+            self.scene.button(bounds, label, action, false);
         }
     }
     pub fn shortcut(
@@ -1725,20 +1596,14 @@ impl<'a> SettingsForm<'a> {
         self.y -= 6.0;
     }
     pub fn pager(&mut self, label: &str, previous: (Action, bool), next: (Action, bool)) {
-        let r = self.card(crate::i18n::text("ui-pages"), label, 232.0);
-        for (i, (label, (action, enabled))) in [
+        let buttons = ButtonGroup::pager();
+        let slot = self.card(crate::i18n::text("ui-pages"), label, buttons.width());
+        let actions = [
             (crate::i18n::text("ui-previous"), previous),
             (crate::i18n::text("ui-next"), next),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.scene.button(
-                Rect::from_xywh(r.left + i as f32 * 120.0, r.top, 112.0, 32.0),
-                label,
-                action,
-                false,
-            );
+        ];
+        for ((label, (action, enabled)), bounds) in actions.into_iter().zip(buttons.buttons(slot)) {
+            self.scene.button(bounds, label, action, false);
             self.scene.controls.last_mut().unwrap().enabled = enabled;
         }
     }
@@ -1812,49 +1677,19 @@ impl<'a> SettingsForm<'a> {
         }
     }
     pub fn toggle(&mut self, title: &str, description: &str, selected: bool, action: Action) {
-        let r = self.card(title, description, 46.0);
-        self.scene.toggle(
-            Rect::from_xywh(r.left, r.top + 4.0, 46.0, 24.0),
-            action,
-            selected,
-            true,
-        );
+        let slot = self.card(title, description, Toggle::WIDTH);
+        self.scene.toggle(Toggle::hit_bounds(slot), action, selected, true);
     }
     pub fn toggle_group(&mut self, title: &str, items: Vec<(&str, Action, bool)>) {
-        let min_width = items
-            .iter()
-            .map(|(label, _, _)| text_width(label, 14.0) + 94.0)
-            .fold(180.0_f32, f32::max);
-        let columns = if self.width >= min_width * 2.0 + Tokens::GAP {
-            2
-        } else {
-            1
-        };
-        let cell = (self.width - Tokens::GAP * (columns - 1) as f32) / columns as f32;
-        self.scene.text(
-            Rect::from_xywh(self.x, self.y + 8.0, self.width, 28.0),
-            title,
-            1,
-        );
-        self.y += 44.0;
-        let rows = items.len().div_ceil(columns);
-        for (index, (label, action, selected)) in items.into_iter().enumerate() {
-            let x = self.x + (index % columns) as f32 * (cell + Tokens::GAP);
-            let y = self.y + (index / columns) as f32 * 56.0;
-            self.scene.cards.push(Rect::from_xywh(x, y, cell, 48.0));
-            self.scene.text(
-                Rect::from_xywh(x + 16.0, y + 12.0, cell - 94.0, 24.0),
-                label,
-                1,
-            );
-            self.scene.toggle(
-                Rect::from_xywh(x + cell - 62.0, y + 12.0, 46.0, 24.0),
-                action,
-                selected,
-                true,
-            );
+        let widths = items.iter().map(|(label, _, _)| text_width(label, style::TEXT));
+        let group = ToggleGroup::new(self.x, self.y, self.width, widths);
+        self.scene.text(group.heading, title, 1);
+        for ((label, action, selected), row) in items.into_iter().zip(group.items()) {
+            self.scene.cards.push(row.bounds);
+            self.scene.text(row.label, label, 1);
+            self.scene.toggle(row.toggle, action, selected, true);
         }
-        self.y += rows as f32 * 56.0;
+        self.y = group.next_y();
     }
     pub fn diagnostics(&mut self) {
         use luciddesk_diagnostics::{Level, level};
@@ -1884,22 +1719,13 @@ impl<'a> SettingsForm<'a> {
         if options.is_empty() { return; }
         self.card(title, description, 0.0);
         let card = *self.scene.cards.last().unwrap();
-        let inner = self.width - 2.0 * Tokens::INSET + 4.0;
-        let min_cell = options.iter().map(|(label, _, _)| text_width(label, 14.0) + Tokens::CHECKBOX_INSET)
-            .fold(144.0_f32, f32::max);
-        let columns = ((inner + Tokens::GAP) / (min_cell + Tokens::GAP)).floor().max(1.0) as usize;
-        let columns = columns.min(options.len());
-        let cell = (inner - Tokens::GAP * (columns - 1) as f32) / columns as f32;
-        let rows = options.len().div_ceil(columns);
-        let top = card.bottom - 6.0;
-        for (index, (label, action, selected)) in options.into_iter().enumerate() {
-            let x = self.x + Tokens::INSET - 4.0 + (index % columns) as f32 * (cell + Tokens::GAP);
-            let y = top + (index / columns) as f32 * 36.0;
-            self.scene.checkbox(Rect::from_xywh(x, y, cell, 32.0), label, action, selected, true);
+        let widths = options.iter().map(|(label, _, _)| text_width(label, style::TEXT));
+        let group = CheckboxGroup::new(card, widths);
+        for ((label, action, selected), bounds) in options.into_iter().zip(group.checkboxes()) {
+            self.scene.checkbox(bounds, label, action, selected, true);
         }
-        let bottom = top + rows as f32 * 36.0 + 8.0;
-        self.scene.cards.last_mut().unwrap().bottom = bottom;
-        self.y = bottom + self.row_gap();
+        self.scene.cards.last_mut().unwrap().bottom = group.bottom();
+        self.y = group.bottom() + self.row_gap();
     }
     pub fn choices(&mut self, title: &str, description: &str, choices: Vec<(&str, Action, bool)>) {
         self.choices_enabled(title, description, choices, true);
@@ -1911,55 +1737,27 @@ impl<'a> SettingsForm<'a> {
         choices: Vec<(&str, Action, bool)>,
         enabled: bool,
     ) {
-        let track_pad = 3.0;
-        let segment_gap = 2.0;
-        let chrome = segment_gap * choices.len().saturating_sub(1) as f32 + 2.0 * track_pad;
         let inner = self.width - 2.0 * Tokens::INSET;
-        let cell = choices
-            .iter()
-            .map(|(label, _, _)| {
-                text_width_with_weight(label, 14.0, windows::canvas::FontWeight(500)) + 26.0
-            })
-            .fold(72.0_f32, f32::max);
-        let uniform_needed = cell * choices.len() as f32 + chrome;
-        let title_budget = (text_width(title, 14.0).ceil()
+        let title_budget = (text_width(title, Style::TEXT_SIZE).ceil()
             + self.note.as_ref().map_or(0.0, |note| Tokens::GAP + note.width))
         .max(Tokens::MIN_LABEL_WIDTH);
         let inline_budget = inner - Tokens::INSET - title_budget;
-        let widths: Vec<f32> = if uniform_needed <= inline_budget {
-            vec![cell; choices.len()]
-        } else {
-            // Fit each segment to its label before wrapping the title note or stacking the row.
-            choices
-                .iter()
-                .map(|(label, _, _)| {
-                    (text_width_with_weight(label, 14.0, windows::canvas::FontWeight(500)).ceil() + 16.0)
-                        .max(56.0)
-                })
-                .collect()
-        };
-        let needed = widths.iter().sum::<f32>() + chrome;
-        if needed > inner {
+        let labels = choices.iter().map(|(label, _, _)| {
+            text_width_with_weight(label, Style::TEXT_SIZE, windows::canvas::FontWeight(500))
+        });
+        let Some(layout) = SegmentLayout::fit(labels, inline_budget, inner) else {
             let start = self.scene.controls.len();
             self.dropdown_with_placeholder(title, description, choices, "—");
             for control in &mut self.scene.controls[start..] {
                 control.enabled = enabled;
             }
             return;
-        }
-        let r = self.card(title, description, needed);
+        };
+        let r = self.card(title, description, layout.width());
         let first = self.scene.controls.len();
-        let height = Tokens::CONTROL_HEIGHT - 2.0 * track_pad;
-        let mut x = r.left + track_pad;
-        for ((label, action, selected), width) in choices.into_iter().zip(widths) {
-            self.scene.segment(
-                Rect::from_xywh(x, r.top + track_pad, width, height),
-                label,
-                action,
-                selected,
-            );
+        for ((label, action, selected), bounds) in choices.into_iter().zip(layout.items(r)) {
+            self.scene.segment(bounds, label, action, selected);
             self.scene.controls.last_mut().unwrap().enabled = enabled;
-            x += width + segment_gap;
         }
         self.scene.segment_tracks.push(SegmentTrack {
             bounds: r,
@@ -1982,13 +1780,9 @@ impl<'a> SettingsForm<'a> {
             );
             value.readout_width = value.readout_width.max(width.ceil() + 12.0);
         }
-        let r = self.card(title, description, Slider::TRACK_WIDTH + Tokens::GAP + value.readout_width);
-        self.scene.slider(
-            Rect::from_xywh(r.left, r.top, Slider::TRACK_WIDTH, Tokens::CONTROL_HEIGHT),
-            value,
-            label,
-            action,
-        );
+        let row = value.row();
+        let slot = self.card(title, description, row.width());
+        self.scene.slider(row.track(slot), value, label, action);
     }
     pub fn button(&mut self, title: &str, description: &str, label: &str, action: Action) {
         self.button_enabled(title, description, label, action, true);
@@ -2145,7 +1939,7 @@ impl Scene {
         }
     }
     pub fn navigation_scrollbar(&self) -> Option<Scrollbar> {
-        Scrollbar::new(widget_bounds(self.navigation_viewport?), self.navigation_max, self.navigation_offset)
+        Scrollbar::new(Bounds::from(self.navigation_viewport?), self.navigation_max, self.navigation_offset)
     }
     pub fn fixed_list(&self) -> bool {
         self.controls
@@ -2292,7 +2086,7 @@ impl Scene {
         }
     }
     pub fn scrollbar(&self) -> Option<Scrollbar> {
-        Scrollbar::new(widget_bounds(self.viewport?), self.scroll_max, self.scroll_offset)
+        Scrollbar::new(Bounds::from(self.viewport?), self.scroll_max, self.scroll_offset)
     }
     pub fn accepts_pointer(&self, c: &Control, x: f32, y: f32) -> bool {
         if matches!(c.kind, ControlKind::Navigation(_)) {

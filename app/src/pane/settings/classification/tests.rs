@@ -459,7 +459,7 @@ fn classification_shows_saved_batch_undo_and_reports_the_outcome() {
             }));
         }
     };
-    use luciddesk_window::control_style::{CHECK_MARK, INFO, WARNING};
+    use luciddesk_ui::control_style::{CHECK_MARK, INFO, WARNING};
     let (sender, receiver) = std::sync::mpsc::channel();
     editor.applying = Some(PendingOrganize { command: Command::ApplyPreview, result: receiver });
     let moves = [
@@ -842,7 +842,7 @@ fn classification_stages_align_and_render() {
                                 bounds.top == skipped.bounds.top && text == &count_text && *style == Tokens::SECONDARY_VALUE
                             }).unwrap().0;
                             assert_eq!(skipped_count.right - skipped_count.left, summary_width);
-                            let padding = luciddesk_window::controls::InlineControl::SECTION_DISCLOSURE_PADDING;
+                            let padding = luciddesk_ui::controls::InlineControl::SECTION_DISCLOSURE_PADDING;
                             assert_eq!(skipped_count.right + padding, skipped.bounds.right);
                             assert!(row_top("classification-preview-moves") < skipped.bounds.top);
                             let expanded = preview.changes.is_some();
@@ -1504,7 +1504,7 @@ fn clicking_delete_requires_confirmation_and_footer_undo_restores_the_rule() {
     scene.scroll_to(width, height, &mut 0.0);
     let actions = &scene.controls[scene.rule_rows[0].controls.clone()];
     let delete = actions.iter().find(|control| Command::Delete(0).is_control(&control.action)).unwrap();
-    assert!(matches!(delete.kind, ControlKind::IconButton(luciddesk_window::control_style::DELETE)));
+    assert!(matches!(delete.kind, ControlKind::IconButton(luciddesk_ui::control_style::DELETE)));
     assert!(actions.iter().all(|control| !matches!(control.action, Action::Dropdown(_))));
     let x = ((delete.bounds.left + delete.bounds.right) * 0.5 * scale).round() as u16;
     let y = ((delete.bounds.top + delete.bounds.bottom) * 0.5 * scale).round() as u16;
@@ -1795,7 +1795,7 @@ fn rule_inputs_leave_the_field_background_to_direct2d_across_theme_changes() {
                 let (mut key, mut flags) = (0, 0);
                 assert_ne!(GetLayeredWindowAttributes(input, &raw mut key, std::ptr::null_mut(), &raw mut flags), 0);
                 assert_ne!(flags & LWA_COLORKEY, 0);
-                assert_eq!(key, crate::pane::native_editor::color_key(dark));
+                assert_eq!(key, luciddesk_ui::native_edit::color_key(dark));
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
                 assert!(!dc.is_null());
                 assert_ne!(SendMessageW(hwnd, WM_CTLCOLOREDIT, dc as usize, input as isize), 0);
@@ -1868,7 +1868,7 @@ fn editor_missing_target_reveals_target_dropdown_and_input_supports_focus_sync_a
         )
     };
     assert!(body.controls.iter().any(|control| Command::Target(PanelId::new(0)).is_control(&control.action)));
-    assert!(body.text.iter().any(|(_, text, style)| text == luciddesk_window::control_style::ERROR_BADGE && *style == 4));
+    assert!(body.text.iter().any(|(_, text, style)| text == luciddesk_ui::control_style::ERROR_BADGE && *style == 4));
 
     unsafe {
         let extensions = GetDlgItem(hwnd, Field::Extensions.id());

@@ -301,7 +301,7 @@ fn settings_organizer_and_desktop_pane_corners_blend_with_the_desktop() {
         let mut bounds = windows_sys::Win32::Foundation::RECT::default();
         assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
         let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96);
-        let radius = luciddesk_window::control_style::WINDOW_RADIUS * dpi as f32 / 96.0;
+        let radius = luciddesk_ui::control_style::WINDOW_RADIUS * dpi as f32 / 96.0;
         let cap = radius.ceil() as i32;
         let screen = GetDC(std::ptr::null_mut());
         let pixel = |x, y| GetPixel(screen, bounds.left + x, bounds.top + y);
@@ -335,7 +335,7 @@ fn settings_organizer_and_desktop_pane_corners_blend_with_the_desktop() {
             let mut desktop = desktop.borrow_mut();
             desktop.workspace.set_appearance(PanelTheme::Dark, backdrop);
             desktop.workspace.set_pane_options(luciddesk_core::PaneOptions {
-                corner_radius: luciddesk_window::control_style::WINDOW_RADIUS,
+                corner_radius: luciddesk_ui::control_style::WINDOW_RADIUS,
                 ..Default::default()
             });
             desktop.workspace.panel_mut(PanelId::new(1)).unwrap().set_always_on_top(true);
@@ -533,7 +533,7 @@ fn settings_language_change_updates_title_independently_of_snapshot_probe() {
     crate::i18n::with_locale(0, || {
         host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-        let title = || crate::pane::native_editor::text(hwnd);
+        let title = || luciddesk_ui::native_edit::text(hwnd);
         let original = title();
         assert_eq!(original, crate::i18n::text("ui-luciddesk-settings"));
 
@@ -584,7 +584,7 @@ fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change(
 
 #[test]
 fn reorder_uses_icon_fonts_and_preserves_enabled_actions() {
-    use luciddesk_window::control_style::{ARROW_DOWN, ARROW_UP};
+    use luciddesk_ui::control_style::{ARROW_DOWN, ARROW_UP};
 
     let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
     SettingsForm::continuation(&mut scene, 640.0, 24.0).reorder("Rows", vec![
@@ -1612,9 +1612,9 @@ fn solid_inputs_validate_color_and_opacity_without_changing_other_channels() {
 
 #[test]
 fn switch_thumb_stays_centered_with_equal_end_insets() {
-    use luciddesk_window::controls::Toggle;
+    use luciddesk_ui::controls::Toggle;
     for (width, height) in [(42.0, 22.0), (48.0, 24.0)] {
-        let bounds = components::widget_bounds(Rect::from_xywh(100.0, 50.0, width, height));
+        let bounds = luciddesk_ui::controls::Bounds::from(Rect::from_xywh(100.0, 50.0, width, height));
         for position in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let thumb = Toggle::thumb(bounds, position);
             assert_eq!(thumb.y + thumb.height / 2.0, 50.0 + height / 2.0);
@@ -2508,8 +2508,53 @@ fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
 }
 
 #[test]
+fn segmented_pill_has_symmetric_pixel_insets() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let painter = Painter::new().unwrap();
+    let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+    // Same two choices as Tab style, with whole and half-DIP card origins.
+    for (i, (x, y)) in [(40.5, 64.5), (40.0, 112.0)].into_iter().enumerate() {
+        let first = scene.controls.len();
+        scene.segment(Rect::from_xywh(x + 3.0, y + 3.0, 72.0, 26.0), "标签页", Action::Page(0), i == 0);
+        scene.segment(Rect::from_xywh(x + 77.0, y + 3.0, 72.0, 26.0), "按钮", Action::Page(1), i == 1);
+        scene.segment_tracks.push(SegmentTrack {
+            bounds: Rect::from_xywh(x, y, 152.0, 32.0),
+            members: first..first + 2,
+        });
+    }
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let width = (240.0 * scale) as u32;
+        let bitmap = canvas::Offscreen::new(&device, width, (168.0 * scale) as u32).unwrap();
+        for dark in [true, false] {
+            painter.paint(
+                &bitmap.target, &scene, 240.0, 168.0, scale, dark, false,
+                None, None, &Default::default(),
+            ).unwrap();
+            let pixels = bitmap.pixels().unwrap();
+            let px = |v: f32| (v * scale).round() as u32;
+            let at = |x: u32, y: u32| pixels[((y * width + x) * 4 + 1) as usize];
+            for (i, track) in scene.segment_tracks.iter().enumerate() {
+                let r = track.bounds;
+                let x = px(if i == 0 { r.left + 14.0 } else { r.right - 14.0 });
+                let y = px(r.top + 16.0);
+                let edge = |d| if i == 0 { px(r.left) + d } else { px(r.right) - 1 - d };
+                let strip = |d| [at(x, px(r.top) + d), at(x, px(r.bottom) - 1 - d), at(edge(d), y)];
+                // Sample the track just outside the pill and its fill just inside the border.
+                let pad = px(3.0);
+                let background = at(x, px(r.top) + 1);
+                let fill = at(x, y);
+                assert_ne!(background, fill);
+                assert_eq!(strip(pad - 1), [background; 3], "scale={scale} dark={dark} side={i}");
+                assert_eq!(strip(pad + 1), [fill; 3], "scale={scale} dark={dark} side={i}");
+            }
+        }
+    }
+}
+
+#[test]
 fn reset_pill_icon_and_text_share_a_visible_center() {
-    use luciddesk_window::controls::ResetPill;
+    use luciddesk_ui::controls::ResetPill;
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let painter = Painter::new().unwrap();
@@ -2551,7 +2596,7 @@ fn reset_pill_icon_and_text_share_a_visible_center() {
 
 #[test]
 fn inherited_value_aligns_with_the_heading_and_reserves_room_when_wrapped() {
-    use luciddesk_window::controls::NeutralPill;
+    use luciddesk_ui::controls::NeutralPill;
     let _sta = crate::pane::test_support::apartment();
     for (width, label, inline) in [
         (800.0, "仅影响新增面板", true),
@@ -3796,9 +3841,9 @@ fn search_font_lifetime_survives_detached_callback_and_releases_on_close() {
                 );
                 assert!(!owner.is_null());
                 windows_sys::Win32::UI::Shell::SetWindowSubclass(owner, Some(frame_proc), 1, 0);
-                let editor = create_font_search(owner);
+                let editor = luciddesk_ui::native_edit::create_search_popup(owner);
                 assert!(!editor.is_null());
-                let font = crate::pane::native_editor::EditFont::new("Segoe UI", 14).unwrap();
+                let font = luciddesk_ui::native_edit::EditFont::new("Segoe UI", 14).unwrap();
                 let resources: SearchFontOwner = Rc::new(RefCell::new(Some(font)));
                 let weak = Rc::downgrade(&resources);
                 assert!(attach_search_lifetime(editor, &resources));
@@ -3926,7 +3971,7 @@ fn grouped_navigation_keeps_routes_selection_and_scrolling_in_all_languages() {
         crate::i18n::with_locale(locale, || {
             let entries = layout::navigation();
             for entry in &entries {
-                assert!(luciddesk_window::control_style::ICON_GLYPHS.contains(&entry.icon),
+                assert!(luciddesk_ui::control_style::ICON_GLYPHS.contains(&entry.icon),
                     "Navigation icon missing from font coverage check: {}", entry.label);
             }
             let builtin: Vec<_> = entries.iter().filter_map(|entry| match entry.action {
@@ -4270,7 +4315,7 @@ fn about_keeps_the_same_cancel_button_when_confirmation_wins() {
 
 #[test]
 fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
-    use luciddesk_window::controls::BadgeTone;
+    use luciddesk_ui::controls::BadgeTone;
 
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
@@ -4425,10 +4470,10 @@ fn about_connection_and_system_share_one_card_in_all_states() {
                         assert_eq!(action.bounds, after.bounds);
                     }
                     let (expected_tone, expected_style) = match status {
-                        DesktopStatus::Connected => (luciddesk_window::controls::BadgeTone::Success, Tokens::STATUS_PILL_GOOD),
-                        DesktopStatus::Reconnecting => (luciddesk_window::controls::BadgeTone::Accent, Tokens::STATUS_PILL_ACCENT),
+                        DesktopStatus::Connected => (luciddesk_ui::controls::BadgeTone::Success, Tokens::STATUS_PILL_GOOD),
+                        DesktopStatus::Reconnecting => (luciddesk_ui::controls::BadgeTone::Accent, Tokens::STATUS_PILL_ACCENT),
                         DesktopStatus::Unavailable | DesktopStatus::Failure { .. } => {
-                            (luciddesk_window::controls::BadgeTone::Danger, Tokens::STATUS_PILL_ERROR)
+                            (luciddesk_ui::controls::BadgeTone::Danger, Tokens::STATUS_PILL_ERROR)
                         }
                     };
                     assert_eq!(body.icon_badges[0].2, expected_tone);

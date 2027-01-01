@@ -3,7 +3,7 @@
 use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas};
 use crate::pane::acrylic::refraction::{LabelInk, Sample};
 use luciddesk_core::AdaptiveText;
-use luciddesk_window::controls::motion::ScalarMotion;
+use luciddesk_ui::controls::motion::ScalarMotion;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

@@ -12,7 +12,8 @@ use crate::{
     window_visibility::HiddenWindow,
 };
 use luciddesk_core::PanelTheme;
-use luciddesk_window::{PlacementScreen, composition::FirstFrame, controls::motion::ScalarMotion};
+use luciddesk_ui::controls::motion::ScalarMotion;
+use luciddesk_window::{PlacementScreen, composition::FirstFrame};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -290,7 +291,7 @@ fn show_level(
     };
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
     let downlevel = crate::pane::composition::downlevel_transient_windows();
-    let animate = luciddesk_window::controls::motion::animations_enabled();
+    let animate = luciddesk_ui::controls::motion::animations_enabled();
 
     let picker_anchor = picker_options.map(|options| options.anchor);
     let rows = entries.rows();

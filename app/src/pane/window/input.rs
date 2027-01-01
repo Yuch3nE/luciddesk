@@ -21,18 +21,7 @@ pub(super) fn sync_pointer(hwnd: HWND, model: &RefCell<GroupModel>) {
     update_pointer(hwnd, model, None);
 }
 
-pub(super) fn track_client_leave(hwnd: HWND) {
-    unsafe {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-        let mut track = TRACKMOUSEEVENT {
-            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-            dwFlags: TME_LEAVE,
-            hwndTrack: hwnd,
-            dwHoverTime: 0,
-        };
-        TrackMouseEvent(&raw mut track);
-    }
-}
+pub(super) use luciddesk_ui::input::track_leave as track_client_leave;
 
 /// Returns whether the item under the pointer changed.
 pub(super) fn update_pointer(
@@ -549,7 +538,7 @@ impl ItemTooltip {
         if next == self.current { return; }
         self.hide();
         if let Some((text, [left, top, right, bottom])) = &next {
-            if self.tip.is_none() { self.tip = crate::pane::tooltip::Tooltip::new(hwnd); }
+            if self.tip.is_none() { self.tip = crate::pane::tooltip::create(hwnd); }
             if let Some(tip) = &mut self.tip {
                 tip.show(text, RECT { left: *left, top: *top, right: *right, bottom: *bottom });
             }

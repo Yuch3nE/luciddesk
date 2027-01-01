@@ -1,6 +1,6 @@
 use super::search::everything_settings;
 use super::*;
-use luciddesk_window::controls::motion::animations_enabled;
+use luciddesk_ui::controls::motion::animations_enabled;
 use std::collections::HashSet;
 
 #[test]
@@ -67,7 +67,7 @@ fn native_other_windows_memory_lifecycle() {
             assert_eq!(unsafe { IsWindow(editor) }, 0);
             assert!(!rename::active(hwnd));
         } else if kind == "tooltip" {
-            let mut tip = tooltip::Tooltip::new(hwnd).unwrap();
+            let mut tip = crate::pane::tooltip::create(hwnd).unwrap();
             tip.show("完整文件名 😀", windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 200, bottom: 100 });
             pump();
             drop(tip);

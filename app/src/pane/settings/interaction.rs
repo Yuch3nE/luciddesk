@@ -38,52 +38,12 @@ impl HoverTip {
             return;
         }
         if self.native.is_none() {
-            self.native = crate::pane::tooltip::Tooltip::new(hwnd);
+            self.native = crate::pane::tooltip::create(hwnd);
         }
         if let Some(tip) = &mut self.native {
             let [left, top, right, bottom] = pixels;
             tip.show(text, RECT { left, top, right, bottom });
             self.current = Some((pixels, text.to_owned()));
-        }
-    }
-}
-
-pub(super) fn track_leave(hwnd: HWND) {
-    let mut tracking = TRACKMOUSEEVENT {
-        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-        dwFlags: TME_LEAVE,
-        hwndTrack: hwnd,
-        dwHoverTime: 0,
-    };
-    unsafe {
-        TrackMouseEvent(&raw mut tracking);
-    }
-}
-
-pub(super) fn release_capture(hwnd: HWND) {
-    // A popup or native editor may already have taken capture.
-    unsafe {
-        if GetCapture() == hwnd {
-            ReleaseCapture();
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum GestureEnd {
-    Released,
-    Interrupted,
-}
-
-impl GestureEnd {
-    pub fn from_message(msg: u32, wp: usize) -> Option<Self> {
-        match msg {
-            WM_LBUTTONUP => Some(Self::Released),
-            WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_CLOSE => Some(Self::Interrupted),
-            WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(Self::Interrupted),
-            WM_ACTIVATE if wp & 0xffff == WA_INACTIVE as usize => Some(Self::Interrupted),
-            WM_SHOWWINDOW if wp == 0 => Some(Self::Interrupted),
-            _ => None,
         }
     }
 }
@@ -157,80 +117,19 @@ impl Scene {
     pub(super) fn next_focus(&self, current: Option<usize>, key: u16) -> Option<usize> {
         let backwards =
             key == VK_UP || (key == VK_TAB && unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
-        let n = self.controls.len();
-        if n == 0 {
-            return None;
-        }
-        let at = current
-            .filter(|i| *i < n)
-            .unwrap_or(if backwards { 0 } else { n - 1 });
-        (1..=n)
-            .map(|step| {
-                if backwards {
-                    (at + n - step) % n
-                } else {
-                    (at + step) % n
-                }
-            })
-            .find(|&index| {
-                self.controls[index].enabled
-                    && self
-                        .reveal_region(index, |r| &r.controls)
-                        .is_none_or(|region| !region.leaving)
-            })
+        input::next_focus(self.controls.len(), current, backwards, |index| {
+            self.controls[index].enabled
+                && self.reveal_region(index, |r| &r.controls).is_none_or(|region| !region.leaving)
+        })
+    }
+
+    pub(super) fn scrollbars(&self) -> [Option<luciddesk_ui::controls::Scrollbar>; 2] {
+        [self.scrollbar(), self.navigation_scrollbar()]
     }
 }
 
 pub(super) fn wheel_delta(wp: usize) -> f32 {
-    -f32::from((wp >> 16) as u16 as i16) / 120.0 * 64.0
-}
-
-#[derive(Default)]
-pub(super) struct ScrollDrag {
-    grab: Option<(usize, f32)>,
-}
-
-impl ScrollDrag {
-    pub fn active(&self) -> Option<usize> {
-        self.grab.map(|(index, _)| index)
-    }
-
-    pub fn cancel(&mut self, hwnd: HWND) {
-        if self.grab.take().is_some() {
-            release_capture(hwnd);
-        }
-    }
-
-    pub fn pointer(
-        &mut self,
-        hwnd: HWND,
-        scene: &Scene,
-        msg: u32,
-        hover: Option<usize>,
-        y: f32,
-    ) -> Option<(usize, f32)> {
-        let bar = |index| {
-            if index == 0 {
-                scene.scrollbar()
-            } else {
-                scene.navigation_scrollbar()
-            }
-        };
-        if msg == WM_LBUTTONDOWN
-            && let Some(index) = hover
-        {
-            self.grab = Some((index, bar(index)?.grab(y)));
-            unsafe {
-                SetCapture(hwnd);
-            }
-        }
-        let (index, grab) = self.grab?;
-        let active = bar(index);
-        if msg == WM_LBUTTONUP || active.is_none() {
-            self.cancel(hwnd);
-        }
-        active.map(|bar| (index, bar.drag_to(y, grab)))
-    }
+    input::wheel_delta(wp, 64.0)
 }
 
 pub(super) struct ScrollState {
@@ -288,7 +187,7 @@ impl ScrollState {
         let mut bounds = control.bounds;
         if !matches!(control.action, Action::Dropdown(_)) { return bounds; }
         let offset = if keyboard && let Some(viewport) = scene.viewport {
-            focus_scroll_target(bounds, viewport, scene.scroll_offset, self.target, scene.scroll_max)
+            input::focus_scroll_target(bounds, viewport, scene.scroll_offset, self.target, scene.scroll_max)
         } else {
             scene.scroll_offset
         };
@@ -302,7 +201,7 @@ impl ScrollState {
         let Some(viewport) = scene.viewport else {
             return false;
         };
-        let next = focus_scroll_target(
+        let next = input::focus_scroll_target(
             bounds,
             viewport,
             scene.scroll_offset,
@@ -315,14 +214,6 @@ impl ScrollState {
         self.request(next, scene.scroll_max);
         true
     }
-}
-
-fn focus_scroll_target(bounds: Rect, viewport: Rect, offset: f32, target: f32, max: f32) -> f32 {
-    // Bounds already include the current offset. Keep the pending destination
-    // only if the new focus will still be visible when the animation settles.
-    let upper = offset + bounds.top - viewport.top - 8.0;
-    let lower = offset + bounds.bottom - viewport.bottom + 8.0;
-    target.max(lower).min(upper).clamp(0.0, max)
 }
 
 #[cfg(test)]
@@ -342,21 +233,6 @@ fn dropdown_anchor_stops_pointer_scroll_but_finishes_keyboard_reveal() {
         assert_eq!((anchor.top, anchor.bottom), (top, top + 32.0));
         assert_eq!((scroll.offset, scroll.target), (offset, offset));
     }
-}
-
-#[cfg(test)]
-#[test]
-fn keyboard_focus_retargets_from_visible_bounds_during_scroll() {
-    let viewport = Rect::from_xywh(0.0, 40.0, 400.0, 200.0);
-    let target = |top, offset, pending| {
-        let bounds = Rect::from_xywh(0.0, top, 100.0, 32.0);
-        focus_scroll_target(bounds, viewport, offset, pending, 500.0)
-    };
-    assert_eq!(target(260.0, 20.0, 60.0), 80.0);
-    assert_eq!(target(240.0, 40.0, 80.0), 80.0);
-    assert_eq!(target(52.0, 40.0, 80.0), 44.0);
-    assert_eq!(target(28.0, 100.0, 90.0), 80.0);
-    assert_eq!(target(260.0, 490.0, 500.0), 500.0);
 }
 
 #[cfg(test)]

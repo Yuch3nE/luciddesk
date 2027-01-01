@@ -1,6 +1,6 @@
 //! Shared GPU luminosity/tint graph following the public WinUI 2.8 material recipes.
-//! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Backdrop/SystemBackdropBrushFactory.cpp
-//! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Acrylic/AcrylicBrush.cpp
+//! <https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Backdrop/SystemBackdropBrushFactory.cpp>
+//! <https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Acrylic/AcrylicBrush.cpp>
 use std::sync::{Mutex, PoisonError};
 use windows::{
     Foundation::{IPropertyValue, PropertyValue},

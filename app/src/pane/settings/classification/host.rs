@@ -223,7 +223,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                     if organizer.rule_drag.is_none() {
                         organizer.scroll_grab.cancel(hwnd);
                         organizer.pressed = None;
-                        interaction::release_capture(hwnd);
+                        input::release_capture(hwnd);
                     }
                     organizer.scroll_by(hwnd, interaction::wheel_delta(wp));
                 }
@@ -938,7 +938,7 @@ impl Organizer {
         let _ = self.stop_rule_drag(hwnd);
         self.pressed = None;
         self.scroll_grab.cancel(hwnd);
-        interaction::release_capture(hwnd);
+        input::release_capture(hwnd);
     }
 
     fn stop_rule_drag(&mut self, hwnd: HWND) -> Option<RuleDrag> {
@@ -946,10 +946,8 @@ impl Organizer {
         self.rule_motion = RuleReorderMotion::default();
         unsafe {
             KillTimer(hwnd, RULE_DRAG_TIMER);
-            if GetCapture() == hwnd {
-                ReleaseCapture();
-            }
         }
+        input::release_capture(hwnd);
         redraw(hwnd);
         Some(drag)
     }
@@ -1005,12 +1003,13 @@ impl Organizer {
     fn pointer(&mut self, hwnd: HWND, msg: u32, wp: usize, point: POINT, scale: f32) -> Option<Control> {
         let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
         let scene = self.scene.as_ref()?;
-        let scroll_hover = motions::scrollbar_at(scene, x, y);
+        let bars = scene.scrollbars();
+        let scroll_hover = input::scrollbar_at(&bars, x, y);
         if scroll_hover != self.scroll_hover {
             self.scroll_hover = scroll_hover;
             redraw(hwnd);
         }
-        if let Some((_, offset)) = self.scroll_grab.pointer(hwnd, scene, msg, scroll_hover, y) {
+        if let Some((_, offset)) = self.scroll_grab.pointer(hwnd, &bars, msg, scroll_hover, y) {
             self.scroll_by(hwnd, offset - self.scroll);
             return None;
         }
@@ -1048,20 +1047,20 @@ impl Organizer {
                     .filter(|index| Some(*index) == hit)
                     .and_then(|index| scene.controls.get(index))
                     .cloned();
-                interaction::release_capture(hwnd);
+                input::release_capture(hwnd);
                 if was_pressed.is_some() {
                     redraw(hwnd);
                 }
                 return picked;
             }
             WM_MOUSEMOVE => {
-                interaction::track_leave(hwnd);
+                input::track_leave(hwnd);
                 let target = hit
                     .and_then(|index| scene.controls.get(index))
                     .filter(|control| match control.kind {
                         ControlKind::IconButton(_) => true,
                         ControlKind::RuleDisclosure { summary_width, .. } => {
-                            let inset = luciddesk_window::controls::InlineControl::DISCLOSURE_LABEL_INSET
+                            let inset = luciddesk_ui::controls::InlineControl::DISCLOSURE_LABEL_INSET
                                 + Style::ICON_GAP
                                 + summary_width;
                             components::text_width_with_weight(&control.label, SectionHeader::TITLE_SIZE, SectionHeader::TITLE_WEIGHT)

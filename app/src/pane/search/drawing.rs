@@ -2,7 +2,7 @@
 use super::*;
 use crate::pane::acrylic::refraction::Sample;
 use crate::pane::{canvas, fonts, shortcut::Arrow};
-use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights};
+use luciddesk_ui::controls::motion::{self, ActivityMotion, Highlights};
 use windows::canvas::TextFormat;
 
 pub(super) struct Drawing {
@@ -544,8 +544,8 @@ impl Drawing {
             let label_brush = |alpha| target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha));
             let surface = (native && model.show_background).then_some(material);
             let palette = contrast.control_palette(surface);
-            let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
-            let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);
+            let [ar, ag, ab] = luciddesk_ui::control_style::Palette::unpack_rgb(palette.accent);
+            let [air, aig, aib] = luciddesk_ui::control_style::Palette::unpack_rgb(palette.accent_ink);
             let (dim_alpha, subtle_alpha) = search_text_alphas(is_glass, contrast.light_text);
             let dim_alpha = dim_alpha.max(min_alpha);
             let subtle_alpha = subtle_alpha.max(min_alpha);
@@ -734,7 +734,7 @@ impl Drawing {
                             target.fill_highlight(&shape, hovered, 1.0 - feedback.hover);
                             target.fill_highlight(&shape, selected, feedback.hover);
                             let grad = palette.elevation_gradient(
-                                luciddesk_window::control_style::ElevationKind::Control,
+                                luciddesk_ui::control_style::ElevationKind::Control,
                                 feedback.hover,
                                 if hot && pointer_down { 1.0 } else { 0.0 },
                             );
@@ -1011,7 +1011,7 @@ fn search_warning_color(light_text: bool) -> windows_canvas::ColorF {
 #[cfg(test)]
 mod wcag_tests {
     use super::*;
-    use luciddesk_window::control_style::relative_luminance_f32;
+    use luciddesk_ui::control_style::relative_luminance_f32;
 
     fn contrast(fg: [f32; 3], bg: [f32; 3]) -> f32 {
         let l1 = relative_luminance_f32(fg);

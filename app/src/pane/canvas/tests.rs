@@ -410,7 +410,7 @@ fn fixed_drag_handle_layout_centers_in_a_wider_slot() {
 #[test]
 fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
     let device = GpuDevice::new_warp().unwrap();
-    use luciddesk_window::control_style as style;
+    use luciddesk_ui::control_style as style;
     for family in [style::MDL2_ICON_FONT, super::super::fonts::icon_family(), style::ICON_FONT_FAMILY] {
         let embedded = family == style::ICON_FONT_FAMILY;
         let format = if embedded {
@@ -433,7 +433,7 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
             let surface = Offscreen::new(&device, size, size).unwrap();
             for &glyph in style::ICON_GLYPHS {
                 if !embedded && glyph == style::DRAG_HANDLE_ICON { continue; }
-                let glyph = luciddesk_window::icon_font::menu_glyph(family, glyph);
+                let glyph = luciddesk_ui::icon_font::menu_glyph(family, glyph);
                 let code = glyph.chars().next().unwrap() as u32;
                 let paint = |format, cached| {
                     let render = |frame: &mut DrawPass<'_>| {

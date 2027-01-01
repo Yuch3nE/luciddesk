@@ -1,6 +1,6 @@
 //! Settings window construction and native message dispatch.
 use std::cell::Cell;
-use crate::pane::native_editor;
+use luciddesk_ui::native_edit;
 use crate::pane::window::common;
 use windows_sys::Win32::Foundation::HWND;
 
@@ -306,7 +306,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 if pressed.take().is_some() {
                     common::invalidate(hwnd);
                 }
-                interaction::release_capture(hwnd);
+                input::release_capture(hwnd);
                 pending_styles.finish(&state, hwnd);
             }
             let page_before = page;
@@ -364,7 +364,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         result => {
                             font_load_failed = result.is_err();
                             all_fonts = result.unwrap_or_default();
-                            font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
+                            font_choices = filter_fonts(&all_fonts, &native_edit::text(font_editor.hwnd));
                             fonts_loaded = true; font_load = None; scene_key = None;
                         }
                     }
@@ -392,7 +392,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     fonts_loaded = false;
                     font_load_failed = false;
                     all_fonts.clear();
-                    font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
+                    font_choices = filter_fonts(&all_fonts, &native_edit::text(font_editor.hwnd));
                     scroll.jump(0.0);
                     focus = None;
                     return Some(result);
@@ -419,7 +419,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if msg == WM_COMMAND && !font_editor.hwnd.is_null() && lp == font_editor.hwnd as isize
                 && (wp >> 16) as u32 == EN_CHANGE {
-                let query = native_editor::text(font_editor.hwnd);
+                let query = native_edit::text(font_editor.hwnd);
                 font_choices = filter_fonts(&all_fonts, &query);
                  scroll.jump(0.0);
                 scene_key = None;
@@ -944,7 +944,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     if msg == WM_MOUSEMOVE {
-                        interaction::track_leave(hwnd);
+                        input::track_leave(hwnd);
                     }
                     let point = common::point(lp);
                     let x = point.x as f32 / scale;
@@ -957,7 +957,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         common::invalidate(hwnd);
                         return Some(0);
                     }
-                    scroll_hover = motions::scrollbar_at(scene, x, y);
+                    let bars = scene.scrollbars();
+                    scroll_hover = input::scrollbar_at(&bars, x, y);
                     if page == 16 && msg == WM_MOUSEMOVE && classification_page.update_grip_hover(scene, x, y, pressed.is_some()) {
                         scene_key = None;
                         common::invalidate(hwnd);
@@ -972,10 +973,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             return Some(0);
                         }
                         focus = scene.controls.iter().position(|c| matches!(c.action, Action::FontSearch));
-                        native_editor::forward_press(hwnd, font_editor.hwnd, point, wp);
+                        native_edit::forward_press(hwnd, font_editor.hwnd, point, wp);
                         return Some(0);
                     }
-                    if let Some((bar, offset)) = scroll_drag.pointer(hwnd, scene, msg, scroll_hover, y) {
+                    if let Some((bar, offset)) = scroll_drag.pointer(hwnd, &bars, msg, scroll_hover, y) {
                         if bar == 0 { scroll.jump(offset); } else { navigation_offset = offset; }
                         scene_key = None; hover = None; pressed = None;
                         common::invalidate(hwnd);
@@ -1040,7 +1041,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         if pressed.take() == hit {
                             activate = hit;
                         }
-                        interaction::release_capture(hwnd);
+                        input::release_capture(hwnd);
                     }
                 }
                 WM_CAPTURECHANGED | WM_CANCELMODE => {}

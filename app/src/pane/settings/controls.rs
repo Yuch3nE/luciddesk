@@ -141,7 +141,7 @@ impl Style {
     pub const CONTROL_HEIGHT: f32 = super::super::control_style::HEIGHT;
     pub const TEXT_SIZE: f32 = super::super::control_style::TEXT;
     pub const RADIUS: f32 = super::super::control_style::RADIUS;
-    pub const SLIDER_INSET: f32 = 8.0;
+    pub const SLIDER_INSET: f32 = luciddesk_ui::controls::SliderControl::DEFAULT_INSET;
 }
 
 #[derive(Clone, Copy)]
@@ -153,7 +153,6 @@ pub(super) struct Slider {
     pub readout_width: f32,
 }
 impl Slider {
-    pub const TRACK_WIDTH: f32 = 196.0;
     pub const VALUE_SIZE: f32 = 14.0;
     pub const VALUE_WEIGHT: windows::canvas::FontWeight = windows::canvas::FontWeight(500);
 
@@ -166,14 +165,11 @@ impl Slider {
             readout_width: 52.0,
         }
     }
+    pub fn row(&self) -> luciddesk_ui::components::SliderRow {
+        luciddesk_ui::components::SliderRow { readout_width: self.readout_width }
+    }
     pub fn readout_bounds(&self, track: Rect) -> Rect {
-        const HEIGHT: f32 = 24.0;
-        Rect::from_xywh(
-            track.right + Tokens::GAP,
-            (track.top + track.bottom - HEIGHT) * 0.5,
-            self.readout_width,
-            HEIGHT,
-        )
+        self.row().readout(track)
     }
     pub fn centered(value: f32, max: f32) -> Self {
         Self {
@@ -513,14 +509,7 @@ impl Scene {
 }
 
 pub(super) fn slider_fraction(bounds: Rect, x: f32) -> f32 {
-    ((x - bounds.left - Style::SLIDER_INSET)
-        / (bounds.right - bounds.left - 2.0 * Style::SLIDER_INSET).max(1.0))
-    .clamp(0.0, 1.0)
-}
-
-pub(super) fn centered_icon_left(bounds: Rect, label_width: f32) -> f32 {
-    let width = Style::ICON_SLOT + Style::ICON_GAP + label_width;
-    ((bounds.left + bounds.right - width) / 2.0).max(bounds.left + Style::ICON_GAP)
+    luciddesk_ui::controls::SliderControl::fraction_at(bounds.into(), x, Style::SLIDER_INSET)
 }
 
 /// Open after the settings callback returns: the popup runs its own message loop.
@@ -707,11 +696,11 @@ mod tests {
     fn icon_text_group_centers_different_label_widths_and_clamps_overflow() {
         let bounds = Rect::from_xywh(10.0, 0.0, 180.0, 32.0);
         for label_width in [28.0, 84.0, 112.0] {
-            let left = centered_icon_left(bounds, label_width);
+            let left = luciddesk_ui::controls::BackButton::centered_icon_left(bounds, label_width);
             let right = left + Style::ICON_SLOT + Style::ICON_GAP + label_width;
             assert!(((left + right) / 2.0 - 100.0).abs() < 0.01);
         }
-        assert_eq!(centered_icon_left(bounds, 400.0), 18.0);
+        assert_eq!(luciddesk_ui::controls::BackButton::centered_icon_left(bounds, 400.0), 18.0);
         assert_eq!(slider_fraction(bounds, -100.0), 0.0);
         assert_eq!(slider_fraction(bounds, 100.0), 0.5);
         assert_eq!(slider_fraction(bounds, 400.0), 1.0);

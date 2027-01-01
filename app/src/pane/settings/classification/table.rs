@@ -256,7 +256,7 @@ pub(super) fn draw_settings_rules(
             false,
         );
         scene.control(
-            ControlKind::IconButton(luciddesk_window::control_style::DELETE),
+            ControlKind::IconButton(luciddesk_ui::control_style::DELETE),
             Rect::from_xywh(delete_x, btn_y, CONTROL, CONTROL),
             t("classification-delete"),
             Action::Classification(Command::Delete(index)),
@@ -300,7 +300,7 @@ pub(super) fn draw_editor_actions(scene: &mut Scene, left: f32, top: f32, width:
     let test_label = t("classification-test");
     let cancel_label = t("classification-cancel");
     let save_label = t("classification-save");
-    let pad = 2.0 * luciddesk_window::control_style::BUTTON_PADDING;
+    let pad = 2.0 * luciddesk_ui::control_style::BUTTON_PADDING;
     let gap = BUTTON_GAP;
     let test_w = (text_width(test_label, Style::TEXT_SIZE).ceil() + pad).max(88.0).min(width);
     let cancel_w = (text_width(cancel_label, Style::TEXT_SIZE).ceil() + pad).max(84.0).min(width);
@@ -351,7 +351,7 @@ pub(super) fn draw_preview_summary(
     stale: bool,
     undo: Option<(&str, Action)>,
 ) {
-    use luciddesk_window::control_style::{INFO, WARNING};
+    use luciddesk_ui::control_style::{INFO, WARNING};
 
     let moved = preview.move_count();
     let skipped = preview.entries.len() - moved;
@@ -389,7 +389,7 @@ pub(super) fn draw_result(
     result: &OrganizeResult,
     undo: Option<(&str, Action)>,
 ) {
-    use luciddesk_window::control_style::{CHECK_MARK, INFO, WARNING};
+    use luciddesk_ui::control_style::{CHECK_MARK, INFO, WARNING};
 
     match *result {
         OrganizeResult::Applied(ref moves) => {
@@ -561,7 +561,7 @@ fn draw_move_groups<'a>(
         scene.separators.push(Rect::from_xywh(left, top, width, 1.0));
         let header = SectionHeader::new(
             Rect::from_xywh(left, top + GAP / 2.0, width, 0.0),
-            luciddesk_window::control_style::FOLDER,
+            luciddesk_ui::control_style::FOLDER,
             &labels[&group[0].target],
             icon_count(group.len()),
         );
@@ -652,7 +652,7 @@ fn draw_skipped(
     entries: impl Iterator<Item = (String, String)>,
     (expanded, reveal): (bool, f32),
 ) {
-    use luciddesk_window::controls::InlineControl;
+    use luciddesk_ui::controls::InlineControl;
 
     let left = bounds.left + INSET;
     let width = (bounds.right - bounds.left - 2.0 * INSET).max(1.0);
@@ -801,7 +801,7 @@ fn centered_label(cell: Rect, label: &str, center: f32) -> Rect {
 }
 
 fn summary_target(mut cell: Rect) -> Rect {
-    cell.left += luciddesk_window::controls::InlineControl::DISCLOSURE_LABEL_INSET;
+    cell.left += luciddesk_ui::controls::InlineControl::DISCLOSURE_LABEL_INSET;
     cell
 }
 
@@ -905,7 +905,7 @@ fn saved_row(
     );
     scene.icon_button(
         delete,
-        luciddesk_window::control_style::DELETE,
+        luciddesk_ui::control_style::DELETE,
         t("classification-delete"),
         Action::Classification(Command::Delete(index)),
         false,
@@ -1174,7 +1174,7 @@ pub(super) fn draw_editor(
         let height = text_height_with_weight(help, 14.0, text_width, SEMIBOLD).max(20.0);
         scene.text(
             Rect::from_xywh(left, help_top, Style::ICON_SLOT, 20.0),
-            luciddesk_window::control_style::ERROR_BADGE,
+            luciddesk_ui::control_style::ERROR_BADGE,
             4,
         );
         scene.text(

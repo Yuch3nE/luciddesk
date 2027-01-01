@@ -1,10 +1,10 @@
 //! Column geometry is computed once per frame for headers and rows.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::{Caption, Frame, Glyphs, Rect, Result, RoundedRect, Run};
 use crate::pane::{GroupModel, Item, columns, folder, layout};
 use hashlink::LinkedHashMap;
 use luciddesk_api::FolderColumn;
-use luciddesk_window::controls::motion::Highlights;
+use luciddesk_ui::controls::motion::Highlights;
 
 pub(super) struct List {
     boundaries: [f32; 5],

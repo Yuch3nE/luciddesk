@@ -1,6 +1,6 @@
 //! Pane, tab, list-column and monitor commands. The rows and their actions
 //! share IDs and the same view, size and column tables.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::{Entry, check_entry, entry};
 use crate::i18n::text;
 use crate::pane::{Event, GroupModel, ViewMode, columns, tabs};

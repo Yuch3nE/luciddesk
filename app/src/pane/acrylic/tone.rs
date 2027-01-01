@@ -118,7 +118,7 @@ impl MaterialTone {
 
     pub fn needs_wallpaper(self, light_text: bool) -> bool {
         use crate::pane::theme::readability::{TEXT_CONTRAST, ratios};
-        use luciddesk_window::control_style::relative_luminance_f32;
+        use luciddesk_ui::control_style::relative_luminance_f32;
         match self {
             Self::Flat { alpha, .. } => alpha < 1.,
             Self::Glass(_) => true,
@@ -157,7 +157,7 @@ impl MaterialTone {
             let remaining = (channel - 0.11 * blue).max(0.);
             for rgb in [[remaining / 0.30, 0., blue], [0., remaining / 0.59, blue]] {
                 let upper = rgb.map(|v| base + gain * v + 0.5 / 255.);
-                peak = peak.max(luciddesk_window::control_style::relative_luminance_f32(
+                peak = peak.max(luciddesk_ui::control_style::relative_luminance_f32(
                     upper,
                 ));
             }

@@ -189,7 +189,7 @@ impl Incident {
             // A modal dialog pumps reconnect callbacks while it is visible.
             alert.set(Alert::Showing);
             crate::error_report::show_details(owner, crate::i18n::text("error-connection-title"),
-                &message, luciddesk_window::MessageKind::Warning, &details);
+                &message, luciddesk_ui::dialogs::MessageKind::Warning, &details);
             alert.set(Alert::Shown);
         });
         if let Err(error) = queued {

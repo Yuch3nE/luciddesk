@@ -483,7 +483,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
             }
             if msg == WM_SETTINGCHANGE {
                 // The runtime survives when all pane and settings windows are closed.
-                luciddesk_window::controls::motion::refresh_animations_enabled();
+                luciddesk_ui::controls::motion::refresh_animations_enabled();
             }
             if matches!(msg, WM_SETTINGCHANGE | WM_FONTCHANGE | WM_THEMECHANGED) { super::assets::invalidate_font(); }
             language_dirty |= msg == WM_SETTINGCHANGE || msg == super::wake::READY;

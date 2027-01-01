@@ -8,7 +8,6 @@ use crate::pane::{
         popup::{Content, Level, PendingChild},
         row_top_styled, shift_f10_matches,
     },
-    tooltip::Tooltip,
     window::common,
 };
 use std::time::Instant;
@@ -18,7 +17,7 @@ use windows_sys::Win32::{
     UI::{
         Controls::WM_MOUSELEAVE,
         Input::KeyboardAndMouse::{
-            GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+            GetKeyState, SetCapture,
             VK_DOWN, VK_END, VK_ESCAPE, VK_F4, VK_F10, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR,
             VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
@@ -52,7 +51,7 @@ impl Input {
             && let Some(button) = bar.buttons.get(idx)
         {
             if tip.is_none() {
-                *tip = Tooltip::new(hwnd);
+                *tip = crate::pane::tooltip::create(hwnd);
             }
             if let Some(t) = tip.as_mut() {
                 let r = action_button_rect(bar, idx, width as f32 / scale, menu_height);
@@ -244,9 +243,7 @@ impl Window {
                 common::invalidate(hwnd);
             }
             if message == WM_LBUTTONUP && popup.model.scroll.grab.take().is_some() {
-                unsafe {
-                    ReleaseCapture();
-                }
+                luciddesk_ui::input::release_capture(hwnd);
                 common::invalidate(hwnd);
             }
             return true;
@@ -272,9 +269,7 @@ impl Window {
             popup.model.focus = None;
             if message == WM_LBUTTONUP {
                 popup.model.scroll.grab = None;
-                unsafe {
-                    ReleaseCapture();
-                }
+                luciddesk_ui::input::release_capture(hwnd);
             }
             common::invalidate(hwnd);
             return true;
@@ -285,13 +280,7 @@ impl Window {
     fn pointer(&mut self, hwnd: HWND, message: u32, lparam: isize) -> Option<MenuTarget> {
         let point = common::point(lparam);
         if message == WM_MOUSEMOVE && !self.input.tracking_pointer {
-            let mut tracking = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd,
-                dwHoverTime: 0,
-            };
-            self.input.tracking_pointer = unsafe { TrackMouseEvent(&raw mut tracking) } != 0;
+            self.input.tracking_pointer = luciddesk_ui::input::track_leave(hwnd);
         }
         if (self.content.picker().is_some() || self.input.metrics.viewport.is_some())
             && message == WM_MOUSEMOVE

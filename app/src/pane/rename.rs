@@ -5,11 +5,11 @@
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-use super::{GroupModel, native_editor};
+use super::GroupModel;
 use luciddesk_core::ShellIdentity;
 use std::{cell::RefCell, rc::Rc};
 use windows::{Win32::Graphics::Gdi as gdi, core::Owned};
-use luciddesk_window::interop::native_edit::{self, EditFont};
+use luciddesk_ui::native_edit::{self, EditFont};
 use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -47,7 +47,7 @@ fn editor_light_text(model: &GroupModel) -> bool {
 
 fn title_colors(light_text: bool) -> (u32, u32) {
     let ink = if light_text { 0x00f7_f7f7 } else { 0x001a_1a1a };
-    (ink, native_editor::color_key(light_text))
+    (ink, native_edit::color_key(light_text))
 }
 
 struct EditAppearance {
@@ -63,7 +63,7 @@ impl EditAppearance {
             return None;
         }
         let background = unsafe { Owned::new(gdi::HBRUSH(background)) };
-        if !native_editor::set_key(edit, light_text, None) {
+        if !native_edit::set_key(edit, light_text, None) {
             return None;
         }
         Some(Self { light_text, background })
@@ -328,7 +328,7 @@ fn show_editor(
     }
 }
 fn text(edit: HWND) -> String {
-    native_editor::read_text(edit, &mut [0; 256])
+    native_edit::read_text(edit, &mut [0; 256])
 }
 
 unsafe fn sync_appearance(owner: HWND, edit: HWND, pointer: *mut Editor) {
@@ -399,7 +399,7 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
         (origin, width, height)
     };
     // Reapplying EM_SETRECT erases the layered EDIT even when nothing moved.
-    let resized = super::window::position_editor(owner, edit, origin, width, height, 0);
+    let resized = native_edit::position_popup(owner, edit, origin, width, height, 0);
     if !resized || !(title || list) {
         return;
     }

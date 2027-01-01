@@ -614,7 +614,7 @@ impl Acrylic {
                 &transition::ease_out(&self.runtime.compositor)?,
             )?;
         } else {
-            let (time, opacity) = luciddesk_window::controls::motion::WINDOW_FADE_MIDPOINT;
+            let (time, opacity) = luciddesk_ui::controls::motion::WINDOW_FADE_MIDPOINT;
             animation.InsertKeyFrame(time, opacity)?;
             animation.InsertKeyFrame(1.0, 1.0)?;
         }

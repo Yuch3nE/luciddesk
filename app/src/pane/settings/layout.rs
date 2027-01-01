@@ -1,4 +1,4 @@
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::*;
 
 pub(super) struct GeneralSettings<'a> {
@@ -1339,7 +1339,7 @@ pub(super) fn about_updates(
     form.about_section(crate::i18n::text("ui-status"));
     form.desktop_connection(desktop, copied);
     form.about_section(crate::i18n::text("ui-project-resources"));
-    use luciddesk_window::control_style as icon;
+    use luciddesk_ui::control_style as icon;
     form.resource_grid(vec![
         (icon::GLOBE_ICON, crate::i18n::text("ui-homepage"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/")),
         (icon::BOOK_ICON, crate::i18n::text("ui-user-guide"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/guide/")),
@@ -1351,8 +1351,8 @@ pub(super) fn about_updates(
 }
 
 fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Controller, auto_check: bool, notes: &str) {
-    use luciddesk_window::control_style as icon;
-    use luciddesk_window::controls::BadgeTone;
+    use luciddesk_ui::control_style as icon;
+    use luciddesk_ui::controls::BadgeTone;
 
     let status = updates.status();
     let installing = updates.installer_running();
@@ -1450,7 +1450,7 @@ pub(super) fn backup_page(
     maintenance_open: bool,
     reload_succeeded: bool,
 ) {
-    use luciddesk_window::control_style as style;
+    use luciddesk_ui::control_style as style;
 
     let first_control = s.controls.len();
     let mut form = SettingsForm::new(s, width, "");

@@ -16,7 +16,7 @@ use crate::{
     },
     window_visibility::HiddenWindow,
 };
-use luciddesk_window::controls::motion::ScalarMotion;
+use luciddesk_ui::controls::motion::ScalarMotion;
 use std::rc::Rc;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},

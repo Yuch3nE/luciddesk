@@ -1,7 +1,8 @@
 //! Shared initial placement, caption and resize hit testing for settings windows.
 use super::*;
 use crate::pane::window::common;
-use luciddesk_window::{PlacementScreen, control_style};
+use luciddesk_ui::control_style;
+use luciddesk_window::PlacementScreen;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 const SETTINGS_FRAME: usize = 0x4c505346;

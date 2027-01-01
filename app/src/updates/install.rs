@@ -214,9 +214,9 @@ fn stage_and_launch(version: &str, route: super::Route, sha256: &str) -> io::Res
             cancel: crate::i18n::text("dialog-cancel").into(),
             copy: crate::i18n::text("ui-copy").into(),
             retry_copy: Some(crate::i18n::text("copy-retry").into()),
-            dark: luciddesk_window::message_is_dark(),
+            dark: luciddesk_ui::dialogs::message_is_dark(),
             failed: crate::i18n::text("update-install-failed").into(),
-            backdrop: Some(luciddesk_window::message_backdrop()),
+            backdrop: Some(luciddesk_ui::dialogs::message_backdrop()),
             font,
         })?);
     let directory = work.path().to_path_buf();

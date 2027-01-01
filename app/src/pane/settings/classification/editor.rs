@@ -1,6 +1,6 @@
 //! Native text inputs hosted by the settings window, positioned by its scene.
 use super::*;
-use crate::pane::native_editor::{self, EditFont};
+use luciddesk_ui::native_edit::{self, EditFont};
 use windows_sys::wide;
 use windows_sys::Win32::UI::{
     Controls::EM_SETSEL,
@@ -30,7 +30,7 @@ impl Field {
         if edit.is_null() || unsafe { IsWindowVisible(edit) } == 0 {
             return false;
         }
-        native_editor::forward_press(owner, edit, point, keys);
+        native_edit::forward_press(owner, edit, point, keys);
         true
     }
 
@@ -135,7 +135,7 @@ impl Inputs {
                 inputs.handles[field as usize] = hwnd;
                 // Direct2D paints the entire field. Only composite the native
                 // text, selection and caret over it, as in settings font search.
-                if !native_editor::set_key(hwnd, false, None) {
+                if !native_edit::set_key(hwnd, false, None) {
                     return Err(std::io::Error::last_os_error().to_string());
                 }
                 if SetWindowSubclass(hwnd, Some(input_proc), INPUT_SUBCLASS, 0) == 0 {
@@ -159,7 +159,7 @@ impl Inputs {
     }
 
     fn text(&self, field: Field) -> String {
-        native_editor::text(self.handles[field as usize])
+        native_edit::text(self.handles[field as usize])
     }
 
     pub fn focus(&mut self, field: Field) {
@@ -204,7 +204,7 @@ impl Inputs {
                 let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
                 let styled = (state & !DARK) | isize::from(dark);
                 if (state != styled || self.alpha[index] != alpha)
-                    && native_editor::set_key(hwnd, dark, Some(alpha))
+                    && native_edit::set_key(hwnd, dark, Some(alpha))
                 {
                     self.alpha[index] = alpha;
                     if state != styled {
@@ -289,8 +289,8 @@ pub(in crate::pane::settings) fn input_colors(dc: HDC, hwnd: HWND) -> Option<isi
     unsafe {
         Field::from_id(GetDlgCtrlID(hwnd))?;
         let dark = GetWindowLongPtrW(hwnd, GWLP_USERDATA) & DARK != 0;
-        Some(native_editor::keyed_colors(hwnd, dc, dark, |dark| {
-            luciddesk_window::control_style::colorref(components::Palette::for_theme(dark).ink)
+        Some(native_edit::keyed_colors(hwnd, dc, dark, |dark| {
+            luciddesk_ui::control_style::colorref(components::Palette::for_theme(dark).ink)
         }) as isize)
     }
 }

@@ -1,6 +1,6 @@
 //! Appearance gestures and atomic option saves with rollback.
 use super::*;
-use luciddesk_window::control_style;
+use luciddesk_ui::control_style;
 
 fn refresh_options(state: &PaneApp) {
     for view in &state.views {

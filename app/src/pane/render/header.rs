@@ -1,7 +1,7 @@
 //! Single titles, header buttons and disclosure controls.
 use super::{Frame, Glyphs, HEADER, Rect, Result, Run, canvas, formats::Formats, tabview};
 use crate::pane::{control_style, interface_flags, layout};
-use luciddesk_window::controls::motion::Highlights;
+use luciddesk_ui::controls::motion::Highlights;
 
 #[derive(Default)]
 pub(super) struct Header {

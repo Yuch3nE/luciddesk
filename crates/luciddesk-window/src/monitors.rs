@@ -83,7 +83,7 @@ impl PlacementScreen {
     }
 }
 
-pub(crate) fn centered_origin(work: RECT, anchor: RECT, width: i32, height: i32) -> (i32, i32) {
+pub fn centered_origin(work: RECT, anchor: RECT, width: i32, height: i32) -> (i32, i32) {
     fn axis(low: i32, high: i32, start: i32, end: i32, size: i32) -> i32 {
         let size = size.max(1);
         let centered = i64::from(start) + (i64::from(end) - i64::from(start) - i64::from(size)) / 2;

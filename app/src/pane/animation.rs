@@ -5,40 +5,12 @@ use std::{
 };
 
 pub const MENU_DURATION: Duration = Duration::from_millis(120);
-pub const HOVER_DURATION: Duration = Duration::from_millis(90);
 pub const TOGGLE_DURATION: Duration = Duration::from_millis(140);
 pub const FOLD_DURATION: Duration = Duration::from_millis(200);
-pub const SETTINGS_DURATION: Duration = luciddesk_window::controls::motion::WINDOW_FADE_DURATION;
+pub const SETTINGS_DURATION: Duration = luciddesk_ui::controls::motion::WINDOW_FADE_DURATION;
 pub const PANE_SHOW_DURATION: Duration = Duration::from_millis(160);
 
-/// Sample a monotone timing curve once at compile time. Uniform steps in the
-/// curve parameter keep samples close together near steep endpoints.
-pub(super) struct CubicBezier([(f32, f32); 129]);
-
-impl CubicBezier {
-    pub const fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
-        let mut points = [(0.0, 0.0); 129];
-        let mut i = 0;
-        while i < points.len() {
-            let t = i as f32 / (points.len() - 1) as f32;
-            let a = 3.0 * (1.0 - t) * (1.0 - t) * t;
-            let b = 3.0 * (1.0 - t) * t * t;
-            let c = t * t * t;
-            points[i] = (a * x1 + b * x2 + c, a * y1 + b * y2 + c);
-            i += 1;
-        }
-        Self(points)
-    }
-
-    pub fn sample(&self, x: f32) -> f32 {
-        if x.is_nan() || x <= 0.0 { return 0.0; }
-        if x >= 1.0 { return 1.0; }
-        let i = self.0.partition_point(|&(px, _)| px < x);
-        let (x0, y0) = self.0[i - 1];
-        let (x1, y1) = self.0[i];
-        y0 + (y1 - y0) * ((x - x0) / (x1 - x0))
-    }
-}
+pub(super) use luciddesk_ui::controls::motion::CubicBezier;
 
 /// Physical pixel rows shared by the flyout's composition clip, paint and pointer input.
 pub(super) fn split_open_band(

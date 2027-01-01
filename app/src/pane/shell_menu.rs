@@ -1,6 +1,6 @@
 //! Common right-click routing for panes and search results. Non-default Shell
 //! handlers live in the menu host. The pane owns the Windows 11 flyout.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::interface_flags::COMPACT_MENU;
 use super::menu::{ActionBar, ActionButton, Anchor, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};

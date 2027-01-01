@@ -687,7 +687,7 @@ fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
 fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
     use crate::pane::tabs;
     use luciddesk_core::{AccentColor, Backdrop, PanelId, PanelText, TextShadow};
-    use luciddesk_window::control_style::{Palette, accent_color, set_accent_color};
+    use luciddesk_ui::control_style::{Palette, accent_color, set_accent_color};
 
     struct Restore(AccentColor);
     impl Drop for Restore {
@@ -2814,7 +2814,7 @@ fn assert_field_outline(pixels: &[u8], width: u32, bounds: luciddesk_core::RectD
         let at = (y * width as usize + x) * 4;
         &pixels[at..at + 4]
     };
-    let [red, green, blue] = luciddesk_window::control_style::Palette::unpack_rgb(rgb);
+    let [red, green, blue] = luciddesk_ui::control_style::Palette::unpack_rgb(rgb);
     let expected = [blue, green, red, 1.0].map(|v| (v * 255.0).round() as u8);
     for (px, py) in [(x, top), (x, bottom), (left, y), (right, y)] {
         let actual = pixel(px, py);
@@ -2866,7 +2866,7 @@ fn title_editor_uses_settings_outline_and_clears_folder_buttons() {
         let bounds = model.title_edit_bounds(420.0, None);
         let mid_x = (bounds.x + bounds.width * 0.5) as usize;
         let bottom = (bounds.y + bounds.height - 1.0) as usize;
-        let palette = luciddesk_window::control_style::Palette::for_theme(dark);
+        let palette = luciddesk_ui::control_style::Palette::for_theme(dark);
         for scale in [1.0_f32, 1.25, 1.5, 2.0] {
             let w = (420.0 * scale) as u32;
             let h = (120.0 * scale) as u32;
@@ -2905,7 +2905,7 @@ fn title_editor_uses_settings_outline_and_clears_folder_buttons() {
     let name = luciddesk_core::RectDip::from_bounds(
         x + columns[0], y + 2.0, columns[1] - columns[0] - 8.0, super::super::layout::LIST_ROW - 4.0,
     );
-    let palette = luciddesk_window::control_style::Palette::for_theme(list_model.dark);
+    let palette = luciddesk_ui::control_style::Palette::for_theme(list_model.dark);
     assert_field_outline(&list_renaming, 420, name, 1.0, palette.accent);
 
     // Multi-tab editing draws input chrome strictly inside the targeted tab bounds.
@@ -2923,7 +2923,7 @@ fn title_editor_uses_settings_outline_and_clears_folder_buttons() {
     let tabs_editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
     assert_ne!(tabs_idle, tabs_editing);
     let bounds = model.title_edit_bounds(420.0, Some(luciddesk_core::PanelId::new(2)));
-    let palette = luciddesk_window::control_style::Palette::for_theme(model.dark);
+    let palette = luciddesk_ui::control_style::Palette::for_theme(model.dark);
     assert_field_outline(&tabs_editing, 420, bounds, 1.0, palette.accent);
 }
 

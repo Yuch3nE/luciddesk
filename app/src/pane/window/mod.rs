@@ -10,7 +10,7 @@ use super::{
     render::{Paint, Redraw, Renderer},
 };
 use luciddesk_core::RectDip;
-use luciddesk_window::controls::motion::animations_enabled;
+use luciddesk_ui::controls::motion::animations_enabled;
 use std::{cell::RefCell, rc::Rc};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -82,31 +82,6 @@ pub(super) fn post_material_preview(panes: Vec<WindowToken>) {
 }
 
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
-
-/// Native EDIT popups have their own surface above the composition canvas.
-/// Return whether the text area needs reformatting after a resize.
-pub(super) fn position_editor(
-    owner: HWND,
-    edit: HWND,
-    mut origin: POINT,
-    width: i32,
-    height: i32,
-    flags: SET_WINDOW_POS_FLAGS,
-) -> bool {
-    unsafe {
-        if ClientToScreen(owner, &raw mut origin) == 0 {
-            return false;
-        }
-        let mut before = RECT::default();
-        GetWindowRect(edit, &raw mut before);
-        let resized = before.right - before.left != width || before.bottom - before.top != height;
-        if !resized && before.left == origin.x && before.top == origin.y {
-            return false;
-        }
-        SetWindowPos(edit, HWND_TOP, origin.x, origin.y, width, height, SWP_NOACTIVATE | flags) != 0
-            && resized
-    }
-}
 
 const RESET_HOVER: usize = 1;
 const MANUAL_COLLAPSE: usize = 2;
@@ -518,9 +493,7 @@ where
                 || (message == WM_KEYDOWN && wparam == 0x1b))
             {
                 tab_press = None;
-                unsafe {
-                    if windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd { ReleaseCapture(); }
-                }
+                luciddesk_ui::input::release_capture(hwnd);
                 if message == WM_KEYDOWN { return Some(0); }
             }
             if message == TAB_CHANGED { folder_viewport.set(None); }
@@ -654,11 +627,7 @@ where
                         pane_moved = false;
                         event(Event::FinishPaneMove(false));
                     }
-                    unsafe {
-                        if windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd {
-                            ReleaseCapture();
-                        }
-                    }
+                    luciddesk_ui::input::release_capture(hwnd);
                 }
                 invalidate(hwnd);
                 if !minimizing {
@@ -701,14 +670,7 @@ where
                     event(Event::AutoHideCollapsed(collapse));
                 }
                 if restore != super::auto_hide::Restore::Off && message == WM_NCMOUSEMOVE {
-                    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-                    let mut track = TRACKMOUSEEVENT {
-                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE | TME_NONCLIENT,
-                        hwndTrack: hwnd,
-                        dwHoverTime: 0,
-                    };
-                    unsafe { TrackMouseEvent(&raw mut track); }
+                    luciddesk_ui::input::track_non_client_leave(hwnd);
                 }
             }
             match message {
@@ -721,7 +683,7 @@ where
                     scrollbar_drag = None;
                     // The native window and its transient fold are shared by all tabs.
                     unsafe {
-                        if windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd { ReleaseCapture(); }
+                        luciddesk_ui::input::release_capture(hwnd);
                         PostMessageW(hwnd, SYNC_POINTER, 0, 0);
                     }
                     invalidate(hwnd);

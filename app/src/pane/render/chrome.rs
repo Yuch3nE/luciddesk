@@ -3,13 +3,14 @@
 use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect};
 use crate::pane::{
     GroupModel,
-    canvas::{control_surface, inside_edge, snap_rect},
+    canvas::{inside_edge, snap_rect},
     interface_flags, layout,
     scrollbar::Bar,
     theme::{self, PanelContrast},
 };
 
-use luciddesk_window::control_style::{Palette, RADIUS};
+use luciddesk_ui::control_style::{Palette, RADIUS};
+use luciddesk_ui::controls::Tone;
 
 pub(super) const BRUSH_COUNT: usize = 15;
 
@@ -246,7 +247,8 @@ impl Frame<'_, '_> {
         let radius = RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
         let palette = self.control_palette();
         let glass = self.model.show_background && self.model.native_material;
-        let fill = self.target.cached_solid_brush(control_surface(&palette, glass))?;
+        let [r, g, b, a] = Tone::Surface.rgba(&palette, glass);
+        let fill = self.target.cached_solid_brush(ColorF::new(r, g, b, a))?;
         self.target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*fill);
         let [r, g, b] = Palette::unpack_rgb(if invalid { palette.danger } else { palette.accent });
         let edge = self.target.cached_solid_brush(ColorF::new(r, g, b, 1.0))?;

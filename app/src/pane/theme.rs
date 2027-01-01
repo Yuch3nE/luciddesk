@@ -6,7 +6,7 @@
 )]
 
 use luciddesk_core::PanelTheme;
-use luciddesk_window::control_style::relative_luminance_f32 as luminance;
+use luciddesk_ui::control_style::relative_luminance_f32 as luminance;
 pub(super) mod readability;
 
 /// Local surfaces only: never fill the pane body with these colors.
@@ -15,7 +15,7 @@ pub(super) struct MaterialChrome {
     pub tab_hover: windows_canvas::ColorF,
     pub tab_inactive: windows_canvas::ColorF,
     pub tab_incoming: windows_canvas::ColorF,
-    pub tab_border: luciddesk_window::control_style::ElevationGradient,
+    pub tab_border: luciddesk_ui::control_style::ElevationGradient,
     pub card: windows_canvas::ColorF,
     pub card_border: windows_canvas::ColorF,
 }
@@ -130,7 +130,7 @@ pub(super) fn item_selection(
             }
             Backdrop::Solid { color, opacity } => {
                 let op = opacity.clamp(0.0, 1.0);
-                let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+                let luma = luminance(luciddesk_ui::control_style::Palette::unpack_rgb(color));
                 let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
                 let mid_boost = 1.0 + 0.30 * mid * op;
                 let low_boost = 1.0 + 0.14 * (1.0 - (op / 0.5).min(1.0));
@@ -247,7 +247,7 @@ pub(super) fn search_selection(
         }
         Backdrop::Solid { color, opacity } => {
             let op = opacity.clamp(0.0, 1.0);
-            let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+            let luma = luminance(luciddesk_ui::control_style::Palette::unpack_rgb(color));
             let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
             let mid_boost = 1.0 + 0.30 * mid * op;
             let low = 1.0 - (op / 0.5).min(1.0);
@@ -292,7 +292,7 @@ pub(super) fn search_selection(
 
 pub(super) fn tab_surface_dark(backdrop: luciddesk_core::Backdrop, dark: bool) -> bool {
     if let luciddesk_core::Backdrop::Solid { color, .. } = backdrop {
-        luminance(luciddesk_window::control_style::Palette::unpack_rgb(color)) < 0.179
+        luminance(luciddesk_ui::control_style::Palette::unpack_rgb(color)) < 0.179
     } else {
         dark
     }
@@ -306,7 +306,7 @@ pub(super) fn effective_tab_dark(
     match backdrop {
         luciddesk_core::Backdrop::MicaAlt => dark,
         luciddesk_core::Backdrop::Solid { color, opacity } if opacity >= 0.70 => {
-            luminance(luciddesk_window::control_style::Palette::unpack_rgb(color)) < 0.179
+            luminance(luciddesk_ui::control_style::Palette::unpack_rgb(color)) < 0.179
         }
         _ => light_text,
     }
@@ -330,7 +330,7 @@ fn material_chrome_with_tab_polarity(
     tab_dark: bool,
 ) -> MaterialChrome {
     use luciddesk_core::Backdrop;
-    use luciddesk_window::control_style::ElevationGradient;
+    use luciddesk_ui::control_style::ElevationGradient;
     use windows_canvas::ColorF;
     let strength = f32::from(backdrop.strength().unwrap_or(50)) / 100.0;
     // Retain a modest local surface at minimum strength for text and selection;
@@ -455,7 +455,7 @@ fn material_chrome_with_tab_polarity(
         }
         Backdrop::Solid { color, opacity } => {
             let op = opacity.clamp(0.0, 1.0);
-            let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+            let luma = luminance(luciddesk_ui::control_style::Palette::unpack_rgb(color));
             // Mid-tone solid colors sit closer to both white and black; lift the
             // overlay alpha slightly so the active pill keeps clear separation.
             let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
@@ -562,7 +562,7 @@ fn stroke_opacity(backdrop: luciddesk_core::Backdrop) -> f32 {
 pub(super) fn panel_border_gradient(
     light_text: bool,
     backdrop: luciddesk_core::Backdrop,
-) -> luciddesk_window::control_style::ElevationGradient {
+) -> luciddesk_ui::control_style::ElevationGradient {
     // Liquid Glass renders its own razor-sharp 1px specular edge rim; keep the
     // D2D fallback hairline whisper-light so it never doubles up on the crest.
     let glass_scale = if backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
@@ -577,7 +577,7 @@ pub(super) fn panel_border_gradient(
         (0.0, 0.13, 0.15, 0.18)
     };
     let stroke = |alpha: f32| [ink, ink, ink, alpha * opacity];
-    luciddesk_window::control_style::ElevationGradient {
+    luciddesk_ui::control_style::ElevationGradient {
         top: stroke(top),
         mid: stroke(mid),
         bottom: stroke(bottom),
@@ -588,7 +588,7 @@ pub(super) fn panel_border_gradient(
 pub(super) fn settings_border_gradient(
     dark: bool,
     backdrop: luciddesk_core::Backdrop,
-) -> luciddesk_window::control_style::ElevationGradient {
+) -> luciddesk_ui::control_style::ElevationGradient {
     // Floating Liquid Glass draws its own 1px crystal rim in glass.rs;
     // keep the D2D fallback stroke whisper-light to avoid double borders.
     let glass_scale = if backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
@@ -596,7 +596,7 @@ pub(super) fn settings_border_gradient(
     } else {
         1.0
     };
-    luciddesk_window::control_style::panel_border_gradient(
+    luciddesk_ui::control_style::panel_border_gradient(
         dark,
         stroke_opacity(backdrop) * glass_scale,
     )
@@ -724,8 +724,8 @@ impl PanelContrast {
     pub(super) fn control_palette(
         &self,
         surface: Option<luciddesk_core::Backdrop>,
-    ) -> luciddesk_window::control_style::Palette {
-        use luciddesk_window::control_style::{Palette, mix_rgb};
+    ) -> luciddesk_ui::control_style::Palette {
+        use luciddesk_ui::control_style::{Palette, mix_rgb};
         let palette = Palette::for_theme(self.light_text);
         if let Some(luciddesk_core::Backdrop::Solid { color, opacity }) = surface
             && opacity >= 1.0
@@ -747,7 +747,7 @@ pub(super) struct ProtectionScrim {
     enabled: bool,
     sample: Option<super::acrylic::refraction::Sample>,
     backing: readability::Backing,
-    motion: Option<luciddesk_window::controls::motion::ScalarMotion>,
+    motion: Option<luciddesk_ui::controls::motion::ScalarMotion>,
 }
 
 impl ProtectionScrim {
@@ -799,7 +799,7 @@ impl ProtectionScrim {
         sample: Option<&super::acrylic::refraction::Sample>,
         animate: Option<std::time::Instant>,
     ) -> bool {
-        use luciddesk_window::controls::motion::ScalarMotion;
+        use luciddesk_ui::controls::motion::ScalarMotion;
         const FADE: std::time::Duration = std::time::Duration::from_millis(220);
         let was_enabled = self.enabled;
         let old = self.target();
@@ -862,7 +862,7 @@ pub(super) fn text_polarity(
     use luciddesk_core::{Backdrop, PanelText};
     use readability::ratios;
     let nominal = if native && let Backdrop::Solid { color, .. } = backdrop.base() {
-        let (white, black) = ratios(luciddesk_window::control_style::relative_luminance(color));
+        let (white, black) = ratios(luciddesk_ui::control_style::relative_luminance(color));
         white > black
     } else {
         dark
@@ -923,10 +923,10 @@ pub(super) fn handle_system_message(
     match message {
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_FONTCHANGE => {
             if message == WM_SETTINGCHANGE {
-                luciddesk_window::controls::motion::refresh_animations_enabled();
+                luciddesk_ui::controls::motion::refresh_animations_enabled();
             }
             if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
-                luciddesk_window::control_style::refresh_system_accent();
+                luciddesk_ui::control_style::refresh_system_accent();
                 luciddesk_shell::refresh_process_dark_mode();
             }
             refresh_theme();
@@ -947,13 +947,13 @@ thread_local! {
 
 pub(super) fn set_message_appearance(theme: PanelTheme, backdrop: luciddesk_core::Backdrop) {
     MESSAGE_THEME.set(theme);
-    luciddesk_window::set_message_theme(fixed_dark(theme));
-    luciddesk_window::set_message_backdrop(backdrop.kind());
+    luciddesk_ui::dialogs::set_message_theme(fixed_dark(theme));
+    luciddesk_ui::dialogs::set_message_backdrop(backdrop.kind());
 }
 
 pub(super) fn refresh_wallpaper_dialogs() {
     if MESSAGE_THEME.get() == PanelTheme::Wallpaper {
-        luciddesk_window::set_message_theme(fixed_dark(PanelTheme::Wallpaper));
+        luciddesk_ui::dialogs::set_message_theme(fixed_dark(PanelTheme::Wallpaper));
     }
 }
 
@@ -1341,7 +1341,7 @@ mod tests {
     #[test]
     fn panel_palette_adapts_only_for_opaque_solid_surfaces() {
         use luciddesk_core::Backdrop;
-        use luciddesk_window::control_style::{Palette, contrast_ratio};
+        use luciddesk_ui::control_style::{Palette, contrast_ratio};
         let solid = |color, opacity| Some(Backdrop::Solid { color, opacity });
         for light_text in [true, false] {
             let contrast = PanelContrast { light_text, scrim: 0.0 };

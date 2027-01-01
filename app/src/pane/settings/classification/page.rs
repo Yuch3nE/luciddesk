@@ -1,11 +1,11 @@
 //! In-place rule management, drag reordering, and inline rule editing for Settings → Auto-classification.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::*;
 use crate::pane::window::common::{self, invalidate as redraw};
 use host::{RuleDeleteRequest, RuleDrag, RuleReorderMotion, RULE_DELETE_RESULT, RULE_DRAG_TIMER};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::POINT;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, SetCapture, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SendMessageW, SetTimer, EN_CHANGE, WM_COMMAND, WM_LBUTTONDOWN, WM_LBUTTONUP};
 
 pub(in crate::pane::settings) const DELETE_RESULT_MSG: u32 = RULE_DELETE_RESULT;
@@ -313,10 +313,8 @@ impl PageController {
         self.rule_motion = RuleReorderMotion::default();
         unsafe {
             KillTimer(hwnd, DRAG_TIMER_ID);
-            if GetCapture() == hwnd {
-                ReleaseCapture();
-            }
         }
+        input::release_capture(hwnd);
         Some(drag)
     }
 

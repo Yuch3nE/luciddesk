@@ -1,0 +1,19 @@
+[package]
+name = "luciddesk-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+luciddesk-core.workspace = true
+luciddesk-diagnostics.workspace = true
+luciddesk-window.workspace = true
+windows.workspace = true
+windows-numerics.workspace = true
+windows-registry.workspace = true
+windows-sys.workspace = true
+windows-text.workspace = true
+
+[lints]
+workspace = true

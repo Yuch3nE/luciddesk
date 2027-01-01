@@ -1,6 +1,6 @@
 use super::{Controller, Route, Source, http};
 use crate::i18n;
-use luciddesk_window::{
+use luciddesk_ui::dialogs::{
     ProgressDialogEvent as Event, ProgressDialogNote as Note, ProgressDialogState, ProgressNoteTone,
     ProgressStatusTone, show_progress_dialog,
 };
@@ -31,8 +31,8 @@ fn current_notes(chinese_source: bool) -> (String, Vec<Note>) {
 
 pub(crate) fn show_current_notes(owner: isize, backdrop: luciddesk_core::BackdropKind) -> bool {
     let (subtitle, notes) = current_notes(matches!(i18n::language(), "zh-CN" | "zh-TW"));
-    crate::pane::with_interface_font(luciddesk_window::set_message_font);
-    luciddesk_window::show_release_notes(
+    crate::pane::with_interface_font(luciddesk_ui::dialogs::set_message_font);
+    luciddesk_ui::dialogs::show_release_notes(
         owner, i18n::text("update-current-notes"), &subtitle, backdrop, notes.into(), i18n::text("ui-close"),
     )
 }
@@ -127,7 +127,7 @@ pub(crate) fn show(
             action,
         )
     };
-    crate::pane::with_interface_font(luciddesk_window::set_message_font);
+    crate::pane::with_interface_font(luciddesk_ui::dialogs::set_message_font);
     let (initial, mut action) = view(&controller.borrow(), &notes.text, false);
     let shown = show_progress_dialog(owner, &title, &subtitle, backdrop, initial, |event| {
         notes.poll();

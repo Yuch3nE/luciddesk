@@ -4,7 +4,7 @@ use super::shader::{Params, Pipeline};
 use super::wallpaper::Region;
 use super::super::tone::MaterialTone;
 use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios};
-use luciddesk_window::control_style::relative_luminance_f32 as luminance;
+use luciddesk_ui::control_style::relative_luminance_f32 as luminance;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -1169,7 +1169,7 @@ mod tests {
 
     #[test]
     fn uniform_backgrounds_choose_the_higher_contrast_ink_in_both_modes() {
-        use luciddesk_window::control_style::contrast_ratio;
+        use luciddesk_ui::control_style::contrast_ratio;
         let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
         let area = [0., 0., 32., 16.];
         for gray in 0..=255u8 {

@@ -28,7 +28,7 @@ fn handle(h: HANDLE) -> io::Result<OwnedHandle> {
     }
 }
 pub fn message(text: &str, flags: u32) -> i32 {
-    use luciddesk_window::{MessageKind, confirm_message, show_message};
+    use luciddesk_ui::dialogs::{MessageKind, confirm_message, show_message};
     let kind = if flags & MB_ICONERROR != 0 { MessageKind::Error } else { MessageKind::Information };
     if flags & MB_OKCANCEL != 0 {
         if confirm_message(0, "LucidDesk", text, kind) { IDOK } else { IDCANCEL }

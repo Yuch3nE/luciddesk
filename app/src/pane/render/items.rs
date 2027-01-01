@@ -1,5 +1,5 @@
 //! Visible item feedback, rows, grid labels, empty-state and scrollbars.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::{
     Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, list::List,
     viewport::Viewport,
@@ -7,7 +7,7 @@ use super::{
 use crate::pane::canvas::{inside_edge, snap_rect};
 use crate::pane::{Item, label, layout, scrollbar::Bar, shell_menu};
 use hashlink::LinkedHashMap;
-use luciddesk_window::controls::motion::{Highlight, Highlights};
+use luciddesk_ui::controls::motion::{Highlight, Highlights};
 
 #[derive(Default)]
 pub(super) struct Items {

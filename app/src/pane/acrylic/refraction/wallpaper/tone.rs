@@ -1,6 +1,6 @@
 //! Application theme from the visible Windows wallpaper, independent of panel tint and ink.
 use super::{DWPOS_TILE, Monitor, RECT};
-use luciddesk_window::control_style::{relative_luminance, relative_luminance_f32};
+use luciddesk_ui::control_style::{relative_luminance, relative_luminance_f32};
 use windows::core::Result;
 
 pub(super) const SIDE: u32 = 128;

@@ -12,10 +12,8 @@ use crate::pane::{
     theme,
     window::{WindowShape, common},
 };
-use luciddesk_window::{
-    composition::FirstFrame,
-    controls::motion::{PointerMotion, ScalarMotion},
-};
+use luciddesk_ui::controls::motion::{PointerMotion, ScalarMotion};
+use luciddesk_window::composition::FirstFrame;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -328,7 +326,7 @@ impl Window {
             let (next, running) = self.visual.fade.retarget(
                 1.0,
                 now,
-                luciddesk_window::controls::motion::animations_enabled(),
+                luciddesk_ui::controls::motion::animations_enabled(),
                 crate::pane::animation::MENU_DURATION,
             );
             self.visual.opacity = next;

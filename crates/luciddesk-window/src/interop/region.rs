@@ -22,7 +22,7 @@ pub fn clear(hwnd: HWND) -> bool {
 
 /// Keep partially covered pixels outside the main HWND when the corner
 /// surfaces can blend them with the desktop.
-pub(crate) fn apply_rounded_region(
+pub fn apply_rounded_region(
     hwnd: HWND,
     width: i32,
     height: i32,
@@ -75,7 +75,7 @@ fn rounded_region(width: i32, height: i32, radius: f32, antialias: bool) -> Opti
     }
 }
 
-pub(crate) fn rounded_sdf(px: f32, py: f32, frame: RECT, radius: f32) -> f32 {
+pub fn rounded_sdf(px: f32, py: f32, frame: RECT, radius: f32) -> f32 {
     let w = (frame.right - frame.left) as f32;
     let h = (frame.bottom - frame.top) as f32;
     let cx = frame.left as f32 + w * 0.5;

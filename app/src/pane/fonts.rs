@@ -1,5 +1,5 @@
 //! DirectWrite font selection for the active interface language.
-use luciddesk_window::control_style as style;
+use luciddesk_ui::control_style as style;
 use std::sync::RwLock;
 mod catalog;
 use catalog::enumerate_candidates;
@@ -8,13 +8,13 @@ static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 pub(super) fn revision() -> u64 { REVISION.load(std::sync::atomic::Ordering::Relaxed) }
 static FAMILY: RwLock<String> = RwLock::new(String::new());
 
-pub(super) use luciddesk_window::icon_font::system_family as icon_family;
+pub(super) use luciddesk_ui::icon_font::system_family as icon_family;
 pub(super) fn icon_format(size: f32) -> windows::core::Result<windows::canvas::TextFormat> {
     icon_format_and_family(size).map(|(format, _)| format)
 }
 
 pub(super) fn icon_format_and_family(size: f32) -> windows::core::Result<(windows::canvas::TextFormat, &'static str)> {
-    match luciddesk_window::icon_font::native_format(size) {
+    match luciddesk_ui::icon_font::native_format(size) {
         Some(format) => Ok((format.into(), style::ICON_FONT_FAMILY)),
         None => {
             let family = icon_family();
@@ -27,7 +27,7 @@ pub(super) fn drag_handle_layout(
     size: f32,
 ) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextLayout> {
     std::panic::catch_unwind(|| {
-        let format = luciddesk_window::icon_font::embedded_format(size)?;
+        let format = luciddesk_ui::icon_font::embedded_format(size)?;
         let extent = style::HEIGHT;
         windows_text::TextLayout::new(style::DRAG_HANDLE_ICON, &format, extent, extent)
             .to_interface()
@@ -40,7 +40,7 @@ pub(super) fn drag_handle_layout(
 /// Prefers Windows 11's native WinUI 3 UI font (`Segoe UI Variable Text`), falling back to `Segoe UI`.
 pub(super) fn win11_menu_family() -> &'static str {
     static WIN11_FONT: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
-        if luciddesk_window::icon_font::system_font("Segoe UI Variable Text").is_some() {
+        if luciddesk_ui::icon_font::system_font("Segoe UI Variable Text").is_some() {
             "Segoe UI Variable Text"
         } else {
             "Segoe UI"

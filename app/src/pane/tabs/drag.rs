@@ -2,7 +2,8 @@
 use super::*;
 use crate::pane::{assets::Pixels, drag_drop::image::DragImage};
 use luciddesk_core::PointDip;
-use luciddesk_window::{PlacementScreen, control_style::Palette};
+use luciddesk_ui::control_style::Palette;
+use luciddesk_window::PlacementScreen;
 use windows_sys::Win32::Foundation::HWND;
 
 mod floating;

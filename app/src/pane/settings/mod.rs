@@ -10,11 +10,11 @@ use windows_canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
 use super::search::everything_settings;
 use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};
-use luciddesk_window::{
-    composition::windows_before_11,
+use luciddesk_ui::{
     control_style::accent_color,
     controls::{NavigationItem, motion::animations_enabled},
 };
+use luciddesk_window::composition::windows_before_11;
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows_sys::Win32::{
     Graphics::Gdi::*,
@@ -133,12 +133,8 @@ enum Action {
 
 impl Action {
     fn slider_step(&self, key: u16) -> Option<Self> {
-        let step = |value: f32, (min, max): (f32, f32), increment: f32| match key {
-            VK_LEFT => Some((value - increment).max(min)),
-            VK_RIGHT => Some((value + increment).min(max)),
-            VK_HOME => Some(min),
-            VK_END => Some(max),
-            _ => None,
+        let step = |value, range, increment| {
+            luciddesk_ui::controls::SliderControl::key_step(key, value, range, increment)
         };
         Some(match *self {
             Self::Channel(channel, v) => Self::Channel(channel, step(f32::from(v), (0.0, 255.0), 1.0)? as u8),
@@ -154,7 +150,8 @@ impl Action {
 }
 
 mod interaction;
-use interaction::{ScrollState, ScrollDrag, GestureEnd};
+use interaction::ScrollState;
+use luciddesk_ui::input::{self, GestureEnd, ScrollDrag};
 mod window_host;
 use window_host::{WindowHost, SettingsFrame};
 mod lifecycle;
@@ -204,11 +201,11 @@ struct Scene {
     scroll_labels: Vec<ScrollLabel>,
     cards: Vec<Rect>,
     segment_tracks: Vec<SegmentTrack>,
-    status_pills: Vec<(Rect, luciddesk_window::controls::BadgeTone)>,
+    status_pills: Vec<(Rect, luciddesk_ui::controls::BadgeTone)>,
     hero_banner: Option<Rect>,
     brand_art_width: f32,
     update_available: bool,
-    icon_badges: Vec<(Rect, &'static str, luciddesk_window::controls::BadgeTone)>,
+    icon_badges: Vec<(Rect, &'static str, luciddesk_ui::controls::BadgeTone)>,
     meta_pills: Vec<(Rect, bool)>,
     specimen_boxes: Vec<Rect>,
     section_headers: Vec<SectionHeader>,

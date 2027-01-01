@@ -236,7 +236,7 @@ fn immersive_win11_uses_panel_ink_for_actions_rows_and_svg_and_draws_protection(
 #[test]
 fn standard_menus_ignore_panel_strength_and_remain_readable_over_extreme_backgrounds() {
     use crate::pane::acrylic::{glass_menu_veil, material_colors};
-    use luciddesk_window::control_style::{Palette, relative_luminance, relative_luminance_f32};
+    use luciddesk_ui::control_style::{Palette, relative_luminance, relative_luminance_f32};
 
     for dark in [false, true] {
         let palette = Palette::defaults(dark);
@@ -418,7 +418,7 @@ fn solid_panel_menu_uses_theme_colors_even_when_the_panel_is_the_opposite_color(
             let policy = panel_material(solid, TextShadow::Auto);
             let fill = policy.resolve(dark);
             assert_eq!(fill, Backdrop::Solid {
-                color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+                color: luciddesk_ui::control_style::Palette::for_theme(dark).flyout,
                 opacity: 0.96,
             });
             surface.theme(hwnd, dark);

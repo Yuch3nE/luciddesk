@@ -1,7 +1,7 @@
 //! Native font search editor lifetime and font filtering.
 use super::*;
 
-use crate::pane::native_editor::{self, EditFont as SearchFont};
+use luciddesk_ui::native_edit::{self, EditFont as SearchFont};
 pub(super) type SearchFontOwner = Rc<RefCell<Option<SearchFont>>>;
 
 pub(super) fn attach_search_lifetime(
@@ -26,29 +26,6 @@ pub(super) fn attach_search_lifetime(
     true
 }
 
-pub(super) fn create_font_search(
-    owner: windows_sys::Win32::Foundation::HWND,
-) -> windows_sys::Win32::Foundation::HWND {
-    // The settings backdrop is a composition surface. An owned popup keeps
-    // the native EDIT above that surface, as with the search panel's editor.
-    unsafe {
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_LAYERED,
-            windows_sys::w!("EDIT"),
-            windows_sys::w!(""),
-            WS_POPUP | ES_AUTOHSCROLL as u32,
-            0,
-            0,
-            1,
-            1,
-            owner,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null(),
-        )
-    }
-}
-
 pub(super) unsafe extern "system" fn font_search_colors(
     hwnd: windows_sys::Win32::Foundation::HWND,
     msg: u32,
@@ -64,8 +41,8 @@ pub(super) unsafe extern "system" fn font_search_colors(
             && !editor.is_null()
             && lp == editor as isize
         {
-            return native_editor::keyed_colors(editor, wp as HDC, false, |dark| {
-                luciddesk_window::control_style::colorref(components::Palette::for_theme(dark).ink)
+            return native_edit::keyed_colors(editor, wp as HDC, false, |dark| {
+                luciddesk_ui::control_style::colorref(components::Palette::for_theme(dark).ink)
             }) as isize;
         }
         DefSubclassProc(hwnd, msg, wp, lp)
@@ -209,7 +186,7 @@ impl Editor {
             let r = control.bounds;
             unsafe {
                 if self.hwnd.is_null() {
-                    self.hwnd = create_font_search(hwnd);
+                    self.hwnd = native_edit::create_search_popup(hwnd);
                     if self.hwnd.is_null() {
                         return false;
                     }
@@ -243,7 +220,7 @@ impl Editor {
                     *self.font.borrow_mut() = Some(font);
                     self.style = font_style;
                 }
-                if self.dark != Some(dark) && native_editor::set_key(self.hwnd, dark, None) {
+                if self.dark != Some(dark) && native_edit::set_key(self.hwnd, dark, None) {
                     self.dark = Some(dark);
                     InvalidateRect(self.hwnd, std::ptr::null(), 1);
                 }
@@ -252,7 +229,7 @@ impl Editor {
                     x: ((r.left + 40.0) * scale) as i32,
                     y: ((r.top + vertical_inset) * scale) as i32,
                 };
-                crate::pane::window::position_editor(
+                native_edit::position_popup(
                     hwnd, self.hwnd, origin,
                     ((r.right - r.left - 80.0) * scale) as i32,
                     ((r.bottom - r.top - vertical_inset * 2.0).max(16.0) * scale) as i32,

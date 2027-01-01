@@ -12,6 +12,7 @@ members = [
     "crates/luciddesk-shell",
     "crates/luciddesk-menu",
     "crates/luciddesk-storage",
+    "crates/luciddesk-ui",
     "crates/luciddesk-window",
     "crates/luciddesk-explorer",
     "crates/luciddesk-winapi",
@@ -36,11 +37,13 @@ luciddesk-menu = { path = "crates/luciddesk-menu" }
 luciddesk-core = { path = "crates/luciddesk-core" }
 luciddesk-shell = { path = "crates/luciddesk-shell" }
 luciddesk-storage = { path = "crates/luciddesk-storage" }
+luciddesk-ui = { path = "crates/luciddesk-ui" }
 luciddesk-window = { path = "crates/luciddesk-window" }
 luciddesk-explorer = { path = "crates/luciddesk-explorer" }
 # Panel IDs use u64; preserve checked INTEGER conversions with fallible_uint.
 rusqlite = { version = "0.44.0", features = ["bundled", "backup", "fallible_uint"] }
 windows-window = "0.101.0"
+windows-text = "=0.102.0"
 windows-numerics = "=0.101.0"
 windows-registry = "=0.101.0"
 windows-version = "=0.101.0"

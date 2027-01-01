@@ -1,6 +1,6 @@
 //! Window visibility checks and opacity transitions shared by pane hosts.
 use super::{animation::PANE_SHOW_DURATION, composition::Surface};
-use luciddesk_window::controls::motion::{ScalarMotion, animations_enabled};
+use luciddesk_ui::controls::motion::{ScalarMotion, animations_enabled};
 use std::time::Instant;
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 

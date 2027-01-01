@@ -347,7 +347,7 @@ fn tabular_figures_equalize_digit_widths() {
 
 #[test]
 fn reused_elevation_gradient_renders_each_border_with_its_own_bounds() {
-    use luciddesk_window::control_style::{ElevationKind, Palette};
+    use luciddesk_ui::control_style::{ElevationKind, Palette};
 
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();

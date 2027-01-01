@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
             if luciddesk_diagnostics::path().is_none() && let Ok(path) = database_path() {
                 init_logging(&path);
             }
-            error_report::show(0, "app.startup", i18n::text("error-startup-title"), error, luciddesk_window::MessageKind::Error);
+            error_report::show(0, "app.startup", i18n::text("error-startup-title"), error, luciddesk_ui::dialogs::MessageKind::Error);
         }
     })
 }

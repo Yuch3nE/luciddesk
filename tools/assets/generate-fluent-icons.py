@@ -13,7 +13,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
-ROOT = Path(__file__).resolve().parents[2] / "crates/luciddesk-window"
+ROOT = Path(__file__).resolve().parents[2] / "crates/luciddesk-ui"
 SOURCE = ROOT / "src/control_style/icons.rs"
 OUTPUT = ROOT / "assets/fluent-icons.ttf"
 

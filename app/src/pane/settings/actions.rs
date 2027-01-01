@@ -1,5 +1,5 @@
 //! Execute settings controls; local UI changes stay separate from app borrows.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::*;
 use crate::error_report::{error_in, open_failed, with_cause};
 use crate::updates::dialog::{self, ShowError};
@@ -118,7 +118,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::BackupStatus => {
             let message = backup_view.status.clone();
             if let Err(error) = window::try_defer_action(move || {
-                crate::error_report::show(hwnd as isize, "settings.backup", crate::i18n::text("ui-view-details"), &message.render(), luciddesk_window::MessageKind::Information);
+                crate::error_report::show(hwnd as isize, "settings.backup", crate::i18n::text("ui-view-details"), &message.render(), luciddesk_ui::dialogs::MessageKind::Information);
             }) {
                 setting_failure(hwnd, "settings.backup.status", "backup-request-not-scheduled", &error);
             }
@@ -394,17 +394,17 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     crate::i18n::text("startup-transfer-title"),
                     crate::i18n::text("startup-transfer-intro"),
                     &[
-                        luciddesk_window::ConfirmDetail {
+                        luciddesk_ui::dialogs::ConfirmDetail {
                             label: crate::i18n::text("startup-transfer-from"),
                             value: &from,
                         },
-                        luciddesk_window::ConfirmDetail {
+                        luciddesk_ui::dialogs::ConfirmDetail {
                             label: crate::i18n::text("startup-transfer-to"),
                             value: &to,
                         },
                     ],
                     crate::i18n::text("startup-transfer-note"),
-                    luciddesk_window::MessageKind::Information,
+                    luciddesk_ui::dialogs::MessageKind::Information,
                     crate::i18n::text("startup-transfer-action"),
                 ) && let Err(error) = confirmation.submit(transfer, || watch_startup(hwnd)) {
                     if unsafe { IsWindow(hwnd) != 0 } {

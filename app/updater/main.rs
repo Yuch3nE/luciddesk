@@ -87,7 +87,7 @@ fn main() {
         };
         let details = luciddesk_diagnostics::report_failure(luciddesk_diagnostics::Level::Error, "update.helper", &cause);
         if !handed_off {
-            luciddesk_window::show_message_with_details(0, "LucidDesk", &failed, luciddesk_window::MessageKind::Error, &details);
+            luciddesk_ui::dialogs::show_message_with_details(0, "LucidDesk", &failed, luciddesk_ui::dialogs::MessageKind::Error, &details);
         }
         std::process::exit(1);
     }
@@ -114,16 +114,16 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
             Appearance { confirm, cancel, copy, retry_copy: None, dark, failed: failed.clone(), backdrop: None, font: None }
         };
         *failed = appearance.failed;
-        luciddesk_window::set_message_labels(
+        luciddesk_ui::dialogs::set_message_labels(
             &appearance.confirm, &appearance.cancel, &appearance.copy,
             appearance.retry_copy.as_deref().unwrap_or(&appearance.copy),
         );
-        luciddesk_window::set_message_theme(Some(appearance.dark));
+        luciddesk_ui::dialogs::set_message_theme(Some(appearance.dark));
         if let Some(backdrop) = appearance.backdrop {
-            luciddesk_window::set_message_backdrop(backdrop);
+            luciddesk_ui::dialogs::set_message_backdrop(backdrop);
         }
         if let Some(font) = appearance.font.as_deref().filter(|font| !font.is_empty()) {
-            luciddesk_window::set_message_font(font);
+            luciddesk_ui::dialogs::set_message_font(font);
         }
     } else if !appearance.is_empty() {
         return Err("Unexpected updater arguments".into());

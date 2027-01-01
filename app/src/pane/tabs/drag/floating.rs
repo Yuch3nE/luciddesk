@@ -2,7 +2,7 @@
 //! focus, registers an OLE target, or participates in desktop persistence.
 use super::*;
 use crate::pane::{composition::Surface, render::Renderer};
-use luciddesk_window::controls::motion::animations_enabled;
+use luciddesk_ui::controls::motion::animations_enabled;
 use std::time::Duration;
 use windows_window::Window;
 

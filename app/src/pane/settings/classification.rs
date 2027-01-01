@@ -1,5 +1,5 @@
 //! In-place editing and persistence for the ordered classification rules.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::*;
 use super::super::animation::{Motion, SETTINGS_DURATION};
 use crate::i18n::text as t;
@@ -976,8 +976,8 @@ fn draw_footer(scene: &mut Scene, width: f32, height: f32, actions: &[(&str, Com
     let width = (width - 2.0 * SIDE_MARGIN).min(Tokens::MAX_WIDTH);
     scene.footer_height = Tokens::CONTROL_HEIGHT + 2.0 * Tokens::INSET;
     let top = height - TITLE_HEIGHT - scene.footer_height + Tokens::INSET;
-    let gap = luciddesk_window::control_style::BUTTON_GAP;
-    let padding = luciddesk_window::control_style::BUTTON_PADDING;
+    let gap = luciddesk_ui::control_style::BUTTON_GAP;
+    let padding = luciddesk_ui::control_style::BUTTON_PADDING;
     let is_left_action = |action: Command, primary: bool| {
         (action == Command::Run && !primary)
             || action == Command::TestRule

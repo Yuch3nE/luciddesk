@@ -301,13 +301,13 @@ fn full_path_tooltip_updates_and_releases_native_window() {
         .create()
         .unwrap();
     let owner = window.hwnd().cast();
-    let mut tip = Tooltip::new(owner).unwrap();
+    let mut tip = crate::pane::tooltip::create(owner).unwrap();
     tip.show(r"C:\项目\完整文件名.txt", row_tooltip_rect(owner, TOP + ROW_INSET));
     tip.hide();
     tip.show(r"D:\another.txt", row_tooltip_rect(owner, TOP + ROW_INSET + ROW));
     drop(tip);
     // A fresh tooltip can be registered again on the same owner.
-    assert!(Tooltip::new(owner).is_some());
+    assert!(crate::pane::tooltip::create(owner).is_some());
 }
 
 #[test]

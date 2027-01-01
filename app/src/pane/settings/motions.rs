@@ -1,22 +1,15 @@
 //! Connect scene controls to their animation state.
 use super::*;
-use crate::pane::animation::{CubicBezier, HOVER_DURATION, SETTINGS_DURATION};
-use luciddesk_window::controls::motion::{
-    ActivityMotion, PointerMotion, ScalarMotion, SelectionMotion, SliderMotion, SliderThumb,
+use crate::pane::animation::SETTINGS_DURATION;
+use luciddesk_ui::controls::motion::{
+    ActivityMotion, ControlAnimator, ControlMotion, ControlTargets, NavigationMotion, PointerMotion,
+    PointerState, ScalarMotion, SegmentMotion,
 };
 use std::time::{Duration, Instant};
 
-const PRESS_DURATION: Duration = Duration::from_millis(75);
-const SLIDE_DURATION: Duration = SETTINGS_DURATION;
 const PAGE_ENTER_DURATION: Duration = Duration::from_millis(135);
 const BRAND_ENTER: Duration = Duration::from_millis(400);
 const BRAND_HOVER: Duration = Duration::from_millis(320);
-const NAV_DURATION: Duration = Duration::from_millis(600);
-const NAV_MORPH: f32 = 1.0 / 3.0;
-static NAV_STRETCH: CubicBezier = CubicBezier::new(0.9, 0.1, 1.0, 0.2);
-static NAV_SETTLE: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
-const INDICATOR_HEIGHT: f32 = 16.0;
-
 // Window-local timer. Only arm on the transition to active, so frequent
 // pointer messages cannot continuously postpone a pending animation tick.
 #[derive(Default)]
@@ -186,16 +179,6 @@ impl ToggleMotions {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(super) struct ControlMotion {
-    pub hover: Option<f32>,
-    pub press: f32,
-    pub disclosure: Option<f32>,
-    pub check: Option<f32>,
-    pub selection: Option<f32>,
-    pub slider: Option<SliderThumb>,
-}
-
 #[derive(Default, Clone, Copy)]
 pub(super) struct BrandFrame {
     pub slide: [f32; 3],
@@ -260,151 +243,14 @@ pub(super) struct MotionInput {
 }
 
 #[derive(Default)]
-struct SlideTrack {
-    from: (f32, f32),
-    target: (f32, f32),
-    started: Option<Instant>,
-    initialized: bool,
-}
-
-impl SlideTrack {
-    fn sample(&self, now: Instant) -> ((f32, f32), f32, bool) {
-        let Some(started) = self.started else {
-            return (self.target, 1.0, false);
-        };
-        let elapsed = now.saturating_duration_since(started);
-        if elapsed >= SLIDE_DURATION {
-            return (self.target, 1.0, false);
-        }
-        let t = (elapsed.as_secs_f32() / SLIDE_DURATION.as_secs_f32()).clamp(0.0, 1.0);
-        let inv = 1.0 - t;
-        let eased = 1.0 - inv * inv * inv;
-        let value = (
-            self.from.0 + (self.target.0 - self.from.0) * eased,
-            self.from.1 + (self.target.1 - self.from.1) * eased,
-        );
-        (value, eased, true)
-    }
-
-    fn frame(&mut self, target: (f32, f32), now: Instant, animate: bool) -> ((f32, f32), f32, bool) {
-        if !self.initialized || !animate {
-            self.initialized = true;
-            self.from = target;
-            self.target = target;
-            self.started = None;
-            return (target, 1.0, false);
-        }
-        let (current, progress, playing) = self.sample(now);
-        if (self.target.0 - target.0).abs() > 0.25 || (self.target.1 - target.1).abs() > 0.25 {
-            self.from = current;
-            self.target = target;
-            self.started = Some(now);
-            (current, 0.0, true)
-        } else {
-            if !playing {
-                self.started = None;
-            }
-            (current, progress, playing)
-        }
-    }
-}
-
-/// Vertical geometry in content coordinates, independent of the scroll offset.
-#[derive(Clone, Copy)]
-struct NavShape {
-    pill: Rect,
-    tail: Option<(Rect, f32)>,
-}
-
-impl NavShape {
-    fn at(center: f32, height: f32) -> Self {
-        Self {
-            pill: Rect::from_xywh(0.0, center - height * 0.5, 0.0, height),
-            tail: None,
-        }
-    }
-
-    fn towards(self, center: f32, end: Rect, t: f32) -> Self {
-        let start = self.pill;
-        let span = Rect {
-            top: start.top.min(end.top),
-            bottom: start.bottom.max(end.bottom),
-            ..start
-        };
-        let blend = |a: Rect, b: Rect, amount: f32| Rect {
-            top: a.top + (b.top - a.top) * amount,
-            bottom: a.bottom + (b.bottom - a.bottom) * amount,
-            ..a
-        };
-        // A reversal can land inside the stretched pill. In that case start
-        // contracting at once instead of holding still for the stretch phase.
-        // Use the center so press feedback changing the height cannot switch phases.
-        if (start.top..=start.bottom).contains(&center) {
-            let ease = NAV_SETTLE.sample(t);
-            return Self {
-                pill: blend(start, end, ease),
-                tail: self.tail.map(|(rect, opacity)| (rect, opacity * (1.0 - ease))),
-            };
-        }
-        if t <= NAV_MORPH {
-            let p = t / NAV_MORPH;
-            Self {
-                pill: blend(start, span, NAV_STRETCH.sample(p)),
-                tail: self.tail.map(|(rect, opacity)| (rect, opacity * (1.0 - p))),
-            }
-        } else {
-            let p = (t - NAV_MORPH) / (1.0 - NAV_MORPH);
-            let ease = NAV_SETTLE.sample(p);
-            let pill = blend(span, end, ease);
-            let offset = ((start.top + start.bottom) * 0.5 - center) * p;
-            let tail = Rect { top: pill.top + offset, bottom: pill.bottom + offset, ..pill };
-            Self { pill, tail: Some((tail, 1.0 - ease)) }
-        }
-    }
-}
-
-#[derive(Default)]
-struct NavTrack {
-    target: Option<f32>,
-    transition: Option<(Instant, NavShape)>,
-}
-
-impl NavTrack {
-    fn frame(&mut self, target: f32, now: Instant, animate: bool, height: f32) -> (NavShape, bool) {
-        if !animate {
-            self.target = Some(target);
-            self.transition = None;
-            return (NavShape::at(target, height), false);
-        }
-        let previous = *self.target.get_or_insert(target);
-        let mut shape = NavShape::at(previous, height);
-        if let Some((started, origin)) = self.transition {
-            let elapsed = now.saturating_duration_since(started);
-            if elapsed < NAV_DURATION {
-                let t = elapsed.as_secs_f32() / NAV_DURATION.as_secs_f32();
-                shape = origin.towards(previous, shape.pill, t);
-            } else {
-                self.transition = None;
-            }
-        }
-        // Retarget from both visible edges and the fading tail, never just the midpoint.
-        if (previous - target).abs() > 0.25 {
-            self.target = Some(target);
-            self.transition = Some((now, shape));
-        }
-        (shape, self.transition.is_some())
-    }
-}
-
-#[derive(Default)]
 pub(super) struct InterfaceMotion {
     frame: MotionFrame,
     brand: Option<BrandMotion>,
     pub brand_pointer: Option<(f32, f32)>,
     activity: ActivityMotion,
     controls: HashMap<ControlSlot, ControlTrack>,
-    nav_indicator: NavTrack,
-    segment_tracks: HashMap<usize, (usize, SlideTrack)>,
+    nav_indicator: NavigationMotion,
+    segment_tracks: HashMap<usize, SegmentMotion>,
     page_signature: Option<(PageSlot, String)>,
     page_enter: Option<Instant>,
     grip: Option<(usize, PointerMotion)>,
@@ -428,12 +274,7 @@ struct ControlTrack {
     kind: std::mem::Discriminant<ControlKind>,
     action: controls::ControlId,
     label: String,
-    hover: PointerMotion,
-    press: Option<ScalarMotion>,
-    disclosure: Option<ScalarMotion>,
-    check: Option<ScalarMotion>,
-    selection: Option<SelectionMotion>,
-    slider: SliderMotion,
+    animation: ControlAnimator,
 }
 
 impl ControlTrack {
@@ -455,12 +296,7 @@ impl ControlTrack {
             kind: std::mem::discriminant(&control.kind),
             action: control.id(),
             label: Self::label(control).into(),
-            hover: PointerMotion::default(),
-            press: None,
-            disclosure: None,
-            check: None,
-            selection: None,
-            slider: SliderMotion::default(),
+            animation: ControlAnimator::default(),
         }
     }
 
@@ -468,25 +304,6 @@ impl ControlTrack {
         self.kind == std::mem::discriminant(&control.kind)
             && self.action == control.id()
             && self.label == Self::label(control)
-    }
-}
-
-fn track(
-    motion: &mut Option<ScalarMotion>,
-    to: f32,
-    initial: f32,
-    duration: Duration,
-    input: &MotionInput,
-    playing: &mut bool,
-) -> Option<f32> {
-    let (value, moving) = motion
-        .get_or_insert_with(|| ScalarMotion::settled(initial))
-        .retarget(to, input.now, input.enabled, duration);
-    if moving || (value - to).abs() > 0.0001 {
-        *playing = true;
-        Some(value)
-    } else {
-        None
     }
 }
 
@@ -565,6 +382,13 @@ impl InterfaceMotion {
                         | ControlKind::Tab(_)
                         | ControlKind::Navigation(_)
                         | ControlKind::Caption
+                        | ControlKind::Toggle
+                        | ControlKind::Slider(_)
+                        | ControlKind::Row
+                        | ControlKind::BackButton
+                        | ControlKind::FooterLink
+                        | ControlKind::ResetPill
+                        | ControlKind::ResourceTile(_)
                 );
             let disclosure = match control.kind {
                 ControlKind::Combo | ControlKind::IconButton(_)
@@ -585,18 +409,6 @@ impl InterfaceMotion {
             let slider = matches!(control.kind, ControlKind::Slider(_));
             let row = matches!(control.kind, ControlKind::Row);
             let selectable = navigation || row || matches!(control.kind, ControlKind::Segment);
-            let hoverable = hoverable
-                || (control.enabled
-                    && matches!(
-                        control.kind,
-                        ControlKind::Toggle
-                            | ControlKind::Slider(_)
-                            | ControlKind::Row
-                            | ControlKind::BackButton
-                            | ControlKind::FooterLink
-                            | ControlKind::ResetPill
-                            | ControlKind::ResourceTile(_)
-                    ));
             if !hoverable && disclosure.is_none() && !check && !selectable {
                 self.controls.remove(&slot);
                 continue;
@@ -608,76 +420,19 @@ impl InterfaceMotion {
             if !current.matches(control) {
                 *current = ControlTrack::new(control);
             }
-            let mut style = ControlMotion::default();
-            let (hover, transitioning) = current.hover.frame(
-                hoverable && input.hover == Some(index),
-                hoverable && input.pressed == Some(index),
-                input.now,
-                input.enabled && hoverable,
-            );
-            playing |= transitioning;
-            style.hover = (transitioning || hover > 0.0).then_some(hover);
-            let is_pressed = hoverable && input.pressed == Some(index);
-            let press_target = f32::from(u8::from(is_pressed));
-            if is_pressed || current.press.is_some() {
-                let (press_value, press_moving) = current
-                    .press
-                    .get_or_insert_with(|| ScalarMotion::settled(0.0))
-                    .retarget(press_target, input.now, input.enabled, PRESS_DURATION);
-                playing |= press_moving;
-                style.press = press_value;
-                if !press_moving && press_target == 0.0 {
-                    current.press = None;
-                }
-            }
-            if let Some(open) = disclosure {
-                let target = u8::from(open) as f32;
-                style.disclosure = track(
-                    &mut current.disclosure,
-                    target,
-                    target,
-                    SETTINGS_DURATION,
-                    &input,
-                    &mut playing,
-                );
-            }
-            if check {
-                let target = u8::from(control.selected) as f32;
-                style.check = track(
-                    &mut current.check,
-                    target,
-                    target,
-                    HOVER_DURATION,
-                    &input,
-                    &mut playing,
-                );
-            }
-            if selectable {
-                let selected = control.selected && control.enabled;
-                let (fraction, transitioning) = current
-                    .selection
-                    .get_or_insert_with(|| SelectionMotion::settled(selected))
-                    .frame(selected, input.now, input.enabled);
-                playing |= transitioning;
-                style.selection = transitioning.then_some(fraction);
-            }
-            if slider && control.enabled {
-                let (thumb, transitioning) = current.slider.frame(
-                    input.hover == Some(index),
-                    input.pressed == Some(index),
-                    input.now,
-                    input.enabled,
-                );
-                playing |= transitioning;
-                style.slider = Some(thumb);
-            }
-            if style.hover.is_some()
-                || style.press > 0.0
-                || style.disclosure.is_some()
-                || style.check.is_some()
-                || style.selection.is_some()
-                || style.slider.is_some()
-            {
+            let targets = ControlTargets {
+                pointer: hoverable.then_some(PointerState {
+                    hovered: input.hover == Some(index),
+                    pressed: input.pressed == Some(index),
+                }),
+                disclosure,
+                checked: check.then_some(control.selected),
+                selected: selectable.then_some(control.selected && control.enabled),
+                slider,
+            };
+            let (style, moving) = current.animation.frame(targets, input.now, input.enabled);
+            playing |= moving;
+            if let Some(style) = style {
                 self.frame.controls.insert(index, style);
             }
         }
@@ -696,21 +451,15 @@ impl InterfaceMotion {
             .enumerate()
             .find(|(_, control)| matches!(control.kind, ControlKind::Navigation(_)) && control.selected && control.enabled)
         {
-            let center_y = (selected_nav.bounds.top + selected_nav.bounds.bottom) * 0.5;
             let press = self.frame.controls.get(&selected_nav_index).map_or(0.0, |m| m.press);
-            let height = (INDICATOR_HEIGHT - 2.0 * press).max(12.0);
             let (shape, moving) = self.nav_indicator.frame(
-                center_y + scene.navigation_offset, input.now, input.enabled, height,
+                selected_nav.bounds, scene.navigation_offset, press, input.now, input.enabled,
             );
             playing |= moving;
-            let left = selected_nav.bounds.left + 3.0;
-            let place = |rect: Rect| {
-                Rect::from_xywh(left, rect.top - scene.navigation_offset, 3.0, rect.bottom - rect.top)
-            };
-            self.frame.nav_indicator = Some(place(shape.pill));
-            self.frame.nav_tail = shape.tail.map(|(rect, alpha)| (place(rect), alpha));
+            self.frame.nav_indicator = Some(shape.pill);
+            self.frame.nav_tail = shape.tail;
         } else {
-            self.nav_indicator = NavTrack::default();
+            self.nav_indicator = NavigationMotion::default();
         }
 
         // The rules overview and editor share a navigation item and page title.
@@ -768,27 +517,11 @@ impl InterfaceMotion {
         for (track_index, track) in scene.segment_tracks.iter().enumerate() {
             let members = &scene.controls[track.members.clone()];
             if let Some(selected) = members.iter().rfind(|control| control.selected && control.enabled) {
-                let count = members.len();
-                let bounds = selected.bounds;
-                let target = (bounds.left - track.bounds.left, bounds.right - bounds.left);
-                let entry = self
-                    .segment_tracks
-                    .entry(track_index)
-                    .or_insert_with(|| (count, SlideTrack::default()));
-                if entry.0 != count {
-                    *entry = (count, SlideTrack::default());
-                }
-                let ((offset_x, width), _, moving) = entry.1.frame(target, input.now, input.enabled);
-                playing |= moving;
-                self.frame.segment_pills.insert(
-                    track_index,
-                    Rect::from_xywh(
-                        track.bounds.left + offset_x,
-                        bounds.top,
-                        width,
-                        bounds.bottom - bounds.top,
-                    ),
+                let (pill, moving) = self.segment_tracks.entry(track_index).or_default().frame(
+                    track.bounds, selected.bounds, members.len(), input.now, input.enabled,
                 );
+                playing |= moving;
+                self.frame.segment_pills.insert(track_index, pill);
             }
         }
         self.segment_tracks.retain(|index, _| self.frame.segment_pills.contains_key(index));
@@ -827,21 +560,6 @@ impl InterfaceMotion {
         playing |= self.frame.activity.is_some() && input.enabled;
         (&self.frame, playing)
     }
-}
-
-pub(super) fn scrollbar_at(scene: &Scene, x: f32, y: f32) -> Option<usize> {
-    [
-        (scene.scrollbar(), scene.viewport),
-        (scene.navigation_scrollbar(), scene.navigation_viewport),
-    ]
-    .into_iter()
-    .position(|(bar, viewport)| {
-        bar.is_some()
-            && viewport.is_some_and(|viewport| {
-                contains(&viewport, x, y)
-                    && x >= viewport.right - luciddesk_window::controls::Scrollbar::GUTTER
-            })
-    })
 }
 
 #[cfg(test)]
@@ -970,7 +688,7 @@ mod tests {
         motion.frame(&scene, input(entered, true));
 
         scene.controls[2].label = "100%".into();
-        let midway = entered + HOVER_DURATION / 2;
+        let midway = entered + ControlAnimator::CHECK_DURATION / 2;
         let (frame, playing) = motion.frame(&scene, input(midway, true));
         assert!(playing);
         assert!(
@@ -1071,35 +789,6 @@ mod tests {
     }
 
     #[test]
-    fn nav_retarget_preserves_both_edges_and_tail_in_either_direction() {
-        let start = Instant::now();
-        for (from, to) in [(66.0, 370.0), (370.0, 66.0)] {
-            for ms in [100, 200, 300] {
-                let mut track = NavTrack::default();
-                let frame = |track: &mut NavTrack, target, now| {
-                    track.frame(target, now, true, INDICATOR_HEIGHT)
-                };
-                assert!(!frame(&mut track, from, start).1);
-                assert!(frame(&mut track, to, start).1);
-                let now = start + Duration::from_millis(ms);
-                let (before, _) = frame(&mut track, to, now);
-                assert!(before.pill.bottom - before.pill.top > INDICATOR_HEIGHT);
-                assert_eq!(before.tail.is_some(), ms > 200);
-                for target in [from, 180.0, to, from] {
-                    let (after, moving) = frame(&mut track, target, now);
-                    assert!(moving);
-                    assert_eq!((after.pill.top, after.pill.bottom), (before.pill.top, before.pill.bottom));
-                    let edges = |(r, alpha): (Rect, f32)| (r.top, r.bottom, alpha);
-                    assert_eq!(after.tail.map(edges), before.tail.map(edges));
-                }
-                let (done, moving) = frame(&mut track, from, now + NAV_DURATION);
-                assert!(!moving && done.tail.is_none());
-                assert_eq!((done.pill.top, done.pill.bottom), (from - 8.0, from + 8.0));
-            }
-        }
-    }
-
-    #[test]
     fn toggle_press_nav_indicator_segment_pill_and_page_enter_animate_and_settle() {
         let _sta = crate::pane::test_support::apartment();
         let mut scene = Scene::empty(Backdrop::Mica, 220.0, 40.0);
@@ -1163,12 +852,12 @@ mod tests {
         scene.controls[2].selected = false;
         scene.controls[3].selected = true;
         let _ = motion.frame(&scene, input(start, Some(4), Some(4), true));
-        let mid = start + PRESS_DURATION / 2;
+        let mid = start + ControlAnimator::PRESS_DURATION / 2;
         let (frame, playing) = motion.frame(&scene, input(mid, Some(4), Some(4), true));
         assert!(playing);
         assert!(frame.controls[&4].press > 0.0 && frame.controls[&4].press < 1.0);
         assert!(frame.segment_pills[&0].left > 223.0 && frame.segment_pills[&0].left < 323.0);
-        let (settled, _) = motion.frame(&scene, input(start + SLIDE_DURATION, None, None, true));
+        let (settled, _) = motion.frame(&scene, input(start + SETTINGS_DURATION, None, None, true));
         assert!((settled.segment_pills[&0].left - 323.0).abs() < 0.01);
 
         // Switch page: WinUI indicator stretches across rows, then snaps with a fading tail.
@@ -1180,7 +869,7 @@ mod tests {
         assert!(playing);
         assert!(at_switch.page_enter.is_some_and(|(dy, op)| dy > 7.5 && op < 0.6));
         let (mid_switch, playing) =
-            motion.frame(&scene, input(t_switch + SLIDE_DURATION / 2, None, None, true));
+            motion.frame(&scene, input(t_switch + SETTINGS_DURATION / 2, None, None, true));
         assert!(playing);
         let pill = mid_switch.nav_indicator.unwrap();
         assert!(pill.bottom - pill.top > 16.0 && pill.top < 59.0 && pill.bottom > 74.0);
@@ -1201,7 +890,7 @@ mod tests {
         assert_eq!(alpha, opacity);
         assert!((scrolled_tail.top + offset - tail.top).abs() < 0.01);
         assert!((scrolled.nav_indicator.unwrap().top + offset - pill.top).abs() < 0.01);
-        let (done, playing) = motion.frame(&scene, input(t_switch + NAV_DURATION, None, None, true));
+        let (done, playing) = motion.frame(&scene, input(t_switch + NavigationMotion::DURATION, None, None, true));
         assert!(!playing);
         assert!(done.page_enter.is_none() && done.nav_tail.is_none());
         let pill = done.nav_indicator.unwrap();
@@ -1258,7 +947,7 @@ mod tests {
         assert!(at_switch.page_enter.is_some_and(|(dy, op)| dy > 7.5 && op < 0.6));
         let (done, _) = motion.frame(&scene, input(t_switch + PAGE_ENTER_DURATION));
         assert!(done.page_enter.is_none());
-        let (_, playing) = motion.frame(&scene, input(t_switch + SLIDE_DURATION));
+        let (_, playing) = motion.frame(&scene, input(t_switch + SETTINGS_DURATION));
         assert!(!playing);
 
         // Entering the editor on the same tab is also a page change.

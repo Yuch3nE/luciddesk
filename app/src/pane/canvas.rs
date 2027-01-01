@@ -1,5 +1,5 @@
 //! Canvas draw-pass lifetime, clipping and the few native operations absent from Canvas.
-use luciddesk_window::control_style::ElevationGradient;
+use luciddesk_ui::control_style::ElevationGradient;
 use windows::Win32::Graphics::Direct2D::{
     Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE,
@@ -227,27 +227,7 @@ fn shadow_taps(
     });
 }
 
-pub(super) fn snap_rect(rect: c::Rect, scale: f32) -> c::Rect {
-    let snap = |v: f32| (v * scale).round() / scale;
-    let left = snap(rect.left);
-    let top = snap(rect.top);
-    c::Rect {
-        left,
-        top,
-        right: snap(rect.right).max(left),
-        bottom: snap(rect.bottom).max(top),
-    }
-}
-
-/// Shared fill for settings controls and inline rename fields.
-pub(super) fn control_surface(palette: &luciddesk_window::control_style::Palette, glass: bool) -> c::ColorF {
-    if glass {
-        c::ColorF::new(1.0, 1.0, 1.0, if palette.dark { 0.065 } else { 0.74 })
-    } else {
-        let [r, g, b] = luciddesk_window::control_style::Palette::unpack_rgb(palette.button);
-        c::ColorF::new(r, g, b, 1.0)
-    }
-}
+pub(super) use luciddesk_ui::controls::snap_rect;
 
 /// Center the stroke inside a pixel-aligned rectangle.
 pub(super) fn inside_edge(rect: c::Rect, radius: f32, stroke: f32) -> c::RoundedRect {

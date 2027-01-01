@@ -108,7 +108,7 @@ pub(super) fn placement(
 pub(super) struct Scrollbar {
     pub hovered: bool,
     pub grab: Option<f32>,
-    motion: luciddesk_window::controls::motion::PointerMotion,
+    motion: luciddesk_ui::controls::motion::PointerMotion,
     expansion: f32,
 }
 
@@ -403,7 +403,7 @@ impl Popup {
         self.hide_tip();
         if let Some(index) = index {
             if self.tooltip.is_none() {
-                self.tooltip = super::tooltip::Tooltip::new(hwnd);
+                self.tooltip = crate::pane::tooltip::create(hwnd);
             }
             if let Some(tip) = &mut self.tooltip {
                 let top = PADDING + (index - self.model.first) as f32 * ROW_HEIGHT;

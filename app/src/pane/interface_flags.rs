@@ -1,7 +1,7 @@
 //! Process-wide display preferences, persisted before their cached value changes.
 use luciddesk_core::PanelTabStyle;
 use luciddesk_storage::WorkspaceStore;
-use luciddesk_window::control_style::accent_color;
+use luciddesk_ui::control_style::accent_color;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
@@ -91,7 +91,7 @@ pub(super) fn last_custom_accent() -> u32 {
     if stored != u32::MAX {
         return stored;
     }
-    luciddesk_window::control_style::system_accent_rgb()
+    luciddesk_ui::control_style::system_accent_rgb()
 }
 
 pub(super) fn read_accent_color(store: &WorkspaceStore) -> Result<luciddesk_core::AccentColor, String> {
@@ -108,7 +108,7 @@ pub(in crate::pane) fn load_accent_color(store: &WorkspaceStore) -> Result<(), S
     if let luciddesk_core::AccentColor::Custom(rgb) = value {
         LAST_CUSTOM_ACCENT.store(rgb & 0x00ff_ffff, Ordering::Relaxed);
     }
-    luciddesk_window::control_style::set_accent_color(value);
+    luciddesk_ui::control_style::set_accent_color(value);
     Ok(())
 }
 
@@ -116,7 +116,7 @@ pub(super) fn preview_accent_color(value: luciddesk_core::AccentColor) {
     if let luciddesk_core::AccentColor::Custom(rgb) = value {
         LAST_CUSTOM_ACCENT.store(rgb & 0x00ff_ffff, Ordering::Relaxed);
     }
-    luciddesk_window::control_style::set_accent_color(value);
+    luciddesk_ui::control_style::set_accent_color(value);
 }
 
 pub(super) fn save_accent_color(

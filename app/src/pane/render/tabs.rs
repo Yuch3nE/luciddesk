@@ -1,13 +1,13 @@
 //! Paint the same tab geometry used by hit testing, without looking up
 //! each visible title in the model again.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::{
     ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, header::Header,
     tabview,
 };
 use crate::pane::{layout, tabs};
 use luciddesk_core::{PanelTabStyle, RectDip};
-use luciddesk_window::control_style::Palette;
+use luciddesk_ui::control_style::Palette;
 
 const INDICATOR_BOTTOM: f32 = HEADER - 3.0;
 const LIFT_GAP: f32 = 2.0;
@@ -235,7 +235,7 @@ impl Frame<'_, '_> {
         full: RectDip,
         chrome: &tabview::TabChrome,
         tint: ColorF,
-        border: Option<luciddesk_window::control_style::ElevationGradient>,
+        border: Option<luciddesk_ui::control_style::ElevationGradient>,
         stable: bool,
     ) -> Result<()> {
         if tint.a <= 0.0 && border.is_none() {

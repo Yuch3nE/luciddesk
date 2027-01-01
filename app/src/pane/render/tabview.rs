@@ -9,7 +9,7 @@ use crate::pane::{
     tabs::{TabStrip, drag::Lift},
 };
 use luciddesk_core::{Backdrop, PanelId, RectDip};
-use luciddesk_window::control_style::ElevationGradient;
+use luciddesk_ui::control_style::ElevationGradient;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

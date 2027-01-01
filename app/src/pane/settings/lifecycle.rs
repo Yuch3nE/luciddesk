@@ -100,7 +100,7 @@ impl PendingStyles {
 
 pub(super) fn stop_window(hwnd: windows_sys::Win32::Foundation::HWND) {
     controls::cancel_dropdown(hwnd);
-    interaction::release_capture(hwnd);
+    input::release_capture(hwnd);
     unsafe {
         KillTimer(hwnd, CONTROL_MOTION_TIMER);
         KillTimer(hwnd, SELECT_SETTING_TIMER);

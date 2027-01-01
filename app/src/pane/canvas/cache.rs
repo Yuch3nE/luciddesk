@@ -1,7 +1,7 @@
 //! Renderer-owned, bounded scratch resources. No process/thread-global COM cache.
 use super::{ColorLayout, c, ink_center_offset};
 use hashlink::{LinkedHashMap, linked_hash_map::Entry};
-use luciddesk_window::control_style::ElevationGradient;
+use luciddesk_ui::control_style::ElevationGradient;
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;

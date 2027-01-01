@@ -7,8 +7,8 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
 };
 
-pub(crate) struct Dib {
-    pub(crate) dc: HDC,
+pub struct Dib {
+    dc: HDC,
     previous: HGDIOBJ,
     bitmap: DibSection,
     size: SIZE,
@@ -31,12 +31,18 @@ impl Dib {
         }
     }
 
-    pub(crate) fn pixels(&mut self) -> &mut [u32] {
+    /// The DC borrows its selected bitmap. Do not replace or delete either handle.
+    #[must_use]
+    pub fn dc(&self) -> HDC {
+        self.dc
+    }
+
+    pub fn pixels(&mut self) -> &mut [u32] {
         self.bitmap.pixels()
     }
 
     // Do not hold a pixel slice across native drawing. Flush before CPU access.
-    pub(crate) fn draw(&mut self, draw: impl FnOnce(HDC)) {
+    pub fn draw(&mut self, draw: impl FnOnce(HDC)) {
         draw(self.dc);
         unsafe {
             GdiFlush();
@@ -54,12 +60,12 @@ impl Drop for Dib {
     }
 }
 
-pub(crate) fn with_dib(dc: HDC, width: i32, height: i32, paint: impl FnOnce(&mut Dib) -> bool) -> bool {
+pub fn with_dib(dc: HDC, width: i32, height: i32, paint: impl FnOnce(&mut Dib) -> bool) -> bool {
     Dib::new(dc, width, height).is_some_and(|mut dib| paint(&mut dib))
 }
 
 /// A missing source reuses the existing surface during a position/opacity update.
-pub(crate) fn present(hwnd: HWND, point: POINT, opacity: u8, source: Option<&Dib>) -> bool {
+pub fn present(hwnd: HWND, point: POINT, opacity: u8, source: Option<&Dib>) -> bool {
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
@@ -99,30 +105,5 @@ mod tests {
             assert!(DibSection::new(w, h).is_err());
         }
         assert!(!present_bgra(null_mut(), POINT::default(), SIZE { cx: 1, cy: 1 }, 255, &[0; 3]));
-    }
-
-    #[test]
-    #[ignore = "Run alone: checks the process-wide GDI handle count"]
-    fn repeated_surface_and_font_use_releases_handles() {
-        use super::super::native_edit::{EditFont, line_height_on};
-        use windows_sys::Win32::System::Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources};
-        let count = || unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
-        let exercise = || {
-            let font = EditFont::new("Segoe UI", 16).unwrap();
-            assert!(with_dib(null_mut(), 32, 32, |dib| {
-                assert!(line_height_on(dib.dc, font.handle()).unwrap() > 0);
-                dib.pixels()[0] = 0xff00_00ff;
-                true
-            }));
-        };
-        exercise();
-        let before = count();
-        for _ in 0..256 {
-            exercise();
-        }
-        unsafe {
-            GdiFlush();
-        }
-        assert_eq!(count(), before);
     }
 }

@@ -1,7 +1,8 @@
 //! Composition and show lifecycle shared by all settings windows.
 use super::*;
 use crate::pane::window::common;
-use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
+use luciddesk_ui::controls::motion::ScalarMotion;
+use luciddesk_window::composition::FirstFrame;
 use std::cell::Cell;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 

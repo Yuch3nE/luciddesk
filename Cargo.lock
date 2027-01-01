@@ -308,6 +308,7 @@ dependencies = [
  "luciddesk-shell",
  "luciddesk-skill",
  "luciddesk-storage",
+ "luciddesk-ui",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "luciddesk-window",
@@ -462,6 +463,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "luciddesk-ui"
+version = "0.35.0"
+dependencies = [
+ "luciddesk-core",
+ "luciddesk-diagnostics",
+ "luciddesk-winapi",
+ "luciddesk-winapi-sys",
+ "luciddesk-window",
+ "windows-numerics 0.101.0",
+ "windows-registry",
+ "windows-text 0.102.0",
+]
+
+[[package]]
 name = "luciddesk-winapi"
 version = "0.35.0"
 dependencies = [
@@ -487,13 +502,10 @@ name = "luciddesk-window"
 version = "0.35.0"
 dependencies = [
  "luciddesk-core",
- "luciddesk-diagnostics",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
- "windows-registry",
- "windows-text 0.102.0",
  "windows-version",
 ]
 

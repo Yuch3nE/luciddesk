@@ -1,9 +1,9 @@
 //! Drawing a menu does not require the desktop pane's icon, text-layer or
 //! scrolling state. Cascades reuse text formats and keep their own GPU cache.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::FlyoutShadow;
 use crate::pane::{assets, canvas, fonts, menu, win11_svg};
-use luciddesk_window::control_style::{Palette, panel_border_gradient};
+use luciddesk_ui::control_style::{Palette, panel_border_gradient};
 use std::{cell::RefCell, rc::Rc};
 use windows::{
     Win32::Graphics::Direct2D::ID2D1DeviceContext,
@@ -338,7 +338,7 @@ impl FlyoutFrame<'_> {
             // One translucent outer rim for every level. Preserve fractional
             // coverage at non-integer display scales, independently of dividers.
             let color = [0.0, 0.0, 0.0, if dark { 0.20 } else { 0.14 }];
-            let gradient = luciddesk_window::control_style::ElevationGradient {
+            let gradient = luciddesk_ui::control_style::ElevationGradient {
                 top: color,
                 mid: color,
                 bottom: color,

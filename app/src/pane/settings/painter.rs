@@ -1,8 +1,9 @@
 //! Shared rendering for the explicit settings control types.
 use super::*;
 use super::super::control_style as style;
-use super::motions::{ControlMotion, MotionFrame};
-use luciddesk_window::controls as widgets;
+use super::motions::MotionFrame;
+use luciddesk_ui::controls::motion::ControlMotion;
+use luciddesk_ui::controls as widgets;
 use widgets::{InlineControl, Tone};
 
 const WINDOW_BRUSH_COUNT: usize = 9;
@@ -66,45 +67,8 @@ struct WidgetCanvas<'a, 'b> {
 }
 
 impl WidgetCanvas<'_, '_> {
-    fn tone_color(tone: Tone, palette: &style::Palette, glass: bool) -> ColorF {
-        if tone == Tone::Surface {
-            return canvas::control_surface(palette, glass);
-        }
-        let [r, g, b] = style::Palette::unpack_rgb(tone.rgb(palette));
-        if !glass {
-            return ColorF { r, g, b, a: 1.0 };
-        }
-        let dark = palette.dark;
-        let neutral = |alpha: f32| if dark {
-            ColorF { r: 1.0, g: 1.0, b: 1.0, a: alpha }
-        } else {
-            ColorF { r: 0.0, g: 0.0, b: 0.0, a: alpha }
-        };
-        match tone {
-            Tone::Hover if dark => neutral(0.095),
-            // Keep light-mode hover brighter and higher opacity than rest so
-            // dark wallpapers showing through Acrylic/LiquidGlass never muddy controls.
-            Tone::Hover => ColorF { r: 0.965, g: 0.973, b: 0.980, a: 0.86 },
-            Tone::Selection => neutral(if dark { 0.088 } else { 0.06 }),
-            Tone::DisabledSurface if dark => neutral(0.043),
-            Tone::DisabledSurface => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.42 },
-            Tone::Border => neutral(0.08),
-            Tone::HoverBorder => neutral(if dark { 0.13 } else { 0.15 }),
-            Tone::DisabledBorder => neutral(0.05),
-            _ => ColorF { r, g, b, a: 1.0 },
-        }
-    }
-
-    fn mix_tone(&self, from: Tone, to: Tone, progress: f32) -> ColorF {
-        let a = Self::tone_color(from, self.palette, self.glass);
-        let b = Self::tone_color(to, self.palette, self.glass);
-        let t = progress.clamp(0.0, 1.0);
-        let mix = |x: f32, y: f32| x + (y - x) * t;
-        ColorF { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) }
-    }
-
     fn frame(&self, bounds: widgets::Bounds, radius: f32) -> RoundedRect {
-        let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+        let rect = Rect::from(bounds);
         RoundedRect::uniform(canvas::snap_rect(rect, self.scale), radius)
     }
 
@@ -124,16 +88,8 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
 
     fn fill(&mut self, bounds: widgets::Bounds, radius: f32, tone: widgets::Tone) {
         let hover = self.motion.hover.unwrap_or(1.0);
-        let blend = if tone == Tone::Accent && self.motion.check.is_some() {
-            self.motion.check.map(|check| (Tone::Surface, tone, check))
-        } else {
-            None
-        };
-        if let Some((from, to, progress)) = blend {
-            self.fill_rgba(bounds, radius, {
-                let c = self.mix_tone(from, to, progress);
-                [c.r, c.g, c.b, c.a]
-            });
+        if let (Tone::Accent, Some(check)) = (tone, self.motion.check) {
+            self.fill_between(bounds, radius, Tone::Surface, tone, check);
             return;
         }
         let opacity = match tone {
@@ -167,8 +123,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         to: widgets::Tone,
         progress: f32,
     ) {
-        let c = self.mix_tone(from, to, progress);
-        self.fill_rgba(bounds, radius, [c.r, c.g, c.b, c.a]);
+        self.fill_rgba(bounds, radius, from.blend(to, self.palette, self.glass, progress));
     }
 
     fn stroke_between(
@@ -180,8 +135,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         to: widgets::Tone,
         progress: f32,
     ) {
-        let c = self.mix_tone(from, to, progress);
-        self.stroke_rgba(bounds, radius, thickness, [c.r, c.g, c.b, c.a]);
+        self.stroke_rgba(bounds, radius, thickness, from.blend(to, self.palette, self.glass, progress));
     }
 
     fn stroke(&mut self, bounds: widgets::Bounds, radius: f32, _thickness: f32, tone: widgets::Tone) {
@@ -263,7 +217,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
     }
 
     fn text(&mut self, bounds: widgets::Bounds, label: &str, alignment: widgets::Alignment, tone: widgets::Tone) {
-        let mut bounds = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+        let mut bounds = Rect::from(bounds);
         let brush = self.brushes[tone as usize];
         match alignment {
             widgets::Alignment::Center => self.pass.clipped_cached_text(label, &self.painter.button_format, &bounds, brush),
@@ -620,11 +574,7 @@ impl Painter {
                     if index < WINDOW_BRUSH_COUNT {
                         window_colors[index]
                     } else {
-                        WidgetCanvas::tone_color(
-                            Tone::ALL[index - WINDOW_BRUSH_COUNT],
-                            &palette,
-                            glass,
-                        )
+                        WidgetCanvas::color(Tone::ALL[index - WINDOW_BRUSH_COUNT].rgba(&palette, glass))
                     }
                 });
                 let brushes = brushes.get(context, t, colors)?;
@@ -704,7 +654,7 @@ impl Painter {
                 if let Some((bounds, label)) = &s.footer_status {
                     widgets::InfoBanner::paint(
                         &mut WidgetCanvas { ..widget_canvas },
-                        components::widget_bounds(*bounds),
+                        widgets::Bounds::from(*bounds),
                         label,
                     );
                 }
@@ -759,7 +709,7 @@ impl Painter {
                     };
                     let state = widgets::State { enabled: c.enabled || transition.is_some(), active: interactive && (hover == Some(i)
                         || animation.hover.is_some_and(|progress| progress > 0.0)), focused: interactive && focus == Some(i) };
-                    let bounds = components::widget_bounds(c.bounds);
+                    let bounds = widgets::Bounds::from(c.bounds);
                     let hover_amount = animation.hover.unwrap_or(f32::from(u8::from(state.active)));
                     if let ControlKind::Navigation(icon) | ControlKind::Tab(icon) = c.kind {
                         let mut navigation = WidgetCanvas {
@@ -798,20 +748,10 @@ impl Painter {
                         return Ok(());
                     }
                     if matches!(c.kind, ControlKind::Segment) {
-                        let select_amount = animation.selection.unwrap_or(f32::from(u8::from(c.selected && c.enabled)));
-                        let track = s.segment_tracks.partition_point(|track| track.members.end <= i);
-                        let tracked = s.segment_tracks.get(track).is_some_and(|track| track.members.contains(&i));
-                        widgets::SegmentedTrack::paint_item(
-                            &mut widget_canvas,
-                            bounds,
-                            &c.label,
-                            state,
-                            c.selected,
-                            select_amount,
-                            hover_amount,
-                            animation.press,
-                            !tracked,
-                        );
+                        let index = s.segment_tracks.partition_point(|track| track.members.end <= i);
+                        let track = s.segment_tracks.get(index).filter(|track| track.members.contains(&i));
+                        let segment = widgets::Segment { bounds: c.bounds, state, selected: c.selected, motion: animation };
+                        segment.paint(&mut widget_canvas, &c.label, track.map(|t| t.bounds), scale);
                         return Ok(());
                     }
                     if matches!(c.action, Action::FontSearch | Action::Classification(classification::Command::Input(_))) {
@@ -867,12 +807,12 @@ impl Painter {
                             let progress = toggles.get(&i).copied().filter(|_| state.enabled)
                                 .unwrap_or(if selected { 1.0 } else { 0.0 });
                             widgets::Toggle { selected, progress }.paint_animated(
-                                &mut widget_canvas, bounds, state, &palette, hover_amount, animation.press,
+                                &mut widget_canvas, bounds, state, hover_amount, animation.press,
                             )?;
                             return Ok(());
                         }
                         ControlKind::BackButton => {
-                            let icon_left = controls::centered_icon_left(c.bounds, self.label_width(&c.label)?);
+                            let icon_left = widgets::BackButton::centered_icon_left(c.bounds, self.label_width(&c.label)?);
                             widgets::BackButton::paint(
                                 &mut widget_canvas, bounds, &c.label, icon_left, state, hover_amount, animation.press,
                             );
@@ -1262,7 +1202,7 @@ impl Painter {
                     let _reveal_clip = reveal.map(reveal_clip);
                     let _reveal_opacity = reveal.and_then(reveal_opacity);
                     if *size == Tokens::NEUTRAL_BADGE {
-                        let mut pill = components::widget_bounds(*r);
+                        let mut pill = widgets::Bounds::from(*r);
                         pill.y = snap(pill.y);
                         pill.height = snap(pill.height);
                         widgets::NeutralPill::paint(&mut WidgetCanvas { ..widget_canvas }, pill, text, true);
@@ -1307,7 +1247,7 @@ impl Painter {
                     }
                     .paint(
                         &mut grip_canvas,
-                        components::widget_bounds(row.grip()),
+                        widgets::Bounds::from(row.grip()),
                         "",
                         widgets::State { enabled: true, active, focused: false },
                     );
@@ -1380,15 +1320,15 @@ impl Painter {
                     }
                     for (r, glyph, tone) in &s.icon_badges {
                         if !show_item(r) { continue; }
-                        widgets::IconBadge::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), glyph, *tone);
+                        widgets::IconBadge::paint(&mut WidgetCanvas { ..widget_canvas }, widgets::Bounds::from(*r), glyph, *tone);
                     }
                     for (r, accented) in &s.meta_pills {
                         if !show_item(r) { continue; }
-                        widgets::MetaPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *accented);
+                        widgets::MetaPill::paint(&mut WidgetCanvas { ..widget_canvas }, widgets::Bounds::from(*r), *accented);
                     }
                     for (r, tone) in &s.status_pills {
                         if !show_item(r) { continue; }
-                        widgets::StatusPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *tone);
+                        widgets::StatusPill::paint(&mut WidgetCanvas { ..widget_canvas }, widgets::Bounds::from(*r), *tone);
                     }
                     for (track_index, track) in s.segment_tracks.iter().enumerate() {
                         let r = &track.bounds;
@@ -1397,38 +1337,22 @@ impl Painter {
                         let _reveal_clip = reveal.map(reveal_clip);
                         let _reveal_opacity = reveal.and_then(reveal_opacity);
                         let mut canvas = WidgetCanvas { ..widget_canvas };
-                        widgets::SegmentedTrack::paint_track(&mut canvas, components::widget_bounds(*r));
-                        let selected_idx = track.members.clone()
-                            .find(|&idx| s.controls[idx].selected && s.controls[idx].enabled);
-                        let pill = motion.segment_pills.get(&track_index).copied()
-                            .or_else(|| selected_idx.map(|idx| s.controls[idx].bounds));
-                        let is_highlighted = |idx: usize| {
-                            s.controls[idx].enabled
-                                && (s.controls[idx].selected
-                                    || hover == Some(idx)
-                                    || motion.controls.get(&idx).and_then(|m| m.hover).is_some_and(|v| v > 0.25))
-                        };
-                        for (a, b) in track.members.clone().zip(track.members.clone().skip(1)) {
-                            if !is_highlighted(a) && !is_highlighted(b) {
-                                let x = (s.controls[a].bounds.right + s.controls[b].bounds.left) * 0.5 - 0.5;
-                                // A translucent selection can cross multiple dividers mid-slide.
-                                if pill.is_some_and(|p| x + 1.0 >= p.left && x <= p.right) { continue; }
-                                let cy = (r.top + r.bottom) * 0.5;
-                                widgets::SegmentedTrack::paint_divider(&mut canvas, x, cy);
+                        let items = track.members.clone().map(|idx| {
+                            let control = &s.controls[idx];
+                            widgets::Segment {
+                                bounds: control.bounds,
+                                state: widgets::State {
+                                    enabled: control.enabled,
+                                    active: hover == Some(idx),
+                                    focused: false,
+                                },
+                                selected: control.selected,
+                                motion: motion.controls.get(&idx).copied().unwrap_or_default(),
                             }
-                        }
-                        if let Some(pill) = pill {
-                            let active = selected_idx.and_then(|idx| motion.controls.get(&idx));
-                            let active_hover = active.and_then(|m| m.hover).unwrap_or_else(|| {
-                                f32::from(u8::from(hover.is_some() && hover == selected_idx))
-                            });
-                            widgets::SegmentedTrack::paint_pill(
-                                &mut canvas,
-                                components::widget_bounds(pill),
-                                active_hover,
-                                active.map_or(0.0, |m| m.press),
-                            );
-                        }
+                        });
+                        widgets::SegmentedTrack::paint(
+                            &mut canvas, *r, scale, items, motion.segment_pills.get(&track_index).copied(),
+                        );
                     }
                     for (index, r) in s.separators.iter().enumerate() {
                         if !show_item(r) { continue; }

@@ -2,7 +2,7 @@
 mod english;
 pub(crate) use english::{diagnostic, native_reason_match};
 use luciddesk_diagnostics::{Level, capture_failure, error_chain};
-use luciddesk_window::MessageKind;
+use luciddesk_ui::dialogs::MessageKind;
 use windows_sys::Win32::Foundation::HWND;
 
 #[track_caller]
@@ -20,9 +20,9 @@ pub(crate) fn show(owner: isize, component: &str, title: &str, message: &str, ki
     };
     prepare();
     if let Some(details) = details {
-        luciddesk_window::show_message_with_details(owner, title, message, kind, &details);
+        luciddesk_ui::dialogs::show_message_with_details(owner, title, message, kind, &details);
     } else {
-        luciddesk_window::show_message(owner, title, message, kind);
+        luciddesk_ui::dialogs::show_message(owner, title, message, kind);
     }
 }
 
@@ -32,16 +32,16 @@ fn nonempty(message: &str) -> &str {
 }
 
 fn prepare() {
-    luciddesk_window::set_message_labels(
+    luciddesk_ui::dialogs::set_message_labels(
         crate::i18n::text("dialog-confirm"), crate::i18n::text("dialog-cancel"),
         crate::i18n::text("ui-copy"), crate::i18n::text("copy-retry"),
     );
-    crate::pane::with_interface_font(luciddesk_window::set_message_font);
+    crate::pane::with_interface_font(luciddesk_ui::dialogs::set_message_font);
 }
 
 pub(crate) fn input_hint(owner: HWND, message: &str) {
     prepare();
-    luciddesk_window::show_message(owner as isize, crate::i18n::text("input-check-title"), message, MessageKind::Information);
+    luciddesk_ui::dialogs::show_message(owner as isize, crate::i18n::text("input-check-title"), message, MessageKind::Information);
 }
 
 pub(crate) fn open_failed(action: &str) -> String {
@@ -50,25 +50,25 @@ pub(crate) fn open_failed(action: &str) -> String {
 
 pub(crate) fn confirm(owner: isize, title: &str, message: &str) -> bool {
     prepare();
-    luciddesk_window::confirm_message(owner, title, message, MessageKind::Warning)
+    luciddesk_ui::dialogs::confirm_message(owner, title, message, MessageKind::Warning)
 }
 
 pub(crate) fn confirm_action(owner: isize, title: &str, message: &str, action: &str) -> bool {
     prepare();
-    luciddesk_window::confirm_action(owner, title, message, MessageKind::Warning, action)
+    luciddesk_ui::dialogs::confirm_action(owner, title, message, MessageKind::Warning, action)
 }
 
 pub(crate) fn confirm_details(
     owner: isize,
     title: &str,
     intro: &str,
-    details: &[luciddesk_window::ConfirmDetail<'_>],
+    details: &[luciddesk_ui::dialogs::ConfirmDetail<'_>],
     note: &str,
     kind: MessageKind,
     action: &str,
 ) -> bool {
     prepare();
-    luciddesk_window::confirm_details(owner, title, intro, details, note, kind, action)
+    luciddesk_ui::dialogs::confirm_details(owner, title, intro, details, note, kind, action)
 }
 
 fn invalid_data_key(data: &str) -> &'static str {
@@ -254,7 +254,7 @@ pub(crate) fn show_recorded(owner: isize, title: &str, message: &str, details: &
 
 pub(crate) fn show_details(owner: isize, title: &str, message: &str, kind: MessageKind, details: &str) {
     prepare();
-    luciddesk_window::show_message_with_details(owner, title, nonempty(message), kind, details);
+    luciddesk_ui::dialogs::show_message_with_details(owner, title, nonempty(message), kind, details);
 }
 
 #[cfg(test)]

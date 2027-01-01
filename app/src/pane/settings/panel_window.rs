@@ -1,5 +1,5 @@
 //! Modeless per-panel settings using the main settings window frame and controls.
-use luciddesk_window::control_style as icon;
+use luciddesk_ui::control_style as icon;
 use super::*;
 use crate::pane::window::common;
 use luciddesk_core::PaneOptions;
@@ -90,7 +90,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             if interrupted && msg != WM_CLOSE {
                 scroll_drag.cancel(hwnd);
                 if let Some(held) = press.take() {
-                    interaction::release_capture(hwnd);
+                    input::release_capture(hwnd);
                     if held.preview.is_some() && let Some(state) = weak.upgrade() {
                         restore_preview(&state, target);
                     }
@@ -340,7 +340,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         hover = None;
                         if press.as_ref().is_some_and(|held| held.preview.is_none()) {
                             press = None;
-                            interaction::release_capture(hwnd);
+                            input::release_capture(hwnd);
                         }
                         scroll_hover = None;
                         common::invalidate(hwnd);
@@ -350,7 +350,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     let x = point.x as f32 / scale;
                     let y = point.y as f32 / scale;
                     if msg == WM_MOUSEMOVE {
-                        interaction::track_leave(hwnd);
+                        input::track_leave(hwnd);
                     }
                     let scene = {
                         let app = state.borrow();
@@ -360,8 +360,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     };
                     let Some(scene) = scene else { return Some(0); };
                     scroll_max = scene.scroll_max;
-                    scroll_hover = motions::scrollbar_at(&scene, x, y);
-                    if let Some((_, offset)) = scroll_drag.pointer(hwnd, &scene, msg, scroll_hover, y) {
+                    let bars = scene.scrollbars();
+                    scroll_hover = input::scrollbar_at(&bars, x, y);
+                    if let Some((_, offset)) = scroll_drag.pointer(hwnd, &bars, msg, scroll_hover, y) {
                         scroll.jump(offset);
                         hover = None;
                         common::invalidate(hwnd);
@@ -391,7 +392,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                     if msg == WM_LBUTTONUP {
                         let held = press.take();
-                        interaction::release_capture(hwnd);
+                        input::release_capture(hwnd);
                         if let Some(held) = held {
                             let valid = scene.controls.get(held.index)
                                 .filter(|c| c.enabled && c.id() == held.id);

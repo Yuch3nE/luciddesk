@@ -242,7 +242,7 @@ fn point(packed: isize) -> (i32, i32) {
 
 unsafe fn line_height(edit: HWND, dc: HDC) -> f32 {
     let font = unsafe { SendMessageW(edit, WM_GETFONT, 0, 0) as _ };
-    luciddesk_window::interop::native_edit::line_height_on(dc, font).unwrap_or(1) as f32
+    luciddesk_ui::native_edit::line_height_on(dc, font).unwrap_or(1) as f32
 }
 
 fn color(rgb: u32) -> D2D1_COLOR_F {
