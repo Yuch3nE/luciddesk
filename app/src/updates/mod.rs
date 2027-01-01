@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub const PAGE: &str = "https://cnb.cool/yuchen95/luciddesk/-/releases/latest";
 pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?productid=9P8KDKPVHG9J";
 pub(crate) const STORE_WEB_PAGE: &str = "https://apps.microsoft.com/detail/9P8KDKPVHG9J";
-const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(45);
 const FAILED_CHECK_INTERVAL: Duration = Duration::from_secs(20 * 60);
 
@@ -698,20 +698,20 @@ mod tests {
         assert!(controller.automatic_due(true, now + FIRST_CHECK_DELAY));
         completed(&mut controller, Ok(None), true);
         controller.poll_at(now);
-        let next_hour = now + Duration::from_secs(60 * 60);
+        let next_check = now + Duration::from_secs(6 * 60 * 60);
         assert!(!controller.automatic_due(
             true,
-            next_hour - Duration::from_secs(1)
+            next_check - Duration::from_secs(1)
         ));
-        assert!(controller.automatic_due(true, next_hour));
+        assert!(controller.automatic_due(true, next_check));
         let (_sender, receiver) = mpsc::channel();
         controller.work = Some(Work {
             receiver,
             cancel: Arc::new(AtomicBool::new(false)),
         });
-        assert!(!controller.automatic_due(true, next_hour));
+        assert!(!controller.automatic_due(true, next_check));
         // Disabling automatic checks must leave a user-initiated check running.
-        controller.set_automatic_enabled(false, next_hour);
+        controller.set_automatic_enabled(false, next_check);
         assert!(controller.busy());
     }
 

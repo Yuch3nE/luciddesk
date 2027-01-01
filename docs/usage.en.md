@@ -300,7 +300,7 @@ Auto also compares the package name, size and SHA-256 with the website’s `rele
 2. Select **View update**, review the changes and upgrade notes, then choose **Download update**. The progress bar shows the current stage. You can cancel before installation or retry after a failure.
 3. After verification, select **Install and restart**. The updater has a blue and purple double-arrow icon. After the restart, confirm the version in **About**.
 
-**Automatically check for updates** is on by default. LucidDesk checks shortly after startup and hourly thereafter. You can still check manually if you turn it off.
+**Automatically check for updates** is on by default. LucidDesk checks shortly after startup and every six hours thereafter. You can still check manually if you turn it off.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.
 
