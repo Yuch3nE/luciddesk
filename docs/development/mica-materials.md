@@ -139,6 +139,8 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 [`wallpaper/sources.rs`](../../app/src/pane/wallpaper/sources.rs) 枚举 Explorer 的 `WorkerW` 和 `Progman`，按可见子窗口所属进程的完整文件名或路径后缀匹配白名单。只有播放器窗口和宿主窗口都完整覆盖面板时才会采样。
 
+下表中 22 款软件的识别规则均有进程名或路径样例测试。实机上仅验证了 Wallpaper Engine（`wallpaper64.exe`）的窗口识别和覆盖判定，其余 21 款尚未实机测试。新增适配或排查识别问题所需的信息见[使用手册](../usage.md#动态壁纸折射)。
+
 | 软件 | 识别条件 |
 | --- | --- |
 | Wallpaper Engine、元气桌面、UPUPOO、飞火动态壁纸、火萤视频桌面、[360 画报](https://bbs.360.cn/thread-16008209-1-1.html) | 匹配专用进程名，含 Wallpaper Engine 的[网页壁纸](https://help.wallpaperengine.io/zh/general/bits.html) |

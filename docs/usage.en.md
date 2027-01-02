@@ -178,7 +178,7 @@ With **Follow wallpaper** active, LucidDesk measures the visible primary-display
 
 Choose **Liquid Glass** in **Settings → Theme & materials**, then apply a live wallpaper to your desktop in the wallpaper app. **Live wallpaper refraction** and **Static wallpaper refraction** are both on by default. LucidDesk prefers the live image and falls back to the static Windows wallpaper when it finds no suitable player window.
 
-LucidDesk can recognize wallpaper windows from **22 apps**. Compatibility depends on the app version, installation folder, and playback method.
+LucidDesk has window detection rules for the **22 apps** below. We verified that LucidDesk detects the **Wallpaper Engine** player window on a Windows PC. **For the other 21 apps, we’ve tested only the detection rules** using sample filenames and paths. Detection can vary with the app version, installation folder, and playback method.
 
 | Wallpaper source | Apps or components |
 | --- | --- |
@@ -191,6 +191,13 @@ LucidDesk can recognize wallpaper windows from **22 apps**. Compatibility depend
 **If the wallpaper looks still**, check that you applied it to the display containing the panel. The player window must cover the entire panel. If the panel spans displays, try moving it onto one display. Some players need their original folder structure. Running mpv or VLC on its own does not start live capture.
 
 For a still image only, turn off **Live wallpaper refraction** and leave **Static wallpaper refraction** on. If both are off or no image is available, the translucent tint and edge highlights remain. Live refraction uses slightly more GPU power. Desktop icons may appear in the captured image, and Windows may show a capture border.
+
+**Request support or report a problem**
+
+If your wallpaper app is missing from the list or live refraction still doesn’t work with a listed app, [open a GitHub issue](https://github.com/Yuch3nE/luciddesk/issues/new).
+
+- Include the wallpaper app’s name and version, your Windows and LucidDesk versions, the wallpaper type (such as video, web, or scene), and what you see.
+- If available, share the app’s official download link and the player filename shown under **Details** in Task Manager (for example, `wallpaper64.exe`). Omit the full file path.
 
 ### Context menu style
 

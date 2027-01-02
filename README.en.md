@@ -58,7 +58,7 @@
 - **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. **Expand on hover** lets you peek inside a collapsed panel. Background sorting no longer saves intermediate values while you adjust global appearance sliders.
 - **Rearrange tabs:** Drag a tab immediately to move the whole panel. Hold it for about 0.3 seconds until it lifts, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
 - **Windows 11 file context menus:** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
-- **Liquid Glass and wallpaper themes:** Panel edges refract your wallpaper in real time. LucidDesk detects live wallpapers from [22 apps](docs/usage.en.md#live-wallpaper-refraction), including Wallpaper Engine, Lively, and ROG Aura Wallpaper. A filename spanning light and dark areas can change color partway through.
+- **Liquid Glass and wallpaper themes:** Panel edges refract your wallpaper in real time. A filename spanning light and dark areas can change color partway through. LucidDesk has detection rules for [22 wallpaper apps](docs/usage.en.md#live-wallpaper-refraction), including Wallpaper Engine, Lively, and ROG Aura Wallpaper.
 - **Show desktop is more reliable:** Fixed a crash when `Win + D` minimized Settings and an issue where panels could cover restored apps after rapid toggles. The font search box now hides when you minimize Settings.
 - **Standalone auto source selection:** Checks GitHub and CNB concurrently, preferring the newer stable release and then the faster source, with optional manual source pinning.
 
@@ -107,6 +107,7 @@ The older updater may fail to close the app cleanly or miss the renamed standard
 
 ### Native materials & focus
 - **Five window materials:** Choose Liquid Glass, Acrylic, Mica, Mica Alt, or a custom solid color for each panel. By default, Liquid Glass uses live wallpaper when available and falls back to the static Windows wallpaper.
+- **Live wallpaper compatibility:** Wallpaper Engine is the only app we’ve tested for window detection on a Windows PC. If your app is missing from the [list](docs/usage.en.md#live-wallpaper-refraction) or refraction doesn’t work, [open a GitHub issue](https://github.com/Yuch3nE/luciddesk/issues/new) to request support.
 - **Adaptive text:** Use wallpaper brightness to choose text colors with **Auto · Panel** or **Auto · Local**. You can also enable **Text contrast backing**. Context menus support **Standard** and **Immersive** styles.
 - **Focus & Windows integration:** Double-click to hide icons and panels, panel lock, always-on-top, auto-collapse, expand on hover, Windows 11-style context menus, GPU acceleration, and startup management.
 
