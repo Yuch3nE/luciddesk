@@ -347,6 +347,7 @@ impl Renderer {
                 .tab_page
                 .transitioning(model.active_tab, animate && model.tabs.len() > 1);
         let context = surface.text_target(eligible, scale)?;
+        let text_first = context.is_some() && surface.text_needs_first_frame();
         let rebuild = match (&self.text_scene, &context) {
             (Some(old), Some(new)) => old.context != *new || old.scale.to_bits() != scale.to_bits(),
             (None, None) => false,
@@ -354,6 +355,8 @@ impl Renderer {
         };
         if rebuild {
             self.text_scene = context.map(|context| Scene::new(context, scale));
+        }
+        if rebuild || text_first {
             update = None;
         }
         let only_ink = matches!(previous, Redraw::Idle | Redraw::Ink(_))
@@ -379,8 +382,12 @@ impl Renderer {
         } else {
             let (next, dirty) =
                 self.paint_to(paint, key, super::IMAGE_UPLOADS_PER_FRAME, update)?;
-            if !surface.end_pane_frame(dirty)? {
+            // Keep the last inline glyphs on screen until the overlay has a frame.
+            if !text_first && !surface.end_pane_frame(dirty)? {
                 return Ok((Redraw::Full, false));
+            }
+            if self.text_scene.is_none() {
+                surface.retire_text()?;
             }
             (next, dirty)
         };
@@ -410,6 +417,9 @@ impl Renderer {
                 }
                 return Ok((Redraw::Full, false));
             }
+        }
+        if text_first && !surface.end_pane_frame(dirty)? {
+            return Ok((Redraw::Full, false));
         }
         Ok((next, true))
     }

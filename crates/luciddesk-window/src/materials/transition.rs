@@ -1,6 +1,10 @@
 //! Crossfade only the material visual. The host decides when animation is allowed.
 use super::{
-    Background, MaterialResources, cache::effect_brush, graph::fade_factory, layer::Layer,
+    Background, MaterialResources,
+    cache::effect_brush,
+    glass::has_refracted_body,
+    graph::fade_factory,
+    layer::{Layer, Overlay},
     solid_color,
 };
 use crate::composition::NineGridTexture;
@@ -72,8 +76,14 @@ impl Drop for Pending {
 // its source on drop, so a reference to its composition brush alone is insufficient.
 struct Outgoing {
     id: u64,
+    overlay: Option<Overlay>,
     _background: Background,
     _texture: Option<Arc<NineGridTexture>>,
+}
+
+struct Fade {
+    base: CompositionBrush,
+    overlay: Option<Overlay>,
 }
 
 struct State {
@@ -85,6 +95,19 @@ struct State {
 }
 
 impl State {
+    fn install_fade(&mut self, fade: &Fade, old: &Background, next: &Background) -> Result<()> {
+        if let Some(overlay) = &fade.overlay {
+            overlay.attach()?;
+            if self.active.is_none() && fade.base == old.brush {
+                return Ok(());
+            }
+            return self.install(&fade.base);
+        }
+        self.install(&fade.base)?;
+        self.layer.unmask_inputs(&old.brush, &next.brush);
+        Ok(())
+    }
+
     fn install(&mut self, brush: &CompositionBrush) -> Result<()> {
         #[cfg(test)]
         if let Some(remaining) = self.fail_brush_installs.checked_sub(1) {
@@ -95,8 +118,8 @@ impl State {
     }
 }
 
-/// One background visual and its in-flight animation. The UI thread owns
-/// the target and subscription. Completion sees only the synchronized layer.
+/// The UI thread owns the target and subscription. The completion handler
+/// only touches the synchronized background layers.
 pub struct MaterialTransition {
     resources: Rc<MaterialResources>,
     state: Arc<Mutex<State>>,
@@ -169,7 +192,11 @@ impl MaterialTransition {
     /// # Errors
     /// Returns an error when the host needs to fall back to geometric clipping.
     pub fn apply_mask(&self, mask: Option<CompositionBrush>) -> Result<()> {
-        self.lock_state().layer.apply_mask(mask)
+        let mut state = self.lock_state();
+        if let Some(overlay) = state.active.as_mut().and_then(|fade| fade.overlay.as_mut()) {
+            overlay.layer.apply_mask(mask.clone())?;
+        }
+        state.layer.apply_mask(mask)
     }
 
     /// A slider may update the installed color in place after ending a fade.
@@ -218,7 +245,7 @@ impl MaterialTransition {
         }
 
         let mut failure = None;
-        let prepared = if animate && let Some((from, old)) = previous.as_ref() {
+        let mut prepared = if animate && let Some((from, old)) = previous.as_ref() {
             self.crossfade(old, &next, *from, material)
                 .map_err(|error| failure = Some(error))
                 .ok()
@@ -227,15 +254,15 @@ impl MaterialTransition {
         };
         let mut state = self.lock_state();
         let mut active = None;
-        if let Some((fade, pending)) = prepared.as_ref()
+        if let Some((fade, pending)) = prepared.as_mut()
             && !pending.completed.load(Ordering::Relaxed)
             && let Some((_, old)) = previous
         {
-            match state.install(fade) {
+            match state.install_fade(fade, &old, &next) {
                 Ok(()) => {
-                    state.layer.unmask_inputs(&old.brush, &next.brush);
                     active = Some(Outgoing {
                         id: pending.id,
+                        overlay: fade.overlay.take(),
                         _background: old,
                         _texture: outgoing_texture,
                     });
@@ -261,23 +288,53 @@ impl MaterialTransition {
         Ok(())
     }
 
+    fn prepare_fade(
+        &self,
+        old: &Background,
+        next: &Background,
+        from: Backdrop,
+        to: Backdrop,
+    ) -> Result<Fade> {
+        // DXGI can accept a swap chain before Composition can sample it. A
+        // missing input can blank the whole effect, so fade the opaque glass
+        // above the other material in either direction.
+        if from == Backdrop::LiquidGlass || to == Backdrop::LiquidGlass {
+            let (glass, base) = if to == Backdrop::LiquidGlass {
+                (next, old)
+            } else {
+                (old, next)
+            };
+            if has_refracted_body(&glass.brush) {
+                return Ok(Fade {
+                    base: base.brush.clone(),
+                    overlay: Some(self.lock_state().layer.overlay(&glass.brush)?),
+                });
+            }
+        }
+        let mask = self.lock_state().layer.fade_mask();
+        let effect = effect_brush(
+            self.resources.compositor(),
+            &self.resources.fades,
+            fade_factory,
+            mask.as_ref(),
+        )?;
+        effect.SetSourceParameter(&HSTRING::from("From"), &old.brush)?;
+        effect.SetSourceParameter(&HSTRING::from("To"), &next.brush)?;
+        Ok(Fade {
+            base: effect.cast()?,
+            overlay: None,
+        })
+    }
+
     fn crossfade(
         &self,
         old: &Background,
         next: &Background,
         from: Backdrop,
         to: Backdrop,
-    ) -> Result<(CompositionBrush, Pending)> {
+    ) -> Result<(Fade, Pending)> {
         let compositor = self.resources.compositor();
-        let mask = self.lock_state().layer.fade_mask();
-        let fade = effect_brush(
-            compositor,
-            &self.resources.fades,
-            fade_factory,
-            mask.as_ref(),
-        )?;
-        fade.SetSourceParameter(&HSTRING::from("From"), &old.brush)?;
-        fade.SetSourceParameter(&HSTRING::from("To"), &next.brush)?;
+        let fade = self.prepare_fade(old, next, from, to)?;
         let animation = compositor.CreateScalarKeyFrameAnimation()?;
         let initial = self
             .pending
@@ -292,8 +349,16 @@ impl MaterialTransition {
         let duration = DURATION
             .mul_f32(1.0 - initial)
             .max(Duration::from_millis(16));
-        animation.InsertKeyFrame(0.0, initial)?;
-        animation.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_out(compositor)?)?;
+        let (start, end) = if fade.overlay.is_some() && to != Backdrop::LiquidGlass {
+            (1.0 - initial, 0.0)
+        } else {
+            (initial, 1.0)
+        };
+        if let Some(overlay) = &fade.overlay {
+            overlay.visual().SetOpacity(start)?;
+        }
+        animation.InsertKeyFrame(0.0, start)?;
+        animation.InsertKeyFrameWithEasingFunction(1.0, end, &ease_out(compositor)?)?;
         animation.SetDuration(crate::composition::time_span(duration))?;
         let transition_state = Arc::clone(&self.state);
         let id = {
@@ -339,12 +404,19 @@ impl MaterialTransition {
             initial,
             duration,
         };
-        // Prepare and end the batch before exposing its brush to the visual.
-        let started = fade.StartAnimation(&HSTRING::from("Fade.Weight"), &animation);
+        // End the batch before installing the effect brush or attaching the overlay.
+        let started = match &fade.overlay {
+            Some(overlay) => overlay
+                .visual()
+                .StartAnimation(&HSTRING::from("Opacity"), &animation),
+            None => fade
+                .base
+                .StartAnimation(&HSTRING::from("Fade.Weight"), &animation),
+        };
         let ended = pending.batch.End();
         started?;
         ended?;
-        Ok((fade.cast()?, pending))
+        Ok((fade, pending))
     }
 
     /// End a fade on its target. A failed install leaves the previous fade live.

@@ -3,10 +3,34 @@
 use windows::{
     UI::Composition::{
         CompositionBrush, CompositionEffectBrush, CompositionMaskBrush, Compositor, SpriteVisual,
+        VisualCollection,
     },
     Win32::Foundation::E_INVALIDARG,
     core::{HSTRING, Interface, Result},
 };
+
+// A child of the background visual stays below the pane's content. Its parent
+// owns a reference until we detach it, including cancellation and error paths.
+pub(super) struct Overlay {
+    children: VisualCollection,
+    pub(super) layer: Layer,
+}
+
+impl Overlay {
+    pub(super) fn attach(&self) -> Result<()> {
+        self.children.InsertAtTop(&self.layer.visual)
+    }
+
+    pub(super) fn visual(&self) -> &SpriteVisual {
+        &self.layer.visual
+    }
+}
+
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        let _ = self.children.Remove(&self.layer.visual);
+    }
+}
 
 pub(super) struct Layer {
     visual: SpriteVisual,
@@ -35,6 +59,21 @@ impl Layer {
             rounded: None,
             wrapper: None,
             mask_failed: false,
+        })
+    }
+
+    pub(super) fn overlay(&self, brush: &CompositionBrush) -> Result<Overlay> {
+        let visual = self.compositor.CreateSpriteVisual()?;
+        visual.SetRelativeSizeAdjustment(windows_numerics::Vector2 { x: 1., y: 1. })?;
+        let mut layer = Self::new(&self.compositor, &visual, self.opaque.clone())?;
+        layer.rounded.clone_from(&self.rounded);
+        layer.install(brush)?;
+        if layer.mask_failed {
+            return Err(E_INVALIDARG.into());
+        }
+        Ok(Overlay {
+            children: self.visual.Children()?,
+            layer,
         })
     }
 

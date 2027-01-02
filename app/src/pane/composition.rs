@@ -728,7 +728,10 @@ impl Surface {
         enabled: bool,
         scale: f32,
     ) -> Result<Option<ID2D1DeviceContext>> {
-        let enabled = enabled && self.has_composition_clip() && !self.text_failed;
+        if !enabled || !self.has_composition_clip() || self.text_failed {
+            // Keep the visible overlay until the inline replacement is accepted.
+            return Ok(None);
+        }
         let Some(backdrop_host) = self.backdrop_host.as_ref() else {
             return Ok(None);
         };
@@ -739,14 +742,11 @@ impl Surface {
             self.pane_corner_radius * scale
         };
         if let Some(text) = &self.text {
-            if enabled && (text.target.size(), text.radius) == ((w, h), radius) {
+            if (text.target.size(), text.radius) == ((w, h), radius) {
                 return Ok(Some(text.target.drawing().clone()));
             }
             backdrop_host.tree.remove_overlay(&text.visual)?;
             self.text = None;
-        }
-        if !enabled {
-            return Ok(None);
         }
         let create = || -> Result<TextSurface> {
             let target = SwapTarget::new(&self.device, w, h)?;
@@ -772,6 +772,18 @@ impl Surface {
                 Ok(None)
             }
         }
+    }
+
+    pub(super) fn text_needs_first_frame(&self) -> bool {
+        self.text.as_ref().is_some_and(|text| !text.shown.get())
+    }
+
+    pub(super) fn retire_text(&mut self) -> Result<()> {
+        if let (Some(text), Some(host)) = (&self.text, &self.backdrop_host) {
+            host.tree.remove_overlay(&text.visual)?;
+            self.text = None;
+        }
+        Ok(())
     }
 
     pub(super) fn end_text_frame(

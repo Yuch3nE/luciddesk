@@ -22,7 +22,7 @@ use windows::{
         Color,
         Composition::{
             CompositionBrush, CompositionColorBrush, CompositionEffectBrush,
-            CompositionEffectFactory, Compositor,
+            CompositionEffectFactory, CompositionSurfaceBrush, Compositor,
         },
     },
     Win32::Graphics::Direct2D::CLSID_D2D1Composite,
@@ -151,6 +151,15 @@ fn frosted_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> 
     )?;
     let veiled = over(vibrant.cast()?, source("Veil")?)?;
     compositor.CreateEffectFactory(&veiled)
+}
+
+// A plate can switch between its tint and a swap chain in place. Only the
+// wallpaper shader supplies an opaque body suitable for a source-over fade.
+pub(super) fn has_refracted_body(brush: &CompositionBrush) -> bool {
+    brush
+        .cast::<CompositionEffectBrush>()
+        .and_then(|plate| plate.GetSourceParameter(&HSTRING::from("Body")))
+        .is_ok_and(|body| body.cast::<CompositionSurfaceBrush>().is_ok())
 }
 
 // Single <=4-source Composition graph: Strength scales only the specular rim so

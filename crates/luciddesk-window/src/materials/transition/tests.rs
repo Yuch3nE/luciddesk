@@ -13,6 +13,115 @@ fn reversing_twice_preserves_the_intermediate_mix() {
 }
 
 #[test]
+fn refracted_glass_keeps_a_backing_until_the_fade_finishes() {
+    let _sta = crate::composition::ComApartment::enter();
+    for masked in [false, true] {
+        check_glass_backing(masked);
+    }
+}
+
+fn check_glass_backing(masked: bool) {
+    use crate::materials::glass::{GlassPlate, GlassStyle};
+    use windows::UI::Composition::{CompositionEffectBrush, CompositionMaskBrush};
+
+    let resources = crate::composition::material_resources().unwrap();
+    let compositor = resources.compositor();
+    let visual = compositor.CreateSpriteVisual().unwrap();
+    let children = visual.Children().unwrap();
+    let transition = MaterialTransition::new(Rc::clone(&resources), &visual, masked).unwrap();
+    let solid = Backdrop::Solid {
+        color: 0x20_20_20,
+        opacity: 1.,
+    };
+    let base = resources.solid(solid_color(0x20_20_20, 1.)).unwrap();
+    let mut plate = GlassPlate::new(
+        Rc::clone(&resources),
+        GlassStyle {
+            strength: 50,
+            dark: true,
+            veil: None,
+        },
+        [160, 96],
+        8.,
+        1.,
+        masked,
+    )
+    .unwrap();
+    // A submitted swap chain can still have no composited pixels on its first frame.
+    let empty = compositor.CreateSurfaceBrush().unwrap().cast().unwrap();
+    plate.set_source(Some(&empty)).unwrap();
+    let glass = Background::plain(plate.brush().clone());
+    let replace = |bg: Background, kind| {
+        transition
+            .replace(bg, kind, true, None, |e| panic!("{e}"))
+            .unwrap();
+    };
+    replace(base.clone(), solid);
+    replace(glass.clone(), Backdrop::LiquidGlass);
+    assert_eq!(visual.Brush().unwrap(), base.brush);
+    assert_eq!(children.Count().unwrap(), 1);
+
+    // Resizing updates both layers, including the downlevel effect's internal mask.
+    let mut rounded = crate::composition::RoundedMask::default();
+    rounded.update(compositor, 160, 96, 12.).unwrap();
+    let mask = rounded.mask_brush().unwrap();
+    transition.apply_mask(Some(mask.clone())).unwrap();
+    let backing: CompositionMaskBrush = visual.Brush().unwrap().cast().unwrap();
+    assert_eq!(backing.Mask().unwrap(), mask);
+    let child = transition
+        .lock_state()
+        .active
+        .as_ref()
+        .unwrap()
+        .overlay
+        .as_ref()
+        .unwrap()
+        .visual()
+        .Brush()
+        .unwrap();
+    if masked {
+        let effect: CompositionEffectBrush = child.cast().unwrap();
+        assert_eq!(
+            effect.GetSourceParameter(&HSTRING::from("Mask")).unwrap(),
+            mask
+        );
+    } else {
+        let wrapper: CompositionMaskBrush = child.cast().unwrap();
+        assert_eq!(wrapper.Mask().unwrap(), mask);
+    }
+    transition.apply_mask(None).unwrap();
+
+    // A failed reversal must keep the original overlay, without leaking a second.
+    transition.lock_state().fail_brush_installs = 2;
+    assert!(
+        transition
+            .replace(base.clone(), solid, true, None, |_| {})
+            .is_err()
+    );
+    assert_eq!(transition.target_brush().unwrap(), glass.brush);
+    assert_eq!(children.Count().unwrap(), 1);
+    replace(base.clone(), solid);
+    assert_eq!(visual.Brush().unwrap(), base.brush);
+    assert_eq!(children.Count().unwrap(), 1);
+    transition.settle().unwrap();
+    assert_eq!(children.Count().unwrap(), 0);
+    replace(glass.clone(), Backdrop::LiquidGlass);
+    transition.settle().unwrap();
+    assert_eq!(visual.Brush().unwrap(), glass.brush);
+    assert_eq!(children.Count().unwrap(), 0);
+    replace(base.clone(), solid);
+    transition.clear().unwrap();
+    assert_eq!(children.Count().unwrap(), 0);
+
+    // A plate can revert to a translucent tint without changing brush identity.
+    replace(glass, Backdrop::LiquidGlass);
+    plate.set_source(None).unwrap();
+    replace(base, solid);
+    assert!(transition.is_running());
+    assert_eq!(children.Count().unwrap(), 0);
+}
+
+#[test]
 fn failed_background_install_keeps_the_previous_fade_live() {
     use windows::Win32::{Foundation::HWND, System::WinRT::Composition::ICompositorDesktopInterop};
     let _sta = crate::composition::ComApartment::enter();
