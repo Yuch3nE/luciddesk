@@ -2,11 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.36.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.36.1**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.36.0 · 2027-01-02
+## 0.36.1 · 2027-01-02
 
 ### Upgrading
 
@@ -57,11 +57,12 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Descriptions and selected options are easier to see in light mode.
 - Selection highlights are consistent across icons, lists, and search results, making hover and selected states easier to tell apart on light panels.
 - The tab bar supports **Tab** or **Button** styles with fill or left alignment, selection indicators that adapt to background brightness, and optional accent-colored underlines. Tab switches and list scrolling animate smoothly.
-- In narrow Settings windows, long descriptions end in an ellipsis while buttons and switches stay on the same row; hover the text to read it in full.
+- In narrow Settings windows, the descriptions for **Rendering mode** and **Layout and appearance settings** wrap onto another line. Other long single-line descriptions end in an ellipsis. Hover to read them in full.
 - Icons align more cleanly in menus, dialogs, and lists, and thumbnails and drag previews stay centered at their original aspect ratio.
 - **Backup and restore** is redesigned to make browsing backup history and choosing what to restore easier.
 - Backup files no longer have a fixed size cap. A restore stops if LucidDesk cannot save a pre-restore snapshot first, and a failed export leaves existing backup copies intact.
 - **Settings → About** shows the installation type. Standalone editions also show when updates were last checked and display a dot next to **About** when a new version is available.
+- Standalone editions still check for updates after startup by default. Subsequent checks now run every six hours instead of every hour. You can also check manually in **Settings → About**.
 - In **Software updates**, select **View release notes** to read the current notes offline or **View update** to read new notes before downloading. The updater also gets its own blue-purple double-arrow icon.
 - The update dialog puts upgrade instructions first, then summarizes new features, improvements, performance, and fixes in the same order in Chinese and English.
 - Panels and icons can be listed straight from the terminal. AI assistants use `--agent` for compact results and preview full diffs before executing confirmed changes.
@@ -79,6 +80,10 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 ### Fixes
 
 - Background sorting no longer saves intermediate values while you drag the global **Icon scale**, **Corner radius**, or **Effect strength** slider. Dragging back to the original value before releasing now preserves it across restarts.
+- Fixed **Reset** in **Settings → Panel layout** turning **Static wallpaper refraction** back on after you had disabled it.
+- Fixed stale window titles in Windows after renaming a panel, changing its folder, or switching tabs.
+- Fixed oversized shortcut arrows in panels and drag previews at higher display scaling settings.
+- Fixed occasional background flicker and text briefly turning black when switching between **Liquid Glass** and other materials.
 - If a desktop or folder panel fails to open during creation, it no longer leaves an extra panel in the workspace.
 - Fixed a crash that could occur when `Win + D` (the Windows Show desktop shortcut) minimized Settings, and panels covering restored apps after rapidly toggling Show desktop and restoring windows on Windows 10 and 11.
 - Fixed the font search box sometimes staying on the desktop after minimizing Settings.

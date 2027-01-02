@@ -132,7 +132,7 @@ CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与�
 
 客户端通过后台 WinHTTP 检查稳定版，沿用 Windows 代理或显式配置的 `HTTPS_PROXY` HTTP 代理。检查由运行时共享，关闭设置窗口不会终止任务。发布时将根目录 `version.json` 与 Cargo 工作区版本同步，标签构建校验后将它上传为 Release 附件。
 
-- **检查周期**由 `config.toml` 的 `[updates].auto_check` 控制，默认开启。启动约 45 秒后首次检查，正常间隔为 1 小时，自动检查失败后 20 分钟重试。关闭开关会取消当前自动检查，仍可手动检查。每次运行对同一新版只自动提示一次，后台失败不弹窗。
+- **检查周期**由 `config.toml` 的 `[updates].auto_check` 控制，默认开启。启动约 45 秒后首次检查，正常间隔为 6 小时，自动检查失败后 20 分钟重试。关闭开关会取消当前自动检查，仍可手动检查。每次运行对同一新版只自动提示一次，后台失败不弹窗。
 - **线路选择**由 `[updates].download_route` 控制。默认 `auto` 并发请求 CNB 与 GitHub 的版本信息，首个有效响应后最多再等 500 毫秒。优先选择已收到的较新正式版，同版本比较请求耗时。GitHub 的 `version.json` 返回 404 时回退到 Releases API。固定为 `cnb` 或 `github` 后，检查、获取新版说明与下载都只走指定来源。
 - **包校验**按安装类型匹配文件和 `.sha256`。自动模式还读取[官网清单](website-deployment.md) `release.json`，同版本的文件名、大小或 SHA-256 冲突时停止更新。官网不可用或版本不同仍须通过来源校验。下载失败或持续低速时允许自动换线重试，沿用已确定的校验值。
 - **当前版本说明**来自构建时嵌入的双语更新日志，按 Cargo 版本提取。验证命令为 `cargo test --locked -p luciddesk --bin luciddesk bundled_notes_contain_only_the_installed_release_in_both_languages`。

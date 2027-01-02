@@ -1,4 +1,4 @@
-<!-- manual-version: 0.36.0 -->
+<!-- manual-version: 0.36.1 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.36.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.36.1. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New desktop panel**.
@@ -45,6 +45,8 @@ Open **… → Panel settings** to customize the current panel. A value you choo
 If a description or the reset button label is cut off, hover over the text or press `Tab` to focus the control. The text scrolls horizontally. With system animations off, hover to see the full text or use `←` and `→` to read it in sections. `Home` and `End` jump to the beginning and end. On sliders, these keys still adjust the value.
 
 Choose **Restore default panel settings** and confirm to reset the panel’s layout and appearance. In a tab group, tab style, tab alignment, and expand on hover also go back to following the global settings.
+
+To reset global layout settings, go to the bottom of **Settings → Panel layout** and select **Reset** next to **Layout and appearance settings**. This resets panel text styles and the settings on that page, including tabs, expand on hover, and the context menu switch. Windows 10 returns to the classic menu and Windows 11 to the new menu. Your **Static wallpaper refraction** and **Live wallpaper refraction** settings stay unchanged.
 
 | Group | Page | Options |
 | --- | --- | --- |

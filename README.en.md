@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.36.0](https://img.shields.io/badge/Version-0.36.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
+[![Version: 0.36.1](https://img.shields.io/badge/Version-0.36.1-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -51,18 +51,18 @@
 > [!NOTE]
 > **Grouping desktop icons leaves your files in place.** Desktop panels and automatic classification store references to icons. Closing a panel never deletes files. Dropping files into a [folder panel](docs/usage.en.md#folder-panels) copies them to the current folder. Delete, Rename, Cut, and Paste act on real files.
 
-## What’s new in 0.36.0
+## What’s new in 0.36.1
 
 - **Organize desktop icons:** Group icons by extension, keyword, regex, or icon type with rules managed in Settings. Select **Preview** to see the match count and up to three examples before saving. Use **Organize now** to preview where existing icons will go. You can undo the last organization. New icons match rules sooner after bulk Explorer refreshes.
 - **Return icons to their original spots:** With Windows auto arrange off, positions are recorded per display layout. Returning icons after a restart or layout change restores them to free original spots; dragging out of a panel prefers the drop position without disturbing existing icons.
 - **Customize each panel:** Override icon size, shortcut arrows, theme, and material per panel while other settings follow global defaults. **Expand on hover** lets you peek inside a collapsed panel. Background sorting no longer saves intermediate values while you adjust global appearance sliders.
 - **Rearrange tabs:** Drag a tab immediately to move the whole panel. Hold it for about 0.3 seconds until it lifts, then reorder it, move it to another panel, or drop it on the desktop to create a separate panel.
-- **Windows 11 file context menus:** Common actions stay near the pointer in panels and search results. Hold `Shift` while right-clicking to open the classic menu.
+- **Windows 11 file context menus:** Common actions stay near the pointer. Windows 10 defaults to the classic menu and Windows 11 to the new menu. Switch between them in **Settings → Panel layout → Window behavior** or hold `Shift` while right-clicking to open the classic menu.
 - **Liquid Glass and wallpaper themes:** Panel edges refract your wallpaper in real time. A filename spanning light and dark areas can change color partway through. LucidDesk has detection rules for [22 wallpaper apps](docs/usage.en.md#live-wallpaper-refraction), including Wallpaper Engine, Lively, and ROG Aura Wallpaper.
 - **Show desktop is more reliable:** Fixed a crash when `Win + D` minimized Settings and an issue where panels could cover restored apps after rapid toggles. The font search box now hides when you minimize Settings.
-- **Standalone auto source selection:** Checks GitHub and CNB concurrently, preferring the newer stable release and then the faster source, with optional manual source pinning.
+- **Standalone auto source selection:** By default, LucidDesk checks for updates after startup and every six hours after that. Auto checks GitHub and CNB in parallel and picks the newer stable release. If both offer the same version, the faster source wins. You can also choose a source manually.
 
-[Read the full 0.36.0 changelog](CHANGELOG.en.md#0360--2027-01-02)
+[Read the full 0.36.1 changelog](CHANGELOG.en.md#0361--2027-01-02)
 
 <a id="getting-started"></a>
 

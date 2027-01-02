@@ -10,7 +10,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=1F2937)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=1F2937)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.36.0](https://img.shields.io/badge/Version-0.36.0-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
+[![Version: 0.36.1](https://img.shields.io/badge/Version-0.36.1-2563EB?style=flat-square&labelColor=1F2937)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=1F2937)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=1F2937)](docs/portable.md)
 
@@ -51,18 +51,18 @@
 > [!NOTE]
 > **用桌面面板整理图标，原文件仍留在原处。** 桌面面板和自动分类只保存图标引用，关闭面板不会删除文件。拖入[文件夹面板](docs/usage.md#文件夹面板)的文件会复制到当前目录。删除、重命名、剪切和粘贴会直接操作磁盘上的文件。
 
-## 0.36.0 版本亮点
+## 0.36.1 版本亮点
 
 - **自动分类与一键整理**：在设置里按扩展名、关键词、正则表达式或图标类型创建规则。保存前点击 **预览** 查看匹配数量和最多三个示例，保存后用 **一键整理** 查看整批图标的去向，整理后支持撤销。资源管理器批量刷新后，新图标也能更快匹配规则。
 - **桌面图标原位恢复**：关闭 Windows“自动排列图标”后，按显示器布局记录收纳前的桌面位置。重启应用或切换显示器布局后，图标优先回到空闲的原位置；直接拖出面板时优先落在松手位置并避开已有图标。
 - **单独设置每个面板**：图标大小、快捷方式箭头、主题与材质支持单面板覆盖，其余选项继续跟随全局设置。开启悬停展开后，指针移入收起的面板即可临时查看内容。拖动全局外观滑块时，后台排序不会再误存预览值。
 - **长按拖动标签页**：直接拖动标签可移动整个面板。长按约 0.3 秒，等标签浮起后再拖动排序、移到其他面板，或拖到桌面拆分为独立面板。
-- **Windows 11 文件右键菜单**：在面板和搜索结果中，剪切、复制等常用操作紧靠指针。按住 `Shift` 右键单击可直接打开经典菜单。
+- **Windows 11 文件右键菜单**：剪切、复制等常用操作紧靠指针。Windows 10 默认使用经典菜单，Windows 11 默认使用新版菜单。两者都能在 **设置 → 面板布局 → 窗口行为** 中切换，按住 `Shift` 右键单击可直接打开经典菜单。
 - **液态玻璃与壁纸主题**：面板边缘可实时折射壁纸。动态壁纸[识别名单](docs/usage.md#动态壁纸折射)涵盖 Wallpaper Engine、Lively、ROG Aura Wallpaper 等 22 款软件。文件名横跨壁纸明暗分界时，文字可分段切换黑白颜色。
 - **查看桌面更稳定**：修复了按 `Win + D` 最小化设置窗口时可能崩溃，以及快速切换显示桌面后面板遮挡已还原应用的问题。最小化设置窗口时，字体搜索框也会一同隐藏。
-- **独立发行版自动选源**：并发检查 GitHub 与 CNB 两个来源，优先选择较新正式版，同版本优先响应更快的来源；也支持手动指定来源。
+- **独立发行版自动选源**：默认在启动后检查更新，此后每 6 小时检查一次。自动模式同时查询 GitHub 和 CNB，优先选择较新的正式版，版本相同时选择响应更快的来源。也可手动指定来源。
 
-[查看 0.36.0 完整更新日志](CHANGELOG.md#0360--2027-01-02)
+[查看 0.36.1 完整更新日志](CHANGELOG.md#0361--2027-01-02)
 
 <a id="开始使用"></a>
 
