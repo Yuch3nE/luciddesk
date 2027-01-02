@@ -783,6 +783,7 @@ Windows.Win32.UI.WindowsAndMessaging.ES_MULTILINE
 Windows.Win32.UI.WindowsAndMessaging.ES_READONLY
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_CREATE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_DESTROY
+Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_LOCATIONCHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_NAMECHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_PARENTCHANGE
 Windows.Win32.UI.WindowsAndMessaging.EVENT_OBJECT_REORDER

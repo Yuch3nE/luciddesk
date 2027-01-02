@@ -491,6 +491,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                 layout_dirty = true;
             } else if taskbar_created != 0 && msg == taskbar_created {
                 shortcut::invalidate();
+                window::wallpaper_sources_changed();
                 reconnect_hint = true;
                 layout_dirty = true;
             } else if msg != WM_TIMER && msg != super::wake::READY {

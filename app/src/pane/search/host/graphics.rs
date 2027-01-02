@@ -67,9 +67,8 @@ impl<F: FnMut(Event) -> bool + 'static> SearchWindow<F> {
         }
         let refract = crate::pane::interface_flags::refract_wallpaper();
         if refract || surface.is_some_and(|s| s.auto_ink || s.protect_text) {
-            use crate::pane::wallpaper::{FRAME, WATCH};
-            let live_update = crate::pane::interface_flags::LIVE_REFRACTION.get()
-                && (msg == FRAME || (msg == WM_TIMER && wp == WATCH));
+            let live_update = msg == crate::pane::wallpaper::FRAME
+                && crate::pane::interface_flags::LIVE_REFRACTION.get();
             if live_update && !self.gpu.active() && surface.is_some_and(|s| s.awaiting_first_glass()) {
                 invalidate(hwnd);
             } else if (msg == WM_MOVE || live_update)

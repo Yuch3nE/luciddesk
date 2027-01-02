@@ -3,30 +3,36 @@
 use std::{
     cell::RefCell,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    time::{Duration, Instant},
+    rc::Rc,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     },
-    UI::WindowsAndMessaging::{
-        EnumChildWindows, EnumWindows, GetClassNameW, GetShellWindow, GetWindowRect,
-        GetWindowThreadProcessId, IsWindowVisible,
+    UI::{
+        Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
+        WindowsAndMessaging::{
+            EVENT_OBJECT_LOCATIONCHANGE, EnumChildWindows, EnumWindows, GA_ROOT, GetAncestor,
+            GetClassNameW, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
+            IsWindowVisible, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+        },
     },
 };
 
-#[derive(Clone, Copy)]
 pub(super) struct Target {
     pub host: usize,
     pub bounds: RECT,
+    player_hwnd: usize,
     player: RECT,
 }
 
 impl Target {
-    fn covers(self, x: i32, y: i32, w: u32, h: u32) -> bool {
+    fn covers(&self, x: i32, y: i32, w: u32, h: u32) -> bool {
         [self.bounds, self.player].iter().all(|r| {
-            x >= r.left
+            r.right > r.left
+                && r.bottom > r.top
+                && x >= r.left
                 && y >= r.top
                 && x.saturating_add_unsigned(w) <= r.right
                 && y.saturating_add_unsigned(h) <= r.bottom
@@ -80,10 +86,9 @@ fn is_player(id: u32) -> bool {
 
 fn visible(hwnd: HWND) -> Option<RECT> {
     let mut r = RECT::default();
-    (unsafe { IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &raw mut r) != 0 }
-        && r.right > r.left
-        && r.bottom > r.top)
-        .then_some(r)
+    // A player may be shown before it is sized. Watch it now, but only
+    // capture it when both rectangles cover the pane.
+    (unsafe { IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &raw mut r) != 0 }).then_some(r)
 }
 
 fn windows(parent: HWND) -> Vec<HWND> {
@@ -105,15 +110,85 @@ fn windows(parent: HWND) -> Vec<HWND> {
     list
 }
 
-fn discover() -> Vec<Target> {
-    let mut targets = Vec::new();
+#[derive(Default)]
+struct Sources {
+    hosts: Vec<usize>,
+    targets: Vec<Rc<Target>>,
+    // Listen only to the window threads of detected players and their hosts.
+    // A global location hook would also receive every unrelated drag and caret move.
+    bounds_hooks: Vec<(u32, HWINEVENTHOOK)>,
+}
+
+impl Sources {
+    fn add(&mut self, target: Target) {
+        for hwnd in [target.host, target.player_hwnd] {
+            let thread = unsafe { GetWindowThreadProcessId(hwnd as HWND, std::ptr::null_mut()) };
+            if thread == 0 || self.bounds_hooks.iter().any(|&(id, _)| id == thread) {
+                continue;
+            }
+            let hook = unsafe {
+                SetWinEventHook(
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    EVENT_OBJECT_LOCATIONCHANGE,
+                    std::ptr::null_mut(),
+                    Some(bounds_changed),
+                    0,
+                    thread,
+                    WINEVENT_OUTOFCONTEXT,
+                )
+            };
+            if !hook.is_null() {
+                self.bounds_hooks.push((thread, hook));
+            }
+        }
+        self.targets.push(Rc::new(target));
+    }
+}
+
+impl Drop for Sources {
+    fn drop(&mut self) {
+        for &(_, hook) in &self.bounds_hooks {
+            unsafe {
+                UnhookWinEvent(hook);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn bounds_changed(
+    hook: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    if object != OBJID_WINDOW || child != 0 {
+        return;
+    }
+    let changed = SOURCES.with_borrow(|slot| {
+        slot.as_ref().is_some_and(|sources| {
+            sources.bounds_hooks.iter().any(|&(_, h)| h == hook)
+                && sources.targets.iter().any(|target| {
+                    target.host == hwnd as usize || target.player_hwnd == hwnd as usize
+                })
+        })
+    });
+    if changed {
+        crate::pane::window::wallpaper_sources_changed();
+    }
+}
+
+fn discover() -> Sources {
+    let mut sources = Sources::default();
     let shell = unsafe { GetShellWindow() };
     if shell.is_null() {
-        return targets;
+        return sources;
     }
     let explorer = pid(shell);
     if explorer == 0 {
-        return targets;
+        return sources;
     }
     for host in windows(std::ptr::null_mut()) {
         if pid(host) != explorer {
@@ -130,6 +205,7 @@ fn discover() -> Vec<Target> {
         ) {
             continue;
         }
+        sources.hosts.push(host as usize);
         for child in windows(host) {
             let id = pid(child);
             if id == 0 || id == explorer || id == std::process::id() {
@@ -138,39 +214,101 @@ fn discover() -> Vec<Target> {
             if let Some(player) = visible(child)
                 && is_player(id)
             {
-                targets.push(Target {
+                sources.add(Target {
                     host: host as _,
                     bounds,
+                    player_hwnd: child as usize,
                     player,
                 });
             }
         }
     }
-    targets
+    sources
 }
 
 thread_local! {
-    static TARGETS: RefCell<Option<(Instant, Vec<Target>)>> = const { RefCell::new(None) };
+    // An empty result is valid until the desktop or a player changes.
+    static SOURCES: RefCell<Option<Sources>> = const { RefCell::new(None) };
 }
 
-pub(super) fn invalidate() {
-    TARGETS.with_borrow_mut(|slot| *slot = None);
+pub(in crate::pane) fn invalidate() -> bool {
+    // Release the hooks outside the thread-local borrow.
+    SOURCES.with_borrow_mut(Option::take).is_some()
 }
 
-pub(super) fn find(x: i32, y: i32, w: u32, h: u32) -> Option<Target> {
-    TARGETS.with_borrow_mut(|slot| {
-        if slot
-            .as_ref()
-            .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(1))
+/// A `WinEvent` can arrive after a player has been destroyed or reparented.
+/// Keep its old HWND as well as the hosts where a new player can appear.
+pub(in crate::pane) fn source_window(hwnd: HWND) -> bool {
+    SOURCES.with_borrow(|slot| {
+        let Some(sources) = slot else { return false };
+        if sources.hosts.contains(&(hwnd as usize))
+            || sources
+                .targets
+                .iter()
+                .any(|target| target.player_hwnd == hwnd as usize)
         {
-            *slot = Some((Instant::now(), discover()));
+            return true;
         }
-        slot.as_ref()?
-            .1
-            .iter()
-            .copied()
-            .find(|t| t.covers(x, y, w, h))
+        let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+        root != hwnd && sources.hosts.contains(&(root as usize)) && pid(hwnd) != pid(root)
     })
+}
+
+pub(super) fn find(x: i32, y: i32, w: u32, h: u32) -> Option<Rc<Target>> {
+    // Enumeration and hook registration can call into Windows. Keep the
+    // thread-local available to callbacks during discovery.
+    if SOURCES.with_borrow(Option::is_none) {
+        SOURCES.replace(Some(discover()));
+    }
+    SOURCES.with_borrow(|slot| {
+        slot.as_ref()?
+            .targets
+            .iter()
+            .find(|t| t.covers(x, y, w, h))
+            .cloned()
+    })
+}
+
+#[cfg(test)]
+pub(in crate::pane) fn cache_test_source(host: HWND, player: Option<HWND>) {
+    let mut sources = Sources::default();
+    sources.hosts.push(host as usize);
+    if let Some(hwnd) = player {
+        let bounds = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        sources.add(Target {
+            host: host as usize,
+            bounds,
+            player_hwnd: hwnd as usize,
+            player: bounds,
+        });
+    }
+    SOURCES.replace(Some(sources));
+}
+
+#[test]
+fn moving_panes_reuse_both_empty_and_populated_source_lookups() {
+    let host = 1 as HWND;
+    let player = 2 as HWND;
+    cache_test_source(host, None);
+    for x in [0, 100, 200] {
+        assert!(find(x, 0, 80, 40).is_none());
+        assert!(source_window(host));
+    }
+    assert!(invalidate());
+    assert!(!invalidate());
+
+    cache_test_source(host, Some(player));
+    let first = find(0, 0, 80, 40).unwrap();
+    assert!(Rc::ptr_eq(&first, &find(200, 0, 80, 40).unwrap()));
+    assert!(find(1900, 0, 80, 40).is_none());
+    assert!(source_window(player));
+    assert!(invalidate());
+    assert!(!source_window(player));
 }
 
 #[test]
@@ -191,9 +329,15 @@ fn source_requires_known_renderer_and_full_coverage() {
     let target = Target {
         host: 1,
         bounds,
+        player_hwnd: 2,
         player: RECT { right: 0, ..bounds },
     };
     assert!(target.covers(-320, 40, 320, 240));
     assert!(!target.covers(-319, 40, 320, 240));
     assert!(!target.covers(-1921, 40, 320, 240));
+    let zero_size = Target {
+        player: RECT::default(),
+        ..target
+    };
+    assert!(!zero_size.covers(0, 0, 320, 240));
 }

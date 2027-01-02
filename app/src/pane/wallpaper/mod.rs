@@ -21,7 +21,10 @@ use windows::{
 use crate::pane::theme::{Sample, sampling::Grid};
 mod capture;
 mod sources;
-pub(in crate::pane) use capture::{FRAME, WATCH};
+pub(in crate::pane) use capture::FRAME;
+#[cfg(test)]
+pub(in crate::pane) use sources::cache_test_source;
+pub(in crate::pane) use sources::{invalidate as invalidate_sources, source_window};
 mod desktop;
 #[cfg(test)]
 mod rendering_tests;

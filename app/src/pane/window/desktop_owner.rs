@@ -1,5 +1,6 @@
 //! Keep top-level panes above the icon desktop and below ordinary applications.
 use super::*;
+use crate::pane::wallpaper;
 use luciddesk_window::composition::windows_before_11;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -155,9 +156,35 @@ fn has_class(hwnd: HWND, names: &[&str]) -> bool {
     })
 }
 
+// Coalesce a burst of player/host changes until a pane looks up the new
+// sources. Never enumerate windows or touch capture sessions inside WinEvent.
+pub(in crate::pane) fn wallpaper_sources_changed() {
+    if wallpaper::invalidate_sources() {
+        WATCH.with_borrow(|watch| {
+            for &pane in &watch.panes {
+                unsafe {
+                    PostMessageW(pane as HWND, wallpaper::FRAME, 0, 0);
+                }
+            }
+        });
+    }
+}
+
 unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
     object: i32, child: i32, _: u32, _: u32) {
     if !WATCH.with_borrow(|watch| watch.hooks.contains(&hook)) { return; }
+    let desktop = relevant(event, hwnd, object, child);
+    if !hwnd.is_null()
+        && child == 0
+        && object == OBJID_WINDOW
+        && matches!(
+            event,
+            EVENT_OBJECT_CREATE..=EVENT_OBJECT_REORDER | EVENT_OBJECT_PARENTCHANGE
+        )
+        && (desktop || wallpaper::source_window(hwnd))
+    {
+        wallpaper_sources_changed();
+    }
     if event == EVENT_SYSTEM_MINIMIZESTART && object == OBJID_WINDOW && child == 0 {
         // The app can minimize between the last posted sync and a second
         // Win+D. Record only a candidate, never reorder from this callback.
@@ -177,7 +204,7 @@ unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
             true
         });
         if pending { request_sync(); }
-    } else if relevant(event, hwnd, object, child) {
+    } else if desktop {
         // Never discover the desktop or reorder windows from the WinEvent
         // callback: Explorer may still be in the middle of a transition.
         request_sync();
@@ -504,6 +531,7 @@ pub(super) fn detach(hwnd: HWND) {
         (watch.panes.is_empty().then(|| std::mem::take(watch)), repost)
     });
     if let Some(watch) = stopped {
+        wallpaper::invalidate_sources();
         if watch.timer != 0 { unsafe { KillTimer(std::ptr::null_mut(), watch.timer); } }
         for hook in watch.hooks { unsafe { UnhookWinEvent(hook); } }
         let shortcut = SHORTCUT.with(|hook| hook.replace(std::ptr::null_mut()));
@@ -2026,6 +2054,71 @@ mod tests {
             assert_eq!(watch.timer, 0);
         });
         assert!(SHORTCUT.with(|hook| hook.get().is_null()));
+    }
+
+    #[test]
+    fn wallpaper_changes_wake_each_pane_once_and_ignore_unrelated_windows() {
+        let host = fixture();
+        let player = fixture();
+        let other = fixture();
+        let owner = host.hwnd().cast();
+        let child = player.hwnd().cast();
+        let (first, _) = managed(owner);
+        let (second, _) = managed(owner);
+        let hook = WATCH.with_borrow(|watch| watch.hooks[0]);
+        let event = |kind, hwnd| unsafe { changed(hook, kind, hwnd, OBJID_WINDOW, 0, 0, 0) };
+        let take = |pane: &Window| unsafe {
+            let mut msg = MSG::default();
+            PeekMessageW(
+                &raw mut msg,
+                pane.hwnd().cast(),
+                wallpaper::FRAME,
+                wallpaper::FRAME,
+                PM_REMOVE,
+            ) != 0
+        };
+
+        wallpaper::cache_test_source(owner, None);
+        event(EVENT_OBJECT_CREATE, other.hwnd().cast());
+        event(EVENT_SYSTEM_FOREGROUND, other.hwnd().cast());
+        assert!(!take(&first) && !take(&second));
+        event(EVENT_OBJECT_REORDER, owner);
+        event(EVENT_OBJECT_REORDER, owner);
+        for pane in [&first, &second] {
+            assert!(take(pane));
+            assert!(!take(pane));
+        }
+
+        // Moving a player within its host need not change its parent or z-order.
+        // Exercise the actual subscription, including a second discovery.
+        for source in [child, owner] {
+            wallpaper::cache_test_source(owner, Some(child));
+            unsafe {
+                NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, source, OBJID_WINDOW, 0);
+            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !take(&first) {
+                assert!(
+                    Instant::now() < deadline,
+                    "wallpaper bounds change was missed"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(take(&second));
+            assert!(!take(&first) && !take(&second));
+        }
+
+        wallpaper::cache_test_source(owner, Some(child));
+        drop(player);
+        event(EVENT_OBJECT_DESTROY, child);
+        assert!(take(&first) && take(&second));
+        wallpaper::cache_test_source(owner, None);
+        drop(first);
+        drop(second);
+        assert!(
+            !wallpaper::invalidate_sources(),
+            "last pane must discard the lookup"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 use super::{PaneWindow, WindowMessage};
 use crate::pane::window::{
     BeginPaint, EndPaint, Event, GetCursorPos, HWND, PAINTSTRUCT, POINT, PREVIEW_MATERIAL, Paint, RECT, Redraw,
-    Surface, WM_DESTROY, WM_MOVE, WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, animations_enabled, client, common,
+    Surface, WM_DESTROY, WM_MOVE, WM_NCDESTROY, WM_SHOWWINDOW, animations_enabled, client, common,
     desktop_diagnostics, drawable, ink_timer, invalidate, scale, sync_pointer, update_marquee,
     update_scrollbar_animation, visibility,
 };
@@ -85,9 +85,8 @@ impl<F: FnMut(Event) -> bool + 'static> PaneWindow<F> {
         }
         let refract = crate::pane::interface_flags::refract_wallpaper();
         if refract || visible_surface.is_some_and(|s| s.auto_ink || s.protect_text) {
-            use crate::pane::wallpaper::{FRAME, WATCH};
-            let live_update = crate::pane::interface_flags::LIVE_REFRACTION.get()
-                && (message == FRAME || (message == WM_TIMER && wparam == WATCH));
+            let live_update = message == crate::pane::wallpaper::FRAME
+                && crate::pane::interface_flags::LIVE_REFRACTION.get();
             // The runtime refreshes the shared wallpaper once for all panes.
             if live_update
                 && !self.graphics.gpu.active()

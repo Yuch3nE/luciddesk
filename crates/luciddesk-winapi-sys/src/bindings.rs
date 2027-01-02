@@ -2512,6 +2512,7 @@ pub mod Windows {
                 pub const ES_READONLY: i32 = 2048;
                 pub const EVENT_OBJECT_CREATE: u32 = 32768;
                 pub const EVENT_OBJECT_DESTROY: u32 = 32769;
+                pub const EVENT_OBJECT_LOCATIONCHANGE: u32 = 32779;
                 pub const EVENT_OBJECT_NAMECHANGE: u32 = 32780;
                 pub const EVENT_OBJECT_PARENTCHANGE: u32 = 32783;
                 pub const EVENT_OBJECT_REORDER: u32 = 32772;

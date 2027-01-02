@@ -42,7 +42,8 @@ mod desktop_diagnostics;
 mod error_tests;
 pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
 pub(super) use desktop_owner::{
-    attach as attach_desktop, defer_search_layout, following_desktop, start as start_desktop, window_order,
+    attach as attach_desktop, defer_search_layout, following_desktop, start as start_desktop,
+    wallpaper_sources_changed, window_order,
 };
 pub(super) use scheduling::{defer_action, post_action, try_defer_action};
 pub(super) use shape::WindowShape;

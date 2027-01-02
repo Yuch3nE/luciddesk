@@ -1,12 +1,11 @@
 //! A single free-threaded WGC pool per desktop host. Only the UI thread
 //! consumes frames or touches the shared D3D11 context.
-use super::{GlassFrame, Image, Output, Pipeline, common, gpu_device, render_trace};
+use super::{GlassFrame, Image, Output, Pipeline, common, gpu_device, render_trace, sources};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::{Rc, Weak},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
 };
 use windows::{
     Foundation::{TimeSpan, TypedEventHandler},
@@ -31,18 +30,18 @@ use windows::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, PostMessageW,
-    SetTimer, WM_APP, WS_EX_LAYERED, WS_EX_TOPMOST,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, WM_APP,
+    WS_EX_LAYERED, WS_EX_TOPMOST,
 };
 
 pub(in crate::pane) const FRAME: u32 = WM_APP + 217;
-pub(in crate::pane) const WATCH: usize = 0x4c_52_03;
 
 #[derive(Default)]
 struct Wake {
     pending: HashMap<usize, bool>,
     dirty: bool,
     closed: bool,
+    close_handled: bool,
 }
 
 impl Wake {
@@ -249,7 +248,7 @@ impl Drop for Subscription {
 pub(super) struct Live {
     pane: usize,
     subscription: Option<Subscription>,
-    retry: Option<Instant>,
+    failed: Option<Rc<sources::Target>>,
 }
 
 impl Live {
@@ -268,14 +267,10 @@ impl Live {
     }
 
     pub(super) fn new(hwnd: HWND) -> Self {
-        // Also detect renderer restarts when there is no frame traffic.
-        unsafe {
-            SetTimer(hwnd.0, WATCH, 2000, None);
-        }
         Self {
             pane: hwnd.0 as usize,
             subscription: None,
-            retry: None,
+            failed: None,
         }
     }
 
@@ -288,14 +283,43 @@ impl Live {
         optics: f32,
         theme_tint: f32,
     ) -> Option<CompositionBrush> {
-        if self.retry.is_some_and(|time| Instant::now() < time) {
+        let Some(target) = sources::find(origin[0], origin[1], size[0], size[1]) else {
+            self.subscription = None;
+            self.failed = None;
+            return None;
+        };
+        // A fresh source notification replaces the cached target, even for a
+        // player restarted on the same host. Ordinary repaints must not retry.
+        if self
+            .failed
+            .as_ref()
+            .is_some_and(|old| Rc::ptr_eq(old, &target))
+        {
             return None;
         }
-        match self.render(compositor, origin, size, radius, optics, theme_tint) {
+        self.failed = None;
+        match self.render(
+            &target,
+            compositor,
+            (origin, size),
+            radius,
+            optics,
+            theme_tint,
+        ) {
             Ok(brush) => brush,
             Err(err) => {
-                self.subscription = None;
-                self.retry = Some(Instant::now() + Duration::from_secs(4));
+                if let Some(sub) = self.subscription.take() {
+                    let mut wake = sub.stream.wake.lock().unwrap();
+                    if wake.closed {
+                        // Closure or a capture size change affects every pane sharing this stream.
+                        if !std::mem::replace(&mut wake.close_handled, true) {
+                            drop(wake);
+                            crate::pane::window::wallpaper_sources_changed();
+                        }
+                        return None;
+                    }
+                }
+                self.failed = Some(target);
                 render_trace(format_args!("live wallpaper unavailable: {err}"));
                 None
             }
@@ -304,17 +328,13 @@ impl Live {
 
     fn render(
         &mut self,
+        target: &sources::Target,
         compositor: Option<&Compositor>,
-        [x, y]: [i32; 2],
-        [w, h]: [u32; 2],
+        ([x, y], [w, h]): ([i32; 2], [u32; 2]),
         radius: f32,
         optics: f32,
         theme_tint: f32,
     ) -> Result<Option<CompositionBrush>> {
-        let Some(target) = super::sources::find(x, y, w, h) else {
-            self.subscription = None;
-            return Ok(None);
-        };
         if self
             .subscription
             .as_ref()
@@ -368,14 +388,6 @@ impl Live {
             params,
             None,
         )
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        unsafe {
-            KillTimer(self.pane as _, WATCH);
-        }
     }
 }
 
@@ -439,6 +451,7 @@ fn is_occluded_by_foreground(
 #[ignore = "Starts a real Windows Graphics Capture session on a test window"]
 fn last_subscriber_hands_off_once_then_capture_stops() {
     use crate::pane::interface_flags::LIVE_REFRACTION;
+    use std::time::{Duration, Instant};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, GetFocus};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, GetSystemMetrics, HWND_BOTTOM, MSG, PM_REMOVE, PeekMessageW,
