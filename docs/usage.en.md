@@ -169,10 +169,28 @@ With **Follow wallpaper** active, LucidDesk measures the visible primary-display
 ### Materials, rendering mode & snapping
 
 - **Solid color:** Pick a preset or fine-tune RGB / HEX values and panel opacity; click **Restore default color** to restore the default color and opacity.
-- **Liquid Glass:** Adjust refraction and edge highlights via **Effect strength**. **Static wallpaper refraction** and **Live wallpaper refraction** are independent and both default to on. With both enabled, the panel uses static wallpaper only when there is no live capture stream. If no image is available, the translucent tint and edge highlights remain. Live refraction supports Wallpaper Engine and selected Lively players. The captured image may include desktop icons or a Windows capture border. Turn off **Live wallpaper refraction** to use only the static wallpaper.
+- **Liquid Glass:** Adjust refraction and edge highlights with **Effect strength**. See [Live wallpaper refraction](#live-wallpaper-refraction) for the app list and settings.
 - **Acrylic & Mica:** Adjust **Effect strength** (centered is default); Mica Alt uses a fixed effect. Effect strength applies to panels, the search box, and the material preview, while Settings and dialogs keep their own default strength (or the theme background in solid mode).
 - **Custom rendering** is the default. It lets you adjust the corner radius and has no system shadows. On Windows 11, you can switch all panels to **System rendering** under **Settings → Theme & materials → Rendering mode** for native shadows. Then choose **Square corners**, **Small corners**, or **Standard corners** under **Panel layout → Corner style**. **Show border** is available in both modes.
 - With **Edge snapping** enabled, adjust **Snap gap** under **Moving and snapping** to set the gap in pixels between panels or between a panel and the screen edge. Set it to `0` for flush alignment. The readout updates as you drag, and the new gap takes effect on release. Each arrow key adjustment takes effect immediately.
+
+### Live wallpaper refraction
+
+Choose **Liquid Glass** in **Settings → Theme & materials**, then apply a live wallpaper to your desktop in the wallpaper app. **Live wallpaper refraction** and **Static wallpaper refraction** are both on by default. LucidDesk prefers the live image and falls back to the static Windows wallpaper when it finds no suitable player window.
+
+LucidDesk can recognize wallpaper windows from **22 apps**. Compatibility depends on the app version, installation folder, and playback method.
+
+| Wallpaper source | Apps or components |
+| --- | --- |
+| Desktop wallpaper apps | Yuanqi Desktop (元气桌面), Bird Wallpaper (小鸟壁纸), UPUPOO, Feihuo Live Wallpaper (飞火动态壁纸), Huoying Video Desktop (火萤视频桌面), 360 Huabao (360 画报), N0va Desktop, MirrorStar Wallpaper |
+| Hardware vendors’ wallpaper tools | Aura Wallpaper in ROG Armoury Crate, Razer Axon |
+| Music players | QQ Music desktop wallpapers. Turning on desktop lyrics alone does not start live capture. |
+| Wallpaper engines and players | Wallpaper Engine (including web wallpapers), Lively Wallpaper, ScreenPlay, Sucrose, Wallpaper Alive, Wallpaper Play |
+| Desktop customization tools | AutoWall, AwesomeWallpaper, DeskScapes, MLWapp, RainWallpaper |
+
+**If the wallpaper looks still**, check that you applied it to the display containing the panel. The player window must cover the entire panel. If the panel spans displays, try moving it onto one display. Some players need their original folder structure. Running mpv or VLC on its own does not start live capture.
+
+For a still image only, turn off **Live wallpaper refraction** and leave **Static wallpaper refraction** on. If both are off or no image is available, the translucent tint and edge highlights remain. Live refraction uses slightly more GPU power. Desktop icons may appear in the captured image, and Windows may show a capture border.
 
 ### Context menu style
 

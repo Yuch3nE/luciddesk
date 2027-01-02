@@ -813,7 +813,7 @@ ui-window-material = { "Fenstermaterial" }
 
 # 亚克力
 ui-glass-live = { "Lichtbrechung bei animiertem Hintergrund" }
-ui-glass-live-description = { "Bricht animierte Hintergründe (Wallpaper Engine, Lively) in Echtzeit; etwas mehr GPU-Last." }
+ui-glass-live-description = { "Erkennt 22 Apps (siehe Handbuch). Die GPU-Last steigt leicht." }
 ui-glass-refraction = { "Lichtbrechung bei statischem Hintergrund" }
 ui-glass-refraction-description = { "Verwendet das statische Systemhintergrundbild für die Lichtbrechung, wenn die Lichtbrechung für Live-Hintergründe ausgeschaltet ist oder nicht verfügbar ist." }
 ui-liquid-glass = { "Liquid Glass" }

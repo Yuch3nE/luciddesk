@@ -813,7 +813,7 @@ ui-window-material = { "Window material" }
 
 # 亚克力
 ui-glass-live = { "Live wallpaper refraction" }
-ui-glass-live-description = { "Refract live wallpapers (Wallpaper Engine, Lively) in real time; uses slightly more GPU." }
+ui-glass-live-description = { "Detects wallpapers from 22 apps listed in the manual. GPU usage rises slightly." }
 ui-glass-refraction = { "Static wallpaper refraction" }
 ui-glass-refraction-description = { "Refract the static wallpaper when live refraction is off or unavailable." }
 ui-liquid-glass = { "Liquid Glass" }

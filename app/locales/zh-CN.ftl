@@ -813,7 +813,7 @@ ui-window-material = { "窗口材质" }
 
 # 亚克力
 ui-glass-live = { "动态壁纸折射" }
-ui-glass-live-description = { "实时折射 Wallpaper Engine / Lively 等动态壁纸，会略增显卡占用。" }
+ui-glass-live-description = { "可识别 22 款软件的动态壁纸（详见使用手册），实时折射会略增显卡占用。" }
 ui-glass-refraction = { "静态壁纸折射" }
 ui-glass-refraction-description = { "动态折射关闭或不可用时，折射系统静态壁纸。" }
 ui-liquid-glass = { "液态玻璃" }

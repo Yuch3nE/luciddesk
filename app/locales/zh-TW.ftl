@@ -813,7 +813,7 @@ ui-window-material = { "視窗材質" }
 
 # 亚克力
 ui-glass-live = { "動態桌布折射" }
-ui-glass-live-description = { "即時折射 Wallpaper Engine / Lively 等動態桌布，會略增顯卡負載。" }
+ui-glass-live-description = { "可辨識 22 款軟體的動態桌布（詳見使用手冊），即時折射會略增顯卡負載。" }
 ui-glass-refraction = { "靜態桌布折射" }
 ui-glass-refraction-description = { "動態折射關閉或無法使用時，折射系統靜態桌布。" }
 ui-liquid-glass = { "液態玻璃" }

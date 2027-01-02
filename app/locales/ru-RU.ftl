@@ -813,7 +813,7 @@ ui-window-material = { "Материал окна" }
 
 # 亚克力
 ui-glass-live = { "Преломление живых обоев" }
-ui-glass-live-description = { "Преломление живых обоев (Wallpaper Engine, Lively) в реальном времени; немного повышает нагрузку на GPU." }
+ui-glass-live-description = { "22 приложения (см. руководство). Чуть выше нагрузка на GPU." }
 ui-glass-refraction = { "Преломление статичных обоев" }
 ui-glass-refraction-description = { "Используется, если преломление живых обоев отключено или недоступно." }
 ui-liquid-glass = { "Liquid Glass" }

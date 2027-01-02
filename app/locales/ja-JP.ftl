@@ -813,7 +813,7 @@ ui-window-material = { "ウィンドウの背景" }
 
 # 亚克力
 ui-glass-live = { "動く壁紙の屈折" }
-ui-glass-live-description = { "Wallpaper Engine や Lively などの動く壁紙をリアルタイム屈折します（GPU 負荷がわずかに増加）。" }
+ui-glass-live-description = { "22 種類のアプリに対応（一覧はマニュアル参照）。GPU 負荷が少し増えます。" }
 ui-glass-refraction = { "静止壁紙の屈折" }
 ui-glass-refraction-description = { "動く壁紙の屈折がオフまたは利用できないときに、静止壁紙を屈折させます。" }
 ui-liquid-glass = { "Liquid Glass" }

@@ -813,7 +813,7 @@ ui-window-material = { "창 재질" }
 
 # 亚克力
 ui-glass-live = { "동적 배경 화면 굴절" }
-ui-glass-live-description = { "Wallpaper Engine · Lively 등 동적 배경 화면을 실시간 굴절합니다(GPU 사용량 소폭 증가)." }
+ui-glass-live-description = { "사용 설명서에 있는 22개 앱을 인식합니다. GPU 사용량이 약간 늘어납니다." }
 ui-glass-refraction = { "정적 배경 화면 굴절" }
 ui-glass-refraction-description = { "동적 배경 화면 굴절이 꺼져 있거나 사용할 수 없을 때 정적 배경 화면을 굴절합니다." }
 ui-liquid-glass = { "Liquid Glass" }

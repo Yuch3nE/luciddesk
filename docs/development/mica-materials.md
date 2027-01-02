@@ -137,7 +137,19 @@ Win11 文件菜单、面板空白处、标签页和搜索框的右键菜单及�
 
 ### 动态壁纸
 
-`wallpaper/sources.rs` 枚举 Explorer 的 WorkerW 和 Progman，查找已知播放器的可见子窗口及能覆盖面板的宿主。匹配项包括 Wallpaper Engine 的 wallpaper32/64 和 [Lively 的播放器与插件路径](https://github.com/lively-community/lively/blob/master/src/Lively/Lively.Common/Constants.cs)。兼容性取决于播放器版本。宿主可能包含图标，Windows 也可能显示捕获边框。
+[`wallpaper/sources.rs`](../../app/src/pane/wallpaper/sources.rs) 枚举 Explorer 的 `WorkerW` 和 `Progman`，按可见子窗口所属进程的完整文件名或路径后缀匹配白名单。只有播放器窗口和宿主窗口都完整覆盖面板时才会采样。
+
+| 软件 | 识别条件 |
+| --- | --- |
+| Wallpaper Engine、元气桌面、UPUPOO、飞火动态壁纸、火萤视频桌面、[360 画报](https://bbs.360.cn/thread-16008209-1-1.html) | 匹配专用进程名，含 Wallpaper Engine 的[网页壁纸](https://help.wallpaperengine.io/zh/general/bits.html) |
+| [ROG Aura Wallpaper](https://www.asus.com.cn/support/faq/1046888/)、[雷蛇 Axon 雷幻](https://cn.razerzone.com/software/axon)、QQ 音乐桌面装扮 | 分别匹配 `Aura Wallpaper Service.exe`、`RazerAxon.Player.exe`、`QMDesktopAnimation.exe` |
+| [ScreenPlay](https://steamdb.info/depot/672871/)、[Sucrose](https://github.com/Taiizor/Sucrose/wiki/Glossary)、[Wallpaper Alive](https://steamdb.info/app/2003310/config/)、[Wallpaper Play](https://steamdb.info/depot/3413341/)、[AwesomeWallpaper](https://github.com/AlexanderPro/AwesomeWallpaper)、MLWapp | 匹配已知进程名，不匹配独立的菜单、挂件或启动器 |
+| [Lively](https://github.com/lively-community/lively/blob/core-separation/src/Lively/Lively.Common/Constants.cs) | 匹配专用进程名，或 `plugins\mpv\mpv.exe`、`plugins\vlc\vlc.exe` |
+| [镜星壁纸](https://github.com/Wunseol/mirrorstar-wallpaper)、[AutoWall](https://github.com/SegoCode/AutoWall/blob/HEAD/src/AutoWall.au3) | 镜星匹配 `mirrorstar-wallpaper.exe` 或 `MirrorStar Wallpaper\mpv\mpv.exe`。AutoWall 匹配 `AutoWall\mpv\mpv.exe` 或 `AutoWall\tools\webview.exe` |
+| 小鸟壁纸、[人工桌面](https://steamdb.info/depot/1833001/) | 分别匹配 `DynWp\BirdPlayer.exe`、`N0vaDesktop\DPPlayer.exe` |
+| [RainWallpaper](https://steamdb.info/depot/979561/)、[DeskScapes](https://www.stardock.com/products/deskscapes/history) | RainWallpaper 目录下的 `videocore.exe`、`webcore.exe`，或 DeskScapes、DeskScapes8 目录下的 `DSHost.exe` |
+
+兼容性取决于软件版本、安装目录和窗口挂载方式。宿主可能包含图标，Windows 也可能显示捕获边框。
 
 `wallpaper/capture.rs` 用 Windows Graphics Capture 捕获宿主窗口，关闭光标采集。每个宿主共享双缓冲帧池，请求最小帧间隔约 33.3 毫秒（约 30 FPS）。回调合并消息，UI 线程读取最新帧并更新共享纹理。完全被遮挡的非置顶面板跳过绘制，已有首帧且所有订阅者都被遮挡时，还可跳过纹理复制与 mip 生成。最后一个订阅移除时关闭捕获会话。
 

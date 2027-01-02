@@ -41,15 +41,30 @@ impl Target {
 }
 
 fn known_player(path: &str) -> bool {
+    // Require the bundled directory for names shared with other applications.
+    const BUNDLED: &[&str] = &[
+        r"\plugins\mpv\mpv.exe",
+        r"\plugins\vlc\vlc.exe",
+        r"\autowall\mpv\mpv.exe",
+        r"\autowall\tools\webview.exe",
+        r"\mirrorstar wallpaper\mpv\mpv.exe",
+        r"\n0vadesktop\dpplayer.exe",
+        r"\dynwp\birdplayer.exe",
+        r"\rainwallpaper\videocore.exe",
+        r"\rainwallpaper\webcore.exe",
+        r"\deskscapes\dshost.exe",
+        r"\deskscapes8\dshost.exe",
+    ];
+
     let path = path.to_ascii_lowercase();
     let name = path.rsplit('\\').next().unwrap_or_default();
-    // Lively bundles generic players as plugins. Never match standalone players by name.
-    path.ends_with(r"\plugins\mpv\mpv.exe")
-        || path.ends_with(r"\plugins\vlc\vlc.exe")
+    BUNDLED.iter().any(|suffix| path.ends_with(suffix))
         || matches!(
             name,
             "wallpaper32.exe"
                 | "wallpaper64.exe"
+                | "webwallpaper32.exe"
+                | "webwallpaper64.exe"
                 | "lively.player.cefsharp.exe"
                 | "lively.player.webview2.exe"
                 | "lively.player.vlc.exe"
@@ -60,6 +75,29 @@ fn known_player(path: &str) -> bool {
                 | "lively.playerwmf.exe"
                 | "lively.playervlc.exe"
                 | "lively.playerwebview.exe"
+                | "kwallpaperplayer.exe"
+                | "upupooplayer.exe"
+                | "upupoo-wallpaper-controller.exe"
+                | "ffwallpaper.exe"
+                | "hyvideodesktop.exe"
+                | "aura wallpaper service.exe"
+                | "360huabao.exe"
+                | "qmdesktopanimation.exe"
+                | "razeraxon.player.exe"
+                | "wallpaperalive.exe"
+                | "wallpaperplay.exe"
+                | "awesomewallpaper.exe"
+                | "mlwapp.exe"
+                | "mirrorstar-wallpaper.exe"
+                | "screenplaywallpaper.exe"
+                | "sucrose.live.aurora.exe"
+                | "sucrose.live.cefsharp.exe"
+                | "sucrose.live.mpvplayer.exe"
+                | "sucrose.live.nebula.exe"
+                | "sucrose.live.vexana.exe"
+                | "sucrose.live.vlcplayer.exe"
+                | "sucrose.live.webview.exe"
+                | "sucrose.live.xavier.exe"
         )
 }
 
@@ -312,14 +350,89 @@ fn moving_panes_reuse_both_empty_and_populated_source_lookups() {
 }
 
 #[test]
-fn source_requires_known_renderer_and_full_coverage() {
-    assert!(known_player(r"C:\Apps\Wallpaper64.EXE"));
-    assert!(known_player("Lively.PlayerWebView2.exe"));
-    assert!(known_player("Lively.Player.WebView2.exe"));
-    assert!(known_player(r"C:\Lively\plugins\mpv\mpv.exe"));
-    assert!(!known_player("mpv.exe"));
-    assert!(!known_player(r"C:\VLC\vlc.exe"));
-    assert!(!known_player("fake-wallpaper32.exe"));
+fn known_wallpaper_players_match_exact_names_and_bundled_paths() {
+    for path in [
+        r"C:\Apps\Wallpaper64.EXE",
+        r"D:\wallpaper_engine\bin\webwallpaper32.exe",
+        "webwallpaper64.exe",
+        "Lively.PlayerWebView2.exe",
+        "Lively.Player.WebView2.exe",
+        r"C:\Lively\plugins\mpv\mpv.exe",
+        r"C:\Lively\Plugins\VLC\vlc.exe",
+        r"D:\元气桌面\KWallpaperPlayer.exe",
+        r"D:\小鸟壁纸\DynWp\BirdPlayer.EXE",
+        "UPUPOOPlayer.exe",
+        "upupoo-wallpaper-controller.exe",
+        "FFWallpaper.exe",
+        "HYVideoDesktop.exe",
+        r"C:\Program Files\ASUS\Aura Wallpaper Service\Aura Wallpaper Service.exe",
+        "360huabao.exe",
+        r"C:\Program Files\Tencent\QQMusic\QMDesktopAnimation.exe",
+        r"D:\Steam\steamapps\common\N0vaDesktop\DPPlayer.exe",
+        "RazerAxon.Player.exe",
+        "WallpaperAlive.exe",
+        "WallpaperPlay.exe",
+        "AwesomeWallpaper.exe",
+        "MLWapp.exe",
+        "mirrorstar-wallpaper.exe",
+        r"C:\Apps\MirrorStar Wallpaper\mpv\mpv.exe",
+        r"D:\工具\AutoWall\mpv\mpv.exe",
+        r"D:\工具\AutoWall\tools\WebView.exe",
+        "ScreenPlayWallpaper.exe",
+        "Sucrose.Live.MpvPlayer.exe",
+        "Sucrose.Live.WebView.exe",
+        r"D:\Steam\steamapps\common\RainWallpaper\VideoCore.exe",
+        r"D:\RainWallpaper\webcore.exe",
+        r"C:\Stardock\DeskScapes\DSHost.exe",
+        r"C:\Stardock\DeskScapes8\DSHost.exe",
+    ] {
+        assert!(known_player(path), "{path}");
+    }
+}
+
+#[test]
+fn standalone_players_and_wallpaper_utilities_are_not_sources() {
+    for path in [
+        "mpv.exe",
+        r"C:\VLC\vlc.exe",
+        "player.exe",
+        "wallpaper.exe",
+        "fake-wallpaper32.exe",
+        "webwallpaper64.exe.bak",
+        "msedgewebview2.exe",
+        "KWallpaperUI.exe",
+        r"C:\BirdWallpaper\Utils\BirdPreview.exe",
+        r"C:\OtherDynWp\BirdPlayer.exe",
+        "upupoo-update.exe",
+        r"C:\Program Files\ASUS\Aura Wallpaper Service\AuraWallpaperService.exe",
+        "ArmouryCrate.exe",
+        "LightingService.exe",
+        "360huabaosetup.exe",
+        "QQMusic.exe",
+        "DesktopDynamicLyric.exe",
+        "N0vaDesktopServices.exe",
+        r"C:\Other\DPPlayer.exe",
+        "RazerAxon.exe",
+        "RazerAxon.Reporter.exe",
+        "WallpaperAliveMenu.exe",
+        "mirrorstar-ui.exe",
+        "AutoWall.exe",
+        r"D:\OtherAutoWall\mpv\mpv.exe",
+        r"D:\Other\tools\webview.exe",
+        r"D:\Other\mpv\mpv.exe",
+        "ScreenPlayWidget.exe",
+        "Sucrose.Launcher.exe",
+        "Sucrose.Live.Unknown.exe",
+        r"C:\OtherRainWallpaper\videocore.exe",
+        r"C:\RainWallpaper\tools\webcore.exe",
+        r"C:\Other\DSHost.exe",
+    ] {
+        assert!(!known_player(path), "{path}");
+    }
+}
+
+#[test]
+fn source_requires_full_coverage() {
     let bounds = RECT {
         left: -1920,
         top: 0,

@@ -25,9 +25,10 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 - Added tab tear-off and group merging: drag a tab out of the title bar to preview its contents, drop it on another desktop panel’s title bar to join that group, or drop it on the desktop as a standalone panel. Press `Esc` before releasing to cancel.
 - Desktop panels, folder panels, and search results now support a Windows 11-style context menu with icons, shortcut hints, and submenu layouts closer to File Explorer. Windows 10 defaults to the classic menu and Windows 11 to the new menu. Switch between them in **Settings → Panel layout → Window behavior**.
 - Added **Standard** and **Immersive** context menu styles. Keep the default **Standard** for readable text on very transparent panels, or pick **Immersive** to match the panel’s background, opacity, and text colors. Classic menus still follow the app theme.
-- Added the **Liquid Glass** material under **Theme & materials**: as you drag a panel, wallpaper refracts and separates along the glass edges. Works with static Windows wallpapers, Wallpaper Engine, and some Lively live wallpapers.
-- Static and live wallpaper refraction have independent toggles, both on by default. LucidDesk prefers a supported live wallpaper, falls back to a Windows static wallpaper when capture fails, and uses only the still image when **Live wallpaper refraction** is turned off.
-- Added the **Follow wallpaper** theme mode, switching between light and dark based on primary-display wallpaper brightness. Under **Settings → Theme & materials**, choose **Panels only** to switch only panels while Settings and standard menus follow Windows, or **Entire app** to switch everything together.
+- Added **Liquid Glass** under **Settings → Theme & materials**. As you drag a panel, the wallpaper bends and colors separate along the glass edges.
+- **Live wallpaper refraction** recognizes wallpaper windows from [22 apps](docs/usage.en.md#live-wallpaper-refraction), including Wallpaper Engine, Lively, Yuanqi Desktop, ROG Aura Wallpaper, and Razer Axon. The player window must cover the entire panel. Compatibility varies by app version and playback method.
+- **Live wallpaper refraction** and **Static wallpaper refraction** have separate switches, both on by default. With both on, LucidDesk uses the live wallpaper when available and falls back to the static Windows wallpaper when it finds no suitable player window.
+- Added the **Follow wallpaper** theme mode, switching between light and dark based on the brightness of the static Windows wallpaper on the primary display. Under **Settings → Theme & materials**, choose **Panels only** to switch only panels while Settings and standard menus follow Windows, or **Entire app** to switch everything together.
 - Added the **Custom** theme mode so app and panel themes can differ, for example keeping Settings and standard menus dark while panels follow the wallpaper.
 - Added custom accent colors for switches and selection indicators. New workspaces now default to following the Windows light/dark theme and accent color, with Acrylic as the material.
 - Added **Auto · Panel** and **Auto · Local** text color modes: **Auto · Panel** uses one text color per panel, while **Auto · Local** renders a single filename in black over bright wallpaper areas and white over dark ones.
@@ -69,6 +70,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 - Lower baseline memory footprint: folder thumbnails load on demand and idle images are reclaimed when unused or under memory pressure.
 - Lower memory usage when dragging a large selection of icons at once.
+- LucidDesk checks for live wallpaper players when desktop windows change, without polling on a timer.
 - Reordering large groups of icons within a desktop panel or moving them between panels is faster.
 - Rule matching after bulk Explorer desktop refreshes is faster, and matching and grouping large batches of icons are faster too.
 - The **Snap gap** slider updates its readout as you drag and saves once when the drag ends. Returning to the original value skips the save.
